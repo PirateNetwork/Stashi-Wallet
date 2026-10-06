@@ -840,7 +840,7 @@
   "Stashi Wallet is self-custody software. You control your seed phrase, private keys, and funds.\nYou are solely responsible for securing recovery material, choosing trusted devices, and confirming transaction details before sending.\n\nUse of this wallet is at your own risk. Transactions on Pirate Chain are irreversible once confirmed.\nThe app is provided \"as is\" without warranty of uptime, fitness, or recovery guarantees.\n": "Stashi Wallet adalah perangkat lunak mandiri (self-custody). Anda mengontrol frasa pemulihan, private key, dan dana Anda sendiri.\nAnda bertanggung jawab penuh untuk mengamankan data pemulihan, memilih perangkat tepercaya, dan mengonfirmasi detail transaksi sebelum mengirim.\n\nPenggunaan dompet ini adalah risiko Anda sendiri. Transaksi di Pirate Chain tidak dapat dibatalkan setelah terkonfirmasi.\nAplikasi ini disediakan \"sebagaimana adanya\" tanpa jaminan waktu aktif, kesesuaian, atau jaminan pemulihan.\n",
   "Stashi Wallet logo": "Logo Stashi Wallet",
   "Stashi Wallet swap history": "Riwayat swap Stashi Wallet",
-  "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.": "Pirate menggunakan biaya minimum tetap. Biaya yang lebih tinggi mungkin tidak mempercepat konfirmasi.",
+  "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.": "Biaya di bawah nilai bawaan, termasuk nol, dapat ditolak atau membutuhkan waktu konfirmasi lebih lama. Biaya yang lebih tinggi belum tentu mempercepat konfirmasi.",
   "Place limit order": "Pasang pesanan limit",
   "Place limit order?": "Pasang pesanan limit?",
   "Place order": "Pasang pesanan",

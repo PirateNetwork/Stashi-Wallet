@@ -312,7 +312,8 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       setState(() {
         _feeState = _feeState.withFeeInfo(
           defaultFeeArrrtoshis: baseFee,
-          baseMinFeeArrrtoshis: minFee,
+          baseMinFeeArrrtoshis: baseFee,
+          minFeeArrrtoshis: minFee,
           maxFeeArrrtoshis: maxFee,
         );
         _updateFeePreview();

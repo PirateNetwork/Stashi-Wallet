@@ -41,7 +41,7 @@ class SendFeeState {
     this.selectedFeeArrrtoshis = 10000,
     this.defaultFeeArrrtoshis = 10000,
     this.baseMinFeeArrrtoshis = 10000,
-    this.minFeeArrrtoshis = 10000,
+    this.minFeeArrrtoshis = 0,
     this.baseFeeArrrtoshis = 10000,
     this.maxFeeArrrtoshis = 1000000,
     this.preset = FeePreset.standard,
@@ -50,6 +50,8 @@ class SendFeeState {
 
   final int selectedFeeArrrtoshis;
   final int defaultFeeArrrtoshis;
+
+  /// Recommended floor for presets; custom fees use [minFeeArrrtoshis].
   final int baseMinFeeArrrtoshis;
   final int minFeeArrrtoshis;
   final int baseFeeArrrtoshis;
@@ -60,16 +62,11 @@ class SendFeeState {
   double get selectedFeeArrr => feeArrrFromArrrtoshis(selectedFeeArrrtoshis);
 
   int feeForPreset(FeePreset preset) {
-    switch (preset) {
-      case FeePreset.low:
-        return (baseFeeArrrtoshis * 0.5).round();
-      case FeePreset.standard:
-        return baseFeeArrrtoshis;
-      case FeePreset.high:
-        return baseFeeArrrtoshis * 2;
-      case FeePreset.custom:
-        return customFeeArrrtoshis ?? baseFeeArrrtoshis;
-    }
+    final fee = feeForPresetWithBase(preset, baseFeeArrrtoshis);
+    return clampFee(
+      fee,
+      minFee: preset == FeePreset.custom ? minFeeArrrtoshis : baseFeeArrrtoshis,
+    );
   }
 
   int clampFee(int fee, {int? minFee, int? maxFee}) {
@@ -81,6 +78,7 @@ class SendFeeState {
   SendFeeState withFeeInfo({
     required int defaultFeeArrrtoshis,
     required int baseMinFeeArrrtoshis,
+    required int minFeeArrrtoshis,
     required int maxFeeArrrtoshis,
   }) {
     return SendFeeState(
@@ -122,17 +120,19 @@ class SendFeeState {
   }
 
   SendFeeState recalculate({required int recipientCount}) {
-    final minFee = _currentMinFeeArrrtoshis(recipientCount: recipientCount);
+    final presetMinFee = _currentMinFeeArrrtoshis(
+      recipientCount: recipientCount,
+    );
     final baseFee = _currentBaseFeeArrrtoshis(
       recipientCount: recipientCount,
-      minFee: minFee,
+      minFee: presetMinFee,
     );
     var selectedFee = preset == FeePreset.custom
         ? (customFeeArrrtoshis ?? selectedFeeArrrtoshis)
         : feeForPresetWithBase(preset, baseFee);
     selectedFee = clampFee(
       selectedFee,
-      minFee: minFee,
+      minFee: preset == FeePreset.custom ? minFeeArrrtoshis : presetMinFee,
       maxFee: maxFeeArrrtoshis,
     );
 
@@ -140,7 +140,7 @@ class SendFeeState {
       selectedFeeArrrtoshis: selectedFee,
       defaultFeeArrrtoshis: defaultFeeArrrtoshis,
       baseMinFeeArrrtoshis: baseMinFeeArrrtoshis,
-      minFeeArrrtoshis: minFee,
+      minFeeArrrtoshis: minFeeArrrtoshis,
       baseFeeArrrtoshis: baseFee,
       maxFeeArrrtoshis: maxFeeArrrtoshis,
       preset: preset,
@@ -192,4 +192,22 @@ double feeArrrFromArrrtoshis(int feeArrrtoshis) {
 
 String formatFeeArrrtoshis(int feeArrrtoshis) {
   return '${feeArrrFromArrrtoshis(feeArrrtoshis).toStringAsFixed(8)} ARRR';
+}
+
+/// Parse an ARRR fee exactly, without floating-point rounding or truncation.
+int? parseFeeArrrtoshis(String raw) {
+  final text = raw.trim();
+  if (!RegExp(r'^(?:\d+(?:\.\d{0,8})?|\.\d{1,8})$').hasMatch(text)) {
+    return null;
+  }
+  final parts = text.split('.');
+  final whole = parts[0].isEmpty ? BigInt.zero : BigInt.parse(parts[0]);
+  final fractional = parts.length == 1 ? '' : parts[1];
+  final atomic =
+      whole * BigInt.from(100000000) +
+      BigInt.parse(fractional.padRight(8, '0'));
+  // Fees larger than the wallet's safety limit are rejected by the selector.
+  // Avoid converting arbitrarily large pasted numbers to a platform int.
+  if (atomic > BigInt.from(0x7fffffffffffffff)) return null;
+  return atomic.toInt();
 }

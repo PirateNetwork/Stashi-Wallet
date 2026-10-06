@@ -837,7 +837,7 @@
   "Stashi Wallet is self-custody software. You control your seed phrase, private keys, and funds.\nYou are solely responsible for securing recovery material, choosing trusted devices, and confirming transaction details before sending.\n\nUse of this wallet is at your own risk. Transactions on Pirate Chain are irreversible once confirmed.\nThe app is provided \"as is\" without warranty of uptime, fitness, or recovery guarantees.\n": "Stashi Wallet — это кошелек с самостоятельным хранением. Вы контролируете сид-фразу, закрытые ключи и средства.\nТолько вы отвечаете за защиту данных для восстановления, выбор доверенных устройств и проверку сведений о транзакции перед отправкой.\n\nВы используете этот кошелек на свой риск. Транзакции в Pirate Chain необратимы после подтверждения.\nПриложение предоставляется «как есть», без гарантий бесперебойной работы, пригодности для определенной цели или возможности восстановления.\n",
   "Stashi Wallet logo": "Логотип Stashi Wallet",
   "Stashi Wallet swap history": "История обменов Stashi Wallet",
-  "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.": "В Pirate используется фиксированная минимальная комиссия. Более высокая комиссия может не ускорить подтверждение.",
+  "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.": "Комиссии ниже стандартной, включая нулевую, могут быть отклонены или увеличить время подтверждения. Более высокая комиссия не обязательно ускоряет подтверждение.",
   "Place limit order": "Разместить лимитный ордер",
   "Place limit order?": "Разместить лимитный ордер?",
   "Place order": "Разместить ордер",

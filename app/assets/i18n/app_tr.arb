@@ -837,7 +837,7 @@
   "Stashi Wallet is self-custody software. You control your seed phrase, private keys, and funds.\nYou are solely responsible for securing recovery material, choosing trusted devices, and confirming transaction details before sending.\n\nUse of this wallet is at your own risk. Transactions on Pirate Chain are irreversible once confirmed.\nThe app is provided \"as is\" without warranty of uptime, fitness, or recovery guarantees.\n": "Stashi Wallet, kendi saklama sorumluluğunuzda olan bir cüzdandır. Kurtarma ifadenizi, özel anahtarlarınızı ve paranızı siz kontrol edersiniz.\nKurtarma bilgilerini korumak, güvenilir cihazlar seçmek ve göndermeden önce işlem ayrıntılarını doğrulamak yalnızca sizin sorumluluğunuzdadır.\n\nBu cüzdanı kullanmanın riski size aittir. Pirate Chain işlemleri onaylandıktan sonra geri alınamaz.\nUygulama; kesintisiz çalışma, belirli bir amaca uygunluk veya kurtarma garantisi olmadan “olduğu gibi” sunulur.\n",
   "Stashi Wallet logo": "Stashi Wallet logosu",
   "Stashi Wallet swap history": "Stashi Wallet takas geçmişi",
-  "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.": "Pirate sabit bir asgari ağ ücreti kullanır. Daha yüksek ücretler onayları hızlandırmayabilir.",
+  "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.": "Varsayılan değerin altındaki ücretler, sıfır dahil, reddedilebilir veya onaylanması daha uzun sürebilir. Daha yüksek ücretler onayları hızlandırmayabilir.",
   "Place limit order": "Limit emri ver",
   "Place limit order?": "Limit emri verilsin mi?",
   "Place order": "Emir ver",

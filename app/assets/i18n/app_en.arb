@@ -926,7 +926,7 @@
   "Pirate Tor 1 Ironwood testnet": "Pirate Tor 1 Ironwood testnet",
   "Pirate Tor 2": "Pirate Tor 2",
   "Pirate Tor 2 Ironwood testnet": "Pirate Tor 2 Ironwood testnet",
-  "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.": "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.",
+  "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.": "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.",
   "Pirate.Black": "Pirate.Black",
   "Place limit order": "Place limit order",
   "Place limit order?": "Place limit order?",

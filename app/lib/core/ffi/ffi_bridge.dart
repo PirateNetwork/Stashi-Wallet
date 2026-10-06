@@ -679,8 +679,8 @@ class FfiBridge {
   /// Maximum outputs per transaction
   static const int maxOutputs = 50;
 
-  /// Minimum fee in arrrtoshis
-  static const int minFee = 10000;
+  /// Minimum allowed explicit fee in arrrtoshis.
+  static const int minFee = 0;
 
   /// Default fee per output
   static const int feePerOutput = 10000;

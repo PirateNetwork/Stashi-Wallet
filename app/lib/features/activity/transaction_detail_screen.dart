@@ -147,19 +147,6 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
     return (currentHeight - txHeight) + 1;
   }
 
-  int _displayFeeArrrtoshis(TxInfo tx) {
-    final recordedFee = tx.fee.toInt();
-    if (recordedFee > 0) {
-      return recordedFee;
-    }
-    // Some historic records have missing stored fees for outgoing txs.
-    // Pirate uses a fixed minimum fee, so show that instead of 0.
-    if (tx.amount < 0) {
-      return FfiBridge.minFee;
-    }
-    return 0;
-  }
-
   @override
   Widget build(BuildContext context) {
     final padding = PSpacing.screenPadding(MediaQuery.of(context).size.width);
@@ -174,7 +161,8 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
         : ref.watch(disclosureProvider);
     final showNetworkFee = !isReceived;
     final amountArrr = _formatArrr(tx.amount.abs());
-    final displayFeeArrrtoshis = _displayFeeArrrtoshis(tx);
+    // The backend resolves missing historical fees; zero can be an exact fee.
+    final displayFeeArrrtoshis = tx.fee.toInt();
     final feeArrr = _formatArrr(displayFeeArrrtoshis);
     final syncProgressStatus = ref
         .watch(syncProgressStreamProvider)

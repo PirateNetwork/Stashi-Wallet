@@ -17,7 +17,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
   final inputFormatter = TextInputFormatter.withFunction((oldValue, newValue) {
     final text = newValue.text;
     if (text.isEmpty) return newValue;
-    if (!RegExp(r'^\d+(\.\d{0,8})?$').hasMatch(text)) {
+    if (!RegExp(r'^(?:\d+(?:\.\d{0,8})?|\.\d{0,8})$').hasMatch(text)) {
       return oldValue;
     }
     return newValue;
@@ -27,6 +27,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
   var pendingFee = feeState.selectedFeeArrrtoshis;
   var pendingCustomFee = feeState.customFeeArrrtoshis;
   String? feeError;
+  Future<Object?>? sheetDismissed;
   final controller = TextEditingController(
     text: feeArrrFromArrrtoshis(pendingFee).toStringAsFixed(8),
   );
@@ -46,12 +47,11 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
   }
 
   String? validateCustomFee(String raw) {
-    final parsed = double.tryParse(raw.trim());
-    if (parsed == null) {
+    final feeArrrtoshis = parseFeeArrrtoshis(raw);
+    if (feeArrrtoshis == null) {
       return 'Enter a valid fee amount.'.tr;
     }
 
-    final feeArrrtoshis = (parsed * 100000000).round();
     if (feeArrrtoshis < feeState.minFeeArrrtoshis ||
         feeArrrtoshis > feeState.maxFeeArrrtoshis) {
       return 'Fee must be between {minimum} and {maximum}.'.trArgs({
@@ -81,6 +81,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
       title: 'Network fee'.tr,
       content: StatefulBuilder(
         builder: (context, setModalState) {
+          sheetDismissed ??= ModalRoute.of(context)?.completed;
           void onSliderChanged(double value) {
             pendingPreset = FeePreset.custom;
             setPendingFee(value.round());
@@ -95,7 +96,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
               setModalState(() {});
               return;
             }
-            pendingFee = (double.parse(value.trim()) * 100000000).round();
+            pendingFee = parseFeeArrrtoshis(value)!;
             feeError = null;
             setModalState(() {});
           }
@@ -181,7 +182,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                'Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.'
+                'Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.'
                     .tr,
                 style: AppTypography.bodySmall.copyWith(
                   color: AppColors.textSecondary,
@@ -208,9 +209,7 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
                             setModalState(() => feeError = error);
                             return;
                           }
-                          pendingFee =
-                              (double.parse(controller.text.trim()) * 100000000)
-                                  .round();
+                          pendingFee = parseFeeArrrtoshis(controller.text)!;
                           pendingCustomFee = pendingFee;
                         }
 
@@ -232,6 +231,9 @@ Future<SendFeeSelection?> showSendFeeSelectorSheet({
       ),
     );
   } finally {
+    // A popped sheet remains mounted during its exit animation. Wait until
+    // its route removes the fields before disposing their controller.
+    await sheetDismissed;
     controller.dispose();
   }
 }

@@ -840,7 +840,7 @@
   "Stashi Wallet is self-custody software. You control your seed phrase, private keys, and funds.\nYou are solely responsible for securing recovery material, choosing trusted devices, and confirming transaction details before sending.\n\nUse of this wallet is at your own risk. Transactions on Pirate Chain are irreversible once confirmed.\nThe app is provided \"as is\" without warranty of uptime, fitness, or recovery guarantees.\n": "Stashi Wallet एक सेल्फ-कस्टडी वॉलेट है। रिकवरी वाक्यांश, निजी कुंजियां और धनराशि आपके नियंत्रण में हैं।\nरिकवरी जानकारी सुरक्षित रखना, भरोसेमंद डिवाइस चुनना और भेजने से पहले लेन-देन का विवरण जांचना केवल आपकी जिम्मेदारी है।\n\nइस वॉलेट का उपयोग आपके अपने जोखिम पर है। Pirate Chain पर पुष्टि हो चुके लेन-देन वापस नहीं किए जा सकते।\nऐप को निरंतर उपलब्धता, किसी विशेष उद्देश्य के लिए उपयुक्तता या रिकवरी की कोई गारंटी दिए बिना \"जैसा है\" उपलब्ध कराया जाता है।\n",
   "Stashi Wallet logo": "Stashi Wallet लोगो",
   "Stashi Wallet swap history": "Stashi Wallet स्वैप इतिहास",
-  "Pirate uses a fixed minimum fee. Higher fees may not speed up confirmations.": "Pirate एक निश्चित न्यूनतम शुल्क उपयोग करता है। अधिक शुल्क देने से पुष्टि तेज होना जरूरी नहीं है।",
+  "Fees below the default, including zero, may be rejected or take longer to confirm. Higher fees may not speed up confirmations.": "डिफ़ॉल्ट से कम शुल्क, शून्य सहित, अस्वीकार किए जा सकते हैं या पुष्टि में अधिक समय लग सकता है। अधिक शुल्क देने से पुष्टि तेज होना जरूरी नहीं है।",
   "Place limit order": "लिमिट ऑर्डर लगाएं",
   "Place limit order?": "लिमिट ऑर्डर लगाएं?",
   "Place order": "ऑर्डर दें",

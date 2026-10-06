@@ -97,8 +97,8 @@ class TransactionErrorMapper {
   /// Maximum outputs per transaction
   static const int maxOutputs = 50;
 
-  /// Minimum fee in arrrtoshis
-  static const int minFee = 10000;
+  /// Minimum allowed explicit fee in arrrtoshis.
+  static const int minFee = 0;
 
   /// Maximum fee in arrrtoshis (0.01 ARRR)
   static const int maxFee = 1000000;
