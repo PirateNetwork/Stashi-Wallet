@@ -3,6 +3,7 @@
 mod address;
 mod birthday;
 mod payment_disclosure;
+mod seed_ironwood;
 
 use crate::address_book::ColorTag;
 use crate::frontier_witness::{
@@ -2289,14 +2290,6 @@ impl<'a> Repository<'a> {
         let sapling_extsk = ExtendedSpendingKey::from_bytes(&secret.extsk)
             .map_err(|error| Error::Validation(format!("Invalid Sapling spending key: {error}")))?;
         let canonical_sapling_dfvk = Some(sapling_extsk.to_extended_fvk().to_bytes());
-        let canonical_ironwood_fvk = secret
-            .orchard_extsk
-            .as_deref()
-            .map(IronwoodExtendedSpendingKey::from_bytes)
-            .transpose()
-            .map_err(|error| Error::Validation(format!("Invalid Ironwood spending key: {error}")))?
-            .map(|extsk| extsk.to_extended_fvk().to_bytes());
-
         let conn = self.db.conn();
         // Provisioning already owns a transaction so account, secret, and key
         // publication remain atomic. Standalone repair callers still need this
@@ -2306,6 +2299,16 @@ impl<'a> Repository<'a> {
             conn.execute_batch("BEGIN IMMEDIATE")?;
         }
         let result = (|| -> Result<(i64, bool)> {
+            let (secret, seed_ironwood_added) = self.upgrade_seed_ironwood_material(secret)?;
+            let canonical_ironwood_fvk = secret
+                .orchard_extsk
+                .as_deref()
+                .map(IronwoodExtendedSpendingKey::from_bytes)
+                .transpose()
+                .map_err(|error| {
+                    Error::Validation(format!("Invalid Ironwood spending key: {error}"))
+                })?
+                .map(|extsk| extsk.to_extended_fvk().to_bytes());
             let keys = self.get_account_keys(secret.account_id)?;
             let canonical_index = keys.iter().position(|key| {
                 key.key_scope == KeyScope::Account
@@ -2318,7 +2321,7 @@ impl<'a> Repository<'a> {
 
             let mut updates = Vec::new();
             let mut new_seed = None;
-            let mut scan_keys_changed = false;
+            let mut scan_keys_changed = seed_ironwood_added;
             let primary_key_id = if let Some(index) = canonical_index {
                 let mut canonical = keys[index].clone();
                 let id = canonical
@@ -2402,7 +2405,7 @@ impl<'a> Repository<'a> {
             }
 
             let replay_was_pending = self.seed_key_scan_replay_required()?;
-            if updates.is_empty() && new_seed.is_none() {
+            if updates.is_empty() && new_seed.is_none() && !scan_keys_changed {
                 return Ok((primary_key_id, replay_was_pending));
             }
 
