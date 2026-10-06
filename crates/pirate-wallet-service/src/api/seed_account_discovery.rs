@@ -192,6 +192,11 @@ pub(super) fn prepare_legacy_sapling_account_discovery(
         .map_err(|_| anyhow!("Stored seed mnemonic is not valid UTF-8"))?;
     let mnemonic_language = wallet_secret_mnemonic_language(secret, mnemonic)?;
     let network = pirate_params::Network::mainnet();
+    let seed = Zeroizing::new(ExtendedSpendingKey::seed_bytes_from_mnemonic_in_language(
+        mnemonic,
+        Some(mnemonic_language),
+    )?);
+    let ironwood_master = IronwoodExtendedSpendingKey::master(&seed)?;
 
     let account_keys = repo.get_account_keys(secret.account_id)?;
     let existing_by_extsk = account_keys
@@ -233,6 +238,8 @@ pub(super) fn prepare_legacy_sapling_account_discovery(
             outcome.existing_keys_linked += 1;
             key_id
         } else {
+            let ironwood_extsk =
+                ironwood_master.derive_account(network.coin_type, derivation_index)?;
             let key = AccountKey {
                 id: None,
                 account_id: secret.account_id,
@@ -244,8 +251,8 @@ pub(super) fn prepare_legacy_sapling_account_discovery(
                 spendable: true,
                 sapling_extsk: Some(extsk_bytes),
                 sapling_dfvk: Some(extsk.to_extended_fvk().to_bytes()),
-                orchard_extsk: None,
-                orchard_fvk: None,
+                orchard_extsk: Some(ironwood_extsk.to_bytes()),
+                orchard_fvk: Some(ironwood_extsk.to_extended_fvk().to_bytes()),
                 encrypted_mnemonic: None,
             };
             let encrypted = repo.encrypt_account_key_fields(&key)?;
@@ -451,6 +458,16 @@ mod tests {
             )
             .unwrap();
             assert_eq!(stored.sapling_extsk, Some(expected.to_bytes()));
+            let seed = ExtendedSpendingKey::seed_bytes_from_mnemonic(MNEMONIC).unwrap();
+            let ironwood = IronwoodExtendedSpendingKey::master(&seed)
+                .unwrap()
+                .derive_account(141, entry.derivation_index)
+                .unwrap();
+            assert_eq!(stored.orchard_extsk, Some(ironwood.to_bytes()));
+            assert_eq!(
+                stored.orchard_fvk,
+                Some(ironwood.to_extended_fvk().to_bytes())
+            );
         }
 
         let finalized = repo
