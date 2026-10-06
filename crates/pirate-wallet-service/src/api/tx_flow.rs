@@ -939,7 +939,7 @@ fn build_tx_internal(
         change: selected_change,
     } = selection;
 
-    let effective = apply_dust_policy_add_to_fee(fee, selected_change)
+    let effective = resolve_fee_and_change(fee, selected_change, fee_opt.is_some())
         .map_err(|e| anyhow!("Dust policy resolution failed: {}", e))?;
     let effective_fee = effective.fee;
     let change = effective.change;
@@ -1195,24 +1195,12 @@ fn sign_tx_internal(
             );
         });
     };
-    let mut pending = pending;
-    let normalized = apply_dust_policy_add_to_fee(pending.fee, pending.change)
-        .map_err(|e| anyhow!("Pending tx dust normalization failed: {}", e))?;
-    if normalized.fee != pending.fee || normalized.change != pending.change {
-        log_step(
-            "pending_dust_normalized",
-            &format!(
-                "orig_fee={},orig_change={},new_fee={},new_change={},dust_added={}",
-                pending.fee,
-                pending.change,
-                normalized.fee,
-                normalized.change,
-                normalized.dust_added_to_fee
-            ),
-        );
-        pending.fee = normalized.fee;
-        pending.change = normalized.change;
-    }
+    // The pending transaction already resolved the default dust policy. Preserve
+    // its reviewed fee and all remaining change, including sub-threshold change
+    // from an explicit fee, throughout signing.
+    FeeCalculator::new()
+        .validate_fee(pending.fee)
+        .map_err(|e| anyhow!("Invalid pending fee: {}", e))?;
 
     log_step("open_db_start", "");
     let (db, repo) = open_wallet_db_for(&wallet_id).map_err(|e| {
@@ -1614,9 +1602,7 @@ fn sign_tx_internal(
         &format!("{}", change_diversifier_index),
     );
 
-    if pending.change >= CHANGE_DUST_THRESHOLD
-        && (use_orchard_change || use_sapling_internal_change)
-    {
+    if pending.change > 0 && (use_orchard_change || use_sapling_internal_change) {
         let (change_addr, address_type, diversifier_index_88) = if use_orchard_change {
             let orchard_extsk = orchard_extsk_opt
                 .as_ref()

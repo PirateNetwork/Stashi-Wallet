@@ -24,6 +24,18 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use zcash_protocol::consensus::BlockHeight;
 
+#[test]
+fn custom_fee_estimate_accepts_zero_without_changing_presets() {
+    assert_eq!(estimate_fee(1, false, Some("0".into())).unwrap(), 0);
+    assert_eq!(estimate_fee(1, false, Some("1".into())).unwrap(), 1);
+    assert_eq!(estimate_fee(1, false, None).unwrap(), DEFAULT_FEE);
+    assert_eq!(
+        estimate_fee(1, false, Some("low".into())).unwrap(),
+        DEFAULT_FEE
+    );
+    assert_eq!(get_fee_info().unwrap().min_fee, 0);
+}
+
 fn test_db_path() -> PathBuf {
     std::env::temp_dir().join(format!("pirate-ffi-regression-{}.db", uuid::Uuid::new_v4()))
 }

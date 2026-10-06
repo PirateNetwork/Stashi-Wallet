@@ -1941,8 +1941,8 @@ pub(super) fn wallet_secret_mnemonic_language(
 // ============================================================================
 
 use pirate_core::{
-    apply_dust_policy_add_to_fee, FeeCalculator, FeePolicy, NoteSelector, SelectionStrategy,
-    CHANGE_DUST_THRESHOLD, DEFAULT_FEE, MAX_FEE, MAX_MEMO_LENGTH, MIN_FEE,
+    resolve_fee_and_change, FeeCalculator, FeePolicy, NoteSelector, SelectionStrategy, DEFAULT_FEE,
+    MAX_FEE, MAX_MEMO_LENGTH, MIN_FEE,
 };
 
 /// Maximum number of outputs per transaction
@@ -2079,7 +2079,12 @@ pub fn estimate_fee(num_outputs: usize, has_memo: bool, fee_policy: Option<Strin
     };
 
     let fee = policy.apply(base_fee);
-    Ok(fee.clamp(MIN_FEE, MAX_FEE))
+    let minimum = if matches!(policy, FeePolicy::Custom(_)) {
+        MIN_FEE
+    } else {
+        DEFAULT_FEE
+    };
+    Ok(fee.clamp(minimum, MAX_FEE))
 }
 
 /// Get fee information
