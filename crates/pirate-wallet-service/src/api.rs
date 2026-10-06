@@ -1020,7 +1020,55 @@ pub fn unlock_wallet_signing(
     if marker != signing_credential_marker(&wallet_id) {
         return Err(anyhow!("ERR_SIGNING_CREDENTIAL_INVALID"));
     }
-    spending_protection::unlock_signing_session(wallet_id, key);
+    // A locked engine can already be scanning with the old viewing-key set.
+    // Stop that snapshot before publishing newly unlocked seed-derived keys.
+    let seed_key_ids = repo
+        .get_seed_derived_account_keys(protection.account_id)?
+        .into_iter()
+        .map(|entry| entry.key_id)
+        .collect::<HashSet<_>>();
+    let missing_seed_ironwood_viewing =
+        repo.get_account_keys(protection.account_id)?
+            .iter()
+            .any(|account_key| {
+                (account_key.key_type == KeyType::Seed
+                    || account_key.id.is_some_and(|id| seed_key_ids.contains(&id)))
+                    && account_key.orchard_fvk.is_none()
+            });
+    let repair_pending = missing_seed_ironwood_viewing
+        || repo.seed_ironwood_secret_upgrade_pending(&wallet_id)?
+        || repo.seed_key_scan_replay_required()?;
+    if repair_pending {
+        run_on_runtime_blocking(move || async move {
+            let (operation_guard, was_sync_running) =
+                sync_control::acquire_exclusive_key_repair(&wallet_id).await?;
+            spending_protection::unlock_signing_session(wallet_id.clone(), key);
+            {
+                let (_db, repo) = open_wallet_db_for(&wallet_id)?;
+                let secret = repo
+                    .get_wallet_secret(&wallet_id)?
+                    .ok_or_else(|| anyhow!("Wallet secret not found for {wallet_id}"))?;
+                if !secret.extsk.is_empty() {
+                    ensure_primary_account_key(&repo, &wallet_id, &secret)?;
+                }
+            }
+            sync_control::clear_wallet_data_caches(&wallet_id);
+            if was_sync_running {
+                // Resume on the selected transport. The engine consumes the
+                // durable replay marker before taking its new key snapshot.
+                sync_control::start_sync_with_guard(
+                    wallet_id,
+                    SyncMode::Compact,
+                    operation_guard,
+                    true,
+                )
+                .await?;
+            }
+            Ok(())
+        })?;
+    } else {
+        spending_protection::unlock_signing_session(wallet_id, key);
+    }
     Ok(WalletSigningStatus {
         protection_enabled: true,
         unlocked: true,
@@ -1095,10 +1143,37 @@ fn ensure_primary_account_key_at_birthday(
     }
 
     let keys = repo.get_account_keys(secret.account_id)?;
-    if let Some(existing) = keys
-        .iter()
-        .find(|key| key.key_type == KeyType::ImportView && key.key_scope == KeyScope::Account)
-    {
+    let protected_account = repo
+        .get_signing_protection(&secret.wallet_id)?
+        .is_some_and(|protection| protection.account_id == secret.account_id);
+    // A signing lock hides spending keys, but the wallet's viewing key remains
+    // available. Match that authority rather than trusting a Seed label or the
+    // first account row, and keep receive/balance reads independent of unlock.
+    let primary_seed = keys.iter().find(|key| {
+        protected_account
+            && key.account_id == secret.account_id
+            && key.key_type == KeyType::Seed
+            && key.key_scope == KeyScope::Account
+            && secret
+                .dfvk
+                .as_deref()
+                .is_some_and(|dfvk| key.sapling_dfvk.as_deref() == Some(dfvk))
+    });
+    let protected_seed_exists = protected_account
+        && keys.iter().any(|key| {
+            key.account_id == secret.account_id
+                && key.key_type == KeyType::Seed
+                && key.key_scope == KeyScope::Account
+        });
+    let primary = if protected_seed_exists {
+        // A missing or inconsistent wallet viewing key must not redirect the
+        // primary account to an unrelated imported viewing-key group.
+        primary_seed
+    } else {
+        keys.iter()
+            .find(|key| key.key_type == KeyType::ImportView && key.key_scope == KeyScope::Account)
+    };
+    if let Some(existing) = primary {
         if let Some(id) = existing.id {
             if existing.birthday_height > i64::from(birthday_height) {
                 repo.lower_account_key_birthday(id, birthday_height)?;
@@ -4645,6 +4720,8 @@ mod stored_address_ownership_tests {
 
 #[cfg(test)]
 mod api_regression_tests;
+#[cfg(test)]
+mod seed_ironwood_regression_tests;
 #[cfg(test)]
 mod spendability_status_regression_tests;
 #[cfg(test)]

@@ -87,10 +87,20 @@ fn sync_operation_lock(wallet_id: &WalletId) -> Arc<Mutex<()>> {
 pub(super) async fn acquire_exclusive_key_import(
     wallet_id: &WalletId,
 ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+    let (guard, _) = acquire_exclusive_key_repair(wallet_id).await?;
+    Ok(guard)
+}
+
+/// Capture whether synchronization needs resuming under the same lifecycle
+/// lock that stops its old key snapshot.
+pub(super) async fn acquire_exclusive_key_repair(
+    wallet_id: &WalletId,
+) -> Result<(tokio::sync::OwnedMutexGuard<()>, bool)> {
     supersede_transport_restart(wallet_id);
     let operation_guard = sync_operation_lock(wallet_id).lock_owned().await;
+    let was_running = is_sync_running(wallet_id.clone())?;
     cancel_sync_session(wallet_id.clone(), true).await?;
-    Ok(operation_guard)
+    Ok((operation_guard, was_running))
 }
 
 /// Background engines are not registered foreground sessions. Keep their key
@@ -813,7 +823,7 @@ pub(super) async fn start_sync(wallet_id: WalletId, mode: SyncMode) -> Result<()
     start_sync_with_guard(wallet_id, mode, operation_guard, true).await
 }
 
-async fn start_sync_with_guard(
+pub(super) async fn start_sync_with_guard(
     wallet_id: WalletId,
     mode: SyncMode,
     _operation_guard: tokio::sync::OwnedMutexGuard<()>,
@@ -3221,7 +3231,7 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
-    async fn exclusive_key_import_joins_the_active_sync_task() {
+    async fn exclusive_key_repair_joins_the_active_sync_task_and_preserves_resume_intent() {
         let wallet_id = format!("test-key-import-stop-{}", uuid::Uuid::new_v4());
         let session = Arc::new(Mutex::new(SyncSession::default()));
         let cancellation = CancelToken::new();
@@ -3243,10 +3253,19 @@ mod lifecycle_tests {
             .write()
             .insert(wallet_id.clone(), Arc::clone(&session));
 
-        let operation_guard = acquire_exclusive_key_import(&wallet_id).await.unwrap();
+        let (operation_guard, was_running) =
+            acquire_exclusive_key_repair(&wallet_id).await.unwrap();
 
+        assert!(was_running);
         assert!(cancellation.is_cancelled());
         assert!(!session.lock().await.has_active_work());
+        drop(operation_guard);
+        let (operation_guard, was_running) =
+            acquire_exclusive_key_repair(&wallet_id).await.unwrap();
+        assert!(
+            !was_running,
+            "an inactive wallet must stay inactive after repair"
+        );
         drop(operation_guard);
         SYNC_SESSIONS.write().remove(&wallet_id);
         SYNC_OPERATION_LOCKS.write().remove(&wallet_id);

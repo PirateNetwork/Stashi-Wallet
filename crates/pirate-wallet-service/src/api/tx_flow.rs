@@ -1,5 +1,25 @@
 use super::*;
 
+pub(super) fn primary_signing_key_material(
+    repo: &Repository<'_>,
+    wallet_id: &str,
+    secret: &WalletSecret,
+) -> Result<(Vec<u8>, Option<Vec<u8>>, i64)> {
+    let primary_key_id = ensure_primary_account_key(repo, wallet_id, secret)?;
+    // Reconciliation can add missing seed-derived Ironwood material. Load the
+    // published key instead of copying the older secret into this attempt.
+    let primary_key = repo
+        .get_account_key_by_id(primary_key_id)?
+        .ok_or_else(|| anyhow!("Primary key group not found"))?;
+    Ok((
+        primary_key
+            .sapling_extsk
+            .ok_or_else(|| anyhow!("Sapling spending key missing for primary key group"))?,
+        primary_key.orchard_extsk,
+        primary_key_id,
+    ))
+}
+
 fn extract_orchard_anchor_from_raw_tx(raw_tx_bytes: &[u8]) -> Option<[u8; 32]> {
     let tx = read_pirate_transaction(raw_tx_bytes).ok()?;
     tx.ironwood_bundle()
@@ -1280,11 +1300,7 @@ fn sign_tx_internal(
                 .ok_or_else(|| anyhow!("Sapling spending key missing for key group"))?;
             (sapling_bytes, key.orchard_extsk.clone(), key_id)
         } else {
-            (
-                secret.extsk.clone(),
-                secret.orchard_extsk.clone(),
-                ensure_primary_account_key(&repo, &wallet_id, &secret)?,
-            )
+            primary_signing_key_material(&repo, &wallet_id, &secret)?
         };
 
     let mut account_keys_by_id: HashMap<i64, AccountKey> = HashMap::new();
@@ -1514,8 +1530,6 @@ fn sign_tx_internal(
             }
         }
     }
-    let use_orchard_change = has_orchard_output || has_orchard_spends;
-
     if spendability.target_height == 0 {
         return Err(anyhow!(
             "{}: Spendability target height is not initialized yet.",
@@ -1525,6 +1539,11 @@ fn sign_tx_internal(
     let target_height_u64 = spendability.target_height.max(1);
     let target_height = u32::try_from(target_height_u64)
         .map_err(|_| anyhow!("Target height {} exceeds u32 range", target_height_u64))?;
+    let use_orchard_change = builder.uses_ironwood_change(
+        target_height,
+        has_orchard_spends,
+        orchard_extsk_opt.is_some(),
+    );
     let use_sapling_internal_change = !use_orchard_change
         && pirate_core::sapling_internal_change_active_with_resolved_height(
             network_type,
