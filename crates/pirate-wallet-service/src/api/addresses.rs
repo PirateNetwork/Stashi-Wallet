@@ -395,9 +395,9 @@ pub(super) fn list_address_balances(
     } else {
         repo.get_all_addresses(secret.account_id)?
     };
-    if !orchard_enabled_for_balance {
-        addresses.retain(|addr| addr.address_type != AddressType::Ironwood);
-    }
+    // Activation controls new address generation, not saved receive history.
+    // A rescan below activation must not hide previously shared Ironwood
+    // addresses, just as switching to Ironwood must retain Sapling addresses.
     addresses.retain(|addr| {
         address_matches_expected_network_prefix(&addr.address, addr.address_type, network_type)
     });

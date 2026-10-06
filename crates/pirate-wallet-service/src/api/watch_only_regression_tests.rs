@@ -15,6 +15,104 @@ use super::*;
 use tempfile::tempdir;
 
 #[test]
+fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
+    let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+    reset_global_wallet_state_for_tests();
+    let temp_dir = tempdir().unwrap();
+    configure_wallet_storage(
+        temp_dir.path().to_string_lossy().to_string(),
+        "test-passphrase-123".into(),
+    )
+    .unwrap();
+    let seed_wallet = create_wallet("source".into(), None, Some(1_000_000), None).unwrap();
+    let viewing_wallet = import_viewing_wallet(
+        "watch".into(),
+        Some(export_sapling_viewing_key(seed_wallet.clone()).unwrap()),
+        Some(export_ironwood_viewing_key(seed_wallet.clone()).unwrap()),
+        1_000_000,
+    )
+    .unwrap();
+
+    for wallet_id in [seed_wallet, viewing_wallet] {
+        let first_sapling = current_receive_address(wallet_id.clone()).unwrap();
+        let last_sapling = next_receive_address(wallet_id.clone()).unwrap();
+        label_address(
+            wallet_id.clone(),
+            last_sapling.clone(),
+            "Old invoice".into(),
+        )
+        .unwrap();
+        let (db, repo) = open_wallet_db_for(&wallet_id).unwrap();
+        let secret = repo.get_wallet_secret(&wallet_id).unwrap().unwrap();
+        let key_id = ensure_primary_account_key(&repo, &wallet_id, &secret).unwrap();
+        let key = repo.get_account_key_by_id(key_id).unwrap().unwrap();
+        let expected_first_ironwood =
+            IronwoodExtendedFullViewingKey::from_bytes(key.orchard_fvk.as_deref().unwrap())
+                .unwrap()
+                .address_at_index([0; 11])
+                .encode_for_network(pirate_params::NetworkType::Mainnet)
+                .unwrap();
+
+        let storage = pirate_storage_sqlite::SyncStateStorage::new(&db);
+        storage
+            .set_ironwood_activation_height(Some(4_200_000))
+            .unwrap();
+        storage.save_sync_state(4_199_999, 4_200_100, 0).unwrap();
+        assert_eq!(
+            current_receive_address(wallet_id.clone()).unwrap(),
+            last_sapling
+        );
+
+        storage.save_sync_state(4_200_000, 4_200_100, 0).unwrap();
+        let first_ironwood = current_receive_address(wallet_id.clone()).unwrap();
+        assert_eq!(first_ironwood, expected_first_ironwood);
+        let addresses = list_address_balances(wallet_id.clone(), None).unwrap();
+        for saved in [&first_sapling, &last_sapling, &first_ironwood] {
+            assert!(addresses.iter().any(|entry| &entry.address == saved));
+        }
+        assert_eq!(
+            addresses
+                .iter()
+                .find(|entry| entry.address == last_sapling)
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("Old invoice")
+        );
+        let next_ironwood = next_receive_address(wallet_id.clone()).unwrap();
+        assert_ne!(first_ironwood, next_ironwood);
+        assert_eq!(
+            current_receive_address(wallet_id.clone()).unwrap(),
+            next_ironwood
+        );
+
+        // Historical scanning can temporarily return to the Sapling pool.
+        // This must retain shared addresses from both pools without rewinding
+        // either pool's independent address-rotation sequence.
+        storage.save_sync_state(2_000_000, 4_200_100, 0).unwrap();
+        assert_eq!(
+            current_receive_address(wallet_id.clone()).unwrap(),
+            last_sapling
+        );
+        let addresses = list_address_balances(wallet_id.clone(), None).unwrap();
+        for saved in [
+            &first_sapling,
+            &last_sapling,
+            &first_ironwood,
+            &next_ironwood,
+        ] {
+            assert!(addresses.iter().any(|entry| &entry.address == saved));
+        }
+        storage.save_sync_state(4_200_100, 4_200_100, 0).unwrap();
+        assert_eq!(
+            current_receive_address(wallet_id.clone()).unwrap(),
+            next_ironwood
+        );
+    }
+    reset_global_wallet_state_for_tests();
+}
+
+#[test]
 fn earlier_scan_birthday_survives_seed_and_viewing_wallet_reads() {
     let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
     reset_global_wallet_state_for_tests();

@@ -566,6 +566,7 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
     try {
       final walletId = _walletId;
       if (walletId == null) return;
+      final previousCurrentAddress = state.currentAddress;
       final isDecoy = ref.read(decoyModeProvider);
 
       if (isDecoy) {
@@ -615,6 +616,13 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
         }
       }
 
+      // Resolving the current address can create the first address in the newly
+      // active pool. Include it in this history snapshot, alongside old addresses.
+      final currentAddress =
+          forceCurrentAddress && currentAddressOverride != null
+          ? currentAddressOverride
+          : await FfiBridge.currentReceiveAddress(walletId);
+
       // Get address balances from FFI
       final addresses = await FfiBridge.listAddressBalances(walletId);
       final preferences = await FfiBridge.listAddressDisplayPreferences(
@@ -623,12 +631,10 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       final preferencesByAddressId = {
         for (final preference in preferences) preference.addressId: preference,
       };
-      final currentAddress =
-          forceCurrentAddress && currentAddressOverride != null
-          ? currentAddressOverride
-          : await FfiBridge.currentReceiveAddress(walletId);
-
       if (!ref.mounted || walletId != _walletId) return;
+      // A manual rotation may finish while this refresh is awaiting balances.
+      // Its newer address must not be replaced by this earlier snapshot.
+      if (state.currentAddress != previousCurrentAddress) return;
 
       // Convert FFI AddressBalanceInfo to local AddressInfo with balance tracking
       final history = addresses.map((ffiAddr) {
@@ -662,10 +668,18 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
         );
       }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
+      final currentInfo = history
+          .where((address) => address.isActive)
+          .firstOrNull;
+      final currentAddressChanged = currentAddress != previousCurrentAddress;
+      if (currentAddressChanged) _currentAddressShared = false;
+
       state = state.copyWith(
         addressHistory: history,
         currentAddress: currentAddress,
         keyGroups: keys,
+        diversifierIndex: currentInfo?.diversifierIndex,
+        addressWasShared: !currentAddressChanged && state.addressWasShared,
       );
       _lastState = state;
     } catch (e) {
