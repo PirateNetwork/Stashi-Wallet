@@ -5068,10 +5068,11 @@ impl<'a> Repository<'a> {
                 .as_ref()
                 .and_then(|alt| fee_map.get(alt).copied())
                 .unwrap_or(0);
-            let stored_fee = direct_fee
-                .max(alt_fee)
-                .max(entry.intent_fee.unwrap_or_default());
-            let fee = if stored_fee == 0 && entry.sent > 0 && net_amount < 0 {
+            // An authored intent records the exact selected fee. Some(0) is a
+            // known zero fee, not a restored transaction with missing metadata.
+            let stored_fee = entry.intent_fee.unwrap_or_else(|| direct_fee.max(alt_fee));
+            let fee_known = entry.intent_fee.is_some() || stored_fee > 0;
+            let fee = if !fee_known && entry.sent > 0 && net_amount < 0 {
                 DEFAULT_FEE
             } else {
                 stored_fee
@@ -5088,24 +5089,21 @@ impl<'a> Repository<'a> {
             // while the source information is still available. Unconfirmed
             // change, unknown address scope, and inferred fees are insufficient
             // to manufacture an exact outgoing metadata value.
-            let outgoing_value = if entry.height > 0
-                && entry.sent > 0
-                && !entry.qortal_unknown_scope
-                && stored_fee > 0
-            {
-                entry
-                    .sent
-                    .checked_sub(entry.received_internal)
-                    .and_then(|value| value.checked_sub(i64::try_from(stored_fee).ok()?))
-                    .and_then(|value| u64::try_from(value).ok())
-                    .filter(|value| {
-                        entry
-                            .intent_amount
-                            .is_none_or(|intent| *value <= intent as u64)
-                    })
-            } else {
-                None
-            };
+            let outgoing_value =
+                if entry.height > 0 && entry.sent > 0 && !entry.qortal_unknown_scope && fee_known {
+                    entry
+                        .sent
+                        .checked_sub(entry.received_internal)
+                        .and_then(|value| value.checked_sub(i64::try_from(stored_fee).ok()?))
+                        .and_then(|value| u64::try_from(value).ok())
+                        .filter(|value| {
+                            entry
+                                .intent_amount
+                                .is_none_or(|intent| *value <= intent as u64)
+                        })
+                } else {
+                    None
+                };
             // A restored wallet usually has no compact-block fee. Expose the
             // conventional fee only as an estimate, never as an exact amount.
             let outgoing_before_fee = if entry.height > 0
@@ -5123,7 +5121,7 @@ impl<'a> Repository<'a> {
             let outgoing_value_estimate = if entry.height > 0
                 && entry.sent > 0
                 && !entry.qortal_unknown_scope
-                && stored_fee == 0
+                && !fee_known
             {
                 entry
                     .sent
@@ -5189,7 +5187,7 @@ impl<'a> Repository<'a> {
                     outgoing_value_estimate,
                     outgoing_before_fee,
                     outgoing_scope_known: entry.height > 0 && !entry.qortal_unknown_scope,
-                    stored_fee: (stored_fee > 0).then_some(stored_fee),
+                    stored_fee: fee_known.then_some(stored_fee),
                     fee,
                     memo: memo.clone(),
                     expired,
@@ -5223,7 +5221,7 @@ impl<'a> Repository<'a> {
                     outgoing_value_estimate,
                     outgoing_before_fee,
                     outgoing_scope_known: entry.height > 0 && !entry.qortal_unknown_scope,
-                    stored_fee: (stored_fee > 0).then_some(stored_fee),
+                    stored_fee: fee_known.then_some(stored_fee),
                     fee,
                     memo: memo.clone(),
                     expired,
@@ -5256,7 +5254,7 @@ impl<'a> Repository<'a> {
                     outgoing_value_estimate,
                     outgoing_before_fee,
                     outgoing_scope_known: entry.height > 0 && !entry.qortal_unknown_scope,
-                    stored_fee: (stored_fee > 0).then_some(stored_fee),
+                    stored_fee: fee_known.then_some(stored_fee),
                     fee,
                     memo,
                     expired,
@@ -5273,7 +5271,7 @@ impl<'a> Repository<'a> {
                     outgoing_value_estimate,
                     outgoing_before_fee,
                     outgoing_scope_known: entry.height > 0 && !entry.qortal_unknown_scope,
-                    stored_fee: (stored_fee > 0).then_some(stored_fee),
+                    stored_fee: fee_known.then_some(stored_fee),
                     fee,
                     memo,
                     expired: false,
@@ -8953,6 +8951,17 @@ mod tests {
             ("underflow", 5_000, 0, 0, None, true, 0, 10_000, None),
             ("inferred-fee", 250_000_000, 0, 0, None, true, 0, 0, None),
             (
+                "explicit-zero-fee",
+                250_000_000,
+                0,
+                0,
+                Some(250_000_000),
+                true,
+                0,
+                0,
+                Some(250_000_000),
+            ),
+            (
                 "custom-fee",
                 250_000_000,
                 0,
@@ -9119,7 +9128,14 @@ mod tests {
                 "{name}"
             );
             assert_eq!(row.outgoing_scope_known, confirmed && scope == 0, "{name}");
-            assert_eq!(row.stored_fee, (fee > 0).then_some(fee), "{name}");
+            assert_eq!(
+                row.stored_fee,
+                (fee > 0 || intent.is_some()).then_some(fee),
+                "{name}"
+            );
+            if name == "explicit-zero-fee" {
+                assert_eq!(row.fee, 0);
+            }
             assert_eq!(
                 row.outgoing_value_estimate,
                 if name == "inferred-fee" {
