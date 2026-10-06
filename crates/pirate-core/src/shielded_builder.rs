@@ -7,7 +7,7 @@
 //! Based on the Rust builder path in the node (`builder_ffi.rs`), but
 //! adapted for lightwalletd anchors.
 
-use crate::fees::{apply_dust_policy_add_to_fee, FeeCalculator, CHANGE_DUST_THRESHOLD};
+use crate::fees::{resolve_fee_and_change, FeeCalculator};
 use crate::keys::{ExtendedSpendingKey, IronwoodExtendedSpendingKey, PaymentAddress};
 use crate::params::try_sapling_prover;
 use crate::selection::{NoteSelector, NoteType, SelectableNote, SelectionStrategy};
@@ -224,6 +224,24 @@ impl ShieldedBuilder {
         self
     }
 
+    /// Choose Ironwood change only for an Ironwood transaction whose change
+    /// key actually owns Ironwood spending material. A Sapling-only imported
+    /// key can pay an Ironwood recipient and retain its change in Sapling.
+    pub fn uses_ironwood_change(
+        &self,
+        target_height: u32,
+        has_ironwood_spends: bool,
+        has_ironwood_change_key: bool,
+    ) -> bool {
+        has_ironwood_change_key
+            && self.network.is_ironwood_active(target_height)
+            && (has_ironwood_spends
+                || self
+                    .outputs
+                    .iter()
+                    .any(|output| matches!(output, ShieldedOutput::Ironwood { .. })))
+    }
+
     /// Build and sign shielded transaction
     ///
     /// # Arguments
@@ -364,7 +382,7 @@ impl ShieldedBuilder {
         let change = total_input.checked_sub(total_output).ok_or_else(|| {
             Error::InsufficientFunds(format!("Need {} but have {}", total_output, total_input))
         })?;
-        let effective = apply_dust_policy_add_to_fee(actual_fee, change)?;
+        let effective = resolve_fee_and_change(actual_fee, change, self.fee_override.is_some())?;
         let actual_fee = effective.fee;
         let change = effective.change;
         if effective.dust_added_to_fee > 0 {
@@ -375,6 +393,11 @@ impl ShieldedBuilder {
                 change
             );
         }
+        let use_orchard_change = self.uses_ironwood_change(
+            target_height,
+            has_orchard_spends,
+            default_ironwood_spending_key.is_some(),
+        );
 
         let effective_sapling_anchor = if has_sapling_spends {
             let mut selected_anchor: Option<SaplingAnchor> = None;
@@ -412,7 +435,7 @@ impl ShieldedBuilder {
                     "Missing Sapling anchor for selected Sapling spend set".to_string(),
                 )
             })?)
-        } else if has_sapling_outputs {
+        } else if has_sapling_outputs || (change > 0 && !use_orchard_change) {
             Some(SaplingAnchor::empty_tree())
         } else {
             None
@@ -645,17 +668,7 @@ impl ShieldedBuilder {
         }
 
         // Add change output if needed
-        if change >= CHANGE_DUST_THRESHOLD {
-            // Determine change address type:
-            // - Use Ironwood if we have Ironwood outputs or Ironwood spends
-            // - Otherwise use Sapling
-            // Note: has_orchard_spends was already computed before moving selection.notes
-            let has_orchard_outputs = self
-                .outputs
-                .iter()
-                .any(|o| matches!(o, ShieldedOutput::Ironwood { .. }));
-            let use_orchard_change = has_orchard_outputs || has_orchard_spends;
-
+        if change > 0 {
             if use_orchard_change {
                 // Use Ironwood change address
                 let orchard_fvk = default_ironwood_spending_key
@@ -772,5 +785,33 @@ impl ShieldedBuilder {
 impl Default for ShieldedBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod change_pool_tests {
+    use super::*;
+
+    #[test]
+    fn ironwood_recipient_does_not_require_a_sapling_sender_to_own_an_ironwood_key() {
+        let seed = [0x55; 32];
+        let ironwood = IronwoodExtendedSpendingKey::master(&seed).unwrap();
+        let recipient = ironwood.to_extended_fvk().address_at(0);
+        let mut builder = ShieldedBuilder::with_network(NetworkType::Regtest);
+        builder
+            .add_ironwood_output(recipient.inner, 1, None)
+            .unwrap();
+
+        assert!(!builder.uses_ironwood_change(200, false, false));
+        assert!(builder.uses_ironwood_change(200, false, true));
+        assert!(!builder.uses_ironwood_change(199, false, true));
+    }
+
+    #[test]
+    fn sapling_transactions_keep_sapling_change_until_they_use_ironwood() {
+        let builder = ShieldedBuilder::with_network(NetworkType::Regtest);
+        assert!(!builder.uses_ironwood_change(200, false, true));
+        assert!(builder.uses_ironwood_change(200, true, true));
+        assert!(!builder.uses_ironwood_change(200, true, false));
     }
 }

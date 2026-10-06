@@ -2,7 +2,7 @@
 //!
 //! Integrates with the Rust Sapling primitives for proof generation and signing.
 
-use crate::fees::{apply_dust_policy_add_to_fee, FeeCalculator, CHANGE_DUST_THRESHOLD};
+use crate::fees::{resolve_fee_and_change, FeeCalculator};
 use crate::keys::{ExtendedSpendingKey, PaymentAddress};
 use crate::params::try_sapling_prover;
 use crate::selection::{NoteSelector, SelectableNote, SelectionStrategy};
@@ -260,7 +260,7 @@ impl TransactionBuilder {
         let change = total_input.checked_sub(total_output).ok_or_else(|| {
             Error::InsufficientFunds(format!("Need {} but have {}", total_output, total_input))
         })?;
-        let effective = apply_dust_policy_add_to_fee(actual_fee, change)?;
+        let effective = resolve_fee_and_change(actual_fee, change, self.fee_override.is_some())?;
 
         Ok(PendingTransaction {
             temp_id: format!("pending-{}", hex::encode(rand::random::<[u8; 16]>())),
@@ -313,7 +313,7 @@ impl TransactionBuilder {
         let change = total_input.checked_sub(total_output).ok_or_else(|| {
             Error::InsufficientFunds(format!("Need {} but have {}", total_output, total_input))
         })?;
-        let effective = apply_dust_policy_add_to_fee(actual_fee, change)?;
+        let effective = resolve_fee_and_change(actual_fee, change, self.fee_override.is_some())?;
         let actual_fee = effective.fee;
         let change = effective.change;
 
@@ -398,7 +398,7 @@ impl TransactionBuilder {
         }
 
         // Add change output if needed
-        if change >= CHANGE_DUST_THRESHOLD {
+        if change > 0 {
             let change_addr = if use_sapling_internal_change {
                 spending_key
                     .to_internal_fvk()

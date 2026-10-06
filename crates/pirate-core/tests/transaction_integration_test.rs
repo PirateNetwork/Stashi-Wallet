@@ -53,6 +53,37 @@ fn test_build_pending_transaction() {
 }
 
 #[test]
+fn explicit_zero_fee_builds_with_exact_balance_or_small_change() {
+    for change in [0, 1, 9_999, 10_000] {
+        let mut builder = TransactionBuilder::new();
+        builder
+            .add_output(PaymentAddress::test_address(), 100_000, None)
+            .unwrap()
+            .with_fee_per_action(0);
+        let pending = builder
+            .build_pending(vec![test_note(100_000 + change, 1000, 0)])
+            .unwrap();
+        assert_eq!(pending.fee, 0);
+        assert_eq!(pending.change, change);
+        assert_eq!(pending.input_value, pending.output_value + pending.change);
+    }
+}
+
+#[test]
+fn explicit_low_fee_is_not_raised_by_small_change() {
+    let mut builder = TransactionBuilder::new();
+    builder
+        .add_output(PaymentAddress::test_address(), 100_000, None)
+        .unwrap()
+        .with_fee_per_action(1);
+    let pending = builder
+        .build_pending(vec![test_note(100_002, 1000, 0)])
+        .unwrap();
+    assert_eq!(pending.fee, 1);
+    assert_eq!(pending.change, 1);
+}
+
+#[test]
 fn test_multiple_outputs() {
     let addr1 = PaymentAddress::test_address();
     let addr2 = PaymentAddress::test_address();

@@ -4,7 +4,7 @@
 
 use pirate_core::keys::{ExtendedFullViewingKey, ExtendedSpendingKey, PaymentAddress};
 use pirate_core::memo::Memo;
-use pirate_core::{FeeCalculator, MAX_FEE, MIN_FEE};
+use pirate_core::{FeeCalculator, DEFAULT_FEE, MAX_FEE};
 use proptest::prelude::*;
 use std::sync::OnceLock;
 
@@ -187,7 +187,7 @@ proptest! {
         outputs in output_count_strategy()
     ) {
         let fee = FeeCalculator::new().calculate_fee(1, outputs, false).unwrap();
-        prop_assert_eq!(fee, MIN_FEE);
+        prop_assert_eq!(fee, DEFAULT_FEE);
     }
 
     /// Property: Fee is always within bounds
@@ -196,7 +196,6 @@ proptest! {
         outputs in output_count_strategy()
     ) {
         let fee = FeeCalculator::new().calculate_fee(1, outputs, false).unwrap();
-        prop_assert!(fee >= MIN_FEE);
         prop_assert!(fee <= MAX_FEE);
     }
 

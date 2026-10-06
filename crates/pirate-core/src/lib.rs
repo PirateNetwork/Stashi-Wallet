@@ -33,8 +33,8 @@ pub use diversifier::{
 };
 pub use error::{Error, ErrorCategory, Result};
 pub use fees::{
-    apply_dust_policy_add_to_fee, EffectiveFeeAndChange, FeeCalculator, FeePolicy,
-    CHANGE_DUST_THRESHOLD, DEFAULT_FEE, MAX_FEE, MIN_FEE,
+    apply_dust_policy_add_to_fee, resolve_fee_and_change, EffectiveFeeAndChange, FeeCalculator,
+    FeePolicy, CHANGE_DUST_THRESHOLD, DEFAULT_FEE, MAX_FEE, MIN_FEE,
 };
 pub use memo::{Memo, MAX_MEMO_LENGTH, MEMO_WARNING_LENGTH};
 pub use mnemonic::{inspect_mnemonic, MnemonicInspection, MnemonicLanguage};

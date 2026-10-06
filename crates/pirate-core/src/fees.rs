@@ -1,7 +1,8 @@
 //! Transaction fee calculation
 //!
 //! Pirate Chain wallet defaults to a fixed fee (0.0001 ARRR = 10,000 arrrtoshis),
-//! aligned with current chain policy.
+//! Explicit fees may be lower, including zero; relay and mining policy can still
+//! reject or delay those transactions.
 
 use crate::{Error, Result};
 
@@ -13,8 +14,8 @@ pub const DEFAULT_FEE: u64 = 10_000;
 /// Change smaller than this threshold is treated as dust and folded into fee.
 pub const CHANGE_DUST_THRESHOLD: u64 = DEFAULT_FEE;
 
-/// Minimum fee (in arrrtoshis)
-pub const MIN_FEE: u64 = DEFAULT_FEE;
+/// Minimum allowed explicit fee (in arrrtoshis).
+pub const MIN_FEE: u64 = 0;
 
 /// Maximum fee (safety limit, in arrrtoshis)
 /// 0.01 ARRR = 1,000,000 arrrtoshis
@@ -82,13 +83,6 @@ impl FeeCalculator {
 
     /// Validate fee is within acceptable range
     pub fn validate_fee(&self, fee: u64) -> Result<()> {
-        if fee < MIN_FEE {
-            return Err(Error::FeeTooLow(format!(
-                "Fee {} is below minimum {}",
-                fee, MIN_FEE
-            )));
-        }
-
         if fee > MAX_FEE {
             return Err(Error::FeeTooHigh(format!(
                 "Fee {} exceeds maximum {}",
@@ -126,6 +120,28 @@ pub struct EffectiveFeeAndChange {
     pub change: u64,
     /// Amount of change converted into fee due to dust policy.
     pub dust_added_to_fee: u64,
+}
+
+/// Resolve change without increasing an explicitly selected fee.
+///
+/// Shielded change can represent even one arrrtoshi. Default-fee transactions
+/// retain the wallet's dust policy; explicit fees retain all positive change so
+/// a zero-fee request cannot silently become a paid transaction.
+pub fn resolve_fee_and_change(
+    fee: u64,
+    change: u64,
+    explicit_fee: bool,
+) -> Result<EffectiveFeeAndChange> {
+    FeeCalculator::new().validate_fee(fee)?;
+    if explicit_fee {
+        Ok(EffectiveFeeAndChange {
+            fee,
+            change,
+            dust_added_to_fee: 0,
+        })
+    } else {
+        apply_dust_policy_add_to_fee(fee, change)
+    }
 }
 
 /// Apply the wallet dust policy to a computed fee + change pair.
@@ -207,7 +223,6 @@ mod tests {
         let fee = calculator.calculate_simple_send_fee().unwrap();
 
         assert_eq!(fee, DEFAULT_FEE);
-        assert!(fee >= MIN_FEE);
         assert!(fee <= MAX_FEE);
     }
 
@@ -251,7 +266,7 @@ mod tests {
 
         let fee = calculator.calculate_multi_send_fee(5, false).unwrap();
 
-        assert!(fee >= MIN_FEE);
+        assert_eq!(fee, DEFAULT_FEE);
         assert!(fee <= MAX_FEE);
     }
 
@@ -261,7 +276,7 @@ mod tests {
 
         assert!(calculator.validate_fee(MIN_FEE).is_ok());
         assert!(calculator.validate_fee(MAX_FEE).is_ok());
-        assert!(calculator.validate_fee(MIN_FEE - 1).is_err());
+        assert!(calculator.validate_fee(DEFAULT_FEE - 1).is_ok());
         assert!(calculator.validate_fee(MAX_FEE + 1).is_err());
     }
 
@@ -299,6 +314,26 @@ mod tests {
         assert_eq!(resolved.fee, DEFAULT_FEE);
         assert_eq!(resolved.change, 0);
         assert_eq!(resolved.dust_added_to_fee, 0);
+    }
+
+    #[test]
+    fn explicit_zero_fee_retains_small_shielded_change() {
+        let resolved = resolve_fee_and_change(0, 1, true).unwrap();
+        assert_eq!(resolved.fee, 0);
+        assert_eq!(resolved.change, 1);
+        assert_eq!(resolved.dust_added_to_fee, 0);
+    }
+
+    #[test]
+    fn explicit_fee_is_exact_and_default_dust_policy_is_unchanged() {
+        let explicit = resolve_fee_and_change(DEFAULT_FEE, 1, true).unwrap();
+        assert_eq!(explicit.fee, DEFAULT_FEE);
+        assert_eq!(explicit.change, 1);
+
+        let default = resolve_fee_and_change(DEFAULT_FEE, 1, false).unwrap();
+        assert_eq!(default.fee, DEFAULT_FEE + 1);
+        assert_eq!(default.change, 0);
+        assert!(resolve_fee_and_change(MAX_FEE + 1, 1, true).is_err());
     }
 
     #[test]
