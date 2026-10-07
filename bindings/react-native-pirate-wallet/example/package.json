@@ -40,6 +40,9 @@
     "typescript": "5.0.4"
   },
   "overrides": {
+    "@react-native/dev-middleware": {
+      "selfsigned": "5.5.0"
+    },
     "fast-xml-parser": "^5.7.0",
     "image-size": "$image-size",
     "joi": "^18.2.8",
@@ -49,6 +52,6 @@
     "ws": "7.5.11"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }
