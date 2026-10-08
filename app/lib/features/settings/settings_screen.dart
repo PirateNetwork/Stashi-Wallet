@@ -8,13 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../design/deep_space_theme.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/crypto/mnemonic_language.dart';
 import '../../core/providers/wallet_providers.dart';
+import '../../core/providers/app_version_provider.dart';
 import '../../core/platform/platform_utils.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_preferences.dart';
@@ -28,14 +28,7 @@ import '../../core/logging/debug_log_controller.dart';
 import '../../core/logging/debug_log_writer.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
-final appVersionProvider = FutureProvider<String>((ref) async {
-  final info = await PackageInfo.fromPlatform();
-  final version = info.version.trim();
-  if (version.isEmpty) {
-    return 'Unknown';
-  }
-  return 'v$version';
-});
+export '../../core/providers/app_version_provider.dart' show appVersionProvider;
 
 /// Settings screen
 class SettingsScreen extends ConsumerWidget {
@@ -386,7 +379,7 @@ class SettingsScreen extends ConsumerWidget {
               builder: (context, ref, _) {
                 final versionAsync = ref.watch(appVersionProvider);
                 final subtitle = versionAsync.when(
-                  data: (value) => value,
+                  data: (value) => value == 'Unknown' ? 'Unknown'.tr : value,
                   loading: () => 'Loading...'.tr,
                   error: (_, _) => 'Unknown'.tr,
                 );
