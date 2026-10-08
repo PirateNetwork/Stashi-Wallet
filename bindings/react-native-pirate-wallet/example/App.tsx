@@ -47,7 +47,9 @@ function App(): React.JSX.Element {
 
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.root}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        style={styles.root}>
         <View style={styles.card}>
           <Text style={styles.title}>Pirate Wallet RN Example</Text>
           <Text style={styles.subtitle}>
