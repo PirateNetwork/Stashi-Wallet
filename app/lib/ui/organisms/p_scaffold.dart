@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/desktop/windows_version.dart';
+import '../../core/providers/app_version_provider.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -74,7 +76,13 @@ class PScaffold extends StatelessWidget {
         body: Column(
           children: [
             // Custom titlebar for desktop
-            const PWindowTitleBar(title: 'Stashi Wallet'),
+            Consumer(
+              builder: (context, ref, _) => PWindowTitleBar(
+                title: appWindowTitle(
+                  ref.watch(appVersionProvider).asData?.value,
+                ),
+              ),
+            ),
 
             if (appBar != null)
               SizedBox(height: _appBarHeight(context), child: appBar),
@@ -162,6 +170,8 @@ class PWindowTitleBar extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: PTypography.labelLarge(
                         color:
                             palette?.textPrimary ?? theme.colorScheme.onSurface,

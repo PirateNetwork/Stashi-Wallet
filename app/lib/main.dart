@@ -21,6 +21,8 @@ import 'core/i18n/arb_text_localizer.dart';
 import 'core/logging/debug_log_controller.dart';
 import 'core/logging/debug_log_writer.dart';
 import 'core/providers/price_providers.dart';
+import 'core/providers/app_version_provider.dart';
+import 'core/platform/platform_utils.dart';
 import 'core/security/clipboard_manager.dart';
 import 'core/swaps/swap_availability.dart';
 import 'core/swaps/swap_providers.dart';
@@ -68,7 +70,7 @@ void main() async {
       size: windowSpec.initialSize,
       minimumSize: windowSpec.minimumSize,
       center: true,
-      title: 'Stashi Wallet',
+      title: appWindowTitle(await readAppVersion()),
       backgroundColor: Color(0xFF0B0F14),
       titleBarStyle: useCustomTitleBar
           ? TitleBarStyle.hidden
@@ -382,7 +384,9 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
 
     return MaterialApp.router(
       key: ValueKey((brightness, walletTheme.id)),
-      title: 'Stashi Wallet',
+      title: isDesktopPlatform
+          ? appWindowTitle(ref.watch(appVersionProvider).asData?.value)
+          : 'Stashi Wallet',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const PirateScrollBehavior(),
 
