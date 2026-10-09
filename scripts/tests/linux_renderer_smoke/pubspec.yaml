@@ -1,0 +1,11 @@
+name: stashi_renderer_smoke
+publish_to: none
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  assets:
+    - assets/wallet-icon.png
+    - assets/Sora.ttf
