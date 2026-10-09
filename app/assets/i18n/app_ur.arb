@@ -1552,7 +1552,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "خرچ کی کلید کی توثیق نہیں ہو سکی۔ یقینی بنائیں کہ آپ نے پوری کلید کاپی کی ہے۔",
   "This key belongs to a different network than the current wallet.": "یہ کلید موجودہ والیٹ سے مختلف نیٹ ورک کی ہے۔",
   "Today": "آج",
-  "Transactions will appear as your wallet catches up.": "آپ کے والیٹ کی ہم وقت سازی کے ساتھ لین دین ظاہر ہوں گے۔",
+  "Your balance and transactions will appear after synchronisation is complete.": "ہم وقت سازی مکمل ہونے کے بعد آپ کا بیلنس اور لین دین ظاہر ہوں گے۔",
   "Try a different search or clear your filters.": "دوسری تلاش آزمائیں یا اپنے فلٹر صاف کریں۔",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Sapling یا Ironwood خرچ کی کلید استعمال کریں، پتہ یا دیکھنے کی کلید نہیں۔",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "کلید پر پہلی بار رقم موصول ہونے سے پہلے کی بلندی استعمال کریں۔ پرانی بلندی اسکین کرنے میں زیادہ وقت لگتا ہے۔",

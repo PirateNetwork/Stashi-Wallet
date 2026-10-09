@@ -1552,7 +1552,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "Kunci pembelanjaan tidak dapat divalidasi. Pastikan Anda menyalin seluruh kunci.",
   "This key belongs to a different network than the current wallet.": "Kunci ini berasal dari jaringan yang berbeda dengan dompet saat ini.",
   "Today": "Hari ini",
-  "Transactions will appear as your wallet catches up.": "Transaksi akan muncul saat dompet Anda disinkronkan.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Saldo dan transaksi Anda akan muncul setelah sinkronisasi selesai.",
   "Try a different search or clear your filters.": "Coba pencarian lain atau hapus filter Anda.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Gunakan kunci pembelanjaan Sapling atau Ironwood, bukan alamat atau kunci tampilan.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "Gunakan ketinggian sebelum kunci pertama kali menerima dana. Ketinggian yang lebih awal membutuhkan waktu pemindaian lebih lama.",

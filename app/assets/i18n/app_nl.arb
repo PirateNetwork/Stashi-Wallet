@@ -1543,7 +1543,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "De bestedingssleutel kon niet worden gevalideerd. Controleer of je de volledige sleutel hebt gekopieerd.",
   "This key belongs to a different network than the current wallet.": "Deze sleutel hoort bij een ander netwerk dan de huidige wallet.",
   "Today": "Vandaag",
-  "Transactions will appear as your wallet catches up.": "Transacties verschijnen terwijl je wallet wordt gesynchroniseerd.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Je saldo en transacties verschijnen nadat de synchronisatie is voltooid.",
   "Try a different search or clear your filters.": "Probeer een andere zoekopdracht of wis je filters.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Gebruik een Sapling- of Ironwood-bestedingssleutel, geen adres of weergavesleutel.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "Gebruik een hoogte van vóór de eerste ontvangst van geld op deze sleutel. Een eerdere hoogte kost meer scantijd.",

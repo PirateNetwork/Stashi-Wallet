@@ -1552,7 +1552,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "无法验证支出密钥。请检查是否已复制完整密钥。",
   "This key belongs to a different network than the current wallet.": "此密钥所属的网络与当前钱包不同。",
   "Today": "今天",
-  "Transactions will appear as your wallet catches up.": "随着钱包同步，交易将逐步显示。",
+  "Your balance and transactions will appear after synchronisation is complete.": "同步完成后，您的余额和交易将会显示。",
   "Try a different search or clear your filters.": "请尝试其他搜索或清除筛选条件。",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "请使用 Sapling 或 Ironwood 支出密钥，而非地址或查看密钥。",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "请使用此密钥首次收到资金之前的区块高度。高度越早，扫描时间越长。",

@@ -1356,7 +1356,7 @@
   "Transaction send progress indicator": "Transaction send progress indicator",
   "Transaction send stage": "Transaction send stage",
   "Transactions can't be undone.": "Transactions can't be undone.",
-  "Transactions will appear as your wallet catches up.": "Transactions will appear as your wallet catches up.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Your balance and transactions will appear after synchronisation is complete.",
   "Transport": "Transport",
   "Transport Mode": "Transport Mode",
   "Transport binary path (optional)": "Transport binary path (optional)",

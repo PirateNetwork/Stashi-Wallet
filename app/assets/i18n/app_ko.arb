@@ -1552,7 +1552,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "지출 키를 검증하지 못했습니다. 키 전체를 복사했는지 확인하세요.",
   "This key belongs to a different network than the current wallet.": "이 키는 현재 지갑과 다른 네트워크에 속합니다.",
   "Today": "오늘",
-  "Transactions will appear as your wallet catches up.": "지갑이 동기화되면서 거래가 표시됩니다.",
+  "Your balance and transactions will appear after synchronisation is complete.": "동기화가 완료된 후 잔액과 거래가 표시됩니다.",
   "Try a different search or clear your filters.": "다른 검색어를 사용하거나 필터를 지우세요.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "주소나 조회 키가 아닌 Sapling 또는 Ironwood 지출 키를 사용하세요.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "이 키로 처음 자금을 받기 전의 높이를 사용하세요. 이전 높이일수록 스캔에 더 오래 걸립니다.",

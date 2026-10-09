@@ -436,7 +436,8 @@ class _HomeTransactionsSection extends ConsumerWidget {
             icon: Icons.arrow_downward,
             title: isSyncing ? 'Syncing activity...'.tr : 'No activity yet'.tr,
             message: isSyncing
-                ? 'Transactions will appear as your wallet catches up.'.tr
+                ? 'Your balance and transactions will appear after synchronisation is complete.'
+                      .tr
                 : 'Share your private address to receive ARRR.'.tr,
             actionLabel: isSyncing ? null : 'Receive ARRR'.tr,
             onAction: isSyncing ? null : () => context.push('/receive'),

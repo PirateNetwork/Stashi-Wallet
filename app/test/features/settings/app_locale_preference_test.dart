@@ -35,9 +35,9 @@ void main() {
   });
 
   test('every selectable locale has a complete runtime catalog', () {
-    final english =
-        jsonDecode(File('assets/i18n/app_en.arb').readAsStringSync())
-            as Map<String, dynamic>;
+    final english = jsonDecode(
+      File('assets/i18n/app_en.arb').readAsStringSync(),
+    ) as Map<String, dynamic>;
     final englishKeys = english.keys
         .where((key) => !key.startsWith('@'))
         .toSet();
@@ -59,6 +59,29 @@ void main() {
         englishKeys,
         reason: '$localeName does not match the English runtime catalog',
       );
+    }
+  });
+
+  test('every locale explains that balances appear after synchronisation', () {
+    const message =
+        'Your balance and transactions will appear after synchronisation is complete.';
+    const outdatedMessage =
+        'Transactions will appear as your wallet catches up.';
+
+    for (final preference in AppLocalePreference.values) {
+      final localeName = preference.locale.toLanguageTag().replaceAll('-', '_');
+      final catalog = jsonDecode(
+        File('assets/i18n/app_$localeName.arb').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(catalog.containsKey(outdatedMessage), isFalse, reason: localeName);
+      final translated = catalog[message];
+      expect(translated, isA<String>(), reason: localeName);
+      expect((translated as String).trim(), isNotEmpty, reason: localeName);
+      if (localeName == 'en') {
+        expect(translated, message);
+      } else {
+        expect(translated, isNot(message), reason: localeName);
+      }
     }
   });
 

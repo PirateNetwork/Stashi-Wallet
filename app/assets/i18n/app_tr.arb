@@ -1543,7 +1543,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "Harcama anahtarı doğrulanamadı. Anahtarın tamamını kopyaladığınızdan emin olun.",
   "This key belongs to a different network than the current wallet.": "Bu anahtar, mevcut cüzdandan farklı bir ağa ait.",
   "Today": "Bugün",
-  "Transactions will appear as your wallet catches up.": "Cüzdanınız eşitlendikçe işlemler görünecek.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Bakiyeniz ve işlemleriniz eşitleme tamamlandıktan sonra görünecek.",
   "Try a different search or clear your filters.": "Farklı bir arama deneyin veya filtreleri temizleyin.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Adres veya görüntüleme anahtarı değil, Sapling ya da Ironwood harcama anahtarı kullanın.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "Anahtarın ilk para alışından önceki bir yüksekliği kullanın. Daha eski bir yüksekliğin taranması daha uzun sürer.",

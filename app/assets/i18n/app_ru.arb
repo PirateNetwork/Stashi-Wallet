@@ -1543,7 +1543,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "Не удалось проверить ключ расходования. Убедитесь, что ключ скопирован полностью.",
   "This key belongs to a different network than the current wallet.": "Этот ключ относится к другой сети, чем текущий кошелёк.",
   "Today": "Сегодня",
-  "Transactions will appear as your wallet catches up.": "Транзакции будут появляться по мере синхронизации кошелька.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Ваш баланс и транзакции появятся после завершения синхронизации.",
   "Try a different search or clear your filters.": "Измените поисковый запрос или сбросьте фильтры.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Используйте ключ расходования Sapling или Ironwood, а не адрес или ключ просмотра.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "Укажите высоту до первого получения средств этим ключом. Более ранняя высота увеличивает время сканирования.",

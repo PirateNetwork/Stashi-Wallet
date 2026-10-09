@@ -289,6 +289,60 @@ void main() {
     },
   );
 
+  testWidgets('empty activity waits for synchronisation to finish', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _testApp(
+        key: const ValueKey('syncing'),
+        syncStatus: SyncStatus(
+          localHeight: BigInt.from(4000000),
+          targetHeight: BigInt.from(4100000),
+          percent: 97,
+          eta: BigInt.from(120),
+          stage: SyncStage.notes,
+          lastCheckpoint: null,
+          blocksPerSecond: 20,
+          notesDecrypted: BigInt.zero,
+          lastBatchMs: BigInt.zero,
+        ),
+      ),
+    );
+    // Active synchronisation keeps its progress animation running.
+    await tester.pump(const Duration(milliseconds: 500));
+    final completionMessage = find.text(
+      'Your balance and transactions will appear after synchronisation is complete.',
+    );
+    await tester.ensureVisible(completionMessage);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(completionMessage, findsOneWidget);
+    expect(
+      find.text('Transactions will appear as your wallet catches up.'),
+      findsNothing,
+    );
+    expect(find.text('Receive ARRR'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(_testApp(key: const ValueKey('synced')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Receive ARRR'));
+    await tester.pumpAndSettle();
+
+    expect(completionMessage, findsNothing);
+    expect(find.text('No activity yet'), findsOneWidget);
+    expect(
+      find.text('Share your private address to receive ARRR.'),
+      findsOneWidget,
+    );
+    expect(find.text('Receive ARRR').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an unavailable balance is never displayed as zero', (
     tester,
   ) async {

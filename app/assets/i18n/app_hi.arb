@@ -1552,7 +1552,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "खर्च कुंजी सत्यापित नहीं हो सकी। जाँचें कि आपने पूरी कुंजी कॉपी की है।",
   "This key belongs to a different network than the current wallet.": "यह कुंजी मौजूदा वॉलेट से अलग नेटवर्क की है।",
   "Today": "आज",
-  "Transactions will appear as your wallet catches up.": "आपके वॉलेट के सिंक होते ही लेन-देन दिखाई देंगे।",
+  "Your balance and transactions will appear after synchronisation is complete.": "सिंक पूरा होने के बाद आपका बैलेंस और लेन-देन दिखाई देंगे।",
   "Try a different search or clear your filters.": "कोई दूसरी खोज आज़माएँ या फ़िल्टर हटाएँ।",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Sapling या Ironwood खर्च कुंजी का उपयोग करें, किसी पते या देखने की कुंजी का नहीं।",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "कुंजी पर पहली बार धन प्राप्त होने से पहले की ऊँचाई का उपयोग करें। पुरानी ऊँचाई को स्कैन करने में अधिक समय लगता है।",

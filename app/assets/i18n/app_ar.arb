@@ -1543,7 +1543,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "تعذّر التحقق من مفتاح الإنفاق. تأكد من نسخ المفتاح كاملًا.",
   "This key belongs to a different network than the current wallet.": "ينتمي هذا المفتاح إلى شبكة مختلفة عن شبكة المحفظة الحالية.",
   "Today": "اليوم",
-  "Transactions will appear as your wallet catches up.": "ستظهر المعاملات أثناء مزامنة محفظتك.",
+  "Your balance and transactions will appear after synchronisation is complete.": "سيظهر رصيدك ومعاملاتك بعد اكتمال المزامنة.",
   "Try a different search or clear your filters.": "جرّب بحثًا آخر أو امسح عوامل التصفية.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "استخدم مفتاح إنفاق Sapling أو Ironwood، وليس عنوانًا أو مفتاح عرض.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "استخدم ارتفاعًا يسبق أول استلام للأموال بواسطة المفتاح. يستغرق مسح ارتفاع أقدم وقتًا أطول.",

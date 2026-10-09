@@ -1543,7 +1543,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "La clé de dépense n’a pas pu être validée. Vérifiez que vous avez copié la clé entière.",
   "This key belongs to a different network than the current wallet.": "Cette clé appartient à un réseau différent de celui du portefeuille actuel.",
   "Today": "Aujourd’hui",
-  "Transactions will appear as your wallet catches up.": "Les transactions apparaîtront à mesure que votre portefeuille se synchronise.",
+  "Your balance and transactions will appear after synchronisation is complete.": "Votre solde et vos transactions apparaîtront une fois la synchronisation terminée.",
   "Try a different search or clear your filters.": "Essayez une autre recherche ou effacez vos filtres.",
   "Use a Sapling or Ironwood spending key, not an address or viewing key.": "Utilisez une clé de dépense Sapling ou Ironwood, et non une adresse ou une clé de visualisation.",
   "Use a height from before the key first received funds. An earlier height takes longer to scan.": "Utilisez une hauteur antérieure à la première réception de fonds par cette clé. Une hauteur plus ancienne nécessite une analyse plus longue.",
