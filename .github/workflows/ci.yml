@@ -50,6 +50,46 @@ jobs:
       - name: Test build and asset policies
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
+  linux-renderer-test:
+    name: Linux rendering - ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-22.04
+          - arch: arm64
+            os: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Flutter for Linux x64
+        if: matrix.arch == 'x64'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: Setup Flutter for Linux ARM64
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter-arm64"
+          test "$(git -C "$RUNNER_TEMP/flutter-arm64" rev-parse HEAD)" = \
+            "d3b14c876900e553bc736ca19295fc09e3853e8e"
+          echo "$RUNNER_TEMP/flutter-arm64/bin" >> "$GITHUB_PATH"
+
+      - name: Install headless graphics test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev libepoxy-dev libegl1-mesa-dev libgl1-mesa-dri xvfb xauth
+
+      - name: Test native renderer selection and release-mode drawing
+        run: bash scripts/test-linux-renderer.sh
+
   frb-codegen:
     name: FRB - Codegen
     runs-on: ubuntu-latest
@@ -1904,6 +1944,7 @@ jobs:
       - rust-test
       - flutter-test
       - security-audit
+      - linux-renderer-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -2063,6 +2104,7 @@ jobs:
       - rust-test
       - flutter-test
       - security-audit
+      - linux-renderer-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
