@@ -5,6 +5,12 @@
     <!-- Network Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- QR scanning needs camera frames only, not audio or media storage. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     
     <!-- Background Sync Permissions -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -50,6 +56,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- The scanner's gallery is disabled. Do not request a Google Play
+             Services photo-picker module through a transitive image picker. -->
+        <service android:name="com.google.android.gms.metadata.ModuleDependencies"
+            tools:node="remove" />
         
         <!-- WorkManager System Foreground Service (required for setForeground) -->
         <service

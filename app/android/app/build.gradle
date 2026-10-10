@@ -115,8 +115,49 @@ androidComponents {
                 }
             }
         }
+        def scannerTask = tasks.register("verify${suffix}OpenSourceScanner") {
+            inputs.file(manifest)
+            doLast {
+                // Check resolved runtime dependencies, not just our pubspec:
+                // a UI dependency can silently reintroduce a native plugin.
+                def runtime = configurations.getByName("${variant.name}RuntimeClasspath")
+                def forbidden = runtime.resolvedConfiguration.resolvedArtifacts.findAll {
+                    def group = it.moduleVersion.id.group
+                    group == 'com.google.mlkit' || group.startsWith('com.google.mlkit.') ||
+                        group == 'com.google.android.gms' || group.startsWith('com.google.android.gms.') ||
+                        group == 'com.google.firebase' || group.startsWith('com.google.firebase.')
+                }.collect { it.moduleVersion.id.toString() }.unique().sort()
+                if (!forbidden.isEmpty()) {
+                    throw new GradleException("Proprietary scanner/runtime dependencies: ${forbidden.join(', ')}")
+                }
+
+                def factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                factory.setNamespaceAware(true)
+                def document = factory.newDocumentBuilder().parse(manifest.get().asFile)
+                def androidNs = 'http://schemas.android.com/apk/res/android'
+                def permissions = document.getElementsByTagName('uses-permission')
+                def denied = ['android.permission.RECORD_AUDIO',
+                    'android.permission.WRITE_EXTERNAL_STORAGE',
+                    'android.permission.READ_EXTERNAL_STORAGE',
+                    'android.permission.READ_MEDIA_IMAGES',
+                    'android.permission.READ_MEDIA_VIDEO']
+                for (int i = 0; i < permissions.length; i++) {
+                    def name = permissions.item(i).getAttributeNS(androidNs, 'name')
+                    if (denied.contains(name)) {
+                        throw new GradleException("QR scanning must not request ${name}")
+                    }
+                }
+                def services = document.getElementsByTagName('service')
+                for (int i = 0; i < services.length; i++) {
+                    if (services.item(i).getAttributeNS(androidNs, 'name').startsWith('com.google.android.gms.')) {
+                        throw new GradleException('QR scanning must not request a Google Play Services module')
+                    }
+                }
+            }
+        }
         tasks.matching { it.name in ["assemble${suffix}", "bundle${suffix}"] }.configureEach {
             dependsOn(verifyTask)
+            dependsOn(scannerTask)
         }
     }
 }
