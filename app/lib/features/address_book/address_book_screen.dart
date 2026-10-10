@@ -11,7 +11,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mobile_scanner/mobile_scanner.dart' as mobile_scanner;
 import 'package:zxing2/qrcode.dart';
 
 import '../../core/ffi/ffi_bridge.dart' hide kMaxLabelLength, kMaxNotesLength;
@@ -25,6 +24,7 @@ import '../../ui/molecules/p_dialog.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
+import '../../ui/organisms/qr_scanner_screen.dart';
 import 'models/address_entry.dart';
 import 'providers/address_book_provider.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -707,11 +707,11 @@ class _AddEditAddressSheetState extends ConsumerState<AddEditAddressSheet> {
     if (_supportsCameraScan) {
       final result = await Navigator.of(context).push<String>(
         MaterialPageRoute(
-          builder: (_) => const _AddressQrScannerScreen(),
+          builder: (_) => const QrScannerScreen(),
           fullscreenDialog: true,
         ),
       );
-      if (result == null || result.isEmpty) return;
+      if (!mounted || result == null || result.isEmpty) return;
       _addressController.text = _normalizeQrResult(result);
       setState(() {});
       return;
@@ -1349,60 +1349,6 @@ class FilterSheet extends StatelessWidget {
 
           const SizedBox(height: AppSpacing.lg),
         ],
-      ),
-    );
-  }
-}
-
-class _AddressQrScannerScreen extends StatefulWidget {
-  const _AddressQrScannerScreen();
-
-  @override
-  State<_AddressQrScannerScreen> createState() =>
-      _AddressQrScannerScreenState();
-}
-
-class _AddressQrScannerScreenState extends State<_AddressQrScannerScreen> {
-  final mobile_scanner.MobileScannerController _controller =
-      mobile_scanner.MobileScannerController(
-        detectionSpeed: mobile_scanner.DetectionSpeed.noDuplicates,
-        formats: [mobile_scanner.BarcodeFormat.qrCode],
-      );
-  bool _handled = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PScaffold(
-      bodyMaxWidth: 760,
-      title: 'Scan QR'.tr,
-      appBar: PAppBar(
-        title: 'Scan QR'.tr,
-        subtitle: 'Align the code in the frame'.tr,
-        showBackButton: true,
-      ),
-      body: ColoredBox(
-        color: Colors.black,
-        child: mobile_scanner.MobileScanner(
-          controller: _controller,
-          onDetect: (capture) {
-            if (_handled) return;
-            final barcodes = capture.barcodes;
-            for (final barcode in barcodes) {
-              final value = barcode.rawValue;
-              if (value != null && value.isNotEmpty) {
-                _handled = true;
-                Navigator.of(context).pop(value);
-                break;
-              }
-            }
-          },
-        ),
       ),
     );
   }

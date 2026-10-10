@@ -13,6 +13,8 @@ analyzer:
     - "windows/**"
     - "macos/**"
     - "linux/**"
+    # Preserve the upstream UI catalogue without applying Stashi's style rules.
+    - "third_party/komodo_ui/**"
   
   errors:
     # Treat missing required parameters as errors

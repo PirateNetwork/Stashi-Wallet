@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zxing2/qrcode.dart';
 
 import '../../design/deep_space_theme.dart';
@@ -28,6 +27,7 @@ import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/molecules/watch_only_banner.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
+import '../../ui/organisms/qr_scanner_screen.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart' hide AddressBookEntryFfi;
 import '../../core/providers/wallet_providers.dart';
@@ -1434,7 +1434,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     if (!_supportsCameraScan) return;
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => const _SendQrScannerScreen(),
+        builder: (_) => const QrScannerScreen(),
         fullscreenDialog: true,
       ),
     );
@@ -2913,116 +2913,6 @@ class _AmountInputSuffix extends StatelessWidget {
         ),
         _AmountMaxButton(enabled: canMax, onTap: onMaxTap),
       ],
-    );
-  }
-}
-
-class _SendQrScannerScreen extends StatefulWidget {
-  const _SendQrScannerScreen();
-
-  @override
-  State<_SendQrScannerScreen> createState() => _SendQrScannerScreenState();
-}
-
-class _SendQrScannerScreenState extends State<_SendQrScannerScreen> {
-  final MobileScannerController _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
-    facing: CameraFacing.back,
-  );
-  bool _hasResult = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _handleDetection(BarcodeCapture capture) {
-    if (_hasResult) return;
-    for (final barcode in capture.barcodes) {
-      final value = barcode.rawValue;
-      if (value != null && value.isNotEmpty) {
-        _hasResult = true;
-        Navigator.of(context).pop(value);
-        return;
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundBase,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: MobileScanner(
-                controller: _controller,
-                onDetect: _handleDetection,
-              ),
-            ),
-            Positioned.fill(
-              child: Container(color: Colors.black.withValues(alpha: 0.35)),
-            ),
-            Center(
-              child: Container(
-                width: 240,
-                height: 240,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.accentPrimary, width: 2),
-                ),
-              ),
-            ),
-            Positioned(
-              top: AppSpacing.lg,
-              left: AppSpacing.lg,
-              right: AppSpacing.lg,
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                    color: AppColors.textPrimary,
-                    tooltip: 'Close'.tr,
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: _controller.toggleTorch,
-                    icon: const Icon(Icons.flashlight_on),
-                    color: AppColors.textPrimary,
-                    tooltip: 'Flash'.tr,
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              bottom: AppSpacing.xl,
-              left: AppSpacing.lg,
-              right: AppSpacing.lg,
-              child: Column(
-                children: [
-                  Text(
-                    'Scan QR code'.tr,
-                    style: AppTypography.h3.copyWith(
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Align the QR code inside the frame.'.tr,
-                    style: AppTypography.body.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

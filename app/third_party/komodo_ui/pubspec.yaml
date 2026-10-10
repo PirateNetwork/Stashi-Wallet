@@ -1,0 +1,17 @@
+name: komodo_ui
+description: Komodo UI catalogue with an on-device open-source QR reader
+version: 0.3.0+3
+publish_to: none
+repository: https://github.com/OswaldKardingson/komodo-defi-sdk-flutter
+
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.2'
+
+dependencies:
+  decimal: ^3.2.1
+  flutter:
+    sdk: flutter
+  flutter_zxing: 3.1.0
+  intl: ^0.20.2
+  komodo_defi_types: ^0.3.2+1
