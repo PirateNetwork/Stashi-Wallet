@@ -69,7 +69,7 @@
   "Advanced ARRR Atomic Swaps": "المقايضات الذرية المتقدمة ARRR",
   "Advanced trading": "التداول المتقدم",
   "Align the QR code inside the frame.": "قم بمحاذاة رمز QR داخل الإطار.",
-  "Align the code in the frame": "قم بمحاذاة الكود الموجود في الإطار",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "يتعذر الوصول إلى الكاميرا. تحقّق من إذن الكاميرا في إعدادات جهازك، ثم حاول مرة أخرى.",
   "All": "الكل",
   "All addresses": "جميع العناوين",
   "All addresses derived from this key.": "كافة العناوين المشتقة من هذا المفتاح.",

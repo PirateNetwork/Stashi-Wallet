@@ -81,7 +81,6 @@
   "Advanced trading": "Advanced trading",
   "After you add an account, the wallet scans for its past transactions.": "After you add an account, the wallet scans for its past transactions.",
   "Align the QR code inside the frame.": "Align the QR code inside the frame.",
-  "Align the code in the frame": "Align the code in the frame",
   "All": "All",
   "All addresses": "All addresses",
   "All addresses derived from this key.": "All addresses derived from this key.",
@@ -1588,5 +1587,6 @@
   "This is your current receive address.": "This is your current receive address.",
   "You can still receive payments here. Your current receive address stays the same.": "You can still receive payments here. Your current receive address stays the same.",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "The server is temporarily unavailable. Try again shortly or choose another server.",
-  "Endpoint": "Endpoint"
+  "Endpoint": "Endpoint",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "Unable to access the camera. Check camera permission in your device settings, then try again."
 }

@@ -8,8 +8,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:path/path.dart' as p;
 
-final class _Use {
-  const _Use(this.path, this.line);
+final class TranslationSourceUse {
+  const TranslationSourceUse(this.path, this.line);
 
   final String path;
   final int line;
@@ -18,13 +18,15 @@ final class _Use {
   String toString() => '$path:$line';
 }
 
-final class _TranslationVisitor extends RecursiveAstVisitor<void> {
-  _TranslationVisitor(this.path, this.lineInfo);
+final class TranslationAuditVisitor extends RecursiveAstVisitor<void> {
+  TranslationAuditVisitor(this.path, this.lineInfo);
 
   final String path;
   final LineInfo lineInfo;
-  final Map<String, List<_Use>> literals = <String, List<_Use>>{};
-  final Map<String, List<_Use>> translated = <String, List<_Use>>{};
+  final Map<String, List<TranslationSourceUse>> literals =
+      <String, List<TranslationSourceUse>>{};
+  final Map<String, List<TranslationSourceUse>> translated =
+      <String, List<TranslationSourceUse>>{};
   final List<String> dynamicTranslations = <String>[];
   final List<String> untranslatedUiCandidates = <String>[];
   final List<String> untranslatedInterpolations = <String>[];
@@ -63,13 +65,15 @@ final class _TranslationVisitor extends RecursiveAstVisitor<void> {
     caseSensitive: false,
   ).hasMatch(name);
 
-  _Use useFor(AstNode node) {
+  TranslationSourceUse useFor(AstNode node) {
     final location = lineInfo.getLocation(node.offset);
-    return _Use(path, location.lineNumber);
+    return TranslationSourceUse(path, location.lineNumber);
   }
 
   void recordLiteral(String value, AstNode node) {
-    literals.putIfAbsent(value, () => <_Use>[]).add(useFor(node));
+    literals
+        .putIfAbsent(value, () => <TranslationSourceUse>[])
+        .add(useFor(node));
   }
 
   @override
@@ -132,8 +136,14 @@ final class _TranslationVisitor extends RecursiveAstVisitor<void> {
   bool isUiCandidate(AstNode node) {
     if (isInsideWidgetKey(node)) return false;
 
+    AstNode child = node;
     AstNode? current = node.parent;
     while (current != null && current is! Statement) {
+      // A condition selects UI text; its comparison values are not displayed.
+      // Translating a sentinel such as 'Unknown' would change program logic.
+      if (current is ConditionalExpression && current.condition == child) {
+        return false;
+      }
       if (current is NamedArgument &&
           uiArgumentNames.contains(current.name.lexeme)) {
         return true;
@@ -171,6 +181,7 @@ final class _TranslationVisitor extends RecursiveAstVisitor<void> {
           return true;
         }
       }
+      child = current;
       current = current.parent;
     }
     return false;
@@ -232,7 +243,9 @@ final class _TranslationVisitor extends RecursiveAstVisitor<void> {
       return;
     }
     for (final value in values) {
-      translated.putIfAbsent(value, () => <_Use>[]).add(useFor(node));
+      translated
+          .putIfAbsent(value, () => <TranslationSourceUse>[])
+          .add(useFor(node));
     }
   }
 
@@ -475,8 +488,8 @@ void main(List<String> arguments) {
   }
 
   var arb = readArb(arbFile);
-  final literals = <String, List<_Use>>{};
-  final translated = <String, List<_Use>>{};
+  final literals = <String, List<TranslationSourceUse>>{};
+  final translated = <String, List<TranslationSourceUse>>{};
   final dynamicTranslations = <String>[];
   final untranslatedUiCandidates = <String>[];
   final untranslatedInterpolations = <String>[];
@@ -496,13 +509,17 @@ void main(List<String> arguments) {
       throwIfDiagnostics: false,
     );
     final relativePath = file.path.replaceAll(r'\', '/');
-    final visitor = _TranslationVisitor(relativePath, result.lineInfo);
+    final visitor = TranslationAuditVisitor(relativePath, result.lineInfo);
     result.unit.accept(visitor);
     for (final entry in visitor.literals.entries) {
-      literals.putIfAbsent(entry.key, () => <_Use>[]).addAll(entry.value);
+      literals
+          .putIfAbsent(entry.key, () => <TranslationSourceUse>[])
+          .addAll(entry.value);
     }
     for (final entry in visitor.translated.entries) {
-      translated.putIfAbsent(entry.key, () => <_Use>[]).addAll(entry.value);
+      translated
+          .putIfAbsent(entry.key, () => <TranslationSourceUse>[])
+          .addAll(entry.value);
     }
     dynamicTranslations.addAll(visitor.dynamicTranslations);
     untranslatedUiCandidates.addAll(visitor.untranslatedUiCandidates);

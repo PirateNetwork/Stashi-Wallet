@@ -69,7 +69,7 @@
   "Advanced ARRR Atomic Swaps": "Расширенные атомарные обмены ARRR",
   "Advanced trading": "Продвинутая торговля",
   "Align the QR code inside the frame.": "Выровняйте QR-код внутри рамки.",
-  "Align the code in the frame": "Выровняйте код в рамке",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "Не удалось получить доступ к камере. Проверьте разрешение на использование камеры в настройках устройства и повторите попытку.",
   "All": "Все",
   "All addresses": "Все адреса",
   "All addresses derived from this key.": "Все адреса, полученные из этого ключа.",

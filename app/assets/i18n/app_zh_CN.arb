@@ -69,7 +69,7 @@
   "Advanced ARRR Atomic Swaps": "高级 ARRR 原子兑换",
   "Advanced trading": "高级交易",
   "Align the QR code inside the frame.": "将 QR 码对齐到框架内。",
-  "Align the code in the frame": "对齐框架中的代码",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "无法访问相机。请在设备设置中检查相机权限，然后重试。",
   "All": "全部",
   "All addresses": "所有地址",
   "All addresses derived from this key.": "从此密钥派生的所有地址。",

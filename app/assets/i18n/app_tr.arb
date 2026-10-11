@@ -69,7 +69,7 @@
   "Advanced ARRR Atomic Swaps": "Gelişmiş ARRR Atomik Takaslar",
   "Advanced trading": "Gelişmiş ticaret",
   "Align the QR code inside the frame.": "QR kodunu çerçevenin içine hizalayın.",
-  "Align the code in the frame": "Kodu çerçeveye hizalayın",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "Kameraya erişilemiyor. Cihaz ayarlarından kamera iznini kontrol edip tekrar deneyin.",
   "All": "Hepsi",
   "All addresses": "Tüm adresler",
   "All addresses derived from this key.": "Tüm adresler bu anahtardan türetilmiştir.",

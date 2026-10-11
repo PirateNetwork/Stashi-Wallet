@@ -69,7 +69,7 @@
   "Advanced ARRR Atomic Swaps": "고급 ARRR 아토믹 스왑",
   "Advanced trading": "고급 거래",
   "Align the QR code inside the frame.": "프레임 안쪽에 QR 코드를 맞춥니다.",
-  "Align the code in the frame": "프레임 안에 코드를 맞추세요",
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "카메라에 접근할 수 없습니다. 기기 설정에서 카메라 권한을 확인한 후 다시 시도하세요.",
   "All": "모두",
   "All addresses": "모든 주소",
   "All addresses derived from this key.": "이 키에서 파생된 모든 주소입니다.",
