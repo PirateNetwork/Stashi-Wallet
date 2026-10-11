@@ -3,7 +3,13 @@ package com.pirate.wallet
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
+import android.os.PowerManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -29,6 +35,16 @@ class MainActivity: FlutterFragmentActivity() {
     private val PREFS_BIOMETRICS_ENABLED = "biometrics_enabled_v1"
     private val STORE_KEY_ALIAS = "pirate_wallet_store_key_v1"
     private val MASTER_KEY_ALIAS = "pirate_wallet_master_key_v1"
+    private var securityChannel: MethodChannel? = null
+    private var deviceLockPending = false
+    private var screenOffReceiverRegistered = false
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                notifyDeviceLocked()
+            }
+        }
+    }
     
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -283,9 +299,19 @@ class MainActivity: FlutterFragmentActivity() {
             }
         }
 
-        // Set up method channel for screenshot protection
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURITY_CHANNEL).setMethodCallHandler { call, result ->
+        // Screen protection and device-lock signals share the security channel.
+        val security = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURITY_CHANNEL)
+        securityChannel = security
+        security.setMethodCallHandler { call, result ->
             when (call.method) {
+                "getDeviceLockState" -> {
+                    // Preserve screen-off events while Flutter is suspended.
+                    // A past lock requires reauthentication even if the phone
+                    // is already unlocked when Flutter resumes.
+                    val pending = deviceLockPending
+                    deviceLockPending = false
+                    result.success(mapOf("locked" to isDeviceCurrentlyLocked(), "pending" to pending))
+                }
                 "enableScreenshotProtection" -> {
                     runOnUiThread {
                         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -305,12 +331,49 @@ class MainActivity: FlutterFragmentActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        screenOffReceiverRegistered = true
         configureWindowForStableIme()
     }
 
     override fun onResume() {
+        // Detect a lock before Flutter receives its foreground transition,
+        // including a missed screen-off broadcast.
+        if (isDeviceCurrentlyLocked()) {
+            notifyDeviceLocked()
+        }
         super.onResume()
         configureWindowForStableIme()
+    }
+
+    override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            unregisterReceiver(screenOffReceiver)
+            screenOffReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        securityChannel?.setMethodCallHandler(null)
+        securityChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun isDeviceCurrentlyLocked(): Boolean {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        return !powerManager.isInteractive || keyguardManager.isKeyguardLocked
+    }
+
+    private fun notifyDeviceLocked() {
+        deviceLockPending = true
+        securityChannel?.invokeMethod("deviceLocked", null)
     }
 
     private fun configureWindowForStableIme() {
