@@ -2944,6 +2944,13 @@ jobs:
           set -euo pipefail
           bash scripts/collect-github-release-assets.sh release-artifacts release
 
+      - name: Publish store version discovery metadata
+        if: "!contains(github.ref_name, '-') && !contains(github.ref_name, '+')"
+        run: |
+          set -euo pipefail
+          bash scripts/sync-version-from-tag.sh
+          python3 scripts/store-release.py metadata "$GITHUB_REF_NAME" > release/stashi-version.json
+
       - name: Import Stashi Wallet release signing key
         env:
           RELEASE_GPG_PRIVATE_KEY_B64: ${{ secrets.LINUX_GPG_PRIVATE_KEY_B64 }}
@@ -3028,6 +3035,33 @@ jobs:
             gh release create "$TAG" --notes-file release-notes/RELEASE_NOTES.md
           fi
           gh release upload "$TAG" release/* --clobber
+
+  notify-flathub:
+    name: Stores - Notify accepted Flathub repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: release
+    # Enable only after acceptance, a human-maintained dispatch receiver and
+    # Flathub approval for unattended updates. This does not publish an app.
+    # Keep this in the release workflow: GITHUB_TOKEN releases do not trigger
+    # another release:published workflow.
+    if: >-
+      github.repository == 'PirateNetwork/Pirate-Unified-Light-Wallet' &&
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      vars.FLATHUB_AUTO_UPDATE_ENABLED == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Request a stable release update check
+        env:
+          GH_TOKEN: ${{ secrets.FLATHUB_RELEASE_DISPATCH_TOKEN }}
+          FLATHUB_REPOSITORY: ${{ vars.FLATHUB_REPOSITORY }}
+        run: python3 scripts/store-release.py notify-flathub "$GITHUB_REF_NAME"
 
   publish-react-native-npm:
     name: Publish - React Native Plugin (npm)
