@@ -1864,7 +1864,7 @@ pub(super) fn sign_tx_filtered(
     sign_tx_internal(wallet_id, pending, key_ids_filter, address_ids_filter)
 }
 
-fn record_accepted_broadcast(signed: &SignedTx) {
+fn record_accepted_broadcast(signed: &SignedTx, repo: &Repository<'_>) {
     let Some(ctx) = take_broadcast_context(&signed.txid) else {
         return;
     };
@@ -1875,9 +1875,6 @@ fn record_accepted_broadcast(signed: &SignedTx) {
             bytes.copy_from_slice(&decoded);
         }
         bytes
-    };
-    let Ok((_db, repo)) = open_wallet_db_for(&ctx.wallet_id) else {
-        return;
     };
     let entries: Vec<([u8; 32], [u8; 32])> = ctx
         .spent_nullifiers
@@ -1968,6 +1965,11 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
     };
     let wallet_id = resolve_broadcast_wallet(wallet_id, context_wallet, active_wallet)?;
     get_wallet_meta(&wallet_id)?;
+    // Authorize storage access before any network await. If the app locks while
+    // the node is accepting this already-signed transaction, its reservation
+    // and outgoing intent still need to be recorded. This local handle does not
+    // restore the app credential or permit a new operation to bypass the lock.
+    let (broadcast_db, broadcast_repo) = open_wallet_db_for(&wallet_id)?;
 
     let endpoint_config = get_lightd_endpoint_config(wallet_id.clone())?;
     let endpoint_url = endpoint_config.url();
@@ -2115,11 +2117,11 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
                 };
 
                 if retry_succeeded {
-                    record_accepted_broadcast(&signed);
+                    record_accepted_broadcast(&signed, &broadcast_repo);
                     return Ok(signed.txid);
                 } else {
-                    if let Ok((db, _repo)) = open_wallet_db_for(&wallet_id) {
-                        let spendability_storage = SpendabilityStateStorage::new(&db);
+                    {
+                        let spendability_storage = SpendabilityStateStorage::new(&broadcast_db);
                         if let Err(queue_err) = spendability_storage.queue_repair_range(
                             repair_from,
                             repair_to_exclusive.max(repair_from.saturating_add(1)),
@@ -2166,10 +2168,13 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
         );
     });
 
-    record_accepted_broadcast(&signed);
+    record_accepted_broadcast(&signed, &broadcast_repo);
 
     Ok(signed.txid)
 }
+
+#[cfg(test)]
+mod broadcast_lock_regression_tests;
 
 #[cfg(test)]
 mod broadcast_scope_tests {
