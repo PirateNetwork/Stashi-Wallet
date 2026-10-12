@@ -903,6 +903,19 @@ pub fn unlock_app(passphrase: String) -> Result<()> {
     encrypted_db::unlock_app(passphrase)
 }
 
+/// Revoke the app's cached credential and every protected signing session.
+///
+/// Existing scanners retain their viewing state and database handles. Locking
+/// does not rewind scan progress, release transaction reservations, or cancel a
+/// transaction that the user already authorized.
+pub fn lock_app() -> Result<()> {
+    passphrase_store::clear_passphrase();
+    spending_protection::lock_all_signing_sessions();
+    encrypted_db::invalidate_all_wallet_db_caches();
+    seed_export::cancel_seed_export()?;
+    Ok(())
+}
+
 /// Change app passphrase and re-encrypt all wallet data with the new keys.
 pub fn change_app_passphrase(current_passphrase: String, new_passphrase: String) -> Result<()> {
     encrypted_db::change_app_passphrase(current_passphrase, new_passphrase)
@@ -4725,6 +4738,8 @@ mod stored_address_ownership_tests {
 
 #[cfg(test)]
 mod api_regression_tests;
+#[cfg(test)]
+mod app_lock_regression_tests;
 #[cfg(test)]
 mod seed_ironwood_regression_tests;
 #[cfg(test)]

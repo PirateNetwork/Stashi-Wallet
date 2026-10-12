@@ -428,6 +428,11 @@ pub fn unlock_app(passphrase: String) -> Result<()> {
     service::unlock_app(passphrase)
 }
 
+/// Revoke cached app and signing credentials without changing wallet chain state.
+pub fn lock_app() -> Result<()> {
+    service::lock_app()
+}
+
 /// Change app passphrase and re-encrypt all wallet data with the new keys.
 pub fn change_app_passphrase(current_passphrase: String, new_passphrase: String) -> Result<()> {
     service::change_app_passphrase(current_passphrase, new_passphrase)

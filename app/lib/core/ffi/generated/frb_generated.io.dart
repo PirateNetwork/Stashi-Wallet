@@ -5136,6 +5136,17 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__api__list_wallets =
       _wire__crate__api__list_walletsPtr.asFunction<void Function(int)>();
 
+  void wire__crate__api__lock_app(int port_) {
+    return _wire__crate__api__lock_app(port_);
+  }
+
+  late final _wire__crate__api__lock_appPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int64)>>(
+        'frbgen_pirate_wallet_wire__crate__api__lock_app',
+      );
+  late final _wire__crate__api__lock_app = _wire__crate__api__lock_appPtr
+      .asFunction<void Function(int)>();
+
   void wire__crate__api__mark_address_used(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> wallet_id,

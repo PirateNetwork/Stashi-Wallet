@@ -2668,6 +2668,9 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__list_wallets(NativePortType port_) =>
       wasmModule.wire__crate__api__list_wallets(port_);
 
+  void wire__crate__api__lock_app(NativePortType port_) =>
+      wasmModule.wire__crate__api__lock_app(port_);
+
   void wire__crate__api__mark_address_used(
     NativePortType port_,
     String wallet_id,
@@ -3616,6 +3619,8 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   );
 
   external void wire__crate__api__list_wallets(NativePortType port_);
+
+  external void wire__crate__api__lock_app(NativePortType port_);
 
   external void wire__crate__api__mark_address_used(
     NativePortType port_,

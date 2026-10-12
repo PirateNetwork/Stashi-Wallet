@@ -84,6 +84,9 @@ Future<bool> verifyAppPassphrase({required String passphrase}) =>
 Future<void> unlockApp({required String passphrase}) =>
     RustLib.instance.api.crateApiUnlockApp(passphrase: passphrase);
 
+/// Revoke cached app and signing credentials without changing wallet chain state.
+Future<void> lockApp() => RustLib.instance.api.crateApiLockApp();
+
 /// Change app passphrase and re-encrypt all wallet data with the new keys.
 Future<void> changeAppPassphrase({
   required String currentPassphrase,

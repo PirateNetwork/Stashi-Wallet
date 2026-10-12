@@ -371,6 +371,9 @@ class FfiBridge {
     throw UnimplementedError('FRB bindings not available');
   }
 
+  /// Revoke in-memory app and signing credentials without changing chain state.
+  static Future<void> lockApp() => api.lockApp();
+
   /// Change app passphrase (requires current passphrase)
   static Future<void> changeAppPassphrase({
     required String currentPassphrase,

@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1968604573;
+  int get rustContentHash => 916074968;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -480,6 +480,8 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<List<WalletMeta>> crateApiListWallets();
+
+  Future<void> crateApiLockApp();
 
   Future<void> crateApiMarkAddressUsed({
     required String walletId,
@@ -3676,6 +3678,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiListWalletsConstMeta =>
       const TaskConstMeta(debugName: "list_wallets", argNames: []);
+
+  @override
+  Future<void> crateApiLockApp() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          return wire.wire__crate__api__lock_app(port_);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiLockAppConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLockAppConstMeta =>
+      const TaskConstMeta(debugName: "lock_app", argNames: []);
 
   @override
   Future<void> crateApiMarkAddressUsed({

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1968604573;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 916074968;
 
 // Section: executor
 
@@ -2652,6 +2652,25 @@ fn wire__crate__api__list_wallets_impl(port_: flutter_rust_bridge::for_generated
                 transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::list_wallets()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__lock_app_impl(port_: flutter_rust_bridge::for_generated::MessagePort) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lock_app",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::lock_app()?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -9432,6 +9451,11 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__lock_app(port_: i64) {
+        wire__crate__api__lock_app_impl(port_)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__mark_address_used(
         port_: i64,
         wallet_id: *mut wire_cst_list_prim_u_8_strict,
@@ -12829,6 +12853,11 @@ mod web {
     #[wasm_bindgen]
     pub fn wire__crate__api__list_wallets(port_: flutter_rust_bridge::for_generated::MessagePort) {
         wire__crate__api__list_wallets_impl(port_)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__lock_app(port_: flutter_rust_bridge::for_generated::MessagePort) {
+        wire__crate__api__lock_app_impl(port_)
     }
 
     #[wasm_bindgen]
