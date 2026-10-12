@@ -19,17 +19,31 @@ import LocalAuthentication
     private var screenCaptureObserver: NSObjectProtocol?
     private var willResignObserver: NSObjectProtocol?
     private var didBecomeObserver: NSObjectProtocol?
+    private var protectedDataLockObserver: NSObjectProtocol?
+    private var backgroundLockObserver: NSObjectProtocol?
+    private var deviceLockPending = false
     
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        registerDeviceLockObserversIfNeeded()
         // Initialize background sync (iOS 13+)
         if #available(iOS 13.0, *) {
             setupBackgroundSync()
         }
         
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    deinit {
+        let center = NotificationCenter.default
+        for observer in [protectedDataLockObserver, backgroundLockObserver,
+                         screenCaptureObserver, willResignObserver, didBecomeObserver] {
+            if let observer = observer {
+                center.removeObserver(observer)
+            }
+        }
     }
 
     func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -311,6 +325,16 @@ import LocalAuthentication
 
     private func handleSecurityCall(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "getDeviceLockState":
+            // The phone may already be unlocked when Flutter resumes. Keep
+            // a separate consumed latch so that event still locks the wallet,
+            // without preventing a fresh authentication on an unlocked phone.
+            let pending = deviceLockPending
+            deviceLockPending = false
+            result([
+                "locked": !UIApplication.shared.isProtectedDataAvailable,
+                "pending": pending
+            ])
         case "enableScreenshotProtection":
             enableScreenShield(result: result)
         case "disableScreenshotProtection":
@@ -318,6 +342,35 @@ import LocalAuthentication
         default:
             result(FlutterMethodNotImplemented)
         }
+    }
+
+    private func registerDeviceLockObserversIfNeeded() {
+        let center = NotificationCenter.default
+        if protectedDataLockObserver == nil {
+            protectedDataLockObserver = center.addObserver(
+                forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.notifyDeviceLocked()
+            }
+        }
+        if backgroundLockObserver == nil {
+            // UIApplication posts this for scene-based apps too. Resigning
+            // active alone also occurs during Face ID, so it must not lock.
+            backgroundLockObserver = center.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.notifyDeviceLocked()
+            }
+        }
+    }
+
+    private func notifyDeviceLocked() {
+        deviceLockPending = true
+        securityChannel?.invokeMethod("deviceLocked", arguments: nil)
     }
 
     private func enableScreenShield(result: @escaping FlutterResult) {
