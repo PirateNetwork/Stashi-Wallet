@@ -24,6 +24,8 @@ import 'core/providers/price_providers.dart';
 import 'core/providers/app_version_provider.dart';
 import 'core/platform/platform_utils.dart';
 import 'core/security/clipboard_manager.dart';
+import 'core/security/mobile_app_lock.dart';
+import 'core/providers/wallet_providers.dart';
 import 'core/swaps/swap_availability.dart';
 import 'core/swaps/swap_providers.dart';
 import 'design/theme.dart';
@@ -181,6 +183,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   DesktopShutdownCoordinator? _desktopShutdown;
   ProviderSubscription<AsyncValue<void>>? _rustInitSubscription;
   String? _lastArbLocale;
+  MobileAppLock? _mobileAppLock;
 
   bool get _isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -206,6 +209,19 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isAndroid || Platform.isIOS) {
+      final session = ref.read(appUnlockedProvider.notifier);
+      _mobileAppLock = MobileAppLock(
+        lockApp: () {
+          final cleanup = session.lock();
+          // Also refresh if a native lock arrives while already on a locked
+          // state (for example, onboarding or a pending authentication).
+          ref.read(appRouterProvider).refresh();
+          return cleanup;
+        },
+        setForeground: (foreground) => session.foreground = foreground,
+      )..initialize(WidgetsBinding.instance.lifecycleState);
+    }
     initializeBackgroundSyncHandler();
     FfiBridge.setAppActive(true);
     unawaited(ArbTextLocalizer.instance.bootstrap());
@@ -240,6 +256,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mobileAppLock?.dispose();
     if (_isDesktop) {
       windowManager.removeListener(this);
     }
@@ -250,6 +267,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _mobileAppLock?.handleLifecycle(state);
     final inactiveIsBackground = !Platform.isAndroid;
     unawaited(
       ClipboardManager.handleAppLifecycleState(
@@ -406,7 +424,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
         return AnimatedBuilder(
           animation: ArbTextLocalizer.instance,
           builder: (context, _) {
-            return POverlayToastHost(
+            final content = POverlayToastHost(
               key: rootOverlayToastHostKey,
               child: DesktopUpdatePromptHost(
                 navigatorKey: router.routerDelegate.navigatorKey,
@@ -414,6 +432,26 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
                   data: Theme.of(context),
                   child: child ?? const SizedBox.shrink(),
                 ),
+              ),
+            );
+            final appLock = _mobileAppLock;
+            if (appLock == null) return content;
+            return AnimatedBuilder(
+              animation: appLock,
+              child: content,
+              builder: (context, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  if (appLock.obscured)
+                    const Positioned.fill(
+                      child: BlockSemantics(
+                        child: AbsorbPointer(
+                          child: ColoredBox(color: Color(0xFF0B0F14)),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             );
           },

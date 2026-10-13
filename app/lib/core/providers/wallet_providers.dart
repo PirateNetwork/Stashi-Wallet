@@ -14,6 +14,7 @@ import '../ffi/generated/api/diagnostics.dart' as diagnostics;
 import 'rust_init_provider.dart';
 import '../sync/sync_status_cache.dart';
 import '../services/birthday_update_service.dart';
+import '../security/app_authentication_session.dart';
 
 abstract class WalletProvisioningApi {
   const WalletProvisioningApi();
@@ -1133,13 +1134,67 @@ final appUnlockedProvider = NotifierProvider<AppUnlockedNotifier, bool>(
   AppUnlockedNotifier.new,
 );
 
+/// Authentication can begin only after the native foreground lock check.
+final appAuthenticationReadyProvider =
+    NotifierProvider<AppAuthenticationReadyNotifier, bool>(
+      AppAuthenticationReadyNotifier.new,
+    );
+
+class AppAuthenticationReadyNotifier extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  bool get ready => state;
+  set ready(bool value) => state = value;
+}
+
 class AppUnlockedNotifier extends Notifier<bool> {
+  final _session = AppAuthenticationSession();
+  bool _requiresUnlock = false;
+
   @override
   bool build() => false;
 
   bool get unlocked => state;
-  set unlocked(bool value) => state = value;
+  bool get requiresUnlock => _requiresUnlock;
+  set unlocked(bool value) {
+    if (!value) _session.invalidate();
+    state = value && _session.isCurrent(_session.generation);
+    if (state) _requiresUnlock = false;
+  }
+
+  int beginAuthentication() => _session.beginAuthentication();
+  bool isCurrentAuthentication(int generation) =>
+      _session.isCurrent(generation);
+  bool get foreground => _session.foreground;
+  set foreground(bool value) {
+    _session.foreground = value;
+    ref.read(appAuthenticationReadyProvider.notifier).ready = value;
+  }
+
+  Future<T> authenticate<T>(int generation, Future<T> Function() action) =>
+      _session.authenticate(generation, action);
+
+  Future<void> lock() {
+    // Revoke visible access before waiting for native work or Rust startup.
+    _requiresUnlock =
+        _requiresUnlock ||
+        state ||
+        ref.read(walletsExistProvider).value == true ||
+        ref.read(hasAppPassphraseProvider).value == true;
+    state = false;
+    final lockBackend = ref.read(lockAppProvider);
+    return _session.lock(lockBackend);
+  }
 }
+
+final lockAppProvider = Provider<Future<void> Function()>((ref) {
+  final initialized = ref.read(rustInitProvider.future);
+  return () async {
+    await initialized;
+    await FfiBridge.lockApp();
+  };
+});
 
 final decoyModeProvider = NotifierProvider<DecoyModeNotifier, bool>(
   DecoyModeNotifier.new,
@@ -1154,49 +1209,67 @@ class DecoyModeNotifier extends Notifier<bool> {
 }
 
 /// Verify and unlock app with passphrase
-final unlockAppProvider = Provider<Future<void> Function(String)>((ref) {
-  return (String passphrase) async {
-    await ref.read(rustInitProvider.future);
-    try {
-      await FfiBridge.unlockApp(passphrase);
-      ref.read(decoyModeProvider.notifier).enabled = false;
-      ref.read(appUnlockedProvider.notifier).unlocked = true;
-      // Refresh wallet list after unlock
-      ref
-        ..invalidate(activeWalletProvider)
-        ..invalidate(walletsProvider)
-        ..invalidate(walletsExistProvider);
-      unawaited(
-        BirthdayUpdateService.resumePendingUpdates(
-          onWalletsUpdated: ref.read(refreshWalletsProvider),
-        ),
-      );
-      return;
-    } catch (_) {
-      // unlockApp() already verifies passphrase internally. On failure, only
-      // attempt duress fallback if the passphrase is actually invalid.
-      final isValid = await FfiBridge.verifyAppPassphrase(passphrase);
-      if (isValid) {
-        rethrow;
-      }
+typedef AppUnlock = Future<void> Function(
+  String passphrase, {
+  int? sessionGeneration,
+});
 
-      final hasDuress = await FfiBridge.hasDuressPassphrase();
-      if (hasDuress) {
-        final isDuress = await FfiBridge.verifyDuressPassphrase(
-          passphrase: passphrase,
-        );
-        if (isDuress) {
-          ref.read(decoyModeProvider.notifier).enabled = true;
-          ref.read(appUnlockedProvider.notifier).unlocked = true;
-          ref
-            ..invalidate(activeWalletProvider)
-            ..invalidate(walletsProvider)
-            ..invalidate(walletsExistProvider);
-          return;
+final unlockAppProvider = Provider<AppUnlock>((ref) {
+  return (String passphrase, {int? sessionGeneration}) async {
+    final session = ref.read(appUnlockedProvider.notifier);
+    final generation = sessionGeneration ?? session.beginAuthentication();
+    await session.authenticate(generation, () async {
+      await ref.read(rustInitProvider.future);
+      try {
+        await FfiBridge.unlockApp(passphrase);
+        if (!ref.mounted || !session.isCurrentAuthentication(generation)) {
+          throw const AppAuthenticationInterrupted();
         }
-      }
+        ref.read(decoyModeProvider.notifier).enabled = false;
+        ref.read(appUnlockedProvider.notifier).unlocked = true;
+        // Refresh wallet list after unlock
+        ref
+          ..invalidate(activeWalletProvider)
+          ..invalidate(walletsProvider)
+          ..invalidate(walletsExistProvider);
+        unawaited(
+          BirthdayUpdateService.resumePendingUpdates(
+            onWalletsUpdated: ref.read(refreshWalletsProvider),
+          ),
+        );
+        return;
+      } catch (_) {
+        if (!ref.mounted || !session.isCurrentAuthentication(generation)) {
+          throw const AppAuthenticationInterrupted();
+        }
+        // unlockApp() already verifies passphrase internally. On failure, only
+        // attempt duress fallback if the passphrase is actually invalid.
+        final isValid = await FfiBridge.verifyAppPassphrase(passphrase);
+        if (isValid) {
+          rethrow;
+        }
 
-      throw Exception('Invalid passphrase');
-    }
+        final hasDuress = await FfiBridge.hasDuressPassphrase();
+        if (hasDuress) {
+          final isDuress = await FfiBridge.verifyDuressPassphrase(
+            passphrase: passphrase,
+          );
+          if (isDuress) {
+            if (!ref.mounted || !session.isCurrentAuthentication(generation)) {
+              throw const AppAuthenticationInterrupted();
+            }
+            ref.read(decoyModeProvider.notifier).enabled = true;
+            ref.read(appUnlockedProvider.notifier).unlocked = true;
+            ref
+              ..invalidate(activeWalletProvider)
+              ..invalidate(walletsProvider)
+              ..invalidate(walletsExistProvider);
+            return;
+          }
+        }
+
+        throw Exception('Invalid passphrase');
+      }
+    });
   };
 });

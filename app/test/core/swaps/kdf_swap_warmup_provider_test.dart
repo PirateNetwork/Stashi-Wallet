@@ -91,9 +91,9 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(engine.ensureStartedCalls, 0);
 
-    final activeWalletNotifier =
-        container.read(activeWalletProvider.notifier)
-            as _DelayedActiveWalletNotifier;
+    final activeWalletNotifier = container.read(
+      activeWalletProvider.notifier,
+    ) as _DelayedActiveWalletNotifier;
     activeWalletNotifier.walletId = _walletId;
 
     await _waitFor(
@@ -124,9 +124,9 @@ void main() {
     await _waitFor(() => engine.startedWalletIds.length == 1);
     expect(engine.startedWalletIds.single, _walletId);
 
-    final activeWalletNotifier =
-        container.read(activeWalletProvider.notifier)
-            as _MutableActiveWalletNotifier;
+    final activeWalletNotifier = container.read(
+      activeWalletProvider.notifier,
+    ) as _MutableActiveWalletNotifier;
     activeWalletNotifier.walletId = _otherWalletId;
 
     await _waitFor(() => engine.startedWalletIds.contains(_otherWalletId));
@@ -175,7 +175,7 @@ void main() {
 
     final unlockedNotifier =
         container.read(appUnlockedProvider.notifier) as _UnlockedNotifier;
-    unlockedNotifier.lock();
+    unlockedNotifier.lockForTest();
 
     await _waitFor(() => engine.disposeCalls >= 1);
   });
@@ -325,7 +325,7 @@ class _UnlockedNotifier extends AppUnlockedNotifier {
     state = true;
   }
 
-  void lock() {
+  void lockForTest() {
     state = false;
   }
 }

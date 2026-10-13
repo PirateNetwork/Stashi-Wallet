@@ -61,10 +61,15 @@ import '../core/swaps/swap_availability.dart';
 import '../ui/motion/durations.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final authenticationChanges = ValueNotifier(ref.read(appUnlockedProvider));
+  ref.listen(appUnlockedProvider, (_, next) {
+    authenticationChanges.value = next;
+  });
   // Always start with splash screen - it will navigate once walletsExist resolves
   // This prevents any flash of wrong screen
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/splash',
+    refreshListenable: authenticationChanges,
     debugLogDiagnostics: false,
     redirect: (context, state) {
       if (!kAtomicSwapsEnabled && state.uri.path == '/swap') {
@@ -78,6 +83,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isOnboarding = state.uri.path.startsWith('/onboarding');
       final isUnlock = state.uri.path == '/unlock';
       final isSplash = state.uri.path == '/splash';
+
+      // A known session lock takes precedence over async metadata loading.
+      // Otherwise a quick resume during a provider refresh can reveal a wallet.
+      if (!appUnlockedValue &&
+          ref.read(appUnlockedProvider.notifier).requiresUnlock) {
+        return isUnlock ? null : '/unlock';
+      }
 
       // Get walletsExist value (if available)
       final walletsExistValue = walletsExistAsync.value;
@@ -682,6 +694,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(() {
+    router.dispose();
+    authenticationChanges.dispose();
+  });
+  return router;
 });
 
 /// Build page with custom transition
