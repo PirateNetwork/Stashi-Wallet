@@ -3,9 +3,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart' show WalletId;
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/security/app_authentication_session.dart';
 import 'package:pirate_wallet/features/onboarding/onboarding_flow.dart';
 
 void main() {
+  test('a locked session cannot reuse a setup passphrase to restore', () async {
+    final api = _RecordingProvisioningApi();
+    final container = ProviderContainer(
+      overrides: [
+        walletProvisioningApiProvider.overrideWithValue(api),
+        lockAppProvider.overrideWithValue(() async {}),
+        walletsExistProvider.overrideWith((ref) async => true),
+        hasAppPassphraseProvider.overrideWith((ref) async => true),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(onboardingControllerProvider.notifier)
+      ..setMode(OnboardingMode.create)
+      ..setMnemonic('test mnemonic')
+      ..setPassphrase('synthetic setup passphrase')
+      ..setBirthdayHeight(3_500_000);
+    final session = container.read(appUnlockedProvider.notifier)
+      ..unlocked = true;
+    await session.lock();
+    session.foreground = true;
+    await expectLater(
+      controller.complete('Resumed setup'),
+      throwsA(isA<AppAuthenticationInterrupted>()),
+    );
+    expect(api.restoreCalls, 0);
+    expect(container.read(appUnlockedProvider), isFalse);
+  });
+
   test('watch-only setup advances through security before key import', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

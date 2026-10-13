@@ -81,7 +81,7 @@ class BiometricAuth {
       return await _auth.authenticate(
         localizedReason: reason ?? 'Please authenticate to unlock wallet'.tr,
         biometricOnly: effectiveBiometricOnly,
-        persistAcrossBackgrounding: true,
+        persistAcrossBackgrounding: !Platform.isAndroid && !Platform.isIOS,
         sensitiveTransaction: true,
       );
     } on LocalAuthException catch (e) {

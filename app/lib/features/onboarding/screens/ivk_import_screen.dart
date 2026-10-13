@@ -91,6 +91,9 @@ class _ViewingKeysImportScreenState
 
   Future<void> _importViewingKeys() async {
     if (!_isValid) return;
+    final session = ref.read(appUnlockedProvider.notifier);
+    if (session.requiresUnlock && !session.unlocked) return;
+    final generation = session.beginAuthentication();
 
     setState(() {
       _isImporting = true;
@@ -100,6 +103,7 @@ class _ViewingKeysImportScreenState
     try {
       final onboardingState = ref.read(onboardingControllerProvider);
       final hasPassphrase = await widget.securityServices.hasAppPassphrase();
+      if (!mounted || !session.isCurrentAuthentication(generation)) return;
       final appUnlocked = ref.read(appUnlockedProvider);
       final setupPassphrase = onboardingState.passphrase;
       final securityRequirement = resolveWalletSetupSecurity(
@@ -126,8 +130,12 @@ class _ViewingKeysImportScreenState
         return;
       }
       if (!appUnlocked && setupPassphrase?.isNotEmpty == true) {
-        await widget.securityServices.unlockApp(setupPassphrase!);
-        ref.read(appUnlockedProvider.notifier).unlocked = true;
+        await session.authenticate(
+          generation,
+          () => widget.securityServices.unlockApp(setupPassphrase!),
+        );
+        if (!mounted || !session.isCurrentAuthentication(generation)) return;
+        session.unlocked = true;
       }
 
       final birthday = int.tryParse(_birthdayController.text.trim());
@@ -148,7 +156,7 @@ class _ViewingKeysImportScreenState
         birthday: birthday,
       );
 
-      if (mounted) {
+      if (mounted && session.isCurrentAuthentication(generation)) {
         ref
             .read(onboardingControllerProvider.notifier)
             .finishViewingKeyImport();

@@ -12,6 +12,7 @@ import '../../core/providers/wallet_providers.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/services/birthday_update_service.dart';
+import '../../core/security/app_authentication_session.dart';
 
 /// Onboarding steps
 enum OnboardingStep {
@@ -215,6 +216,11 @@ class OnboardingController extends Notifier<OnboardingState> {
 
   /// Complete onboarding and create/import wallet
   Future<void> complete(String walletName) async {
+    final session = ref.read(appUnlockedProvider.notifier);
+    if (session.requiresUnlock && !session.unlocked) {
+      throw const AppAuthenticationInterrupted();
+    }
+    final generation = session.beginAuthentication();
     final mode = state.mode;
     if (mode == null) {
       throw StateError('Onboarding mode not selected');
@@ -249,8 +255,12 @@ class OnboardingController extends Notifier<OnboardingState> {
     // The passphrase was set during onboarding, so we just need to mark as unlocked
     if (state.passphrase != null && state.passphrase!.isNotEmpty) {
       try {
-        await FfiBridge.unlockApp(state.passphrase!);
-        ref.read(appUnlockedProvider.notifier).unlocked = true;
+        final passphrase = state.passphrase!;
+        await session.authenticate(
+          generation,
+          () => FfiBridge.unlockApp(passphrase),
+        );
+        session.unlocked = true;
       } catch (e) {
         // If unlock fails, it's okay - user will need to unlock on next launch
         debugPrint('Failed to unlock app after wallet creation: $e');

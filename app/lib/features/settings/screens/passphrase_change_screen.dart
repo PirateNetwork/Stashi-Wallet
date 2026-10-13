@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/ffi/ffi_bridge.dart';
+import '../../../core/providers/wallet_providers.dart';
+import '../../../core/security/app_authentication_session.dart';
 import '../../../core/security/biometric_auth.dart';
 import '../../../core/security/passphrase_cache.dart';
 import '../../../design/deep_space_theme.dart';
@@ -218,7 +220,17 @@ class _PassphraseChangeScreenState
   }
 
   Future<void> _savePassphrase() async {
-    if (!_canSave || _isSaving) return;
+    if (!_canSave || _isSaving || !ref.read(appAuthenticationReadyProvider)) {
+      return;
+    }
+
+    final session = ref.read(appUnlockedProvider.notifier);
+    if (!session.unlocked) return;
+    final generation = session.beginAuthentication();
+    final currentPassphrase = _currentController.text.trim();
+    final newPassphrase = _newController.text;
+    final biometricsEnabled = ref.read(biometricsEnabledProvider);
+    final biometrics = ref.read(biometricsEnabledProvider.notifier);
 
     setState(() {
       _isSaving = true;
@@ -226,46 +238,49 @@ class _PassphraseChangeScreenState
     });
 
     try {
-      if (_authMethod == _AuthMethod.biometrics) {
-        await FfiBridge.changeAppPassphraseWithCached(
-          newPassphrase: _newController.text,
-        );
-      } else {
-        await FfiBridge.changeAppPassphrase(
-          currentPassphrase: _currentController.text.trim(),
-          newPassphrase: _newController.text,
-        );
-      }
-
-      if (ref.read(biometricsEnabledProvider)) {
-        try {
-          await PassphraseCache.store(_newController.text);
-        } catch (e) {
-          debugPrint(
-            'Failed to refresh wrapped passphrase cache after passphrase change: $e',
+      // Rekeying is already authorized and may finish after a screen lock.
+      // Include its credential/cache publication in the same cleanup ordering
+      // as unlock, without aborting a database rekey halfway through.
+      await session.authenticate(generation, () async {
+        if (_authMethod == _AuthMethod.biometrics) {
+          await FfiBridge.changeAppPassphraseWithCached(
+            newPassphrase: newPassphrase,
           );
+        } else {
+          await FfiBridge.changeAppPassphrase(
+            currentPassphrase: currentPassphrase,
+            newPassphrase: newPassphrase,
+          );
+        }
+
+        if (biometricsEnabled) {
           try {
-            await ref
-                .read(biometricsEnabledProvider.notifier)
-                .setEnabled(enabled: false);
-          } catch (disableError) {
+            await PassphraseCache.store(newPassphrase);
+          } catch (e) {
             debugPrint(
-              'Failed to disable biometrics after cache refresh failure: $disableError',
+              'Failed to refresh wrapped passphrase cache after passphrase change: $e',
             );
-          }
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Passphrase updated. Biometrics were turned off because secure setup failed.'
-                      .tr,
+            try {
+              await biometrics.setEnabled(enabled: false);
+            } catch (disableError) {
+              debugPrint(
+                'Failed to disable biometrics after cache refresh failure: $disableError',
+              );
+            }
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Passphrase updated. Biometrics were turned off because secure setup failed.'
+                        .tr,
+                  ),
+                  behavior: SnackBarBehavior.floating,
                 ),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
+              );
+            }
           }
         }
-      }
+      });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -277,8 +292,10 @@ class _PassphraseChangeScreenState
         );
         context.pop();
       }
+    } on AppAuthenticationInterrupted {
+      // The new passphrase may be saved; the locked app requires fresh auth.
     } catch (e) {
-      setState(() => _error = 'Passphrase update failed.'.tr);
+      if (mounted) setState(() => _error = 'Passphrase update failed.'.tr);
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

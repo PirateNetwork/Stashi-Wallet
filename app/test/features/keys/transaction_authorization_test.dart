@@ -122,8 +122,10 @@ void main() {
             activeWalletProvider.overrideWith(_Wallet.new),
             decoyModeProvider.overrideWith(_Mode.new),
             biometricsEnabledProvider.overrideWith(_NoBiometrics.new),
+            lockAppProvider.overrideWithValue(() async {}),
           ],
         );
+        container.read(appUnlockedProvider.notifier).unlocked = true;
       });
       tearDown(RustLib.dispose);
 
@@ -205,6 +207,25 @@ void main() {
         api.verification = Completer();
         await enter(tester, 'test-only-passphrase');
         await tester.pumpWidget(const SizedBox());
+        api.verification!.complete(true);
+        await tester.pumpAndSettle();
+        expect(api.signatures, 0);
+        expect(api.broadcasts, 0);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('screen lock invalidates an in-flight send approval', (
+        tester,
+      ) async {
+        await confirm(tester);
+        api.verification = Completer();
+        await enter(tester, 'test-only-passphrase');
+        final session = container.read(appUnlockedProvider.notifier);
+        session.foreground = false;
+        await tester.runAsync(session.lock);
+        session.foreground = true;
+        // A fresh app unlock must not authorize the old transaction dialog.
+        session.unlocked = true;
         api.verification!.complete(true);
         await tester.pumpAndSettle();
         expect(api.signatures, 0);

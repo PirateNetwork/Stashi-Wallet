@@ -3,12 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/settings/providers/preferences_providers.dart';
 import '../ffi/ffi_bridge.dart';
+import '../providers/wallet_providers.dart';
 import '../i18n/arb_text_localizer.dart';
 import 'biometric_auth.dart';
+import 'app_authentication_session.dart';
 
 /// Reauthorize each user-initiated transaction before signing. Callers must
 /// also check that their wallet and reviewed transaction have not changed.
 Future<bool> authorizeTransaction(BuildContext context, WidgetRef ref) async {
+  final session = ref.read(appUnlockedProvider.notifier);
+  if (!session.unlocked) return false;
+  int generation;
+  try {
+    generation = session.beginAuthentication();
+  } on AppAuthenticationInterrupted {
+    return false;
+  }
+  bool stillAuthorized() =>
+      context.mounted &&
+      session.unlocked &&
+      session.isCurrentAuthentication(generation);
   var biometricsEnabled = ref.read(biometricsEnabledProvider);
   if (!biometricsEnabled) {
     try {
@@ -19,17 +33,18 @@ Future<bool> authorizeTransaction(BuildContext context, WidgetRef ref) async {
       // Preference failures require the passphrase, never implicit approval.
     }
   }
-  if (!context.mounted) return false;
+  if (!context.mounted || !stillAuthorized()) return false;
   if (biometricsEnabled) {
     try {
       final available = await BiometricAuth.isAvailable();
-      if (!context.mounted) return false;
+      if (!context.mounted || !stillAuthorized()) return false;
       if (available) {
         final authenticated = await BiometricAuth.authenticate(
           reason: 'Authenticate to send this transaction'.tr,
           biometricOnly: true,
         );
-        if (authenticated) return context.mounted;
+        if (!context.mounted || !stillAuthorized()) return false;
+        if (authenticated) return true;
       }
     } on BiometricException catch (e) {
       if (context.mounted) {
@@ -40,17 +55,17 @@ Future<bool> authorizeTransaction(BuildContext context, WidgetRef ref) async {
       // Unavailable or failed biometrics fall back to the app passphrase.
     }
   }
-  if (!context.mounted) return false;
+  if (!context.mounted || !stillAuthorized()) return false;
   final passphrase = await showDialog<String>(
     context: context,
     builder: (_) => const _TransactionPassphraseDialog(),
   );
-  if (!context.mounted || passphrase == null || passphrase.isEmpty) {
+  if (!stillAuthorized() || passphrase == null || passphrase.isEmpty) {
     return false;
   }
   try {
     final valid = await FfiBridge.verifyAppPassphrase(passphrase);
-    if (!context.mounted) return false;
+    if (!context.mounted || !stillAuthorized()) return false;
     if (!valid) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Invalid passphrase.'.tr)));

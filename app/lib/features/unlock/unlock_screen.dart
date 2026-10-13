@@ -1,5 +1,6 @@
 // Unlock Screen - Enter passphrase to unlock wallet
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import '../../core/providers/wallet_providers.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../core/security/biometric_auth.dart';
 import '../../core/security/passphrase_cache.dart';
+import '../../core/security/app_authentication_session.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
 /// Unlock screen for entering passphrase
@@ -56,6 +58,13 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       return;
     }
 
+    final session = ref.read(appUnlockedProvider.notifier);
+    int generation;
+    try {
+      generation = session.beginAuthentication();
+    } on AppAuthenticationInterrupted {
+      return;
+    }
     setState(() {
       _isUnlocking = true;
       _error = null;
@@ -63,8 +72,13 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
     try {
       final unlockApp = ref.read(unlockAppProvider);
-      await unlockApp(_passphraseController.text);
+      await unlockApp(
+        _passphraseController.text,
+        sessionGeneration: generation,
+      );
+      if (!mounted || !session.isCurrentAuthentication(generation)) return;
       final isDecoy = await FfiBridge.isDecoyMode();
+      if (!mounted || !session.isCurrentAuthentication(generation)) return;
       if (isDecoy) {
         try {
           await PassphraseCache.clear();
@@ -73,8 +87,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         }
       } else {
         final biometricsEnabled = await _resolveBiometricsEnabled();
+        if (!mounted || !session.isCurrentAuthentication(generation)) return;
         if (biometricsEnabled) {
           final hasWrapped = await PassphraseCache.exists();
+          if (!mounted || !session.isCurrentAuthentication(generation)) return;
           if (!hasWrapped) {
             try {
               await PassphraseCache.store(_passphraseController.text);
@@ -106,7 +122,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         }
       }
 
-      await _navigateAfterUnlock();
+      await _navigateAfterUnlock(generation);
+    } on AppAuthenticationInterrupted {
+      // Screen locking cancels this attempt; it is not a bad passphrase.
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -114,11 +132,31 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
           _isUnlocking = false;
         });
       }
+    } finally {
+      if (mounted) {
+        setState(() => _isUnlocking = false);
+        if (!_biometricAttempted && ref.read(appAuthenticationReadyProvider)) {
+          unawaited(_tryAutoBiometricUnlock());
+        }
+      }
     }
   }
 
   Future<void> _tryAutoBiometricUnlock() async {
-    if (_biometricAttempted) return;
+    if (_biometricAttempted ||
+        _isUnlocking ||
+        _isBiometricUnlocking ||
+        ref.read(appUnlockedProvider) ||
+        !ref.read(appAuthenticationReadyProvider)) {
+      return;
+    }
+    final session = ref.read(appUnlockedProvider.notifier);
+    int generation;
+    try {
+      generation = session.beginAuthentication();
+    } on AppAuthenticationInterrupted {
+      return;
+    }
 
     // Resolve both checks in parallel so the auth prompt can appear sooner.
     final biometricsEnabledFuture = _resolveBiometricsEnabled();
@@ -129,6 +167,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
 
     final hasWrapped = await hasWrappedFuture;
+    if (!mounted || !session.isCurrentAuthentication(generation)) return;
     if (!hasWrapped) {
       debugPrint(
         'Biometrics enabled but no cached passphrase is available for auto-unlock.',
@@ -137,7 +176,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
 
     _biometricAttempted = true;
-    await _unlockWithBiometrics(silentFailure: true);
+    await _unlockWithBiometrics(
+      silentFailure: true,
+      sessionGeneration: generation,
+    );
   }
 
   Future<bool> _resolveBiometricsEnabled() async {
@@ -154,8 +196,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
   }
 
-  Future<void> _unlockWithBiometrics({bool silentFailure = false}) async {
+  Future<void> _unlockWithBiometrics({
+    bool silentFailure = false,
+    int? sessionGeneration,
+  }) async {
     if (_isBiometricUnlocking) return;
+    final session = ref.read(appUnlockedProvider.notifier);
+    int generation;
+    try {
+      generation = sessionGeneration ?? session.beginAuthentication();
+    } on AppAuthenticationInterrupted {
+      return;
+    }
     setState(() {
       _isBiometricUnlocking = true;
       if (!silentFailure) {
@@ -173,6 +225,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
           return;
         }
       }
+      if (!mounted || !session.isCurrentAuthentication(generation)) return;
 
       String? cached;
       try {
@@ -188,15 +241,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         }
         return;
       }
+      if (!mounted || !session.isCurrentAuthentication(generation)) return;
 
       if (cached == null || cached.isEmpty) {
         return;
       }
 
       final unlockApp = ref.read(unlockAppProvider);
-      await unlockApp(cached);
+      await unlockApp(cached, sessionGeneration: generation);
 
-      await _navigateAfterUnlock();
+      await _navigateAfterUnlock(generation);
+    } on AppAuthenticationInterrupted {
+      // A native biometric reply from an older lock session is discarded.
     } catch (e) {
       if (mounted && !silentFailure) {
         setState(() {
@@ -206,20 +262,31 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     } finally {
       if (mounted) {
         setState(() => _isBiometricUnlocking = false);
+        if (!_biometricAttempted && ref.read(appAuthenticationReadyProvider)) {
+          unawaited(_tryAutoBiometricUnlock());
+        }
       }
     }
   }
 
-  Future<void> _navigateAfterUnlock() async {
+  Future<void> _navigateAfterUnlock(int generation) async {
+    final session = ref.read(appUnlockedProvider.notifier);
+    bool stillAuthenticated() =>
+        mounted &&
+        session.isCurrentAuthentication(generation) &&
+        session.unlocked;
+    if (!mounted || !stillAuthenticated()) return;
     bool hasWallets = true;
     try {
       ref.invalidate(walletsProvider);
       final wallets = await ref.read(walletsProvider.future);
+      if (!mounted || !stillAuthenticated()) return;
       hasWallets = wallets.isNotEmpty;
     } catch (e) {
       debugPrint('Failed to read wallets after unlock: $e');
     }
 
+    if (!mounted || !stillAuthenticated()) return;
     if (!hasWallets) {
       // Fall back to coarse existence check if wallet listing is empty or
       // unavailable right after unlock to avoid false onboarding redirects.
@@ -227,7 +294,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       hasWallets = await ref.read(walletsExistProvider.future);
     }
 
-    if (!mounted) return;
+    if (!mounted || !stillAuthenticated()) return;
 
     if (!hasWallets) {
       final redirect = widget.redirectTo;
@@ -249,12 +316,20 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
     ref.invalidate(walletsExistProvider);
     final walletsExist = await ref.read(walletsExistProvider.future);
-    if (!mounted) return;
+    if (!mounted || !stillAuthenticated()) return;
     context.go(walletsExist ? '/home' : '/onboarding/welcome');
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(appAuthenticationReadyProvider, (_, ready) {
+      if (ready) {
+        _tryAutoBiometricUnlock();
+      } else {
+        _passphraseController.clear();
+        _biometricAttempted = false;
+      }
+    });
     // Listen for biometrics changes
     ref.listen<bool>(biometricsEnabledProvider, (previous, next) {
       if (next && !_biometricAttempted) {
