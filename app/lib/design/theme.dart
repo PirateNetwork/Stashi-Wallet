@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'tokens/colors.dart';
-import 'themes/default_palette.dart';
+import 'themes/onyx_palette.dart';
 import 'themes/wallet_palette.dart';
 import 'tokens/spacing.dart';
 import 'tokens/typography.dart';
@@ -78,10 +78,11 @@ class PTheme {
 
   /// Dark theme (default) - Premium dark UI
   static ThemeData dark({bool highContrast = false, WalletPalette? palette}) {
-    final colors = palette ?? defaultDarkPalette;
+    final colors = palette ?? onyxDarkPalette;
 
     return ThemeData(
       useMaterial3: true,
+      splashFactory: NoSplash.splashFactory,
       extensions: [colors],
       brightness: Brightness.dark,
       pageTransitionsTheme: _piratePageTransitions,
@@ -198,7 +199,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.textOnAccent,
@@ -216,7 +217,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.textOnAccent,
@@ -231,7 +232,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           side: BorderSide(
             color: highContrast
@@ -251,7 +252,7 @@ class PTheme {
             vertical: PSpacing.sm,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusSM),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.gradientAStart,
@@ -536,9 +537,10 @@ class PTheme {
 
   /// Light theme - Ivory
   static ThemeData light({WalletPalette? palette}) {
-    final colors = palette ?? defaultLightPalette;
+    final colors = palette ?? onyxLightPalette;
     return ThemeData(
       useMaterial3: true,
+      splashFactory: NoSplash.splashFactory,
       extensions: [colors],
       brightness: Brightness.light,
       pageTransitionsTheme: _piratePageTransitions,
@@ -643,7 +645,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.textOnAccent,
@@ -661,7 +663,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.textOnAccent,
@@ -676,7 +678,7 @@ class PTheme {
             vertical: PSpacing.buttonPaddingVertical,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           side: BorderSide(color: colors.borderDefault, width: 1.5),
           textStyle: PTypography.labelLarge(),
@@ -691,7 +693,7 @@ class PTheme {
             vertical: PSpacing.sm,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PSpacing.radiusSM),
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.gradientAStart,

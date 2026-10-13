@@ -8,7 +8,7 @@ class PInputDecorations {
   static InputDecorationThemeData elevatedDropdown(BuildContext context) {
     return Theme.of(context).inputDecorationTheme.copyWith(
       filled: true,
-      fillColor: AppColors.surfaceElevated,
+      fillColor: AppColors.of(context).backgroundElevated,
     );
   }
 }

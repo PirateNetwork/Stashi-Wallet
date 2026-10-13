@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens for typography - Sora for UI, JetBrains Mono for code
+/// Design tokens for typography - Inter for UI, JetBrains Mono for code
 ///
 /// Defines a comprehensive type scale with optical sizing for different
 /// text hierarchies. Fonts are bundled locally to avoid runtime fetching.
@@ -11,8 +11,8 @@ class PTypography {
   // Font Families
   // ============================================================================
 
-  /// Sora font family for UI text (local asset)
-  static String get fontFamilyUI => 'Sora';
+  /// Inter is bundled locally: no font service or runtime request is used.
+  static String get fontFamilyUI => 'Inter';
 
   /// JetBrains Mono font family for code/monospace text (local asset)
   static String get fontFamilyMono => 'JetBrainsMono';

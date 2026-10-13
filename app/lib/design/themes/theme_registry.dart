@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'default_palette.dart';
 import 'pirate_gold_palette.dart';
+import 'onyx_palette.dart';
 import 'wallet_palette.dart';
 
 /// A bundled, reviewed theme. IDs are persisted; never rename an existing ID.
@@ -32,6 +33,14 @@ class WalletTheme {
 class WalletThemes {
   WalletThemes._();
 
+  static final onyxTheme = WalletTheme(
+    id: 'onyx',
+    nameBuilder: () => 'Onyx',
+    descriptionBuilder: () => 'Warm charcoal, soft sage and quiet clarity'.tr,
+    light: onyxLightPalette,
+    dark: onyxDarkPalette,
+  );
+
   static final defaultTheme = WalletTheme(
     id: 'default',
     nameBuilder: () => 'Default'.tr,
@@ -49,14 +58,15 @@ class WalletThemes {
   );
 
   static final List<WalletTheme> all = List.unmodifiable([
+    onyxTheme,
     defaultTheme,
     pirateGoldTheme,
   ]);
 
-  /// Removed or unknown saved themes fall back to the original appearance.
+  /// Legacy IDs remain stable. New or unknown styles use Stashi's current style.
   static WalletTheme resolve(String? id, {Iterable<WalletTheme>? themes}) =>
       (themes ?? all).firstWhere(
         (theme) => theme.id == id,
-        orElse: () => defaultTheme,
+        orElse: () => onyxTheme,
       );
 }

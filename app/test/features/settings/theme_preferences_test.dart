@@ -36,8 +36,8 @@ void main() {
   });
   tearDown(() => container.dispose());
 
-  test('new installation keeps default; saved selection restores', () async {
-    expect(container.read(walletThemeProvider).id, 'default');
+  test('new installation uses Onyx; saved selection restores', () async {
+    expect(container.read(walletThemeProvider).id, 'onyx');
     await container.read(walletThemeProvider.notifier).select('test-teal');
     expect(store.value, 'test-teal');
     container.invalidate(walletThemeProvider);
@@ -50,7 +50,7 @@ void main() {
     store.value = 'removed-theme';
     container.read(walletThemeProvider);
     await Future<void>.delayed(Duration.zero);
-    expect(container.read(walletThemeProvider).id, 'default');
+    expect(container.read(walletThemeProvider).id, 'onyx');
     expect(store.value, 'removed-theme');
   });
 
@@ -79,7 +79,7 @@ void main() {
     final notifier = container.read(walletThemeProvider.notifier);
     store.fail = true;
     await expectLater(notifier.select('test-teal'), throwsStateError);
-    expect(container.read(walletThemeProvider).id, 'default');
+    expect(container.read(walletThemeProvider).id, 'onyx');
   });
 
   test('failed queued writes restore the last persisted theme', () async {

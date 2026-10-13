@@ -14,20 +14,26 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
-  test('default theme retains existing light and dark colors', () {
-    expect(WalletThemes.all.first, same(WalletThemes.defaultTheme));
-    expect(WalletThemes.resolve(null), same(WalletThemes.defaultTheme));
-    expect(
-      WalletThemes.resolve('removed-theme'),
-      same(WalletThemes.defaultTheme),
-    );
-    expect(PTheme.dark().scaffoldBackgroundColor, PColors.backgroundBase);
-    expect(PTheme.light().scaffoldBackgroundColor, PColorsLight.backgroundBase);
-    expect(PTheme.dark().colorScheme.primary, const Color(0xFF2B6FF7));
-    expect(PTheme.light().colorScheme.primary, const Color(0xFF2B6FF7));
-    expect(PTheme.dark().colorScheme.onPrimary, Colors.white);
-    expect(PTheme.light().colorScheme.onPrimary, Colors.white);
-  });
+  test(
+    'Onyx is current while the explicit original style retains its colours',
+    () {
+      expect(WalletThemes.all.first, same(WalletThemes.onyxTheme));
+      expect(WalletThemes.resolve(null), same(WalletThemes.onyxTheme));
+      expect(
+        WalletThemes.resolve('removed-theme'),
+        same(WalletThemes.onyxTheme),
+      );
+      final dark = PTheme.dark(palette: WalletThemes.defaultTheme.dark);
+      final light = PTheme.light(palette: WalletThemes.defaultTheme.light);
+      expect(dark.scaffoldBackgroundColor, PColors.backgroundBase);
+      expect(light.scaffoldBackgroundColor, PColorsLight.backgroundBase);
+      expect(dark.colorScheme.primary, const Color(0xFF2B6FF7));
+      expect(light.colorScheme.primary, const Color(0xFF2B6FF7));
+      expect(dark.colorScheme.onPrimary, Colors.white);
+      expect(light.colorScheme.onPrimary, Colors.white);
+      expect(PTheme.dark().scaffoldBackgroundColor, const Color(0xFF141514));
+    },
+  );
 
   test('registry IDs are unique and stable storage identifiers', () {
     expect(
@@ -88,9 +94,20 @@ void main() {
           expect(palette.qrBackground, Colors.white);
           expect(palette.qrForeground, Colors.black);
           final original = WalletThemes.defaultTheme.palette(brightness);
-          expect(palette.error, original.error);
-          expect(palette.warning, original.warning);
-          expect(palette.success, original.success);
+          if (definition.id != 'onyx') {
+            expect(palette.error, original.error);
+            expect(palette.warning, original.warning);
+            expect(palette.success, original.success);
+          } else {
+            for (final pair in [
+              (palette.error, palette.errorBackground),
+              (palette.warning, palette.warningBackground),
+              (palette.success, palette.successBackground),
+              (palette.info, palette.infoBackground),
+            ]) {
+              expect(contrast(pair.$1, pair.$2), greaterThanOrEqualTo(4.5));
+            }
+          }
           if (definition.id != 'default') {
             for (final accent in [
               ...palette.gradientA,
@@ -110,8 +127,8 @@ void main() {
   tearDown(
     () => AppColors.syncWithTheme(
       Brightness.dark,
-      light: WalletThemes.defaultTheme.light,
-      dark: WalletThemes.defaultTheme.dark,
+      light: WalletThemes.onyxTheme.light,
+      dark: WalletThemes.onyxTheme.dark,
     ),
   );
 }

@@ -2,39 +2,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/input_decorations.dart';
 import 'package:pirate_wallet/design/theme.dart';
-import 'package:pirate_wallet/design/tokens/colors.dart';
+import 'package:pirate_wallet/design/themes/onyx_palette.dart';
 
 void main() {
   test('dark floating labels reflect their current field state', () {
     final style = PTheme.dark().inputDecorationTheme.floatingLabelStyle;
 
-    expect(_resolve(style, const {}).color, PColors.textSecondary);
+    expect(_resolve(style, const {}).color, onyxDarkPalette.textSecondary);
     expect(
       _resolve(style, const {WidgetState.focused}).color,
-      PColors.focusRing,
+      onyxDarkPalette.focusRing,
     );
     expect(
       _resolve(style, const {WidgetState.disabled}).color,
-      PColors.textDisabled,
+      onyxDarkPalette.textDisabled,
     );
-    expect(_resolve(style, const {WidgetState.error}).color, PColors.error);
+    expect(
+      _resolve(style, const {WidgetState.error}).color,
+      onyxDarkPalette.error,
+    );
   });
 
   test('light floating labels reflect their current field state', () {
     final style = PTheme.light().inputDecorationTheme.floatingLabelStyle;
 
-    expect(_resolve(style, const {}).color, PColorsLight.textSecondary);
+    expect(_resolve(style, const {}).color, onyxLightPalette.textSecondary);
     expect(
       _resolve(style, const {WidgetState.focused}).color,
-      PColorsLight.focusRing,
+      onyxLightPalette.focusRing,
     );
     expect(
       _resolve(style, const {WidgetState.disabled}).color,
-      PColorsLight.textDisabled,
+      onyxLightPalette.textDisabled,
     );
     expect(
       _resolve(style, const {WidgetState.error}).color,
-      PColorsLight.error,
+      onyxLightPalette.error,
     );
   });
 
@@ -57,19 +60,19 @@ void main() {
     );
 
     final inherited = theme.inputDecorationTheme;
-    expect(dropdownTheme.fillColor, AppColors.surfaceElevated);
+    expect(dropdownTheme.fillColor, onyxDarkPalette.backgroundElevated);
     expect(dropdownTheme.contentPadding, inherited.contentPadding);
     expect(dropdownTheme.enabledBorder, inherited.enabledBorder);
     expect(dropdownTheme.focusedBorder, inherited.focusedBorder);
     expect(
       _resolve(dropdownTheme.floatingLabelStyle, const {}).color,
-      PColors.textSecondary,
+      onyxDarkPalette.textSecondary,
     );
     expect(
       _resolve(dropdownTheme.floatingLabelStyle, const {
         WidgetState.focused,
       }).color,
-      PColors.focusRing,
+      onyxDarkPalette.focusRing,
     );
   });
 }

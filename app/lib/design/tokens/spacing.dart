@@ -123,11 +123,11 @@ class PSpacing {
   /// Large radius - 16px
   static const double radiusLG = 16.0;
 
-  /// Card radius - 14px
-  static const double radiusCard = 14.0;
+  /// Grouped surfaces use a softer shape than individual input controls.
+  static const double radiusCard = 22.0;
 
-  /// Input radius - 10px
-  static const double radiusInput = 10.0;
+  /// Quiet, generous field corners without turning fields into pills.
+  static const double radiusInput = 16.0;
 
   /// Extra large radius - 24px
   static const double radiusXL = 24.0;
@@ -187,7 +187,7 @@ class PSpacing {
   static const double desktopTitlebarHeight = 40.0;
 
   /// Desktop sidebar width
-  static const double desktopSidebarWidth = 240.0;
+  static const double desktopSidebarWidth = 204.0;
 
   /// Desktop navigation rail width
   static const double desktopNavRailWidth = 104.0;

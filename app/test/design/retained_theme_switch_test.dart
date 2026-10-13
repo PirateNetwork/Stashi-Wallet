@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/theme.dart';
-import 'package:pirate_wallet/design/themes/default_palette.dart';
+import 'package:pirate_wallet/design/themes/onyx_palette.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/ui/molecules/p_card.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
@@ -11,6 +11,7 @@ void main() {
   testWidgets(
     'retained macOS widgets follow light/dark changes and local previews',
     (tester) async {
+      final semantics = tester.ensureSemantics();
       final mode = ValueNotifier(ThemeMode.light);
       addTearDown(mode.dispose);
       // Deliberately wrong global palette: these widgets must resolve Theme,
@@ -23,7 +24,10 @@ void main() {
             onDestinationSelected: (_) {},
             destinations: const [
               PNavDestination(icon: Icons.home, label: 'Home'),
-              PNavDestination(icon: Icons.list, label: 'Activity'),
+              PNavDestination(
+                icon: Icons.receipt_long_outlined,
+                label: 'Activity',
+              ),
             ],
           ),
           const Expanded(
@@ -53,8 +57,8 @@ void main() {
         mode.value = next;
         await tester.pumpAndSettle();
         final palette = next == ThemeMode.light
-            ? defaultLightPalette
-            : defaultDarkPalette;
+            ? onyxLightPalette
+            : onyxDarkPalette;
         expect(tester.state(find.byType(PCard)), same(cardState));
         final container = tester.widget<AnimatedContainer>(
           find.descendant(
@@ -67,15 +71,17 @@ void main() {
           palette.backgroundSurface,
         );
         expect(
-          tester.widget<Text>(find.text('12 ARRR')).style!.color,
+          tester.widget<Text>(find.text('12')).textSpan!.style!.color,
           palette.textPrimary,
         );
+        expect(find.bySemanticsLabel('12 ARRR'), findsOneWidget);
         expect(
           tester.widget<Text>(find.text('Activity')).style!.color,
           palette.textSecondary,
         );
         expect(tester.takeException(), isNull);
       }
+      semantics.dispose();
     },
     variant: TargetPlatformVariant({TargetPlatform.macOS}),
   );

@@ -24,7 +24,7 @@ class ThemePreferenceStore {
 class WalletThemeNotifier extends Notifier<WalletTheme> {
   int _revision = 0;
   Future<void> _writes = Future.value();
-  WalletTheme _saved = WalletThemes.defaultTheme;
+  WalletTheme _saved = WalletThemes.onyxTheme;
 
   @override
   WalletTheme build() {
@@ -44,7 +44,7 @@ class WalletThemeNotifier extends Notifier<WalletTheme> {
         // A presentation preference must not prevent opening the wallet.
       }
     });
-    return WalletThemes.defaultTheme;
+    return WalletThemes.onyxTheme;
   }
 
   Future<void> select(String id) {

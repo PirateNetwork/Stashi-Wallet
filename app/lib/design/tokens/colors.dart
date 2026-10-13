@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../themes/default_palette.dart';
+import '../themes/onyx_palette.dart';
 import '../themes/wallet_palette.dart';
 export 'default_colors.dart';
 
@@ -14,13 +14,13 @@ class AppColors {
     final theme = Theme.of(context);
     return theme.extension<WalletPalette>() ??
         (theme.brightness == Brightness.light
-            ? defaultLightPalette
-            : defaultDarkPalette);
+            ? onyxLightPalette
+            : onyxDarkPalette);
   }
 
   static Brightness _brightness = Brightness.dark;
-  static WalletPalette _dark = defaultDarkPalette;
-  static WalletPalette _light = defaultLightPalette;
+  static WalletPalette _dark = onyxDarkPalette;
+  static WalletPalette _light = onyxLightPalette;
 
   /// Compatibility bridge for existing widgets. New widgets should use
   /// WalletPalette.of(context) so nested previews resolve their own palette.
