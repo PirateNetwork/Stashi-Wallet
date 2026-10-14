@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
+
 import 'package:flutter_zxing/flutter_zxing.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
@@ -110,11 +113,11 @@ class _QrScannerScreenState extends State<QrScannerScreen>
       actionButtonsPadding: const EdgeInsets.only(bottom: AppSpacing.xl),
       flashOnIcon: Tooltip(
         message: 'Flash'.tr,
-        child: const Icon(Icons.flashlight_on, color: Colors.white),
+        child: const PIcon(Icons.flashlight_on, color: Colors.white),
       ),
       flashOffIcon: Tooltip(
         message: 'Flash'.tr,
-        child: const Icon(Icons.flashlight_off, color: Colors.white),
+        child: const PIcon(Icons.flashlight_off, color: Colors.white),
       ),
     );
   }
@@ -129,7 +132,7 @@ class _QrScannerScreenState extends State<QrScannerScreen>
         title: Text('Scan QR code'.tr),
         leading: IconButton(
           tooltip: 'Close'.tr,
-          icon: const Icon(Icons.close),
+          icon: const PIcon(Icons.close),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
@@ -141,7 +144,7 @@ class _QrScannerScreenState extends State<QrScannerScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.no_photography_outlined, size: 48),
+                      const PIcon(Icons.no_photography_outlined, size: 48),
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         'Unable to access the camera. Check camera permission in your device settings, then try again.'

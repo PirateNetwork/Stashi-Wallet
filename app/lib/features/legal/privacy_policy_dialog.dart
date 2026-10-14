@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
 import '../../design/deep_space_theme.dart';
+import '../../ui/atoms/p_icon.dart';
 import 'legal_content.dart';
 
 const privacyPolicyDialogKey = Key('privacy-policy-dialog');
@@ -26,7 +27,7 @@ Future<void> showPrivacyPolicyDialog(BuildContext context) {
         key: privacyPolicyDialogKey,
         insetPadding: const EdgeInsets.all(AppSpacing.md),
         backgroundColor: AppColors.backgroundElevated,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: SizedBox(
           width: dialogWidth,
           height: dialogHeight,
@@ -54,7 +55,7 @@ Future<void> showPrivacyPolicyDialog(BuildContext context) {
                       key: privacyPolicyCloseKey,
                       tooltip: 'Close'.tr,
                       onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: const Icon(Icons.close),
+                      icon: const PIcon(Icons.close),
                     ),
                   ],
                 ),

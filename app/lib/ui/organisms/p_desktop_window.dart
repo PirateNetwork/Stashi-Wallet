@@ -8,7 +8,11 @@
 library;
 
 import 'dart:io';
+
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
+export '../atoms/p_icon.dart' show PIcon;
 import '../../design/deep_space_theme.dart';
 import '../../design/tokens/spacing.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -195,7 +199,7 @@ class _MacOSButton extends StatelessWidget {
           height: 12,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           child: showIcon
-              ? Icon(icon, size: 8, color: Colors.black.withValues(alpha: 0.5))
+              ? PIcon(icon, size: 8, color: Colors.black.withValues(alpha: 0.5))
               : null,
         ),
       ),
@@ -273,7 +277,7 @@ class _WindowsButtonState extends State<_WindowsButton> {
             color: _isHovered
                 ? (widget.hoverColor ?? AppColors.hover)
                 : Colors.transparent,
-            child: Icon(
+            child: PIcon(
               widget.icon,
               size: 16,
               color: _isHovered && widget.hoverColor != null
@@ -411,41 +415,6 @@ class PDesktopScaffold extends StatelessWidget {
 // =============================================================================
 // High-DPI Icon Support
 // =============================================================================
-
-/// Icon with automatic high-DPI scaling
-class PIcon extends StatelessWidget {
-  const PIcon(
-    this.icon, {
-    this.size,
-    this.color,
-    this.semanticLabel,
-    super.key,
-  });
-
-  final IconData icon;
-  final double? size;
-  final Color? color;
-  final String? semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
-    final effectiveSize = size ?? 24.0;
-
-    // Ensure crisp rendering on high-DPI displays
-    final adjustedSize =
-        (effectiveSize * devicePixelRatio).roundToDouble() / devicePixelRatio;
-
-    return Semantics(
-      label: semanticLabel,
-      child: Icon(
-        icon,
-        size: adjustedSize,
-        color: color ?? AppColors.textPrimary,
-      ),
-    );
-  }
-}
 
 /// Asset image with high-DPI support
 class PImage extends StatelessWidget {

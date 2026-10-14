@@ -3,20 +3,18 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirate_wallet/design/themes/default_palette.dart';
+import 'package:pirate_wallet/design/themes/onyx_palette.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 
 void main() {
   testWidgets('constant desktop title bar follows live theme changes', (
     tester,
   ) async {
-    final textFont = FontLoader('Sora')
-      ..addFont(rootBundle.load('assets/fonts/Sora/Sora.ttf'));
-    final iconFont = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+    final textFont = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
     await textFont.load();
-    await iconFont.load();
     tester.view.physicalSize = const Size(900, 180);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -31,11 +29,9 @@ void main() {
           return MaterialApp(
             themeAnimationDuration: Duration.zero,
             theme: ThemeData(
-              fontFamily: 'Sora',
+              fontFamily: 'Inter',
               brightness: light ? Brightness.light : Brightness.dark,
-              extensions: [
-                if (light) defaultLightPalette else defaultDarkPalette,
-              ],
+              extensions: [if (light) onyxLightPalette else onyxDarkPalette],
             ),
             home: const RepaintBoundary(
               key: ValueKey('theme-capture'),
@@ -55,7 +51,7 @@ void main() {
     final title = find.text('Stashi Wallet');
     expect(
       tester.widget<Text>(title).style!.color,
-      defaultDarkPalette.textPrimary,
+      onyxDarkPalette.textPrimary,
     );
     rebuild(() => light = true);
     await tester.pumpAndSettle();
@@ -69,11 +65,17 @@ void main() {
     if (Platform.environment['PIRATE_REVIEW_BASELINE'] == 'true') return;
     expect(
       tester.widget<Text>(title).style!.color,
-      defaultLightPalette.textPrimary,
+      onyxLightPalette.textPrimary,
     );
     expect(
-      tester.widget<Icon>(find.byIcon(Icons.close)).color,
-      defaultLightPalette.textPrimary,
+      tester
+          .widget<PIcon>(
+            find.byWidgetPredicate(
+              (widget) => widget is PIcon && widget.icon == Icons.close,
+            ),
+          )
+          .color,
+      onyxLightPalette.textPrimary,
     );
     final surface = tester
         .widgetList<Container>(
@@ -85,7 +87,7 @@ void main() {
         .first;
     expect(
       (surface.decoration! as BoxDecoration).color,
-      defaultLightPalette.backgroundBase,
+      onyxLightPalette.backgroundBase,
     );
   });
 }

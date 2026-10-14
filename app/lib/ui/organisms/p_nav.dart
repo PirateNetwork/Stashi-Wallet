@@ -4,13 +4,12 @@ import '../../core/platform/platform_utils.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
+import '../atoms/p_icon.dart';
 
-/// Stashi Wallet Navigation
-/// - BottomNavigationBar for mobile
-/// - Compact navigation rail + AppSidebar for desktop
+/// One visual language, with touch targets and reading order appropriate to
+/// each platform. The Wallets destination is a page, not a disguised action.
 class PNav extends StatelessWidget {
   static const Key mobileNavigationKey = Key('mobile-navigation-bar');
-
   const PNav({
     required this.currentIndex,
     required this.onDestinationSelected,
@@ -19,235 +18,198 @@ class PNav extends StatelessWidget {
     this.payIndex,
     super.key,
   });
-
   final int currentIndex;
   final ValueChanged<int> onDestinationSelected;
   final List<PNavDestination> destinations;
   final VoidCallback? onPayTap;
   final int? payIndex;
 
-  int? get _resolvedPayIndex {
-    final explicit = payIndex;
-    if (explicit != null) return explicit;
-    final inferred = destinations.indexWhere((dest) => dest.isPay);
-    return inferred >= 0 ? inferred : null;
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (isDesktopPlatform && !PSpacing.isHandset(MediaQuery.sizeOf(context))) {
-      final compact = PSpacing.isCompactDesktopViewport(
-        MediaQuery.sizeOf(context),
-      );
-      return SizedBox(
-        key: const ValueKey('desktop-navigation-rail'),
-        width: compact
-            ? PSpacing.desktopCompactNavRailWidth
-            : PSpacing.desktopNavRailWidth,
-        child: ListView.separated(
-          padding: const EdgeInsets.symmetric(
-            horizontal: PSpacing.sm,
-            vertical: PSpacing.sm,
-          ),
-          itemCount: destinations.length,
-          separatorBuilder: (_, _) => const SizedBox(height: PSpacing.xs),
-          itemBuilder: (context, index) {
-            final destination = destinations[index];
-            return _DesktopNavItem(
-              key: ValueKey('desktop-nav-item-$index'),
-              destination: destination,
-              isSelected: index == currentIndex,
-              compact: compact,
-              onTap: () => onDestinationSelected(index),
-            );
-          },
-        ),
-      );
-    }
-
-    final pay = _resolvedPayIndex;
-    if (pay == null || onPayTap == null) {
-      return BottomNavigationBar(
-        currentIndex: currentIndex,
-        onTap: onDestinationSelected,
-        backgroundColor: AppColors.of(context).backgroundSurface,
-        selectedItemColor: AppColors.of(context).focusRing,
-        unselectedItemColor: AppColors.of(context).textSecondary,
-        type: BottomNavigationBarType.fixed,
-        elevation: 0,
-        items: destinations
-            .map(
-              (dest) => BottomNavigationBarItem(
-                icon: Icon(dest.icon),
-                activeIcon: Icon(dest.selectedIcon ?? dest.icon),
-                label: dest.label,
-              ),
-            )
-            .toList(),
-      );
-    }
-
-    final left = destinations.take(pay).toList();
-    final right = destinations.skip(pay + 1).toList();
-    final payDest = destinations[pay];
+    final colors = AppColors.of(context);
+    final desktop =
+        isDesktopPlatform && !PSpacing.isHandset(MediaQuery.sizeOf(context));
     final compactLandscape = PSpacing.isCompactLandscape(
       MediaQuery.sizeOf(context),
     );
+    void activate(int index) {
+      if (index == payIndex && onPayTap != null) {
+        onPayTap!();
+      } else {
+        onDestinationSelected(index);
+      }
+    }
 
-    return SafeArea(
-      top: false,
-      child: Container(
-        key: mobileNavigationKey,
-        decoration: BoxDecoration(
-          color: AppColors.of(context).backgroundSurface,
-          border: Border(
-            top: BorderSide(
-              color: AppColors.of(context).borderSubtle,
-              width: 1.0,
-            ),
+    if (desktop) {
+      return SizedBox(
+        key: const ValueKey('desktop-navigation-rail'),
+        width: PSpacing.desktopSidebarWidth,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 8, bottom: 36),
+                child: Row(
+                  children: [
+                    ColorFiltered(
+                      colorFilter: ColorFilter.mode(
+                        colors.textPrimary,
+                        BlendMode.srcIn,
+                      ),
+                      child: Image.asset(
+                        'assets/icons/stashi-wallet-logo.png',
+                        width: 28,
+                        height: 28,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        'stashi',
+                        style: PTypography.heading3(color: colors.textPrimary)
+                            .copyWith(letterSpacing: -1.2),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: destinations.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) => _NavItem(
+                    key: ValueKey('desktop-nav-item-$index'),
+                    destination: destinations[index],
+                    selected: index == currentIndex,
+                    desktop: true,
+                    onTap: () => activate(index),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        padding: EdgeInsets.symmetric(
-          horizontal: compactLandscape ? PSpacing.sm : PSpacing.md,
-          vertical: compactLandscape ? PSpacing.xxs : PSpacing.sm,
-        ),
-        child: Row(
-          children: [
-            ...left.map(
-              (dest) => Expanded(
-                child: _NavItem(
-                  destination: dest,
-                  isSelected: destinations.indexOf(dest) == currentIndex,
-                  compact: compactLandscape,
-                  onTap: () =>
-                      onDestinationSelected(destinations.indexOf(dest)),
+      );
+    }
+    return Material(
+      color: colors.backgroundBase,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          key: mobileNavigationKey,
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.borderSubtle)),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: compactLandscape ? 2 : 6,
+          ),
+          child: Row(
+            children: [
+              for (var index = 0; index < destinations.length; index++)
+                Expanded(
+                  child: _NavItem(
+                    destination: destinations[index],
+                    selected: index == currentIndex,
+                    desktop: false,
+                    compact: compactLandscape,
+                    onTap: () => activate(index),
+                  ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: _PayAction(
-                icon: payDest.selectedIcon ?? payDest.icon,
-                label: payDest.label,
-                compact: compactLandscape,
-                onTap: onPayTap!,
-              ),
-            ),
-            ...right.map(
-              (dest) => Expanded(
-                child: _NavItem(
-                  destination: dest,
-                  isSelected: destinations.indexOf(dest) == currentIndex,
-                  compact: compactLandscape,
-                  onTap: () =>
-                      onDestinationSelected(destinations.indexOf(dest)),
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _DesktopNavItem extends StatefulWidget {
-  const _DesktopNavItem({
-    required this.destination,
-    required this.isSelected,
-    required this.compact,
-    required this.onTap,
+class _NavItem extends StatelessWidget {
+  const _NavItem({
     super.key,
+    required this.destination,
+    required this.selected,
+    required this.desktop,
+    required this.onTap,
+    this.compact = false,
   });
-
   final PNavDestination destination;
-  final bool isSelected;
+  final bool selected;
+  final bool desktop;
   final bool compact;
   final VoidCallback onTap;
-
-  @override
-  State<_DesktopNavItem> createState() => _DesktopNavItemState();
-}
-
-class _DesktopNavItemState extends State<_DesktopNavItem> {
-  bool _isFocused = false;
-
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(PSpacing.radiusSM);
-    final iconColor = widget.isSelected
-        ? AppColors.of(context).focusRing
-        : AppColors.of(context).textSecondary;
-    final labelColor = widget.isSelected
-        ? AppColors.of(context).textPrimary
-        : AppColors.of(context).textSecondary;
-    final background = widget.isSelected
-        ? AppColors.of(context).selectedBackground
-        : Colors.transparent;
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-
+    final colors = AppColors.of(context);
+    final foreground = selected ? colors.textPrimary : colors.textSecondary;
+    final icon = PIcon(destination.icon, size: 21, color: foreground);
+    final label = Text(
+      destination.label,
+      maxLines: 1,
+      softWrap: false,
+      textAlign: TextAlign.center,
+      style: (desktop ? PTypography.bodyMedium : PTypography.caption)(
+        color: foreground,
+      ).copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w400),
+    );
     return Semantics(
+      selected: selected,
       button: true,
-      selected: widget.isSelected,
-      child: AnimatedContainer(
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 150),
-        constraints: BoxConstraints(minHeight: widget.compact ? 60 : 72),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: radius,
-          border: Border.all(
-            color: _isFocused
-                ? AppColors.of(context).focusRing
-                : widget.isSelected
-                ? AppColors.of(context).selectedBorder
-                : Colors.transparent,
-            width: _isFocused ? 2 : 1,
-          ),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            onFocusChange: (focused) {
-              if (_isFocused != focused) {
-                setState(() => _isFocused = focused);
-              }
-            },
-            mouseCursor: SystemMouseCursors.click,
-            borderRadius: radius,
-            hoverColor: AppColors.of(context).hoverOverlay,
-            focusColor: AppColors.of(context).focusRingSubtle,
-            highlightColor: AppColors.of(context).pressedOverlay,
-            splashColor: AppColors.of(context).pressedOverlay,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.compact ? PSpacing.xxs : PSpacing.xs,
-                vertical: PSpacing.xs,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    widget.isSelected
-                        ? widget.destination.selectedIcon ??
-                              widget.destination.icon
-                        : widget.destination.icon,
-                    color: iconColor,
-                    size: widget.compact ? PSpacing.iconMD : PSpacing.iconLG,
-                  ),
-                  const SizedBox(height: PSpacing.xxs),
-                  Text(
-                    widget.destination.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PTypography.caption(color: labelColor),
-                  ),
-                ],
-              ),
+      child: Material(
+        color: desktop && selected
+            ? colors.backgroundSurface
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: desktop ? 14 : 2,
+              vertical: compact ? 4 : 10,
             ),
+            child: desktop
+                ? Row(
+                    children: [
+                      icon,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: label,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? colors.backgroundSurface
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          child: icon,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -262,150 +224,8 @@ class PNavDestination {
     this.selectedIcon,
     this.isPay = false,
   });
-
   final IconData icon;
   final IconData? selectedIcon;
   final String label;
   final bool isPay;
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.destination,
-    required this.isSelected,
-    required this.compact,
-    required this.onTap,
-  });
-
-  final PNavDestination destination;
-  final bool isSelected;
-  final bool compact;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = isSelected
-        ? AppColors.of(context).focusRing
-        : AppColors.of(context).textSecondary;
-    final content = compact
-        ? Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(destination.icon, color: color, size: PSpacing.iconMD),
-              const SizedBox(width: PSpacing.xxs),
-              Flexible(
-                child: Text(
-                  destination.label,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  style: PTypography.labelSmall(color: color),
-                ),
-              ),
-            ],
-          )
-        : Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(destination.icon, color: color, size: PSpacing.iconMD),
-              const SizedBox(height: PSpacing.xxs),
-              Text(
-                destination.label,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                style: PTypography.labelSmall(color: color),
-              ),
-            ],
-          );
-    return InkWell(
-      borderRadius: BorderRadius.circular(PSpacing.radiusSM),
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: compact ? 44 : 56),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            vertical: compact ? PSpacing.xxs : PSpacing.xs,
-          ),
-          child: content,
-        ),
-      ),
-    );
-  }
-}
-
-class _PayAction extends StatelessWidget {
-  const _PayAction({
-    required this.icon,
-    required this.label,
-    required this.compact,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool compact;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final content = compact
-        ? Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                color: AppColors.of(context).textSecondary,
-                size: PSpacing.iconMD,
-                semanticLabel: label,
-              ),
-              const SizedBox(width: PSpacing.xxs),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  style: PTypography.labelSmall(
-                    color: AppColors.of(context).textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          )
-        : Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                color: AppColors.of(context).textSecondary,
-                size: PSpacing.iconMD,
-                semanticLabel: label,
-              ),
-              const SizedBox(height: PSpacing.xxs),
-              Text(
-                label,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                style: PTypography.labelSmall(
-                  color: AppColors.of(context).textSecondary,
-                ),
-              ),
-            ],
-          );
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: compact ? 44 : 56),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            vertical: compact ? PSpacing.xxs : PSpacing.xs,
-          ),
-          child: content,
-        ),
-      ),
-    );
-  }
 }

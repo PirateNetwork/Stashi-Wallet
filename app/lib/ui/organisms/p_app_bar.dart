@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../core/platform/platform_utils.dart';
@@ -129,24 +132,9 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
 
     final decoration = BoxDecoration(
       color: gradient == null
-          ? (surfaceColor ??
-                (preserveLayout
-                    ? AppColors.of(context).backgroundSurface
-                    : AppColors.of(context).backgroundBase))
+          ? (surfaceColor ?? AppColors.of(context).backgroundBase)
           : null,
       gradient: gradient,
-      border: Border(
-        bottom: BorderSide(color: AppColors.of(context).borderSubtle),
-      ),
-      boxShadow: preserveLayout
-          ? [
-              BoxShadow(
-                color: AppColors.of(context).shadow,
-                blurRadius: 12,
-                offset: const Offset(0, 6),
-              ),
-            ]
-          : null,
     );
 
     final titleStyle =
@@ -237,7 +225,7 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
       child: Align(
         alignment: Alignment.centerLeft,
         child: PIconButton(
-          icon: Icon(
+          icon: PIcon(
             Icons.arrow_back,
             color: AppColors.of(context).textPrimary,
           ),

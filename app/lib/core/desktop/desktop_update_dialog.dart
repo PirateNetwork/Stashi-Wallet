@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/atoms/p_icon.dart';
+
 import '../i18n/arb_text_localizer.dart';
 
 enum DesktopUpdateAction { update, later, skip, changelog }
@@ -15,7 +17,8 @@ class DesktopUpdateDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    icon: const Icon(Icons.system_update_alt_rounded, size: 36),
+    scrollable: true,
+    icon: const PIcon(Icons.download_rounded, size: 32),
     title: Text('A new Stashi Wallet is ready'.tr),
     content: SizedBox(
       width: 460,
@@ -23,7 +26,8 @@ class DesktopUpdateDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 currentVersion,
@@ -31,7 +35,7 @@ class DesktopUpdateDialog extends StatelessWidget {
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12),
-                child: Icon(Icons.arrow_forward_rounded, size: 22),
+                child: PIcon(Icons.arrow_forward_rounded, size: 22),
               ),
               Text(newVersion, style: Theme.of(context).textTheme.titleLarge),
             ],
@@ -50,7 +54,7 @@ class DesktopUpdateDialog extends StatelessWidget {
           TextButton.icon(
             onPressed: () =>
                 Navigator.pop(context, DesktopUpdateAction.changelog),
-            icon: const Icon(Icons.open_in_new, size: 18),
+            icon: const PIcon(Icons.open_in_new, size: 18),
             label: Text('Release notes'.tr),
           ),
         ],
@@ -65,10 +69,9 @@ class DesktopUpdateDialog extends StatelessWidget {
         onPressed: () => Navigator.pop(context, DesktopUpdateAction.later),
         child: Text('Later'.tr),
       ),
-      FilledButton.icon(
+      FilledButton(
         onPressed: () => Navigator.pop(context, DesktopUpdateAction.update),
-        icon: const Icon(Icons.download_rounded),
-        label: Text('Download update'.tr),
+        child: Text('Download update'.tr, textAlign: TextAlign.center),
       ),
     ],
   );

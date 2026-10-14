@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ffi/ffi_bridge.dart';
@@ -105,7 +108,7 @@ class _UtilityArea extends StatelessWidget {
     final reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return Container(
-      width: PSpacing.desktopNavRailWidth,
+      width: PSpacing.desktopSidebarWidth,
       decoration: BoxDecoration(
         border: Border(
           right: BorderSide(color: AppColors.of(context).borderSubtle),
@@ -132,7 +135,7 @@ class _UtilityArea extends StatelessWidget {
                 borderRadius: BorderRadius.circular(PSpacing.radiusSM),
               ),
               child: PIconButton(
-                icon: Icon(
+                icon: PIcon(
                   settingsSelected ? Icons.settings : Icons.settings_outlined,
                   color: settingsSelected
                       ? AppColors.of(context).focusRing
@@ -283,6 +286,17 @@ class _SyncSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final percentLabel = '${percent.round()}%';
+    if (percent >= 100) {
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Text(
+          label,
+          style: PTypography.caption(
+            color: AppColors.of(context).textSecondary,
+          ),
+        ),
+      );
+    }
     return Row(
       children: [
         SizedBox(

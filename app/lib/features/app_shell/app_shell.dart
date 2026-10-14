@@ -4,13 +4,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
-import '../../ui/molecules/p_bottom_sheet.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_nav.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/swaps/swap_providers.dart';
-import '../pay/pay_screen.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/services/address_rotation_service.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -33,8 +31,8 @@ class AppShell extends ConsumerWidget {
       label: 'Home'.tr,
     ),
     PNavDestination(
-      icon: Icons.grid_view_outlined,
-      selectedIcon: Icons.grid_view_rounded,
+      icon: Icons.account_balance_wallet_outlined,
+      selectedIcon: Icons.account_balance_wallet_outlined,
       label: 'Wallets'.tr,
       isPay: true,
     ),
@@ -76,48 +74,11 @@ class AppShell extends ConsumerWidget {
     }
   }
 
-  void _openPaySheet(BuildContext context) {
-    PBottomSheet.showAdaptive<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return PaySheet(
-          onSend: () {
-            Navigator.of(sheetContext).pop();
-            context.push('/send');
-          },
-          onReceive: () {
-            Navigator.of(sheetContext).pop();
-            context.push('/receive');
-          },
-          onVerify: () {
-            Navigator.of(sheetContext).pop();
-            context.push('/payment-disclosure');
-          },
-          onSwap: () {
-            Navigator.of(sheetContext).pop();
-            context.push('/swap');
-          },
-        );
-      },
-    );
-  }
-
   PAppBar? _desktopAppBarFor(String path, {required bool desktopLayout}) {
     if (!desktopLayout) {
       return null;
     }
-    if (path.startsWith('/pay')) {
-      return PAppBar(
-        preserveLayout: true,
-        title: 'Wallets'.tr,
-        subtitle: 'Send, receive, swap, or verify in a few steps.'.tr,
-        actions: [WalletSwitcherButton(compact: true)],
-        showThemeToggle: false,
-      );
-    }
+    if (path.startsWith('/pay')) return null;
     if (path.startsWith('/activity')) {
       return PAppBar(
         title: 'Activity'.tr,
@@ -154,11 +115,7 @@ class AppShell extends ConsumerWidget {
     final nav = PNav(
       currentIndex: currentIndex,
       onDestinationSelected: (index) => _onDestinationSelected(context, index),
-      destinations: desktopLayout
-          ? _destinations().take(3).toList(growable: false)
-          : _destinations(),
-      onPayTap: desktopLayout ? null : () => _openPaySheet(context),
-      payIndex: 1,
+      destinations: _destinations(),
     );
 
     final content = SafeArea(top: false, child: child);
@@ -174,7 +131,7 @@ class AppShell extends ConsumerWidget {
                   children: [
                     DecoratedBox(
                       decoration: BoxDecoration(
-                        color: AppColors.of(context).backgroundSurface,
+                        color: AppColors.of(context).backgroundBase,
                         border: Border(
                           right: BorderSide(
                             color: AppColors.of(context).borderSubtle,

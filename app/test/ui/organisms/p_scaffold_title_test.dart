@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,12 @@ import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 
 void main() {
+  setUpAll(() async {
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
+  });
+
   setUp(() {
     PScaffold.debugShowDesktopTitleBar = true;
     FlutterSecureStorage.setMockInitialValues({});
@@ -52,9 +59,9 @@ void main() {
 
     expect(find.text('Stashi Wallet v1.2.6'), findsOneWidget);
     expect(find.text('Wallet content'), findsOneWidget);
-    expect(find.byIcon(Icons.remove), findsOneWidget);
-    expect(find.byIcon(Icons.crop_square), findsOneWidget);
-    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byTooltip('Minimise'), findsOneWidget);
+    expect(find.byTooltip('Maximise or restore'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -133,10 +140,10 @@ void main() {
     expect(text.overflow, TextOverflow.ellipsis);
     expect(
       tester.getRect(title).right,
-      lessThanOrEqualTo(tester.getRect(find.byIcon(Icons.remove)).left),
+      lessThanOrEqualTo(tester.getRect(find.byTooltip('Minimise')).left),
     );
-    for (final icon in [Icons.remove, Icons.crop_square, Icons.close]) {
-      expect(find.byIcon(icon).hitTestable(), findsOneWidget);
+    for (final label in ['Minimise', 'Maximise or restore', 'Close']) {
+      expect(find.byTooltip(label).hitTestable(), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });

@@ -5,7 +5,10 @@
 library;
 
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
 import '../../design/deep_space_theme.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
@@ -293,7 +296,7 @@ class _PSyncIndicatorState extends State<PSyncIndicator>
                 builder: (context, child) {
                   return Transform.scale(
                     scale: _pulseAnimation.value,
-                    child: Icon(
+                    child: PIcon(
                       Icons.sync,
                       size: 14,
                       color: AppColors.gradientAStart,
@@ -302,7 +305,7 @@ class _PSyncIndicatorState extends State<PSyncIndicator>
                 },
               )
             else
-              Icon(Icons.check_circle, size: 14, color: AppColors.success),
+              PIcon(Icons.check_circle, size: 14, color: AppColors.success),
             const SizedBox(width: 6),
             Text(
               isActive ? '${status.percent.toStringAsFixed(0)}%' : 'Synced'.tr,
@@ -405,7 +408,7 @@ class _PSyncIndicatorState extends State<PSyncIndicator>
                     ? null
                     : AppColors.success.withValues(alpha: 0.2),
               ),
-              child: Icon(
+              child: PIcon(
                 status.stage.icon,
                 size: 20,
                 color: isActive ? AppColors.gradientAStart : AppColors.success,
@@ -638,7 +641,7 @@ class _PerfCounter extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 12, color: AppColors.textMuted),
+        PIcon(icon, size: 12, color: AppColors.textMuted),
         const SizedBox(width: 4),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,

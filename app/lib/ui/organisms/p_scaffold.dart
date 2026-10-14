@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/desktop/windows_version.dart';
 import '../../core/providers/app_version_provider.dart';
+import '../../core/i18n/arb_text_localizer.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -198,10 +202,12 @@ class _WindowControls extends StatelessWidget {
       children: [
         _WindowButton(
           icon: Icons.remove,
+          label: 'Minimise'.tr,
           onPressed: () => unawaited(windowManager.minimize()),
         ),
         _WindowButton(
           icon: Icons.crop_square,
+          label: 'Maximise or restore'.tr,
           onPressed: () async {
             if (await windowManager.isMaximized()) {
               await windowManager.unmaximize();
@@ -212,6 +218,7 @@ class _WindowControls extends StatelessWidget {
         ),
         _WindowButton(
           icon: Icons.close,
+          label: 'Close'.tr,
           onPressed: () => unawaited(windowManager.close()),
           isClose: true,
         ),
@@ -225,11 +232,13 @@ class _WindowButton extends StatefulWidget {
   const _WindowButton({
     required this.icon,
     required this.onPressed,
+    required this.label,
     this.isClose = false,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
+  final String label;
   final bool isClose;
 
   @override
@@ -246,19 +255,22 @@ class _WindowButtonState extends State<_WindowButton> {
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: Container(
-          width: PSpacing.desktopTitlebarHeight,
-          height: PSpacing.desktopTitlebarHeight,
-          decoration: BoxDecoration(
-            color: _isHovered
+      child: SizedBox(
+        width: PSpacing.desktopTitlebarHeight,
+        height: PSpacing.desktopTitlebarHeight,
+        child: IconButton(
+          tooltip: widget.label,
+          onPressed: widget.onPressed,
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(
+            shape: const RoundedRectangleBorder(),
+            backgroundColor: _isHovered
                 ? (widget.isClose
                       ? palette?.error ?? theme.colorScheme.error
                       : palette?.hoverOverlay ?? theme.hoverColor)
                 : Colors.transparent,
           ),
-          child: Icon(
+          icon: PIcon(
             widget.icon,
             size: PSpacing.iconSM,
             color: _isHovered && widget.isClose
