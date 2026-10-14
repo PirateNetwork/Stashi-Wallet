@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -74,6 +76,9 @@ class POverlayToastHostState extends State<POverlayToastHost> {
   @override
   Widget build(BuildContext context) {
     final payload = _payload;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final mediaQuery = MediaQuery.of(context);
     final screenWidth = mediaQuery.size.width;
     final bottomInset = mediaQuery.viewInsets.bottom;
@@ -99,11 +104,11 @@ class POverlayToastHostState extends State<POverlayToastHost> {
                 ),
                 child: AnimatedSlide(
                   offset: _visible ? Offset.zero : const Offset(0, 0.2),
-                  duration: const Duration(milliseconds: 180),
+                  duration: duration,
                   curve: Curves.easeOutCubic,
                   child: AnimatedOpacity(
                     opacity: _visible ? 1 : 0,
-                    duration: const Duration(milliseconds: 180),
+                    duration: duration,
                     curve: Curves.easeOut,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -132,7 +137,7 @@ class POverlayToastHostState extends State<POverlayToastHost> {
                             child: Row(
                               children: [
                                 if (payload.icon != null) ...[
-                                  Icon(
+                                  PIcon(
                                     payload.icon,
                                     size: PSpacing.iconMD,
                                     color:

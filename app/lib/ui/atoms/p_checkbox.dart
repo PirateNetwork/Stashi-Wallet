@@ -51,17 +51,19 @@ class _PCheckboxState extends State<PCheckbox> {
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
         constraints: const BoxConstraints(minHeight: 48),
         padding: EdgeInsets.all(PSpacing.xs),
         decoration: BoxDecoration(
           color: _isHovered && widget.onChanged != null
-              ? AppColors.hoverOverlay
+              ? AppColors.of(context).hoverOverlay
               : Colors.transparent,
           borderRadius: BorderRadius.circular(PSpacing.radiusSM),
           border: Border.all(
             color: _focusNode.hasFocus
-                ? AppColors.focusRing
+                ? AppColors.of(context).focusRing
                 : Colors.transparent,
             width: 2,
           ),
@@ -86,8 +88,8 @@ class _PCheckboxState extends State<PCheckbox> {
                   widget.label!,
                   style: PTypography.bodyMedium(
                     color: widget.onChanged == null
-                        ? AppColors.textDisabled
-                        : AppColors.textPrimary,
+                        ? AppColors.of(context).textDisabled
+                        : AppColors.of(context).textPrimary,
                   ),
                 ),
               ),

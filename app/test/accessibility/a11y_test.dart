@@ -7,6 +7,7 @@ import 'package:pirate_wallet/features/home/home_screen.dart';
 import 'package:pirate_wallet/features/send/send_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/settings/settings_screen.dart';
+
 import '../test_flags.dart';
 
 final bool _skipFfiTests = shouldSkipFfiTests();
@@ -27,10 +28,25 @@ void main() {
         final widget = tester.widget<IconButton>(button);
 
         expect(
-          widget.tooltip != null || widget.icon is Icon,
+          widget.tooltip != null ||
+              find
+                  .ancestor(of: button, matching: find.byType(Tooltip))
+                  .evaluate()
+                  .isNotEmpty ||
+              find
+                  .ancestor(
+                    of: button,
+                    matching: find.byWidgetPredicate(
+                      (widget) =>
+                          widget is Semantics &&
+                          (widget.properties.label?.isNotEmpty ?? false),
+                    ),
+                  )
+                  .evaluate()
+                  .isNotEmpty,
           isTrue,
           reason:
-              'IconButton at index $i should have tooltip or Icon with semanticLabel',
+              'IconButton at index $i must expose an action label, not just an icon',
         );
       }
     }, skip: _skipFfiTests);
@@ -150,6 +166,8 @@ void main() {
 
   group('Accessibility - Screen Reader Support', () {
     testWidgets('home screen - balance announced correctly', (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
       await tester.pumpWidget(
         const ProviderScope(child: MaterialApp(home: HomeScreen())),
       );

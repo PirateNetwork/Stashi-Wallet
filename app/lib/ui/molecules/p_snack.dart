@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -37,7 +39,7 @@ class PSnack {
         content: Row(
           children: [
             if (variant.icon != null) ...[
-              Icon(
+              PIcon(
                 variant.icon,
                 color: variant.iconColor,
                 size: PSpacing.iconMD,

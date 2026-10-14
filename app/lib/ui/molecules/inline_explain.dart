@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -45,7 +47,7 @@ class InlineExplain extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon ?? Icons.info_outline, color: color, size: 18),
+          PIcon(icon ?? Icons.info_outline, color: color, size: 18),
           const SizedBox(width: PSpacing.sm),
           Expanded(
             child: Text(

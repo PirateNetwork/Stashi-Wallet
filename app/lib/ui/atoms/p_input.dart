@@ -147,7 +147,6 @@ class _PInputState extends State<PInput> {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
     final privateInput = widget.obscureText || widget.sensitive;
     final autocorrect = !privateInput && widget.autocorrect;
     final enableSuggestions = !privateInput && widget.enableSuggestions;
@@ -190,9 +189,9 @@ class _PInputState extends State<PInput> {
             widget.textAlignVertical ??
             (widget.maxLines == 1 ? TextAlignVertical.center : null),
         style: widget.monospace
-            ? PTypography.codeMedium(color: AppColors.textPrimary)
-            : PTypography.bodyMedium(color: AppColors.textPrimary),
-        cursorColor: AppColors.focusRing,
+            ? PTypography.codeMedium(color: AppColors.of(context).textPrimary)
+            : PTypography.bodyMedium(color: AppColors.of(context).textPrimary),
+        cursorColor: AppColors.of(context).focusRing,
         decoration: InputDecoration(
           hintText: widget.hint,
           errorText: widget.errorText,
@@ -200,8 +199,8 @@ class _PInputState extends State<PInput> {
           suffixIcon: widget.suffixIcon,
           filled: true,
           fillColor: widget.enabled
-              ? AppColors.backgroundSurface
-              : AppColors.backgroundBase,
+              ? AppColors.of(context).backgroundSurface
+              : AppColors.of(context).backgroundBase,
         ),
       ),
     );
@@ -214,41 +213,21 @@ class _PInputState extends State<PInput> {
           ExcludeSemantics(
             child: Text(
               widget.label!,
-              style: PTypography.labelMedium(color: AppColors.textSecondary),
+              style: PTypography.labelMedium(
+                color: AppColors.of(context).textSecondary,
+              ),
             ),
           ),
           SizedBox(height: PSpacing.xs),
         ],
-        AnimatedBuilder(
-          animation: _focusNode,
-          child: textField,
-          builder: (context, child) {
-            final isFocused = _focusNode.hasFocus;
-            return AnimatedContainer(
-              duration: reduceMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(PSpacing.radiusInput),
-                boxShadow: isFocused
-                    ? [
-                        BoxShadow(
-                          color: AppColors.focusRingSubtle,
-                          blurRadius: 8.0,
-                          offset: Offset.zero,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: child,
-            );
-          },
-        ),
+        textField,
         if (widget.helperText != null) ...[
           SizedBox(height: PSpacing.xxs),
           Text(
             widget.helperText!,
-            style: PTypography.caption(color: AppColors.textTertiary),
+            style: PTypography.caption(
+              color: AppColors.of(context).textTertiary,
+            ),
           ),
         ],
       ],

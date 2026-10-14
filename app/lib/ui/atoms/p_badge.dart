@@ -27,7 +27,7 @@ class PBadge extends StatelessWidget {
         border: Border.all(color: variant.borderColor, width: 1.0),
       ),
       child: Text(
-        label.toUpperCase(),
+        label,
         style: size.textStyle.copyWith(color: variant.textColor),
       ),
     );

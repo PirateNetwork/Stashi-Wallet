@@ -36,16 +36,17 @@ class PrivacyStatusChip extends StatelessWidget {
     }
   }
 
-  Color get _dotColor {
+  Color _dotColor(BuildContext context) {
+    final colors = AppColors.of(context);
     switch (status) {
       case PrivacyStatus.private:
-        return AppColors.success;
+        return colors.success;
       case PrivacyStatus.limited:
-        return AppColors.highlight;
+        return colors.highlight;
       case PrivacyStatus.connecting:
-        return AppColors.info;
+        return colors.info;
       case PrivacyStatus.offline:
-        return AppColors.error;
+        return colors.error;
     }
   }
 
@@ -75,42 +76,65 @@ class PrivacyStatusChip extends StatelessWidget {
             : maxLabelWidth;
         final labelWidth = math.min(maxLabelWidth, availableLabelWidth);
 
-        return InkWell(
+        final colors = AppColors.of(context);
+        return Semantics(
+          container: true,
+          label: _label,
+          button: onTap != null,
           onTap: onTap,
-          borderRadius: BorderRadius.circular(PSpacing.radiusFull),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: AppColors.backgroundSurface,
+          excludeSemantics: true,
+          child: Tooltip(
+            message: _label,
+            excludeFromSemantics: true,
+            child: InkWell(
+              onTap: onTap,
+              excludeFromSemantics: true,
               borderRadius: BorderRadius.circular(PSpacing.radiusFull),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                if (!dotOnly) ...[
-                  const SizedBox(width: PSpacing.xs),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: labelWidth),
-                    child: Text(
-                      _label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PTypography.labelSmall(
-                        color: AppColors.textSecondary,
+              child: Container(
+                constraints: onTap == null
+                    ? null
+                    : const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: padding,
+                decoration: dotOnly
+                    ? null
+                    : BoxDecoration(
+                        color: colors.backgroundSurface,
+                        borderRadius: BorderRadius.circular(
+                          PSpacing.radiusFull,
+                        ),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: dotOnly
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: _dotColor(context),
+                        shape: BoxShape.circle,
                       ),
                     ),
-                  ),
-                ],
-              ],
+                    if (!dotOnly) ...[
+                      const SizedBox(width: PSpacing.xs),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: labelWidth),
+                        child: Text(
+                          _label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PTypography.labelSmall(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         );

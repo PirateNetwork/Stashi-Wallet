@@ -52,18 +52,9 @@ class _PCardState extends State<PCard> {
             ? AppColors.of(context).focusRing
             : isHovered
             ? AppColors.of(context).borderStrong
-            : AppColors.of(context).borderSubtle,
+            : Colors.transparent,
         width: _isFocused ? 2.0 : 1.0,
       ),
-      boxShadow: isHovered
-          ? [
-              BoxShadow(
-                color: AppColors.of(context).shadow,
-                blurRadius: 16.0,
-                offset: const Offset(0, 8),
-              ),
-            ]
-          : null,
     );
 
     return MouseRegion(

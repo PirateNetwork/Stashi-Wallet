@@ -57,15 +57,17 @@ class _PToggleState extends State<PToggle> {
               : () => widget.onChanged?.call(!widget.value),
           borderRadius: BorderRadius.circular(PSpacing.radiusSM),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
             decoration: BoxDecoration(
               color: _isHovered && widget.onChanged != null
-                  ? AppColors.hoverOverlay
+                  ? AppColors.of(context).hoverOverlay
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(PSpacing.radiusSM),
               border: Border.all(
                 color: _focusNode.hasFocus
-                    ? AppColors.focusRing
+                    ? AppColors.of(context).focusRing
                     : Colors.transparent,
                 width: 2,
               ),
@@ -80,8 +82,8 @@ class _PToggleState extends State<PToggle> {
                       widget.label!,
                       style: PTypography.bodyMedium(
                         color: widget.onChanged == null
-                            ? AppColors.textDisabled
-                            : AppColors.textPrimary,
+                            ? AppColors.of(context).textDisabled
+                            : AppColors.of(context).textPrimary,
                       ),
                     ),
                   ),

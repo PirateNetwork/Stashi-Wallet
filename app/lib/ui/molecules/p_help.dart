@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -32,20 +34,24 @@ class _PHelpButtonState extends State<PHelpButton> {
       constraints: const BoxConstraints(maxWidth: 320),
       padding: const EdgeInsets.all(PSpacing.md),
       margin: const EdgeInsets.all(PSpacing.md),
-      textStyle: PTypography.bodySmall(color: AppColors.textPrimary),
+      textStyle: PTypography.bodySmall(
+        color: AppColors.of(context).textPrimary,
+      ),
       decoration: BoxDecoration(
-        color: AppColors.backgroundElevated,
+        color: AppColors.of(context).backgroundElevated,
         borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-        border: Border.all(color: AppColors.borderSubtle),
-        boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 16)],
+        border: Border.all(color: AppColors.of(context).borderSubtle),
+        boxShadow: [
+          BoxShadow(color: AppColors.of(context).shadow, blurRadius: 16),
+        ],
       ),
       child: Semantics(
         label: 'About {topic}'.trArgs({'topic': widget.topic}),
         hint: widget.message,
         child: IconButton(
           onPressed: () => _tooltipKey.currentState?.ensureTooltipVisible(),
-          icon: const Icon(Icons.info_outline_rounded, size: 18),
-          color: AppColors.textSecondary,
+          icon: const PIcon(Icons.info_outline_rounded, size: 18),
+          color: AppColors.of(context).textSecondary,
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
         ),
       ),
@@ -65,7 +71,9 @@ class PHelpLabel extends StatelessWidget {
       Flexible(
         child: Text(
           label,
-          style: PTypography.bodyMedium(color: AppColors.textPrimary),
+          style: PTypography.bodyMedium(
+            color: AppColors.of(context).textPrimary,
+          ),
         ),
       ),
       PHelpButton(message: help, topic: label),

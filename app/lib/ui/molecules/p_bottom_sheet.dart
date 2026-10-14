@@ -67,8 +67,8 @@ class PBottomSheet {
       isDismissible: isDismissible,
       enableDrag: enableDrag,
       isScrollControlled: true,
-      backgroundColor: AppColors.backgroundElevated,
-      barrierColor: AppColors.backgroundOverlay,
+      backgroundColor: AppColors.of(context).backgroundElevated,
+      barrierColor: AppColors.of(context).backgroundOverlay,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(PSpacing.radiusXL),
@@ -102,14 +102,18 @@ class PBottomSheet {
             // Title
             Text(
               title,
-              style: PTypography.heading4(color: AppColors.textPrimary),
+              style: PTypography.heading4(
+                color: AppColors.of(context).textPrimary,
+              ),
             ),
             SizedBox(height: PSpacing.md),
             // Content
             Flexible(
               child: SingleChildScrollView(
                 child: DefaultTextStyle(
-                  style: PTypography.bodyMedium(color: AppColors.textSecondary),
+                  style: PTypography.bodyMedium(
+                    color: AppColors.of(context).textSecondary,
+                  ),
                   child: content,
                 ),
               ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -52,19 +54,27 @@ class PContentState extends StatelessWidget {
                           semanticsLabel: title,
                         ),
                       )
-                    : Icon(icon, size: 28, color: AppColors.accentPrimary),
+                    : PIcon(
+                        icon,
+                        size: 28,
+                        color: AppColors.of(context).gradientAStart,
+                      ),
               ),
               const SizedBox(height: PSpacing.md),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: PTypography.heading4(color: AppColors.textPrimary),
+                style: PTypography.heading4(
+                  color: AppColors.of(context).textPrimary,
+                ),
               ),
               const SizedBox(height: PSpacing.xs),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: PTypography.bodyMedium(color: AppColors.textSecondary),
+                style: PTypography.bodyMedium(
+                  color: AppColors.of(context).textSecondary,
+                ),
               ),
               if (onAction != null && actionLabel != null) ...[
                 const SizedBox(height: PSpacing.lg),

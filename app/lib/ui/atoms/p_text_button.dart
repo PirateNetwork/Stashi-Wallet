@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'p_icon.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -18,6 +20,7 @@ class PTextButton extends StatefulWidget {
     this.variant = PTextButtonVariant.accent,
     this.compact = false,
     this.fullWidth = false,
+    this.wrapLabel = false,
     super.key,
   }) : label = label ?? text ?? '',
        assert(label != null || text != null, 'Provide label or text');
@@ -29,6 +32,10 @@ class PTextButton extends StatefulWidget {
   final PTextButtonVariant variant;
   final bool compact;
   final bool fullWidth;
+
+  /// Task-critical action names may reflow at enlarged text sizes. Existing
+  /// compact utility actions keep their established single-line treatment.
+  final bool wrapLabel;
 
   bool get _isDisabled => onPressed == null;
 
@@ -58,21 +65,21 @@ class _PTextButtonState extends State<PTextButton> {
           : MainAxisAlignment.start,
       children: [
         if (widget.leadingIcon != null) ...[
-          Icon(widget.leadingIcon, size: PSpacing.iconMD, color: textColor),
+          PIcon(widget.leadingIcon, size: PSpacing.iconMD, color: textColor),
           const SizedBox(width: PSpacing.xs),
         ],
         Flexible(
           child: Text(
             widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: widget.wrapLabel ? null : 1,
+            overflow: widget.wrapLabel ? null : TextOverflow.ellipsis,
             style: PTypography.labelLarge(color: textColor),
             textAlign: widget.fullWidth ? TextAlign.center : TextAlign.left,
           ),
         ),
         if (widget.trailingIcon != null) ...[
           const SizedBox(width: PSpacing.xs),
-          Icon(widget.trailingIcon, size: PSpacing.iconMD, color: textColor),
+          PIcon(widget.trailingIcon, size: PSpacing.iconMD, color: textColor),
         ],
       ],
     );
@@ -86,7 +93,9 @@ class _PTextButtonState extends State<PTextButton> {
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
         constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
         decoration: BoxDecoration(
           color: _isHovered && !widget._isDisabled

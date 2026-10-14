@@ -40,14 +40,17 @@ class _PListTileState extends State<PListTile> {
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
+        constraints: const BoxConstraints(minHeight: 64),
         decoration: BoxDecoration(
           color: _isHovered && widget.onTap != null && widget.enabled
-              ? AppColors.hoverOverlay
+              ? AppColors.of(context).hoverOverlay
               : Colors.transparent,
           borderRadius: BorderRadius.circular(PSpacing.radiusMD),
           border: _isFocused
-              ? Border.all(color: AppColors.focusRing, width: 2)
+              ? Border.all(color: AppColors.of(context).focusRing, width: 2)
               : null,
         ),
         child: Material(
@@ -71,9 +74,9 @@ class _PListTileState extends State<PListTile> {
                     IconTheme(
                       data: IconThemeData(
                         color: widget.enabled
-                            ? AppColors.textSecondary
-                            : AppColors.textDisabled,
-                        size: PSpacing.iconLG,
+                            ? AppColors.of(context).textSecondary
+                            : AppColors.of(context).textDisabled,
+                        size: 22,
                       ),
                       child: widget.leading!,
                     ),
@@ -88,8 +91,8 @@ class _PListTileState extends State<PListTile> {
                           widget.title,
                           style: PTypography.titleSmall(
                             color: widget.enabled
-                                ? AppColors.textPrimary
-                                : AppColors.textDisabled,
+                                ? AppColors.of(context).textPrimary
+                                : AppColors.of(context).textDisabled,
                           ),
                         ),
                         if (widget.subtitle != null) ...[
@@ -98,8 +101,8 @@ class _PListTileState extends State<PListTile> {
                             widget.subtitle!,
                             style: PTypography.bodySmall(
                               color: widget.enabled
-                                  ? AppColors.textSecondary
-                                  : AppColors.textDisabled,
+                                  ? AppColors.of(context).textSecondary
+                                  : AppColors.of(context).textDisabled,
                             ),
                           ),
                         ],
@@ -111,8 +114,8 @@ class _PListTileState extends State<PListTile> {
                     IconTheme(
                       data: IconThemeData(
                         color: widget.enabled
-                            ? AppColors.textSecondary
-                            : AppColors.textDisabled,
+                            ? AppColors.of(context).textSecondary
+                            : AppColors.of(context).textDisabled,
                         size: PSpacing.iconMD,
                       ),
                       child: widget.trailing!,

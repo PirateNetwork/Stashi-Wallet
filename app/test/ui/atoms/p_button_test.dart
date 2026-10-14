@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
@@ -9,7 +12,7 @@ void main() {
     var taps = 0;
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData(splashFactory: NoSplash.splashFactory),
+        theme: PTheme.dark(),
         home: Scaffold(
           body: Center(
             child: PButton(
@@ -32,14 +35,17 @@ void main() {
         matching: find.byType(AnimatedContainer),
       ),
     );
-    expect((surface.decoration! as BoxDecoration).gradient, isNotNull);
+    expect((surface.decoration! as BoxDecoration).gradient, isNull);
+    expect(
+      (surface.decoration! as BoxDecoration).color,
+      AppColors.gradientAStart,
+    );
     expect(
       tester
           .widget<CircularProgressIndicator>(
             find.byType(CircularProgressIndicator),
           )
-          .valueColor!
-          .value,
+          .color,
       AppColors.textOnAccent,
     );
     await tester.tap(find.text('Saving...'));
@@ -121,6 +127,59 @@ void main() {
     );
 
     expect(find.bySemanticsLabel('Switch to light mode'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('labelled icon button exposes one actionable semantic control', (
+    tester,
+  ) async {
+    var activations = 0;
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PIconButton(
+            icon: const Icon(Icons.visibility_outlined),
+            onPressed: () => activations++,
+            tooltip: 'Hide balance',
+          ),
+        ),
+      ),
+    );
+    final target = find.bySemanticsLabel('Hide balance');
+    expect(target, findsOneWidget);
+    final node = tester.getSemantics(target);
+    expect(node.hasFlag(ui.SemanticsFlag.isButton), isTrue);
+    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+    tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      node.id,
+      ui.SemanticsAction.tap,
+    );
+    await tester.pump();
+    expect(activations, 1);
+    semantics.dispose();
+  });
+
+  testWidgets('disabled icon button has no semantic tap action', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PIconButton(
+            icon: Icon(Icons.visibility_outlined),
+            onPressed: null,
+            tooltip: 'Hide balance',
+          ),
+        ),
+      ),
+    );
+    final data = tester
+        .getSemantics(find.bySemanticsLabel('Hide balance'))
+        .getSemanticsData();
+    expect(data.hasAction(ui.SemanticsAction.tap), isFalse);
+    expect(data.hasFlag(ui.SemanticsFlag.isEnabled), isFalse);
     semantics.dispose();
   });
 }

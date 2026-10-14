@@ -24,7 +24,7 @@ class PDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.84;
     return Dialog(
-      backgroundColor: AppColors.backgroundElevated,
+      backgroundColor: AppColors.of(context).backgroundElevated,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PSpacing.radiusXL),
       ),
@@ -37,13 +37,17 @@ class PDialog extends StatelessWidget {
           children: [
             Text(
               title,
-              style: PTypography.heading4(color: AppColors.textPrimary),
+              style: PTypography.heading4(
+                color: AppColors.of(context).textPrimary,
+              ),
             ),
             SizedBox(height: PSpacing.md),
             Flexible(
               child: SingleChildScrollView(
                 child: DefaultTextStyle(
-                  style: PTypography.bodyMedium(color: AppColors.textSecondary),
+                  style: PTypography.bodyMedium(
+                    color: AppColors.of(context).textSecondary,
+                  ),
                   child: content,
                 ),
               ),
@@ -82,7 +86,7 @@ class PDialog extends StatelessWidget {
     return showDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
-      barrierColor: AppColors.backgroundOverlay,
+      barrierColor: AppColors.of(context).backgroundOverlay,
       builder: (context) => PDialog(
         title: title,
         content: content,

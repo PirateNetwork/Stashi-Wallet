@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/tokens/colors.dart';
@@ -19,7 +22,7 @@ class ThemeToggleButton extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return PIconButton(
-      icon: Icon(
+      icon: PIcon(
         isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
         color: AppColors.textSecondary,
       ),

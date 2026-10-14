@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 
-/// Stashi Wallet Button - Primary action button with gradient
+/// Purpose-designed pill action with native focus, keyboard and tap behaviour.
 class PButton extends StatefulWidget {
   const PButton({
     required this.onPressed,
@@ -17,6 +16,7 @@ class PButton extends StatefulWidget {
     bool? loading,
     bool? isLoading,
     this.icon,
+    this.autofocus = false,
     super.key,
   }) : loading = isLoading ?? loading ?? false,
        assert(child != null || text != null, 'Provide child or text');
@@ -29,142 +29,120 @@ class PButton extends StatefulWidget {
   final bool fullWidth;
   final bool loading;
   final Widget? icon;
+  final bool autofocus;
 
   @override
   State<PButton> createState() => _PButtonState();
 }
 
 class _PButtonState extends State<PButton> {
-  bool _isHovered = false;
   bool _isPressed = false;
   bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
-    final isDisabled = widget.onPressed == null || widget.loading;
-    // Busy actions remain visually active; only unavailable actions are grey.
-    final isVisuallyDisabled = widget.onPressed == null && !widget.loading;
-    final focusBorderColor =
-        widget.variant == PButtonVariant.primary ||
-            widget.variant == PButtonVariant.secondary
-        ? AppColors.of(context).textOnAccent
-        : AppColors.of(context).focusRing;
-    final contentChild =
-        widget.child ?? Text(widget.text ?? '', textAlign: TextAlign.center);
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      cursor: isDisabled
-          ? SystemMouseCursors.forbidden
-          : SystemMouseCursors.click,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _isPressed = true),
-        onTapUp: (_) => setState(() => _isPressed = false),
-        onTapCancel: () => setState(() => _isPressed = false),
-        child:
-            AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: widget.fullWidth ? double.infinity : null,
-                  constraints: BoxConstraints(minHeight: widget.size.height),
-                  decoration: BoxDecoration(
-                    color: widget.variant == PButtonVariant.soft
-                        ? AppColors.of(context).gradientAStart
-                              .withValues(alpha: 0.09)
-                        : null,
-                    gradient: widget.variant.gradient(
-                      context,
-                      isDisabled: isVisuallyDisabled,
-                      isHovered: _isHovered,
-                      isPressed: _isPressed,
-                    ),
-                    border: _isFocused && !isDisabled
-                        ? Border.all(color: focusBorderColor, width: 2)
-                        : widget.variant.border(
-                            context,
-                            isDisabled: isVisuallyDisabled,
-                          ),
-                    borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                    boxShadow: _isHovered && !isDisabled
-                        ? [
-                            BoxShadow(
-                              color: AppColors.of(context).shadow,
-                              blurRadius: 8.0,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: isDisabled ? null : widget.onPressed,
-                      onFocusChange: (focused) {
-                        if (_isFocused != focused) {
-                          setState(() => _isFocused = focused);
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                      splashColor: AppColors.of(context).pressedOverlay,
-                      highlightColor: AppColors.of(context).hoverOverlay,
-                      child: Padding(
-                        padding: widget.size.padding,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (widget.loading) ...[
-                              SizedBox(
-                                width: widget.size.iconSize,
-                                height: widget.size.iconSize,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.0,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    widget.variant.textColor(
-                                      context,
-                                      isDisabled: isVisuallyDisabled,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: PSpacing.iconTextGap),
-                            ] else if (widget.icon != null) ...[
-                              IconTheme(
-                                data: IconThemeData(
-                                  color: widget.variant.textColor(
-                                    context,
-                                    isDisabled: isVisuallyDisabled,
-                                  ),
-                                  size: widget.size.iconSize,
-                                ),
-                                child: widget.icon!,
-                              ),
-                              SizedBox(width: PSpacing.iconTextGap),
-                            ],
-                            Flexible(
-                              child: DefaultTextStyle(
-                                textAlign: TextAlign.center,
-                                style: widget.size.textStyle.copyWith(
-                                  color: widget.variant.textColor(
-                                    context,
-                                    isDisabled: isVisuallyDisabled,
-                                  ),
-                                ),
-                                child: contentChild,
-                              ),
-                            ),
-                          ],
-                        ),
+    final colors = AppColors.of(context);
+    final disabled = widget.onPressed == null || widget.loading;
+    final unavailable = widget.onPressed == null && !widget.loading;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final foreground = widget.variant.textColor(
+      context,
+      isDisabled: unavailable,
+    );
+    final background = unavailable
+        ? colors.backgroundSurface
+        : switch (widget.variant) {
+            PButtonVariant.primary => colors.gradientAStart,
+            PButtonVariant.secondary => colors.backgroundElevated,
+            PButtonVariant.soft => colors.selectedBackground,
+            PButtonVariant.danger => colors.errorBackground,
+            PButtonVariant.outline ||
+            PButtonVariant.ghost => Colors.transparent,
+          };
+    const radius = BorderRadius.all(Radius.circular(PSpacing.radiusFull));
+    return AnimatedScale(
+      scale: _isPressed && !disabled ? 0.985 : 1,
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 110),
+      curve: Curves.easeOutCubic,
+      child: AnimatedContainer(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
+        width: widget.fullWidth ? double.infinity : null,
+        constraints: BoxConstraints(
+          minHeight: widget.size.height,
+          minWidth: 48,
+        ),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: radius,
+          border: Border.all(
+            color: _isFocused && !disabled
+                ? widget.variant == PButtonVariant.primary
+                      ? colors.textOnAccent
+                      : colors.focusRing
+                : widget.variant == PButtonVariant.outline
+                ? colors.borderDefault
+                : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            onTap: disabled ? null : widget.onPressed,
+            autofocus: widget.autofocus,
+            onFocusChange: (value) => setState(() => _isFocused = value),
+            onHighlightChanged: (value) => setState(() => _isPressed = value),
+            borderRadius: radius,
+            mouseCursor: disabled
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: colors.hoverOverlay,
+            highlightColor: colors.pressedOverlay,
+            child: Padding(
+              padding: widget.size.padding,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (widget.loading) ...[
+                    SizedBox.square(
+                      dimension: widget.size.iconSize,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: foreground,
                       ),
                     ),
+                    const SizedBox(width: PSpacing.iconTextGap),
+                  ] else if (widget.icon != null) ...[
+                    IconTheme(
+                      data: IconThemeData(
+                        color: foreground,
+                        size: widget.size.iconSize,
+                      ),
+                      child: widget.icon!,
+                    ),
+                    const SizedBox(width: PSpacing.iconTextGap),
+                  ],
+                  Flexible(
+                    child: DefaultTextStyle(
+                      textAlign: TextAlign.center,
+                      style: widget.size.textStyle.copyWith(color: foreground),
+                      child:
+                          widget.child ??
+                          Text(widget.text ?? '', textAlign: TextAlign.center),
+                    ),
                   ),
-                )
-                .animate(target: _isPressed ? 1 : 0)
-                .scaleXY(
-                  begin: 1.0,
-                  end: 0.95,
-                  duration: const Duration(milliseconds: 100),
-                ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -238,8 +216,9 @@ enum PButtonVariant {
 
     switch (this) {
       case PButtonVariant.primary:
-      case PButtonVariant.secondary:
         return AppColors.of(context).textOnAccent;
+      case PButtonVariant.secondary:
+        return AppColors.of(context).textPrimary;
       case PButtonVariant.danger:
         return AppColors.of(context).error;
       case PButtonVariant.outline:
@@ -354,7 +333,9 @@ class _PIconButtonState extends State<PIconButton> {
           ? SystemMouseCursors.forbidden
           : SystemMouseCursors.click,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
         width: widget.size.size,
         height: widget.size.size,
         clipBehavior: Clip.antiAlias,
@@ -391,6 +372,7 @@ class _PIconButtonState extends State<PIconButton> {
       label: tooltip,
       button: true,
       enabled: widget.onPressed != null,
+      onTap: widget.onPressed,
       child: ExcludeSemantics(
         child: Tooltip(
           message: tooltip,

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'p_icon.dart';
+import '../../core/i18n/arb_text_localizer.dart';
+
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -24,15 +27,17 @@ class PTag extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: PSpacing.sm,
-        vertical: PSpacing.xs,
+        vertical: onDelete == null ? PSpacing.xs : 0,
       ),
       decoration: BoxDecoration(
         color: selected
-            ? AppColors.selectedBackground
-            : AppColors.backgroundSurface,
-        borderRadius: BorderRadius.circular(PSpacing.radiusSM),
+            ? AppColors.of(context).selectedBackground
+            : AppColors.of(context).backgroundSurface,
+        borderRadius: BorderRadius.circular(PSpacing.radiusFull),
         border: Border.all(
-          color: selected ? AppColors.selectedBorder : AppColors.borderDefault,
+          color: selected
+              ? AppColors.of(context).selectedBorder
+              : Colors.transparent,
           width: 1.0,
         ),
       ),
@@ -40,20 +45,25 @@ class PTag extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (avatar != null) ...[avatar!, SizedBox(width: PSpacing.xs)],
-          Text(
-            label,
-            style: PTypography.labelSmall(
-              color: selected ? AppColors.focusRing : AppColors.textPrimary,
+          Flexible(
+            child: Text(
+              label,
+              style: PTypography.labelSmall(
+                color: selected
+                    ? AppColors.of(context).focusRing
+                    : AppColors.of(context).textPrimary,
+              ),
             ),
           ),
           if (onDelete != null) ...[
             SizedBox(width: PSpacing.xs),
-            GestureDetector(
-              onTap: onDelete,
-              child: Icon(
+            IconButton(
+              onPressed: onDelete,
+              tooltip: 'Remove'.tr,
+              icon: PIcon(
                 Icons.close,
                 size: PSpacing.iconSM,
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
               ),
             ),
           ],
