@@ -14,6 +14,9 @@ import '../atoms/p_badge.dart';
 import '../atoms/p_button.dart';
 import '../atoms/p_input.dart';
 import '../atoms/p_text_button.dart';
+import '../atoms/p_icon.dart';
+import '../state/balance_visibility_provider.dart';
+import '../../core/formatting/arrr_amount.dart';
 import '../molecules/p_bottom_sheet.dart';
 import '../molecules/p_dialog.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -52,14 +55,13 @@ class WalletSwitcherButton extends ConsumerWidget {
           vertical: compact ? PSpacing.xs : PSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: AppColors.of(context).backgroundSurface,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-          border: Border.all(color: AppColors.of(context).borderSubtle),
         ),
         child: Row(
           mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            Icon(
+            PIcon(
               Icons.account_balance_wallet_outlined,
               size: compact ? PSpacing.iconSM : PSpacing.iconMD,
               color: AppColors.of(context).textSecondary,
@@ -68,9 +70,11 @@ class WalletSwitcherButton extends ConsumerWidget {
             if (fullWidth)
               Expanded(child: labelText)
             else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 180),
-                child: labelText,
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: labelText,
+                ),
               ),
             if (isWatchOnly && !compact) ...[
               const SizedBox(width: PSpacing.xs),
@@ -81,7 +85,7 @@ class WalletSwitcherButton extends ConsumerWidget {
               ),
             ],
             const SizedBox(width: PSpacing.xs),
-            Icon(
+            PIcon(
               Icons.expand_more,
               size: compact ? PSpacing.iconSM : PSpacing.iconMD,
               color: AppColors.of(context).textSecondary,
@@ -100,7 +104,7 @@ class WalletSwitcherButton extends ConsumerWidget {
         content: const Padding(
           // Keep cards and their actions clear of the desktop scrollbar.
           padding: EdgeInsetsDirectional.only(end: PSpacing.md),
-          child: _WalletSwitcherContent(),
+          child: WalletManagementList(),
         ),
         actions: [
           PDialogAction(label: 'Close'.tr, variant: PButtonVariant.outline),
@@ -112,13 +116,14 @@ class WalletSwitcherButton extends ConsumerWidget {
     await PBottomSheet.show<void>(
       context: context,
       title: 'Wallets'.tr,
-      content: const _WalletSwitcherContent(),
+      content: const WalletManagementList(),
     );
   }
 }
 
-class _WalletSwitcherContent extends ConsumerWidget {
-  const _WalletSwitcherContent();
+class WalletManagementList extends ConsumerWidget {
+  const WalletManagementList({super.key, this.inventory = false});
+  final bool inventory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -138,10 +143,12 @@ class _WalletSwitcherContent extends ConsumerWidget {
           children: [
             ...wallets.map(
               (wallet) => Padding(
+                key: ValueKey('wallet-inventory-${wallet.id}'),
                 padding: const EdgeInsets.only(bottom: PSpacing.sm),
                 child: _WalletRow(
                   wallet: wallet,
                   isActive: wallet.id == activeWalletId,
+                  inventory: inventory,
                   onSelect: () async {
                     if (wallet.id != activeWalletId) {
                       try {
@@ -156,7 +163,7 @@ class _WalletSwitcherContent extends ConsumerWidget {
                       }
                     }
                     if (!context.mounted) return;
-                    if (Navigator.of(context).canPop()) {
+                    if (!inventory && Navigator.of(context).canPop()) {
                       Navigator.of(context).pop();
                     }
                   },
@@ -170,7 +177,7 @@ class _WalletSwitcherContent extends ConsumerWidget {
               onPressed: () => _startAddWalletFlow(context, ref),
               variant: PButtonVariant.secondary,
               fullWidth: true,
-              icon: const Icon(Icons.add),
+              icon: const PIcon(Icons.add),
               text: 'Add wallet'.tr,
             ),
             const SizedBox(height: PSpacing.sm),
@@ -179,6 +186,7 @@ class _WalletSwitcherContent extends ConsumerWidget {
               trailingIcon: Icons.visibility_outlined,
               onPressed: () => _startWatchOnlyFlow(context, ref),
               fullWidth: true,
+              wrapLabel: true,
               variant: PTextButtonVariant.subtle,
             ),
           ],
@@ -206,13 +214,14 @@ class _WalletSwitcherContent extends ConsumerWidget {
     WidgetRef ref,
     WalletMeta wallet,
   ) async {
-    final controller = TextEditingController(text: wallet.name);
+    var enteredName = wallet.name;
 
     final confirmed = await PDialog.show<bool>(
       context: context,
       title: 'Rename wallet'.tr,
       content: PInput(
-        controller: controller,
+        value: wallet.name,
+        onChanged: (value) => enteredName = value,
         label: 'Wallet name'.tr,
         hint: 'e.g. Savings'.tr,
         autofocus: true,
@@ -224,9 +233,8 @@ class _WalletSwitcherContent extends ConsumerWidget {
     );
 
     if (confirmed ?? false) {
-      final newName = controller.text.trim();
+      final newName = enteredName.trim();
       if (newName.isEmpty || newName == wallet.name) {
-        controller.dispose();
         return;
       }
 
@@ -238,8 +246,6 @@ class _WalletSwitcherContent extends ConsumerWidget {
         _showSnack(context, 'Could not rename wallet: $e');
       }
     }
-
-    controller.dispose();
   }
 
   Future<void> _deleteWallet(
@@ -310,6 +316,7 @@ class _WalletRow extends StatelessWidget {
     required this.onSelect,
     required this.onRename,
     required this.onDelete,
+    this.inventory = false,
   });
 
   final WalletMeta wallet;
@@ -317,13 +324,16 @@ class _WalletRow extends StatelessWidget {
   final VoidCallback onSelect;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+  final bool inventory;
 
   @override
   Widget build(BuildContext context) {
-    final background = isActive
+    final background = isActive && !inventory
         ? AppColors.of(context).selectedBackground
         : AppColors.of(context).backgroundSurface;
-    final border = isActive
+    final border = inventory
+        ? Colors.transparent
+        : isActive
         ? AppColors.of(context).selectedBorder
         : AppColors.of(context).borderSubtle;
 
@@ -331,79 +341,161 @@ class _WalletRow extends StatelessWidget {
       onTap: onSelect,
       borderRadius: BorderRadius.circular(PSpacing.radiusMD),
       child: Container(
-        padding: const EdgeInsets.all(PSpacing.md),
+        padding: EdgeInsets.all(inventory ? 22 : PSpacing.md),
         decoration: BoxDecoration(
           color: background,
-          borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+          borderRadius: BorderRadius.circular(
+            inventory ? 24 : PSpacing.radiusMD,
+          ),
           border: Border.all(color: border),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              wallet.watchOnly
-                  ? Icons.visibility_outlined
-                  : Icons.account_balance_wallet_outlined,
-              size: PSpacing.iconMD,
-              color: AppColors.of(context).textSecondary,
+            Row(
+              children: [
+                PIcon(
+                  wallet.watchOnly
+                      ? Icons.visibility_outlined
+                      : Icons.account_balance_wallet_outlined,
+                  size: PSpacing.iconMD,
+                  color: AppColors.of(context).textSecondary,
+                ),
+                const SizedBox(width: PSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        wallet.name,
+                        style: PTypography.labelLarge(
+                          color: AppColors.of(context).textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: PSpacing.xxs),
+                      Text(
+                        wallet.watchOnly
+                            ? (inventory && isActive
+                                  ? '${'View only'.tr} · ${'Selected wallet'.tr}'
+                                  : 'View only'.tr)
+                            : inventory && isActive
+                            ? 'Selected wallet'.tr
+                            : 'Full access'.tr,
+                        style: PTypography.bodySmall(
+                          color: AppColors.of(context).textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isActive && !inventory)
+                  PBadge(
+                    label: 'Active'.tr,
+                    variant: PBadgeVariant.success,
+                    size: PBadgeSize.small,
+                  ),
+                const SizedBox(width: PSpacing.xs),
+                PopupMenuButton<_WalletAction>(
+                  icon: PIcon(
+                    Icons.more_horiz,
+                    color: AppColors.of(context).textSecondary,
+                  ),
+                  color: AppColors.of(context).backgroundElevated,
+                  onSelected: (action) {
+                    switch (action) {
+                      case _WalletAction.rename:
+                        onRename();
+                        break;
+                      case _WalletAction.delete:
+                        onDelete();
+                        break;
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _WalletAction.rename,
+                      child: Text('Rename'.tr),
+                    ),
+                    PopupMenuItem(
+                      value: _WalletAction.delete,
+                      child: Text(
+                        'Remove'.tr,
+                        style: TextStyle(color: AppColors.of(context).error),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(width: PSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (inventory && isActive) ...[
+              const SizedBox(height: 24),
+              const _SelectedWalletBalance(),
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
                 children: [
-                  Text(
-                    wallet.name,
+                  PButton(
+                    text: 'Send'.tr,
+                    icon: const PIcon(Icons.north_east),
+                    onPressed: () => context.push('/send'),
+                  ),
+                  PButton(
+                    text: 'Receive'.tr,
+                    icon: const PIcon(Icons.south_west),
+                    variant: PButtonVariant.secondary,
+                    onPressed: () => context.push('/receive'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Material(
+                color: Colors.transparent,
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Accounts & addresses'.tr,
                     style: PTypography.labelLarge(
                       color: AppColors.of(context).textPrimary,
                     ),
                   ),
-                  const SizedBox(height: PSpacing.xxs),
-                  Text(
-                    wallet.watchOnly ? 'View only'.tr : 'Full access'.tr,
-                    style: PTypography.bodySmall(
-                      color: AppColors.of(context).textSecondary,
+                  trailing: PIcon(
+                    Icons.expand_more,
+                    color: AppColors.of(context).textSecondary,
+                  ),
+                  children: [
+                    PTextButton(
+                      label: 'Manage keys & addresses'.tr,
+                      onPressed: () => context.push('/settings/keys'),
+                      fullWidth: true,
+                      wrapLabel: true,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            if (isActive)
-              PBadge(
-                label: 'Active'.tr,
-                variant: PBadgeVariant.success,
-                size: PBadgeSize.small,
-              ),
-            const SizedBox(width: PSpacing.xs),
-            PopupMenuButton<_WalletAction>(
-              icon: Icon(
-                Icons.more_horiz,
-                color: AppColors.of(context).textSecondary,
-              ),
-              color: AppColors.of(context).backgroundElevated,
-              onSelected: (action) {
-                switch (action) {
-                  case _WalletAction.rename:
-                    onRename();
-                    break;
-                  case _WalletAction.delete:
-                    onDelete();
-                    break;
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: _WalletAction.rename,
-                  child: Text('Rename'.tr),
+                    PTextButton(
+                      label: 'View only wallet'.tr,
+                      onPressed: () => context.push('/settings/watch-only'),
+                      fullWidth: true,
+                      wrapLabel: true,
+                    ),
+                    if (!wallet.watchOnly)
+                      PTextButton(
+                        label: 'Backup seed phrase'.tr,
+                        onPressed: () => context.push(
+                          Uri(
+                            path: '/settings/export-seed',
+                            queryParameters: {
+                              'walletId': wallet.id,
+                              'walletName': wallet.name,
+                            },
+                          ).toString(),
+                        ),
+                        fullWidth: true,
+                        wrapLabel: true,
+                      ),
+                  ],
                 ),
-                PopupMenuItem(
-                  value: _WalletAction.delete,
-                  child: Text(
-                    'Remove'.tr,
-                    style: TextStyle(color: AppColors.of(context).error),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ],
         ),
       ),
@@ -412,6 +504,75 @@ class _WalletRow extends StatelessWidget {
 }
 
 enum _WalletAction { rename, delete }
+
+class _SelectedWalletBalance extends ConsumerWidget {
+  const _SelectedWalletBalance();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(balancesHiddenProvider);
+    final balance = ref.watch(balanceStreamProvider);
+    return balance.when(
+      data: (value) {
+        final amount = value == null
+            ? null
+            : formatArrrAtomic(
+                value.total,
+                minimumFractionDigits: 8,
+                groupThousands: true,
+              );
+        final visible = hidden
+            ? '••••••••'
+            : amount == null
+            ? 'Balance unavailable'.tr
+            : '$amount ARRR';
+        final split = amount?.indexOf('.') ?? -1;
+        final style =
+            PTypography.heading2(color: AppColors.of(context).textPrimary)
+                .copyWith(
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                );
+        return Semantics(
+          label: visible,
+          child: ExcludeSemantics(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text.rich(
+                TextSpan(
+                  style: style,
+                  children: [
+                    if (!hidden &&
+                        amount != null &&
+                        split > 0 &&
+                        amount.substring(0, split) != '0') ...[
+                      TextSpan(text: amount.substring(0, split)),
+                      TextSpan(
+                        text: amount.substring(split),
+                        style: style.copyWith(fontSize: 22),
+                      ),
+                      TextSpan(
+                        text: ' ARRR',
+                        style: style.copyWith(fontSize: 11),
+                      ),
+                    ] else
+                      TextSpan(text: visible),
+                  ],
+                ),
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
+          ),
+        );
+      },
+      loading: () =>
+          Text('Loading balance...'.tr, style: PTypography.bodyMedium()),
+      error: (_, _) =>
+          Text('Balance unavailable'.tr, style: PTypography.bodyMedium()),
+    );
+  }
+}
 
 class _EmptyWalletState extends StatelessWidget {
   const _EmptyWalletState({required this.onAddWallet});
@@ -437,7 +598,7 @@ class _EmptyWalletState extends StatelessWidget {
         const SizedBox(height: PSpacing.lg),
         PButton(
           onPressed: onAddWallet,
-          icon: const Icon(Icons.add),
+          icon: const PIcon(Icons.add),
           text: 'Add wallet'.tr,
           fullWidth: true,
         ),
