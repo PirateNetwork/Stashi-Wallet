@@ -22,11 +22,12 @@ void main() {
       ),
     );
     expect(find.textContaining('private-memo-fixture'), findsNothing);
-    expect(
-      find.bySemanticsLabel(RegExp('private-memo-fixture|Has memo')),
-      findsNothing,
-    );
+    expect(find.bySemanticsLabel(RegExp('private-memo-fixture')), findsNothing);
     expect(find.text('Has memo'), findsNothing);
+    // The presence of a memo remains discoverable without displaying or
+    // announcing the memo content itself.
+    expect(find.byTooltip('Has memo'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Has memo')), findsOneWidget);
     expect(find.text('Confirmed'), findsOneWidget);
     semantics.dispose();
   });

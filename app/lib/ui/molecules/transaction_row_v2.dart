@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'package:timeago/timeago.dart' as timeago;
 
+import '../atoms/p_icon.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -19,6 +21,8 @@ class TransactionRowV2 extends StatelessWidget {
     this.addressLabel,
     this.onTap,
     this.compactHistory = false,
+    this.amountHidden = false,
+    this.groupedByDay = false,
     super.key,
   });
 
@@ -31,6 +35,8 @@ class TransactionRowV2 extends StatelessWidget {
   final String? addressLabel;
   final VoidCallback? onTap;
   final bool compactHistory;
+  final bool amountHidden;
+  final bool groupedByDay;
 
   static const Key semanticsKey = Key('transaction-row-semantics');
   static const Key directionKey = Key('transaction-row-direction');
@@ -41,6 +47,9 @@ class TransactionRowV2 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Build only the masked value: the original must not remain in semantics or
+    // an outgoing animated child when the shared privacy control is enabled.
+    final visibleAmount = amountHidden ? '•••• ARRR' : amountText;
     final statusText = isExpired
         ? 'Expired'.tr
         : isConfirmed
@@ -55,16 +64,31 @@ class TransactionRowV2 extends StatelessWidget {
     final timeLabel = timeago.format(timestamp);
 
     if (compactHistory) {
-      final clock = MaterialLocalizations.of(context)
-          .formatTimeOfDay(TimeOfDay.fromDateTime(timestamp));
+      final localizations = MaterialLocalizations.of(context);
+      final clock = localizations.formatTimeOfDay(
+        TimeOfDay.fromDateTime(timestamp),
+      );
+      final timestampLabel =
+          groupedByDay || DateUtils.isSameDay(timestamp, DateTime.now())
+          ? clock
+          : localizations.formatShortDate(timestamp);
       return Semantics(
+        key: semanticsKey,
+        container: true,
         button: onTap != null,
-        label: '$directionLabel, $amountText, $statusText, $clock',
+        label: [
+          directionLabel,
+          visibleAmount,
+          statusText,
+          localizations.formatFullDate(timestamp),
+          clock,
+          if (addressLabel?.isNotEmpty ?? false) addressLabel!,
+          if (memo?.isNotEmpty ?? false) 'Has memo'.tr,
+        ].join(', '),
         excludeSemantics: true,
         onTap: onTap,
-        child: PCard(
+        child: _HistoryRowSurface(
           onTap: onTap,
-          padding: const EdgeInsets.all(PSpacing.md),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide =
@@ -75,24 +99,38 @@ class TransactionRowV2 extends StatelessWidget {
                 children: [
                   Text(
                     addressLabel ?? directionLabel,
-                    style: PTypography.titleMedium(),
+                    key: directionKey,
+                    style: PTypography.bodyMedium().copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   const SizedBox(height: PSpacing.xs),
-                  Text(
-                    clock,
-                    style: PTypography.bodySmall(
-                      color: AppColors.textSecondary,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          timestampLabel,
+                          style: PTypography.bodySmall(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (memo?.isNotEmpty ?? false) ...[
+                        const SizedBox(width: PSpacing.xs),
+                        const _CompactMemoIndicator(),
+                      ],
+                    ],
                   ),
                 ],
               );
               final amount = _TransactionAmount(
-                amountText: amountText,
+                amountText: visibleAmount,
                 color: isReceived ? AppColors.success : AppColors.textPrimary,
                 compact: !wide,
               );
               final status = Text(
                 statusText,
+                key: metadataKey,
                 style: PTypography.bodySmall(color: statusColor),
               );
               if (!wide) {
@@ -100,40 +138,36 @@ class TransactionRowV2 extends StatelessWidget {
                     MediaQuery.textScalerOf(context).scale(1) > 1.3;
                 final heading = Text(
                   addressLabel ?? directionLabel,
+                  key: directionKey,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: PTypography.bodyMedium(color: AppColors.textPrimary)
-                      .copyWith(fontWeight: FontWeight.w600),
+                      .copyWith(fontWeight: FontWeight.w500),
                 );
                 final value = Text(
-                  amountText,
+                  visibleAmount,
+                  key: amountKey,
                   maxLines: 1,
                   softWrap: false,
                   style: PTypography.bodyMedium(color: AppColors.textPrimary)
                       .copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                 );
                 return Row(
                   children: [
                     Container(
-                      width: 36,
-                      height: 36,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color:
-                            (isReceived
-                                    ? AppColors.success
-                                    : AppColors.accentPrimary)
-                                .withValues(alpha: 0.10),
+                        color: AppColors.backgroundSurface,
                       ),
-                      child: Icon(
+                      child: PIcon(
                         isReceived ? Icons.south_west : Icons.north_east,
                         size: 18,
-                        color: isReceived
-                            ? AppColors.success
-                            : AppColors.accentPrimary,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -161,30 +195,61 @@ class TransactionRowV2 extends StatelessWidget {
                               ],
                             ),
                           const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  clock,
+                          if (largeText)
+                            Wrap(
+                              key: metadataKey,
+                              spacing: 12,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  timestampLabel,
                                   style: PTypography.caption(
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
+                                if (memo?.isNotEmpty ?? false)
+                                  const _CompactMemoIndicator(),
+                                Text(
                                   statusText,
-                                  textAlign: TextAlign.end,
                                   style: PTypography.caption(
                                     color: isConfirmed
                                         ? AppColors.textSecondary
                                         : statusColor,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            )
+                          else
+                            Row(
+                              key: metadataKey,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    timestampLabel,
+                                    style: PTypography.caption(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                if (memo?.isNotEmpty ?? false) ...[
+                                  const _CompactMemoIndicator(),
+                                  const SizedBox(width: 8),
+                                ],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    statusText,
+                                    textAlign: TextAlign.end,
+                                    style: PTypography.caption(
+                                      color: isConfirmed
+                                          ? AppColors.textSecondary
+                                          : statusColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -200,7 +265,7 @@ class TransactionRowV2 extends StatelessWidget {
                   Expanded(flex: 2, child: status),
                   Expanded(flex: 3, child: amount),
                   const SizedBox(width: PSpacing.md),
-                  Icon(
+                  PIcon(
                     Icons.chevron_right,
                     size: 18,
                     color: AppColors.textTertiary,
@@ -215,7 +280,7 @@ class TransactionRowV2 extends StatelessWidget {
 
     final semanticLabel = <String>[
       directionLabel,
-      amountText,
+      visibleAmount,
       statusText,
       timeLabel,
       if (addressLabel != null && addressLabel!.isNotEmpty) addressLabel!,
@@ -250,7 +315,7 @@ class TransactionRowV2 extends StatelessWidget {
               hasMemo: memo != null && memo!.isNotEmpty,
             );
             final amount = _TransactionAmount(
-              amountText: amountText,
+              amountText: visibleAmount,
               color: isReceived ? AppColors.success : AppColors.textPrimary,
               compact: useCompactLayout,
             );
@@ -299,6 +364,43 @@ class TransactionRowV2 extends StatelessWidget {
   }
 }
 
+class _CompactMemoIndicator extends StatelessWidget {
+  const _CompactMemoIndicator();
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Has memo'.tr,
+    child: PIcon(Icons.note_outlined, size: 14, color: AppColors.textTertiary),
+  );
+}
+
+/// History is a continuous list, not a stack of separately outlined cards.
+/// InkWell retains keyboard activation and a visible focus/hover treatment.
+class _HistoryRowSurface extends StatelessWidget {
+  const _HistoryRowSurface({required this.child, this.onTap});
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+        focusColor: AppColors.focusRing.withValues(alpha: 0.14),
+        hoverColor: AppColors.hoverOverlay,
+        highlightColor: AppColors.pressedOverlay,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class _TransactionDirectionIcon extends StatelessWidget {
   const _TransactionDirectionIcon({required this.isReceived});
 
@@ -306,16 +408,16 @@ class _TransactionDirectionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isReceived ? AppColors.success : AppColors.highlight;
+    final color = AppColors.textSecondary;
 
     return Container(
       width: 44,
       height: 44,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: AppColors.backgroundSurface,
         shape: BoxShape.circle,
       ),
-      child: Icon(
+      child: PIcon(
         isReceived ? Icons.south_west : Icons.north_east,
         color: color,
         size: PSpacing.iconMD,
@@ -378,7 +480,9 @@ class _TransactionAmount extends StatelessWidget {
           maxLines: 1,
           softWrap: false,
           textAlign: compact ? TextAlign.start : TextAlign.end,
-          style: PTypography.numberMedium(color: color),
+          style: PTypography.numberMedium(
+            color: color,
+          ).copyWith(fontSize: compact ? 15 : 16, fontWeight: FontWeight.w500),
         ),
       ),
     );

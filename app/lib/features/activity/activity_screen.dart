@@ -3,9 +3,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/formatting/arrr_amount.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -20,6 +22,7 @@ import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/p_content_state.dart';
 import '../../ui/atoms/p_input.dart';
 import '../../ui/molecules/transaction_row_v2.dart';
+import '../../ui/state/balance_visibility_provider.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
@@ -185,6 +188,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final balancesHidden = ref.watch(balancesHiddenProvider);
     final size = MediaQuery.of(context).size;
     final historyAsync = ref.watch(activityHistoryProvider);
     // Decryption speed/ETA updates do not change transaction confirmation state.
@@ -229,12 +233,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 controller: _searchController,
                 label: 'Search'.tr,
                 hint: 'Search activity'.tr,
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const PIcon(Icons.search),
                 suffixIcon: _searchController.text.isEmpty
                     ? null
                     : IconButton(
                         tooltip: 'Clear search'.tr,
-                        icon: const Icon(Icons.close),
+                        icon: const PIcon(Icons.close),
                         onPressed: _clearSearch,
                       ),
                 textInputAction: TextInputAction.search,
@@ -304,14 +308,14 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 );
             return Padding(
               key: ValueKey('${tx.txid}:${tx.amount}'),
-              padding: const EdgeInsets.only(bottom: PSpacing.md),
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (showDate)
                     Padding(
                       padding: EdgeInsets.only(
-                        top: txIndex == 0 ? 0 : PSpacing.xs,
+                        top: txIndex == 0 ? 0 : PSpacing.lg,
                         bottom: PSpacing.sm,
                       ),
                       child: Semantics(
@@ -325,6 +329,8 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                       ),
                     ),
                   TransactionRowV2(
+                    amountHidden: balancesHidden,
+                    groupedByDay: true,
                     compactHistory: true,
                     isReceived: tx.amount >= 0,
                     isConfirmed: _isConfirmedTx(tx, currentHeight),
@@ -444,13 +450,10 @@ class _FilterChipButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final background = isSelected
-        ? AppColors.selectedBackground
-        : AppColors.backgroundSurface;
-    final border = isSelected
-        ? AppColors.selectedBorder
-        : AppColors.borderSubtle;
+        ? AppColors.accentPrimary
+        : Colors.transparent;
     final textColor = isSelected
-        ? AppColors.textPrimary
+        ? AppColors.textOnAccent
         : AppColors.textSecondary;
 
     return Semantics(
@@ -469,7 +472,6 @@ class _FilterChipButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: background,
             borderRadius: BorderRadius.circular(PSpacing.radiusFull),
-            border: Border.all(color: border),
           ),
           child: Text(
             label,
@@ -498,7 +500,7 @@ class _ActivityLoadMoreState extends StatelessWidget {
           child: IconButton(
             tooltip: 'Retry'.tr,
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh),
+            icon: const PIcon(Icons.refresh),
           ),
         ),
       );

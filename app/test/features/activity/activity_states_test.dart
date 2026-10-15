@@ -9,6 +9,7 @@ import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/activity/activity_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_input.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
+import 'package:pirate_wallet/ui/state/balance_visibility_provider.dart';
 
 class _History extends ActivityHistoryNotifier {
   _History(this.load);
@@ -50,6 +51,32 @@ Widget _app(Future<List<TxInfo>> Function() load, {double textScale = 1}) {
 }
 
 void main() {
+  testWidgets(
+    'shared privacy control masks activity and its semantics immediately',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(() async => [_transaction('private', DateTime.now())]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('+0.00000001 ARRR'), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ActivityScreen)),
+      );
+      container.read(balancesHiddenProvider.notifier).toggle();
+      await tester.pump();
+      expect(find.text('+0.00000001 ARRR'), findsNothing);
+      expect(find.text('•••• ARRR'), findsOneWidget);
+      final summary = tester.widget<Semantics>(
+        find.byKey(TransactionRowV2.semanticsKey),
+      );
+      expect(summary.properties.label, isNot(contains('0.00000001')));
+      container.read(balancesHiddenProvider.notifier).toggle();
+      await tester.pump();
+      expect(find.text('+0.00000001 ARRR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'distinguishes no results and resets the search and filter together',
     (tester) async {

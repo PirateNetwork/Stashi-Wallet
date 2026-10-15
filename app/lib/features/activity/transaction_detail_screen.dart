@@ -1,9 +1,11 @@
 // ignore_for_file: noop_primitive_operations
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -211,7 +213,7 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
                   color: statusColor.withValues(alpha: 0.10),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: PIcon(
                   tx.expired
                       ? Icons.timer_off_outlined
                       : (isReceived
@@ -311,7 +313,7 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
                       color: AppColors.error.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
+                    child: PIcon(
                       Icons.timer_off_outlined,
                       color: AppColors.error,
                       size: PSpacing.iconMD,
@@ -353,7 +355,7 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  PIcon(
                     Icons.swap_horiz,
                     color: AppColors.textSecondary,
                     size: 20,
@@ -450,7 +452,7 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
                         SnackBar(content: Text('Transaction ID copied'.tr)),
                       );
                     },
-                    icon: const Icon(Icons.copy, size: 18),
+                    icon: const PIcon(Icons.copy, size: 18),
                     tooltip: 'Copy transaction ID'.tr,
                   ),
                 ],
@@ -562,7 +564,7 @@ class _PaymentDisclosureTile extends StatelessWidget {
                     SnackBar(content: Text('Payment disclosure copied'.tr)),
                   );
                 },
-                icon: const Icon(Icons.copy, size: 18),
+                icon: const PIcon(Icons.copy, size: 18),
                 tooltip: 'Copy payment disclosure'.tr,
                 color: AppColors.textSecondary,
               ),
@@ -640,7 +642,7 @@ class _PaymentDisclosureUnavailableCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline, color: AppColors.textTertiary, size: 20),
+            PIcon(Icons.info_outline, color: AppColors.textTertiary, size: 20),
             const SizedBox(width: PSpacing.sm),
             Expanded(
               child: Column(
@@ -726,7 +728,7 @@ class _MemoCard extends StatelessWidget {
                       context,
                     ).showSnackBar(SnackBar(content: Text('Memo copied'.tr)));
                   },
-                  icon: const Icon(Icons.copy, size: 18),
+                  icon: const PIcon(Icons.copy, size: 18),
                   tooltip: 'Copy memo'.tr,
                   color: AppColors.textSecondary,
                 ),
@@ -783,7 +785,7 @@ class _TransactionMissing extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.receipt_long, size: 48, color: AppColors.textTertiary),
+            PIcon(Icons.receipt_long, size: 48, color: AppColors.textTertiary),
             const SizedBox(height: PSpacing.md),
             Text(
               'Transaction not found'.tr,
@@ -818,7 +820,7 @@ class _TransactionError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 48, color: AppColors.error),
+            PIcon(Icons.error_outline, size: 48, color: AppColors.error),
             const SizedBox(height: PSpacing.md),
             Text(
               'Unable to load transaction'.tr,

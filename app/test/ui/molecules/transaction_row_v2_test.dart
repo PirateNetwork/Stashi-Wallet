@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
@@ -9,6 +10,10 @@ Widget _testApp({
   String amountText = '+77999.9997 ARRR',
   String? addressLabel,
   bool isExpired = false,
+  bool compactHistory = false,
+  bool amountHidden = false,
+  bool groupedByDay = false,
+  DateTime? timestamp,
   VoidCallback? onTap,
 }) {
   return MaterialApp(
@@ -27,8 +32,12 @@ Widget _testApp({
               isReceived: true,
               isConfirmed: true,
               isExpired: isExpired,
+              compactHistory: compactHistory,
+              amountHidden: amountHidden,
+              groupedByDay: groupedByDay,
               amountText: amountText,
-              timestamp: DateTime.now().subtract(const Duration(days: 3)),
+              timestamp:
+                  timestamp ?? DateTime.now().subtract(const Duration(days: 3)),
               memo: 'Thank you',
               addressLabel: addressLabel,
               onTap: onTap,
@@ -54,6 +63,76 @@ void _expectVerticalHierarchy(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('standalone older history shows the date rather than midnight', (
+    tester,
+  ) async {
+    final date = DateTime(2026, 8, 30);
+    await tester.pumpWidget(
+      _testApp(width: 390, textScale: 1, compactHistory: true, timestamp: date),
+    );
+    final context = tester.element(find.byType(TransactionRowV2));
+    final localizations = MaterialLocalizations.of(context);
+    expect(find.text(localizations.formatShortDate(date)), findsOneWidget);
+    expect(
+      find.text(
+        localizations.formatTimeOfDay(const TimeOfDay(hour: 0, minute: 0)),
+      ),
+      findsNothing,
+    );
+  });
+
+  for (final scale in [1.0, 1.6, 2.0]) {
+    testWidgets('compact history preserves long values at scale $scale', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _testApp(
+          width: 320,
+          textScale: scale,
+          compactHistory: true,
+          amountText: '+123456789.12345678 ARRR',
+          addressLabel: 'Primary shielded savings account',
+        ),
+      );
+      final row = tester.getRect(find.byType(TransactionRowV2));
+      final amount = tester.getRect(find.byKey(TransactionRowV2.amountKey));
+      expect(amount.left, greaterThanOrEqualTo(row.left));
+      expect(amount.right, lessThanOrEqualTo(row.right));
+      expect(find.text('+123456789.12345678 ARRR'), findsOneWidget);
+      final status = tester.renderObject<RenderParagraph>(
+        find.text('Confirmed'),
+      );
+      final boxes = status.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: 9),
+      );
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final compact in [false, true]) {
+    testWidgets('mask removes the actual amount from compact=$compact', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _testApp(
+          width: 320,
+          textScale: 1,
+          compactHistory: compact,
+          amountHidden: true,
+        ),
+      );
+      expect(find.text('+77999.9997 ARRR'), findsNothing);
+      expect(find.text('•••• ARRR'), findsOneWidget);
+      final summary = tester.widget<Semantics>(
+        find.byKey(TransactionRowV2.semanticsKey),
+      );
+      expect(summary.properties.label, contains('•••• ARRR'));
+      expect(summary.properties.label, isNot(contains('77999')));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('stacks long amounts below transaction identity on phones', (
     tester,
   ) async {
