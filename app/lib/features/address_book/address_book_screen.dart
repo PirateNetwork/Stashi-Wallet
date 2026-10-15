@@ -8,18 +8,19 @@ import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zxing2/qrcode.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart' hide kMaxLabelLength, kMaxNotesLength;
 import '../../design/deep_space_theme.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/molecules/p_bottom_sheet.dart';
-import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
@@ -213,7 +214,7 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
   }
 
   Widget _buildFilterIcon(bool hasFilters) {
-    final baseIcon = Icon(Icons.filter_list, color: AppColors.textPrimary);
+    final baseIcon = PIcon(Icons.filter_list, color: AppColors.textPrimary);
 
     if (!hasFilters) return baseIcon;
 
@@ -280,10 +281,10 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
     final search = PInput(
       controller: _searchController,
       hint: 'Search addresses...'.tr,
-      prefixIcon: const Icon(Icons.search),
+      prefixIcon: const PIcon(Icons.search),
       suffixIcon: state.searchQuery.isNotEmpty
           ? IconButton(
-              icon: const Icon(Icons.clear),
+              icon: const PIcon(Icons.clear),
               onPressed: _searchController.clear,
               tooltip: 'Clear'.tr,
             )
@@ -291,7 +292,7 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
     );
     final addAddress = PButton(
       onPressed: _showAddSheet,
-      icon: const Icon(Icons.add),
+      icon: const PIcon(Icons.add),
       text: 'Add Address'.tr,
     );
 
@@ -381,7 +382,11 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                    PIcon(
+                      Icons.error_outline,
+                      size: 64,
+                      color: AppColors.error,
+                    ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       state.error!,
@@ -429,7 +434,7 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
                 ),
                 itemCount: filteredEntries.length,
                 separatorBuilder: (_, _) =>
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppSpacing.xs),
                 itemBuilder: (context, index) {
                   final entry = filteredEntries[index];
                   return AddressCard(
@@ -469,8 +474,8 @@ class AddressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PCard(
-      padding: EdgeInsets.zero,
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
@@ -562,7 +567,7 @@ class AddressCard extends StatelessWidget {
 
               // Favorite button
               IconButton(
-                icon: Icon(
+                icon: PIcon(
                   entry.isFavorite ? Icons.star : Icons.star_border,
                   color: entry.isFavorite
                       ? AppColors.warning
@@ -603,7 +608,7 @@ class EmptyAddressBookState extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
+            PIcon(
               hasSearch ? Icons.search_off : Icons.contacts_outlined,
               size: 80,
               color: AppColors.textTertiary,
@@ -880,7 +885,11 @@ class _AddEditAddressSheetState extends ConsumerState<AddEditAddressSheet> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                    PIcon(
+                      Icons.error_outline,
+                      color: AppColors.error,
+                      size: 20,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
@@ -919,7 +928,7 @@ class _AddEditAddressSheetState extends ConsumerState<AddEditAddressSheet> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.content_paste, size: 20),
+                          icon: const PIcon(Icons.content_paste, size: 20),
                           onPressed: () async {
                             final data = await Clipboard.getData('text/plain');
                             if (data?.text != null) {
@@ -930,7 +939,7 @@ class _AddEditAddressSheetState extends ConsumerState<AddEditAddressSheet> {
                           tooltip: 'Paste'.tr,
                         ),
                         IconButton(
-                          icon: const Icon(Icons.qr_code_scanner, size: 20),
+                          icon: const PIcon(Icons.qr_code_scanner, size: 20),
                           onPressed: _scanQr,
                           tooltip: _supportsCameraScan
                               ? 'Scan QR'.tr
@@ -987,7 +996,11 @@ class _AddEditAddressSheetState extends ConsumerState<AddEditAddressSheet> {
                           : null,
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check, color: Colors.white, size: 20)
+                        ? const PIcon(
+                            Icons.check,
+                            color: Colors.white,
+                            size: 20,
+                          )
                         : null,
                   ),
                 );
@@ -1081,7 +1094,7 @@ class AddressDetailsSheet extends StatelessWidget {
                           ),
                         ),
                         if (entry.isFavorite)
-                          Icon(Icons.star, color: AppColors.warning),
+                          PIcon(Icons.star, color: AppColors.warning),
                       ],
                     ),
                     if (entry.colorTag != ColorTag.none)
@@ -1106,12 +1119,12 @@ class AddressDetailsSheet extends StatelessWidget {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.edit_outlined),
+                icon: const PIcon(Icons.edit_outlined),
                 onPressed: onEdit,
                 tooltip: 'Edit'.tr,
               ),
               IconButton(
-                icon: Icon(Icons.delete_outline, color: AppColors.error),
+                icon: PIcon(Icons.delete_outline, color: AppColors.error),
                 onPressed: onDelete,
                 tooltip: 'Delete'.tr,
               ),
@@ -1161,7 +1174,7 @@ class AddressDetailsSheet extends StatelessWidget {
             onPressed: onSend,
             variant: PButtonVariant.primary,
             size: PButtonSize.large,
-            icon: Icon(Icons.send),
+            icon: PIcon(Icons.send),
           ),
 
           const SizedBox(height: AppSpacing.lg),
@@ -1224,7 +1237,7 @@ class _DetailItem extends StatelessWidget {
             ),
             if (copyable)
               IconButton(
-                icon: const Icon(Icons.copy, size: 18),
+                icon: const PIcon(Icons.copy, size: 18),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: value));
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -1294,7 +1307,7 @@ class FilterSheet extends StatelessWidget {
           // Favorites toggle
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(
+            leading: PIcon(
               Icons.star,
               color: showFavoritesOnly
                   ? AppColors.warning

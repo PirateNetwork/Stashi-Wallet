@@ -10,8 +10,10 @@
 library;
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../design/deep_space_theme.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_gradient_button.dart';
@@ -144,7 +146,7 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
         actions: [
           IconButton(
             tooltip: 'Add'.tr,
-            icon: const Icon(Icons.person_add_outlined),
+            icon: const PIcon(Icons.person_add_outlined),
             onPressed: () => _navigateToAdd(walletId),
           ),
         ],
@@ -184,10 +186,10 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
         decoration: InputDecoration(
           hintText: 'Search name, address, or notes'.tr,
           hintStyle: AppTypography.body.copyWith(color: AppColors.textMuted),
-          prefixIcon: Icon(Icons.search, color: AppColors.textMuted),
+          prefixIcon: PIcon(Icons.search, color: AppColors.textMuted),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
-                  icon: Icon(Icons.clear, color: AppColors.textMuted),
+                  icon: PIcon(Icons.clear, color: AppColors.textMuted),
                   onPressed: _searchController.clear,
                 )
               : null,
@@ -306,7 +308,7 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
                   ),
                 ],
               ),
-              child: Icon(
+              child: PIcon(
                 hasSearch ? Icons.search_off : Icons.contacts_outlined,
                 size: 40,
                 color: AppColors.textOnGradient,
@@ -351,7 +353,7 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 64, color: AppColors.error),
+            PIcon(Icons.error_outline, size: 64, color: AppColors.error),
             const SizedBox(height: AppSpacing.lg),
             Text(
               'Failed to load addresses'.tr,
@@ -475,7 +477,7 @@ class _AddressBookEntryCard extends StatelessWidget {
           color: AppColors.error.withValues(alpha: 0.8),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Icon(Icons.delete_outline, color: Colors.white, size: 28),
+        child: PIcon(Icons.delete_outline, color: Colors.white, size: 28),
       ),
       confirmDismiss: (_) async {
         onDelete();
@@ -545,7 +547,7 @@ class _AddressBookEntryCard extends StatelessWidget {
                   ),
 
                   // Chevron
-                  Icon(
+                  PIcon(
                     Icons.chevron_right,
                     color: AppColors.textMuted,
                     size: 24,

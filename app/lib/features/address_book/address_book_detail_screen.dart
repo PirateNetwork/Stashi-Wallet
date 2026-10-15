@@ -9,10 +9,13 @@
 library;
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../design/deep_space_theme.dart';
 import '../../ui/atoms/p_gradient_button.dart';
 import '../../ui/atoms/p_text_button.dart';
@@ -119,12 +122,12 @@ class _AddressBookDetailScreenState
         actions: [
           IconButton(
             tooltip: 'Edit'.tr,
-            icon: const Icon(Icons.edit_outlined),
+            icon: const PIcon(Icons.edit_outlined),
             onPressed: _editEntry,
           ),
           IconButton(
             tooltip: 'Delete'.tr,
-            icon: const Icon(Icons.delete_outline),
+            icon: const PIcon(Icons.delete_outline),
             onPressed: _deleteEntry,
           ),
         ],
@@ -167,13 +170,6 @@ class _AddressBookDetailScreenState
           decoration: BoxDecoration(
             color: _entry.colorTag.color,
             shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: _entry.colorTag.color.withValues(alpha: 0.4),
-                blurRadius: 8,
-                spreadRadius: 2,
-              ),
-            ],
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
@@ -243,7 +239,9 @@ class _AddressBookDetailScreenState
 
   Widget _buildQRSection() {
     return AnimatedCrossFade(
-      duration: DeepSpaceDurations.normal,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : DeepSpaceDurations.normal,
       crossFadeState: _showQR
           ? CrossFadeState.showSecond
           : CrossFadeState.showFirst,
@@ -257,19 +255,17 @@ class _AddressBookDetailScreenState
         ),
         child: Column(
           children: [
-            // Placeholder for QR code
-            Container(
-              width: 200,
-              height: 200,
-              decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Center(
-                child: Icon(
-                  Icons.qr_code_2,
-                  size: 160,
-                  color: Colors.grey[800],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: QrImageView(
+                  key: const Key('contact-address-qr'),
+                  data: _entry.address,
+                  version: QrVersions.auto,
+                  backgroundColor: Colors.white,
+                  padding: const EdgeInsets.all(16),
+                  errorCorrectionLevel: QrErrorCorrectLevel.H,
                 ),
               ),
             ),
@@ -369,7 +365,7 @@ class _ActionChip extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(999),
         child: Container(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
@@ -377,13 +373,12 @@ class _ActionChip extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
+            borderRadius: BorderRadius.circular(999),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: color),
+              PIcon(icon, size: 18, color: color),
               const SizedBox(width: AppSpacing.xs),
               Flexible(
                 child: Text(
@@ -630,6 +625,7 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
               label: 'Shielded address'.tr,
               hint: 'zs1... / pirate1...',
               maxLines: 3,
+              monospace: true,
               enabled: !_isEditing,
               validator: (value) {
                 return contactAddressFormatError(value ?? '');
@@ -668,7 +664,7 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
                     _addressController.text = data!.text!;
                   }
                 },
-                icon: Icon(Icons.paste, color: AppColors.textSecondary),
+                icon: PIcon(Icons.paste, color: AppColors.textSecondary),
                 label: Text(
                   'Paste from clipboard'.tr,
                   style: AppTypography.body.copyWith(
@@ -695,6 +691,7 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
     required String hint,
     int maxLines = 1,
     bool enabled = true,
+    bool monospace = false,
     String? Function(String?)? validator,
   }) {
     return Column(
@@ -712,7 +709,7 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
           controller: controller,
           maxLines: maxLines,
           enabled: enabled,
-          style: maxLines > 1
+          style: monospace
               ? AppTypography.code.copyWith(
                   color: AppColors.textPrimary,
                   fontSize: 14,
@@ -764,50 +761,63 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
           runSpacing: AppSpacing.sm,
           children: ColorTag.values.map((color) {
             final isSelected = _selectedColor == color;
-            return GestureDetector(
-              onTap: () => setState(() => _selectedColor = color),
-              child: AnimatedContainer(
-                duration: DeepSpaceDurations.fast,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? color.color.withValues(alpha: 0.2)
-                      : AppColors.surfaceElevated,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isSelected ? color.color : AppColors.borderSubtle,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (color != ColorTag.none) ...[
-                      Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: color.color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                    ],
-                    Text(
-                      color.displayName,
-                      style: AppTypography.caption.copyWith(
+            return Semantics(
+              button: true,
+              selected: isSelected,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => setState(() => _selectedColor = color),
+                  borderRadius: BorderRadius.circular(999),
+                  child: AnimatedContainer(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : DeepSpaceDurations.fast,
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? color.color.withValues(alpha: 0.2)
+                          : AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
                         color: isSelected
                             ? color.color
-                            : AppColors.textSecondary,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.normal,
+                            : AppColors.borderSubtle,
+                        width: isSelected ? 2 : 1,
                       ),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (color != ColorTag.none) ...[
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: color.color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                        ],
+                        Text(
+                          color.displayName,
+                          style: AppTypography.caption.copyWith(
+                            color: isSelected
+                                ? color.color
+                                : AppColors.textSecondary,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             );
