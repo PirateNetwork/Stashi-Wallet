@@ -37,7 +37,7 @@ void main() {
     expect(find.text('*******'), findsNWidgets(2));
     await tester.tap(find.byTooltip('Show balance'));
     await tester.pump();
-    expect(find.text('12.34567890 ARRR'), findsOneWidget);
+    expect(find.bySemanticsLabel('12.34567890 ARRR'), findsOneWidget);
     expect(find.text('Pending: 0.12345678 ARRR'), findsOneWidget);
     semantics.dispose();
   });

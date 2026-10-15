@@ -40,6 +40,37 @@ Widget _testApp({
 }
 
 void main() {
+  testWidgets('completed synchronisation keeps block details available', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: const Scaffold(
+          body: HomeSyncIndicator(
+            progress: 1,
+            currentHeight: 4081234,
+            targetHeight: 4081234,
+            stage: 'Monitoring',
+            blocksPerSecond: 0,
+            isSyncing: false,
+            isComplete: true,
+            reduceMotion: true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
+    await tester.tap(find.text('Up to date'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsOneWidget);
+    expect(find.byKey(HomeSyncIndicator.targetHeightKey), findsOneWidget);
+    expect(find.text('4,081,234'), findsNWidgets(2));
+    expect(find.byTooltip('Current chain tip'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows complete sync metrics within a narrow mobile card', (
     tester,
   ) async {
@@ -120,9 +151,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(
-      _testApp(width: 1000, blocksPerSecond: 21543.7),
-    );
+    await tester.pumpWidget(_testApp(width: 1000, blocksPerSecond: 21543.7));
     await tester.pump();
 
     expect(find.byTooltip('Current wallet block height'), findsOneWidget);

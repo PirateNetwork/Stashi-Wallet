@@ -12,7 +12,11 @@ import '../../core/ffi/ffi_bridge.dart';
 import '../../core/formatting/arrr_amount.dart';
 import '../../core/platform/platform_utils.dart';
 import '../../ui/atoms/p_text_button.dart';
-import '../../ui/molecules/p_card.dart';
+import '../../ui/atoms/p_button.dart';
+import '../../ui/atoms/p_icon.dart';
+import '../../ui/state/balance_visibility_provider.dart';
+import '../../ui/molecules/p_bottom_sheet.dart';
+import '../pay/pay_screen.dart';
 import '../../ui/molecules/p_content_state.dart';
 import '../../ui/molecules/transaction_row_v2.dart';
 import '../../ui/organisms/balance_hero.dart';
@@ -48,12 +52,12 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _hideBalance = false;
-
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final gutter = PSpacing.responsiveGutter(screenWidth);
+    final gutter = screenWidth < 600
+        ? 24.0
+        : PSpacing.responsiveGutter(screenWidth);
 
     final content = CustomScrollView(
       slivers: [
@@ -66,9 +70,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               gutter,
               PSpacing.sm,
             ),
-            hideBalance: _hideBalance,
+            hideBalance: ref.watch(balancesHiddenProvider),
             onToggleVisibility: () {
-              setState(() => _hideBalance = !_hideBalance);
+              ref.read(balancesHiddenProvider.notifier).toggle();
             },
             showConnectionStatus: widget.useScaffold || !isDesktopPlatform,
           ),
@@ -81,26 +85,64 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               gutter,
               PSpacing.md,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _QuickActionButton(
-                    icon: Icons.arrow_upward,
-                    label: 'Send'.tr,
-                    color: AppColors.of(context).gradientAStart,
-                    onTap: () => context.push('/send'),
-                  ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _QuickActionButton(
+                        icon: Icons.north_east,
+                        label: 'Send'.tr,
+                        color: AppColors.of(context).gradientAStart,
+                        onTap: () => context.push('/send'),
+                      ),
+                    ),
+                    const SizedBox(width: PSpacing.md),
+                    Expanded(
+                      child: _QuickActionButton(
+                        icon: Icons.south_west,
+                        label: 'Receive'.tr,
+                        color: AppColors.of(context).gradientBStart,
+                        onTap: () => context.push('/receive'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: PSpacing.md),
-                Expanded(
-                  child: _QuickActionButton(
-                    icon: Icons.arrow_downward,
-                    label: 'Receive'.tr,
-                    color: AppColors.of(context).gradientBStart,
-                    onTap: () => context.push('/receive'),
-                  ),
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Center(
+            child: PTextButton(
+              label: 'More tools'.tr,
+              trailingIcon: Icons.expand_more,
+              variant: PTextButtonVariant.subtle,
+              onPressed: () => PBottomSheet.showAdaptive<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (sheetContext) => PaySheet(
+                  toolsOnly: true,
+                  onSend: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push('/send');
+                  },
+                  onReceive: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push('/receive');
+                  },
+                  onVerify: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push('/payment-disclosure');
+                  },
+                  onSwap: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push('/swap');
+                  },
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -108,42 +150,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           padding: EdgeInsets.fromLTRB(gutter, 0, gutter, PSpacing.sm),
           sliver: const SliverToBoxAdapter(child: _HomeSyncIndicator()),
         ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              PSpacing.md,
-              gutter,
-              PSpacing.md,
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            PSpacing.md,
+            gutter,
+            PSpacing.lg,
+          ),
+          sliver: DecoratedSliver(
+            decoration: BoxDecoration(
+              color: AppColors.of(context).backgroundSurface,
+              borderRadius: BorderRadius.circular(24),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    key: HomeScreen.recentActivityTitleKey,
-                    'Recent activity'.tr,
-                    style: PTypography.heading3().copyWith(
-                      color: AppColors.of(context).textPrimary,
+            sliver: SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            key: HomeScreen.recentActivityTitleKey,
+                            'Recent activity'.tr,
+                            style:
+                                PTypography.titleMedium(
+                                  color: AppColors.of(context).textPrimary,
+                                ).copyWith(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
+                        ),
+                        PTextButton(
+                          label: 'View all'.tr,
+                          variant: PTextButtonVariant.subtle,
+                          onPressed: () => context.push('/activity'),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                PTextButton(
-                  label: 'View all'.tr,
-                  onPressed: () => context.push('/activity'),
-                ),
-              ],
+                  const _HomeTransactionsSection(gutter: 0),
+                ],
+              ),
             ),
           ),
         ),
-        _HomeTransactionsSection(gutter: gutter),
       ],
     );
 
+    final composed = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 940),
+        child: content,
+      ),
+    );
     if (!widget.useScaffold) {
-      return content;
+      return composed;
     }
 
-    return PScaffold(title: 'Wallet Home'.tr, body: content);
+    return PScaffold(title: 'Wallet Home'.tr, body: composed);
   }
 }
 
@@ -243,8 +309,8 @@ class _HomeHeader extends ConsumerWidget {
               SizedBox(
                 width: double.infinity,
                 child: BalanceHero(
-                  label: 'Balance'.tr,
-                  compact: true,
+                  label: 'Wallet balance'.tr,
+                  compact: false,
                   balanceText: primaryText,
                   secondaryText: secondaryText,
                   helperText: balanceHelper,
@@ -489,46 +555,46 @@ class _QuickActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(PSpacing.md),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(PSpacing.xs),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(width: PSpacing.sm),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: PTypography.bodyMedium().copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.of(context).textPrimary,
-                  ),
+    final primary = icon == Icons.north_east;
+    return PButton(
+      onPressed: onTap,
+      fullWidth: true,
+      variant: primary ? PButtonVariant.primary : PButtonVariant.secondary,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          PIcon(
+            icon,
+            color: primary
+                ? AppColors.of(context).textOnAccent
+                : AppColors.of(context).textPrimary,
+            size: 20,
+          ),
+          const SizedBox(width: PSpacing.sm),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: PTypography.bodyMedium().copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: primary
+                      ? AppColors.of(context).textOnAccent
+                      : AppColors.of(context).textPrimary,
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
 /// Transaction item with address book label lookup
-class _TransactionItemWithLabel extends StatelessWidget {
+class _TransactionItemWithLabel extends ConsumerWidget {
   final TxInfo tx;
   final bool isConfirmed;
   final VoidCallback? onTap;
@@ -541,7 +607,7 @@ class _TransactionItemWithLabel extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // Convert PlatformInt64 to int for calculations
     final amountValue = tx.amount;
     final isReceived = amountValue >= 0;
@@ -553,6 +619,8 @@ class _TransactionItemWithLabel extends StatelessWidget {
     );
 
     return TransactionRowV2(
+      compactHistory: true,
+      amountHidden: ref.watch(balancesHiddenProvider),
       isReceived: isReceived,
       isConfirmed: isConfirmed,
       isExpired: tx.expired,

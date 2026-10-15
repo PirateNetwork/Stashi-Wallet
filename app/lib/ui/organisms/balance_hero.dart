@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../design/tokens/colors.dart';
-import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
+import '../atoms/p_icon.dart';
 import '../atoms/p_icon_button.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
+/// A balance is the content, not a decorative dashboard panel. Monetary text
+/// stays exact; fractional significance is never rounded away for appearance.
 class BalanceHero extends StatelessWidget {
-  static const String _maskedBalanceText = '*******';
-
   const BalanceHero({
     required this.balanceText,
     this.label = 'Balance',
@@ -20,7 +20,6 @@ class BalanceHero extends StatelessWidget {
     this.onSwapDisplay,
     super.key,
   });
-
   final String balanceText;
   final String label;
   final String? secondaryText;
@@ -32,115 +31,128 @@ class BalanceHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayText = isHidden ? _maskedBalanceText : balanceText;
-    final displaySecondaryText = secondaryText == null
+    final colors = AppColors.of(context);
+    final display = isHidden ? '*******' : balanceText;
+    final secondary = secondaryText == null
         ? null
-        : (isHidden ? _maskedBalanceText : secondaryText!);
-    final cardPadding = compact ? PSpacing.sm : PSpacing.lg;
-    final titleStyle = compact
-        ? PTypography.heading4(color: AppColors.of(context).textPrimary)
-        : PTypography.displaySmall(color: AppColors.of(context).textPrimary);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.of(context).backgroundSurface,
-        borderRadius: BorderRadius.circular(PSpacing.radiusCard),
-        border: Border.all(color: AppColors.of(context).borderStrong),
-        gradient: LinearGradient(
-          colors: [
-            AppColors.of(context).gradientAStart.withValues(alpha: 0.08),
-            AppColors.of(context).gradientBStart.withValues(alpha: 0.06),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.of(context).shadow,
-            blurRadius: compact ? 8 : 12,
-            offset: Offset(0, compact ? 4 : 6),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.all(cardPadding),
+        : isHidden
+        ? '*******'
+        : secondaryText!;
+    final monetary = display.endsWith(' ARRR');
+    final number = monetary
+        ? display.substring(0, display.length - 5)
+        : display;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: PTypography.labelLarge(
-                  color: AppColors.of(context).textSecondary,
+              const SizedBox(width: 44),
+              Expanded(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
                 ),
               ),
-              const Spacer(),
               if (onToggleVisibility != null)
                 PIconButton(
-                  icon: Icon(
-                    isHidden ? Icons.visibility_off : Icons.visibility,
-                    color: AppColors.of(context).textSecondary,
+                  icon: PIcon(
+                    isHidden
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: colors.textSecondary,
+                    size: 20,
                   ),
                   onPressed: onToggleVisibility,
                   tooltip: isHidden ? 'Show balance'.tr : 'Hide balance'.tr,
-                  size: compact
-                      ? PIconButtonSize.medium
-                      : PIconButtonSize.large,
-                ),
+                  size: PIconButtonSize.medium,
+                )
+              else
+                const SizedBox(width: 44),
             ],
           ),
-          SizedBox(height: compact ? PSpacing.xxs : PSpacing.sm),
-          // Replace values immediately: cross-fading retains the unmasked
-          // balance in both the render and semantics trees while hiding it.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              displayText,
-              style: titleStyle.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          if (displaySecondaryText != null) ...[
-            SizedBox(height: compact ? PSpacing.xxs : PSpacing.xs),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    displaySecondaryText,
-                    style: PTypography.labelSmall(
-                      color: AppColors.of(context).textSecondary,
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final fontSize = constraints.maxWidth > 600 ? 64.0 : 46.0;
+              final style = PTypography.displaySmall(color: colors.textPrimary)
+                  .copyWith(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -1.8,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  );
+              final split = number.indexOf('.');
+              final isSubUnit =
+                  split >= 0 &&
+                  number.substring(0, split).replaceAll(',', '') == '0';
+              return Semantics(
+                label: display,
+                child: ExcludeSemantics(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                      TextSpan(
+                        style: style,
+                        children: [
+                          if (monetary && split >= 0 && !isSubUnit) ...[
+                            TextSpan(text: number.substring(0, split)),
+                            TextSpan(
+                              text: number.substring(split),
+                              style: style.copyWith(fontSize: fontSize * .78),
+                            ),
+                          ] else
+                            TextSpan(text: number),
+                        ],
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
+              );
+            },
+          ),
+          if (monetary) ...[
+            const SizedBox(height: 10),
+            Text(
+              'ARRR',
+              style: PTypography.labelSmall(color: colors.textSecondary)
+                  .copyWith(letterSpacing: 2),
+            ),
+          ],
+          if (secondary != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  secondary,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                  textAlign: TextAlign.center,
                 ),
                 if (onSwapDisplay != null)
                   PIconButton(
-                    icon: Icon(
+                    icon: PIcon(
                       Icons.swap_vert,
-                      color: AppColors.of(context).textSecondary,
+                      size: 17,
+                      color: colors.textSecondary,
                     ),
                     onPressed: onSwapDisplay,
                     tooltip: 'Swap balance display'.tr,
-                    size: compact
-                        ? PIconButtonSize.medium
-                        : PIconButtonSize.large,
+                    size: PIconButtonSize.medium,
                   ),
               ],
             ),
           ],
           if (helperText != null && !isHidden) ...[
-            SizedBox(height: compact ? PSpacing.xxs : PSpacing.sm),
+            const SizedBox(height: 10),
             Text(
               helperText!,
-              style: PTypography.bodySmall(
-                color: AppColors.of(context).textSecondary,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: PTypography.bodySmall(color: colors.textSecondary),
             ),
           ],
         ],

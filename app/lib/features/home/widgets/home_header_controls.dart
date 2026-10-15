@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/tokens/spacing.dart';
 import '../../../ui/molecules/connection_status_indicator.dart';
 import '../../../ui/molecules/wallet_switcher.dart';
+import '../../../core/providers/connection_status_provider.dart';
 
-class HomeHeaderControls extends StatelessWidget {
+class HomeHeaderControls extends ConsumerWidget {
   const HomeHeaderControls({
     required this.onConnectionTap,
     this.showConnectionStatus = true,
@@ -23,10 +25,10 @@ class HomeHeaderControls extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (!showConnectionStatus) {
       return const Align(
-        alignment: AlignmentDirectional.centerEnd,
+        alignment: AlignmentDirectional.centerStart,
         child: WalletSwitcherButton(key: walletControlKey),
       );
     }
@@ -34,12 +36,17 @@ class HomeHeaderControls extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final connectionStatus = ConnectionStatusIndicator(
-          full: true,
+          full:
+              ref.watch(connectionStatusLevelProvider) !=
+              ConnectionStatusLevel.secure,
           compact: true,
           onTap: onConnectionTap,
         );
 
-        if (shouldStack(constraints.maxWidth)) {
+        if (shouldStack(constraints.maxWidth) &&
+            (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+                ref.watch(connectionStatusLevelProvider) !=
+                    ConnectionStatusLevel.secure)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -61,9 +68,8 @@ class HomeHeaderControls extends StatelessWidget {
 
         return Row(
           children: [
-            const WalletSwitcherButton(key: walletControlKey),
+            const Expanded(child: WalletSwitcherButton(key: walletControlKey)),
             const SizedBox(width: PSpacing.md),
-            const Spacer(),
             KeyedSubtree(key: connectionControlKey, child: connectionStatus),
           ],
         );

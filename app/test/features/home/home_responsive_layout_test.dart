@@ -137,7 +137,7 @@ void main() {
   setUpAll(() async {
     await ArbTextLocalizer.instance.setLocale('de');
     await ArbTextLocalizer.instance.setLocale('en');
-    await loadTestFont('Sora', 'assets/fonts/Sora/Sora.ttf');
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
     await loadTestFont(
       'JetBrainsMono',
       'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
@@ -196,7 +196,7 @@ void main() {
       // Active sync keeps its progress animation running.
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Guthaben'), findsOneWidget);
+      expect(find.text('Wallet balance'.tr), findsOneWidget);
       expect(find.text('Merkle-Pfade werden aufgebaut'), findsOneWidget);
       expect(find.text('Restzeit'), findsOneWidget);
       await tester.ensureVisible(find.text('Empfangen'));
@@ -235,7 +235,17 @@ void main() {
         final hero = tester.getRect(find.byType(BalanceHero));
         final pending = tester.getRect(find.text('Pending: 0.50000000 ARRR'));
         expect(pending.bottom, lessThanOrEqualTo(hero.bottom));
-        await tester.ensureVisible(find.text('Receive'));
+        // The sliver can be below the initial viewport in short landscape.
+        await tester.scrollUntilVisible(
+          find.text('Receive'),
+          120,
+          scrollable: find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await tester.pumpAndSettle();
         expect(find.text('Receive').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -278,7 +288,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Retry'));
+      await tester.scrollUntilVisible(
+        find.text('Retry'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('No activity yet'), findsNothing);
       expect(find.textContaining('native diagnostics'), findsNothing);

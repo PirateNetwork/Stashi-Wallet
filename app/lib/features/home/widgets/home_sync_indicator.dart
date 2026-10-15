@@ -7,6 +7,7 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/molecules/p_card.dart';
+import '../../../ui/atoms/p_icon.dart';
 
 class HomeSyncIndicator extends StatelessWidget {
   const HomeSyncIndicator({
@@ -69,6 +70,37 @@ class HomeSyncIndicator extends StatelessWidget {
         : (targetHeight > 0)
         ? 'Block 0 / {targetHeight}'.trArgs({'targetHeight': targetHeight})
         : 'Block 0'.tr;
+    if (isComplete) {
+      return ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+        leading: PIcon(
+          Icons.check,
+          size: 15,
+          color: AppColors.of(context).textSecondary,
+        ),
+        title: Text(
+          'Up to date'.tr,
+          style: PTypography.bodySmall(
+            color: AppColors.of(context).textSecondary,
+          ),
+        ),
+        trailing: PIcon(
+          Icons.expand_more,
+          size: 14,
+          color: AppColors.of(context).textSecondary,
+        ),
+        children: [
+          _SyncMetrics(
+            currentHeight: currentHeight,
+            targetHeight: targetHeight,
+            statusText: statusText,
+            statusColor: statusColor,
+            blocksPerSecond: blocksPerSecond,
+          ),
+        ],
+      );
+    }
     return Semantics(
       container: true,
       liveRegion: true,
@@ -92,10 +124,10 @@ class HomeSyncIndicator extends StatelessWidget {
                         child: child,
                       );
                     },
-                    child: Icon(icon, size: 16, color: iconColor),
+                    child: PIcon(icon, size: 16, color: iconColor),
                   )
                 else
-                  Icon(icon, size: 16, color: iconColor),
+                  PIcon(icon, size: 16, color: iconColor),
                 const SizedBox(width: PSpacing.sm),
                 Expanded(
                   child: Text(

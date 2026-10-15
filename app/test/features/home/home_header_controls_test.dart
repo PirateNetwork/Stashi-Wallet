@@ -118,7 +118,7 @@ void main() {
       find.byKey(HomeHeaderControls.walletControlKey),
     );
     expect(find.byKey(HomeHeaderControls.connectionControlKey), findsNothing);
-    expect(walletRect.right, width - _horizontalGutter);
+    expect(walletRect.left, _horizontalGutter);
     expect(tester.takeException(), isNull);
   });
 }
