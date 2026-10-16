@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
@@ -59,7 +60,7 @@ class SwapProgressView extends StatelessWidget {
                       : AppColors.accentPrimary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: PIcon(
                   isError
                       ? Icons.error_outline
                       : isComplete
@@ -144,7 +145,7 @@ class SwapProgressView extends StatelessWidget {
                             ),
                           ),
                           child: step.done
-                              ? const Icon(
+                              ? const PIcon(
                                   Icons.check,
                                   size: 14,
                                   color: Colors.white,
@@ -210,7 +211,7 @@ class SwapProgressView extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline, size: 18, color: AppColors.info),
+                  PIcon(Icons.info_outline, size: 18, color: AppColors.info),
                   const SizedBox(width: PSpacing.sm),
                   Expanded(
                     child: Text(

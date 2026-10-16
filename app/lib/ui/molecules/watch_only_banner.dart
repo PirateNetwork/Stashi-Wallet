@@ -4,6 +4,8 @@
 // Used in wallet headers, transaction screens, and send screens.
 import 'package:flutter/material.dart';
 
+import '../atoms/p_icon.dart';
+
 import '../../design/deep_space_theme.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../atoms/p_text_button.dart';
@@ -80,7 +82,7 @@ class _FullBanner extends StatelessWidget {
                 color: AppColors.accentPrimary.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(
+              child: PIcon(
                 Icons.visibility,
                 color: AppColors.accentPrimary,
                 size: 20,
@@ -109,7 +111,11 @@ class _FullBanner extends StatelessWidget {
               ),
             ),
             if (onTap != null)
-              Icon(Icons.info_outline, color: AppColors.textTertiary, size: 20),
+              PIcon(
+                Icons.info_outline,
+                color: AppColors.textTertiary,
+                size: 20,
+              ),
           ],
         ),
       ),
@@ -142,7 +148,7 @@ class _ChipBanner extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            PIcon(
               Icons.visibility,
               color: AppColors.accentPrimary,
               size: 16,
@@ -172,7 +178,7 @@ class _InlineBanner extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
+        PIcon(
           Icons.visibility,
           color: AppColors.textSecondary,
           size: 14,
@@ -209,7 +215,7 @@ class WatchOnlyWarningDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
-          Icon(Icons.visibility, color: AppColors.accentPrimary),
+          PIcon(Icons.visibility, color: AppColors.accentPrimary),
           const SizedBox(width: AppSpacing.sm),
           Text(
             kWatchOnlyLabel,

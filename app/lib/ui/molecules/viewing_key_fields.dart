@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
@@ -78,7 +81,7 @@ class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
     maxLines: 3,
     suffixIcon: IconButton(
       tooltip: 'Paste from clipboard'.tr,
-      icon: const Icon(Icons.content_paste),
+      icon: const PIcon(Icons.content_paste),
       color: AppColors.textSecondary,
       onPressed: () async {
         final value = await Clipboard.getData(Clipboard.kTextPlain);

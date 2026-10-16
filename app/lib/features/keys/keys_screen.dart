@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -463,7 +465,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
           onPressed: enabled ? () => _addSeedAccounts(keys, count) : null,
           fullWidth: true,
           variant: count == 1 ? PButtonVariant.primary : PButtonVariant.soft,
-          icon: Icon(icon),
+          icon: PIcon(icon),
           child: Text(label),
         ),
       );
@@ -497,7 +499,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                     color: AppColors.accentPrimary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                   ),
-                  child: Icon(
+                  child: PIcon(
                     Icons.account_tree_outlined,
                     color: AppColors.accentPrimary,
                   ),
@@ -642,7 +644,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                   color: AppColors.accentSecondary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                 ),
-                child: Icon(
+                child: PIcon(
                   Icons.key_outlined,
                   color: AppColors.accentSecondary,
                 ),
@@ -857,7 +859,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, color: AppColors.error, size: 40),
+            PIcon(Icons.error_outline, color: AppColors.error, size: 40),
             SizedBox(height: PSpacing.sm),
             Text(
               message,
@@ -881,7 +883,11 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.vpn_key_outlined, color: AppColors.textTertiary, size: 44),
+          PIcon(
+            Icons.vpn_key_outlined,
+            color: AppColors.textTertiary,
+            size: 44,
+          ),
           SizedBox(height: PSpacing.sm),
           Text('No keys yet'.tr, style: PTypography.heading3()),
           SizedBox(height: PSpacing.xs),
@@ -958,7 +964,7 @@ class _SeedAccountConfirmation extends StatelessWidget {
                       color: AppColors.accentPrimary.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                     ),
-                    child: Icon(
+                    child: PIcon(
                       Icons.account_tree_outlined,
                       color: AppColors.accentPrimary,
                     ),
@@ -1027,7 +1033,7 @@ class _ConfirmationDetail extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: PSpacing.iconMD, color: AppColors.textSecondary),
+          PIcon(icon, size: PSpacing.iconMD, color: AppColors.textSecondary),
           SizedBox(width: PSpacing.sm),
           Expanded(
             child: Column(
@@ -1071,7 +1077,10 @@ class _SeedAccountHelp extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.account_tree_outlined, color: AppColors.accentPrimary),
+              PIcon(
+                Icons.account_tree_outlined,
+                color: AppColors.accentPrimary,
+              ),
               SizedBox(width: PSpacing.sm),
               Expanded(
                 child: Text(
@@ -1133,7 +1142,7 @@ class _HelpPoint extends StatelessWidget {
               color: AppColors.accentPrimary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: PIcon(
               Icons.check,
               size: PSpacing.iconSM,
               color: AppColors.accentPrimary,
@@ -1199,7 +1208,7 @@ class _ImportKeyAction extends StatelessWidget {
                     ),
                     borderRadius: BorderRadius.circular(PSpacing.radiusSM),
                   ),
-                  child: Icon(
+                  child: PIcon(
                     icon,
                     size: PSpacing.iconMD,
                     color: enabled
@@ -1232,7 +1241,7 @@ class _ImportKeyAction extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: PSpacing.xs),
-                Icon(
+                PIcon(
                   Icons.chevron_right,
                   color: enabled
                       ? AppColors.textTertiary
@@ -1278,7 +1287,7 @@ class _KeyCard extends StatelessWidget {
                         : AppColors.warningBackground,
                     borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                   ),
-                  child: Icon(
+                  child: PIcon(
                     keyInfo.spendable ? Icons.key : Icons.visibility_outlined,
                     color: keyInfo.spendable
                         ? AppColors.accentPrimary
@@ -1302,7 +1311,7 @@ class _KeyCard extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: PSpacing.xs),
-                Icon(Icons.chevron_right, color: AppColors.textTertiary),
+                PIcon(Icons.chevron_right, color: AppColors.textTertiary),
               ],
             ),
             SizedBox(height: PSpacing.md),
@@ -1335,7 +1344,7 @@ class _KeyCard extends StatelessWidget {
             SizedBox(height: PSpacing.sm),
             Row(
               children: [
-                Icon(
+                PIcon(
                   Icons.history_outlined,
                   size: PSpacing.iconSM,
                   color: AppColors.textTertiary,

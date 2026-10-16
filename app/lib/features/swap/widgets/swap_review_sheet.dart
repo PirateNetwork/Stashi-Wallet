@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
@@ -43,15 +44,17 @@ class SwapReviewSheet extends StatelessWidget {
                   color: AppColors.accentPrimary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: PIcon(
                   Icons.receipt_long_outlined,
                   color: AppColors.accentPrimary,
                 ),
               ),
               const SizedBox(width: PSpacing.md),
-              Text(
-                'Review swap'.tr,
-                style: PTypography.heading5(color: AppColors.textPrimary),
+              Expanded(
+                child: Text(
+                  'Review swap'.tr,
+                  style: PTypography.heading5(color: AppColors.textPrimary),
+                ),
               ),
             ],
           ),
@@ -111,7 +114,7 @@ class SwapReviewSheet extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
+              PIcon(
                 Icons.shield_outlined,
                 color: AppColors.textSecondary,
                 size: 20,
@@ -178,23 +181,39 @@ class _ReviewRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedValueColor = valueColor ?? AppColors.textPrimary;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: PTypography.bodyMedium(color: AppColors.textSecondary),
-          ),
-        ),
-        Text(
-          value,
-          style: isBold
-              ? PTypography.titleMedium(color: resolvedValueColor)
-              : PTypography.bodyMedium(color: resolvedValueColor),
-          textAlign: TextAlign.right,
-        ),
-      ],
+    final labelWidget = Text(
+      label,
+      style: PTypography.bodyMedium(color: AppColors.textSecondary),
+    );
+    final valueWidget = Text(
+      value,
+      style: isBold
+          ? PTypography.titleMedium(color: resolvedValueColor)
+          : PTypography.bodyMedium(color: resolvedValueColor),
+      textAlign: TextAlign.end,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 400 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              labelWidget,
+              const SizedBox(height: PSpacing.xs),
+              valueWidget,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: labelWidget),
+            const SizedBox(width: PSpacing.sm),
+            Flexible(flex: 2, child: valueWidget),
+          ],
+        );
+      },
     );
   }
 }

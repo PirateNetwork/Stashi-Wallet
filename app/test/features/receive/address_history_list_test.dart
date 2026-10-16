@@ -15,9 +15,18 @@ AddressInfo _address(int index, {bool archived = false}) {
   );
 }
 
-Widget _history(List<AddressInfo> addresses, {bool showArchived = false}) {
+Widget _history(
+  List<AddressInfo> addresses, {
+  bool showArchived = false,
+  double textScale = 1,
+}) {
   return MaterialApp(
     theme: ThemeData(splashFactory: InkRipple.splashFactory),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
     home: Scaffold(
       body: CustomScrollView(
         slivers: [
@@ -38,6 +47,28 @@ Widget _history(List<AddressInfo> addresses, {bool showArchived = false}) {
 }
 
 void main() {
+  testWidgets(
+    'address history wraps balance and timestamp at narrow large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final address = AddressInfo(
+        addressId: 1,
+        address: 'zs1exampleaddressforlayouttestingonlynotforpayments',
+        label: 'Savings',
+        createdAt: DateTime(2026, 8, 20),
+        diversifierIndex: 1,
+        balance: BigInt.from(12345678912345678),
+        pending: BigInt.one,
+      );
+      await tester.pumpWidget(_history([address], textScale: 1.6));
+      await tester.pumpAndSettle();
+      expect(find.text('Balance 123456789.12345678 ARRR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('builds a large address history lazily', (tester) async {
     final addresses = List.generate(3001, _address);
 
@@ -74,7 +105,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byIcon(Icons.push_pin_outlined));
+    await tester.tap(find.byTooltip('Pin address'));
     expect(toggled, same(address));
   });
 
@@ -84,8 +115,8 @@ void main() {
     await tester.pumpWidget(_history([_address(7)]));
     await tester.pump();
 
-    for (final icon in [Icons.push_pin_outlined, Icons.copy]) {
-      final button = find.widgetWithIcon(IconButton, icon);
+    for (final tooltip in ['Pin address', 'Copy address']) {
+      final button = find.byTooltip(tooltip);
       final size = tester.getSize(button);
       expect(size.width, greaterThanOrEqualTo(44));
       expect(size.height, greaterThanOrEqualTo(44));

@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart' show AddressBookColorTag;
 import '../../core/providers/wallet_providers.dart';
 import '../../design/tokens/spacing.dart';
@@ -233,7 +235,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               padding: EdgeInsets.all(PSpacing.md),
                               child: Column(
                                 children: [
-                                  Icon(
+                                  PIcon(
                                     Icons.error_outline,
                                     size: 48,
                                     color: AppColors.error,
@@ -266,7 +268,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               padding: EdgeInsets.all(PSpacing.md),
                               child: Column(
                                 children: [
-                                  Icon(
+                                  PIcon(
                                     Icons.qr_code_2_outlined,
                                     size: 48,
                                     color: AppColors.textSecondary,
@@ -338,7 +340,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               tilePadding: const EdgeInsets.symmetric(
                                 horizontal: PSpacing.md,
                               ),
-                              leading: Icon(
+                              leading: PIcon(
                                 Icons.request_quote_outlined,
                                 color: AppColors.accentPrimary,
                               ),
@@ -422,7 +424,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    PIcon(
                                       Icons.info_outline,
                                       color: AppColors.warning,
                                       size: 18,
@@ -446,36 +448,37 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           PButton(
                             onPressed: viewModel.generateNewAddress,
                             loading: state.isLoading,
-                            icon: const Icon(Icons.refresh),
-                            variant: PButtonVariant.primary,
+                            icon: const PIcon(Icons.refresh),
+                            variant: PButtonVariant.outline,
                             child: Text('New address'.tr),
                           ),
 
                           SizedBox(height: PSpacing.xl),
 
                           // Privacy Notice
-                          PCard(
-                            backgroundColor: AppColors.backgroundPanel,
-                            child: Padding(
-                              padding: EdgeInsets.all(PSpacing.md),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    Icons.shield_outlined,
-                                    color: AppColors.gradientAStart,
-                                    size: 24,
-                                  ),
-                                  SizedBox(height: PSpacing.sm),
-                                  Text(
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: PSpacing.lg,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                PIcon(
+                                  Icons.shield_outlined,
+                                  color: AppColors.textTertiary,
+                                  size: 18,
+                                ),
+                                SizedBox(width: PSpacing.sm),
+                                Expanded(
+                                  child: Text(
                                     'Each address is fresh and unlinkable for maximum privacy'
                                         .tr,
                                     style: PTypography.bodySmall().copyWith(
                                       color: AppColors.textSecondary,
                                     ),
-                                    textAlign: TextAlign.center,
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
 
@@ -537,7 +540,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
+                                      PIcon(
                                         Icons.swap_vert,
                                         size: 16,
                                         color: AppColors.textSecondary,
@@ -574,7 +577,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                               isExpanded: true,
                               decoration: InputDecoration(
                                 labelText: 'Filter by key group'.tr,
-                                prefixIcon: const Icon(
+                                prefixIcon: const PIcon(
                                   Icons.account_tree_outlined,
                                 ),
                               ),
@@ -602,11 +605,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           PInput(
                             controller: _searchController,
                             hint: 'Search labels, addresses or key groups'.tr,
-                            prefixIcon: const Icon(Icons.search),
+                            prefixIcon: const PIcon(Icons.search),
                             textInputAction: TextInputAction.search,
                             suffixIcon: _addressQuery.isNotEmpty
                                 ? IconButton(
-                                    icon: const Icon(Icons.close),
+                                    icon: const PIcon(Icons.close),
                                     onPressed: () => _searchController.clear(),
                                   )
                                 : null,
@@ -696,7 +699,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
+                      PIcon(
                         Icons.error_outline,
                         size: 64,
                         color: AppColors.error,
@@ -744,7 +747,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                PIcon(Icons.error_outline, size: 64, color: AppColors.error),
                 const SizedBox(height: PSpacing.md),
                 Text(
                   'Error loading receive screen'.tr,
@@ -1138,7 +1141,7 @@ class _AddressSectionTab extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 18, color: foreground),
+                  PIcon(icon, size: 18, color: foreground),
                   SizedBox(width: PSpacing.xs),
                   Text(label, style: PTypography.labelSmall(color: foreground)),
                 ],

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_models.dart';
@@ -202,7 +204,7 @@ class SwapComposeCard extends StatelessWidget {
                     customBorder: const CircleBorder(),
                     child: Padding(
                       padding: const EdgeInsets.all(8.0),
-                      child: Icon(
+                      child: PIcon(
                         Icons.swap_vert,
                         color: AppColors.textPrimary,
                         size: 20,
@@ -344,7 +346,7 @@ class SwapComposeCard extends StatelessWidget {
             errorText: _ltcAddressError,
             suffixIcon: IconButton(
               tooltip: 'Paste'.tr,
-              icon: Icon(
+              icon: PIcon(
                 Icons.content_paste,
                 size: 18,
                 color: AppColors.textSecondary,
@@ -373,7 +375,7 @@ class SwapComposeCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                PIcon(Icons.info_outline, color: AppColors.warning, size: 20),
                 const SizedBox(width: PSpacing.sm),
                 Expanded(
                   child: Text(
@@ -396,7 +398,7 @@ class SwapComposeCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                PIcon(Icons.error_outline, color: AppColors.error, size: 20),
                 const SizedBox(width: PSpacing.sm),
                 Expanded(
                   child: Text(
@@ -497,77 +499,88 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: TextField(
-                  controller: _controller,
-                  onChanged: widget.onChanged,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                      RegExp(r'^\d*\.?\d{0,8}'),
+                child: Semantics(
+                  label: widget.label,
+                  textField: true,
+                  child: TextField(
+                    controller: _controller,
+                    onChanged: widget.onChanged,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                  ],
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -1,
-                    height: 1.2,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: widget.hint,
-                    hintStyle: TextStyle(
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'^\d*\.?\d{0,8}'),
+                      ),
+                    ],
+                    style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary.withValues(alpha: 0.3),
+                      color: AppColors.textPrimary,
                       letterSpacing: -1,
                       height: 1.2,
                     ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
+                    decoration: InputDecoration(
+                      hintText: widget.hint,
+                      hintStyle: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary.withValues(alpha: 0.3),
+                        letterSpacing: -1,
+                        height: 1.2,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      focusedBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: AppColors.focusRing),
+                      ),
+                      filled: false,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: PSpacing.md),
-              GestureDetector(
-                onTap: widget.onAssetTap,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PSpacing.md,
-                    vertical: PSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.backgroundElevated,
+              Semantics(
+                button: widget.onAssetTap != null,
+                label: widget.asset.ticker,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: widget.onAssetTap,
                     borderRadius: BorderRadius.circular(100),
-                    border: Border.all(color: AppColors.borderSubtle),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: PSpacing.md,
+                        vertical: PSpacing.sm,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.asset.ticker,
-                        style: PTypography.titleMedium(
-                          color: AppColors.textPrimary,
-                        ),
+                      decoration: BoxDecoration(
+                        color: AppColors.backgroundElevated,
+                        borderRadius: BorderRadius.circular(100),
+                        border: Border.all(color: AppColors.borderSubtle),
                       ),
-                      if (widget.onAssetTap != null) ...[
-                        const SizedBox(width: 2),
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 18,
-                          color: AppColors.textSecondary,
-                        ),
-                      ],
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.asset.ticker,
+                            style: PTypography.titleMedium(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (widget.onAssetTap != null) ...[
+                            const SizedBox(width: 2),
+                            PIcon(
+                              Icons.keyboard_arrow_down,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -579,7 +592,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
             runSpacing: PSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(
+              PIcon(
                 Icons.account_balance_wallet_outlined,
                 size: 14,
                 color: AppColors.textSecondary,

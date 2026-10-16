@@ -59,6 +59,14 @@ void main() {
           expect(shares, 1);
           expect(find.byTooltip('Copy request'), findsOneWidget);
           expect(find.byTooltip('Share request'), findsOneWidget);
+          final qrFrame = tester.getSize(
+            find.byKey(const Key('receive-qr-frame')),
+          );
+          expect(qrFrame.width, closeTo(qrFrame.height, 0.01));
+          expect(
+            find.text('zs1exampleaddressforlayouttestingonly'),
+            findsOneWidget,
+          );
           expect(tester.takeException(), isNull);
           AppColors.syncWithTheme(Brightness.dark);
         },

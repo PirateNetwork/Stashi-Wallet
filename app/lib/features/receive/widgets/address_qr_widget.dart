@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
-import '../../../ui/molecules/p_card.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -29,23 +30,47 @@ class AddressQRWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PCard(
-      padding: const EdgeInsets.all(PSpacing.md),
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: PSpacing.xs,
+        vertical: PSpacing.lg,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: Column(
             children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  PIcon(
+                    Icons.lock_outlined,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: PSpacing.xs),
+                  Flexible(
+                    child: Text(
+                      'Shielded address'.tr,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: PSpacing.lg),
               // QR Code
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 272),
                 child: AspectRatio(
                   aspectRatio: 1,
                   child: Container(
+                    key: const Key('receive-qr-frame'),
                     padding: EdgeInsets.all(PSpacing.md),
                     decoration: BoxDecoration(
                       color: AppColors.qrBackground,
-                      borderRadius: BorderRadius.circular(PSpacing.radiusCard),
+                      borderRadius: BorderRadius.circular(24),
                     ),
                     child: QrImageView(
                       data: qrData ?? address,
@@ -62,24 +87,19 @@ class AddressQRWidget extends StatelessWidget {
               SizedBox(height: PSpacing.lg),
 
               // Address Display
-              Container(
-                padding: EdgeInsets.all(PSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.backgroundPanel,
-                  borderRadius: BorderRadius.circular(PSpacing.radiusInput),
-                  border: Border.all(color: AppColors.borderSubtle, width: 1),
-                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: PSpacing.sm),
                 child: SelectableText(
                   address,
                   style: PTypography.codeMedium().copyWith(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: AppColors.textPrimary,
                   ),
                   textAlign: TextAlign.center,
                 ),
               ),
 
-              SizedBox(height: PSpacing.md),
+              SizedBox(height: PSpacing.lg),
 
               // Quick Actions
               LayoutBuilder(
@@ -88,7 +108,7 @@ class AddressQRWidget extends StatelessWidget {
                     message: copyTooltip ?? 'Copy address'.tr,
                     child: PButton(
                       onPressed: onCopy,
-                      icon: const Icon(Icons.copy, size: 20),
+                      icon: const PIcon(Icons.copy, size: 20),
                       text: qrData != null ? 'Copy request'.tr : 'Copy'.tr,
                       fullWidth: true,
                     ),
@@ -97,7 +117,7 @@ class AddressQRWidget extends StatelessWidget {
                     message: shareTooltip ?? 'Share address'.tr,
                     child: PButton(
                       onPressed: onShare,
-                      icon: const Icon(Icons.share, size: 20),
+                      icon: const PIcon(Icons.share, size: 20),
                       text: qrData != null ? 'Share request'.tr : 'Share'.tr,
                       fullWidth: true,
                       variant: PButtonVariant.outline,
@@ -121,41 +141,6 @@ class AddressQRWidget extends StatelessWidget {
                     ],
                   );
                 },
-              ),
-
-              SizedBox(height: PSpacing.sm),
-
-              // Address Type Badge
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: PSpacing.md,
-                  vertical: PSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.selectedBackground,
-                  borderRadius: BorderRadius.circular(PSpacing.radiusFull),
-                  border: Border.all(color: AppColors.selectedBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.lock_outlined,
-                      size: 14,
-                      color: AppColors.focusRing,
-                    ),
-                    SizedBox(width: PSpacing.xs),
-                    Flexible(
-                      child: Text(
-                        'Shielded address'.tr,
-                        style: PTypography.labelSmall().copyWith(
-                          color: AppColors.focusRing,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

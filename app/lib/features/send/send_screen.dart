@@ -7,11 +7,13 @@ import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zxing2/qrcode.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../design/deep_space_theme.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -888,39 +890,25 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                               if (_addressBalances.isNotEmpty) {
                                 selectorItems.addAll([
                                   const SizedBox(height: AppSpacing.md),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          'Addresses'.tr,
-                                          style: AppTypography.labelMedium,
-                                        ),
+                                  Text(
+                                    'Addresses'.tr,
+                                    style: AppTypography.labelMedium,
+                                  ),
+                                  SwitchListTile.adaptive(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(
+                                      'Show change (advanced)'.tr,
+                                      style: AppTypography.bodySmall.copyWith(
+                                        color: AppColors.textSecondary,
                                       ),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'Show change (advanced)'.tr,
-                                            style: AppTypography.bodySmall
-                                                .copyWith(
-                                                  color:
-                                                      AppColors.textSecondary,
-                                                ),
-                                          ),
-                                          const SizedBox(width: AppSpacing.xs),
-                                          Switch.adaptive(
-                                            value: _showInternalChangeAddresses,
-                                            onChanged: (value) {
-                                              setState(() {
-                                                _showInternalChangeAddresses =
-                                                    value;
-                                              });
-                                              setModalState(() {});
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ],
+                                    ),
+                                    value: _showInternalChangeAddresses,
+                                    onChanged: (value) {
+                                      setState(() {
+                                        _showInternalChangeAddresses = value;
+                                      });
+                                      setModalState(() {});
+                                    },
                                   ),
                                   const SizedBox(height: AppSpacing.xs),
                                 ]);
@@ -961,6 +949,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                                     _buildMultiSpendOption(
                                       context,
                                       title: name,
+                                      titleTooltip: address.address,
                                       subtitle: 'Spendable {balance}{pending} - {kind} • {keyLabel} • {address}'
                                           .trArgs({
                                             'balance': balance,
@@ -1038,7 +1027,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           children: [
-            Icon(
+            PIcon(
               selected
                   ? Icons.check_circle
                   : Icons.account_balance_wallet_outlined,
@@ -1072,6 +1061,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   Widget _buildMultiSpendOption(
     BuildContext context, {
     required String title,
+    String? titleTooltip,
     required String subtitle,
     required bool selected,
     required VoidCallback onTap,
@@ -1085,7 +1075,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           children: [
-            Icon(
+            PIcon(
               selected ? Icons.check_box : Icons.check_box_outline_blank,
               color: selected
                   ? AppColors.accentPrimary
@@ -1097,7 +1087,15 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: AppTypography.bodyMedium),
+                  Tooltip(
+                    message: titleTooltip ?? title,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyMedium,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
@@ -1915,7 +1913,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         tooltip: 'More actions'.tr,
         color: AppColors.backgroundElevated,
         padding: EdgeInsets.zero,
-        icon: const Icon(Icons.more_vert),
+        icon: const PIcon(Icons.more_vert),
         onSelected: _handleHeaderAction,
         itemBuilder: (context) => [
           if (_outputs.length < kMaxRecipients)
@@ -1923,7 +1921,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               value: _SendHeaderAction.addRecipient,
               child: Row(
                 children: [
-                  const Icon(Icons.add_circle_outline),
+                  const PIcon(Icons.add_circle_outline),
                   const SizedBox(width: PSpacing.sm),
                   Text('Add recipient'.tr),
                 ],
@@ -1934,7 +1932,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             enabled: !_isValidating && !_isSending,
             child: Row(
               children: [
-                const Icon(Icons.restart_alt),
+                const PIcon(Icons.restart_alt),
                 const SizedBox(width: PSpacing.sm),
                 Text('Reset form'.tr),
               ],
@@ -1981,14 +1979,14 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                 _currentStep == SendStep.recipients &&
                 _outputs.length < kMaxRecipients)
               PIconButton(
-                icon: const Icon(Icons.add_circle_outline),
+                icon: const PIcon(Icons.add_circle_outline),
                 tooltip: 'Add recipient'.tr,
                 onPressed: _addOutput,
                 shape: PIconButtonShape.circle,
               ),
             if (!isMobile && _currentStep == SendStep.recipients)
               PIconButton(
-                icon: const Icon(Icons.restart_alt),
+                icon: const PIcon(Icons.restart_alt),
                 tooltip: 'Reset form'.tr,
                 onPressed: _isValidating || _isSending
                     ? null
@@ -2251,7 +2249,7 @@ class _RecipientsStep extends StatelessWidget {
           collapsedShape: const Border(),
           title: Text('Additional options'.tr, style: AppTypography.bodyMedium),
           subtitle: Text(spendFromLabel, style: AppTypography.caption),
-          leading: Icon(
+          leading: PIcon(
             Icons.tune_rounded,
             color: AppColors.textSecondary,
             size: 20,
@@ -2264,14 +2262,14 @@ class _RecipientsStep extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               title: Text('Spend from'.tr),
               subtitle: Text(spendFromLabel),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
               onTap: spendFromEnabled ? onSelectSpendFrom : null,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('Network fee'.tr),
               subtitle: Text(feePreset.label),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
               onTap: onEditFee,
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -2437,8 +2435,8 @@ class _OutputCard extends StatelessWidget {
               : '0.${'0' * currency.fractionDigits}')
         : '0.00000000';
 
-    return PCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Padding(
         padding: EdgeInsets.zero,
         child: Column(
@@ -2468,7 +2466,7 @@ class _OutputCard extends StatelessWidget {
                   const Spacer(),
                   if (canRemove)
                     IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
+                      icon: const PIcon(Icons.remove_circle_outline),
                       onPressed: onRemove,
                       color: AppColors.error,
                       iconSize: 20,
@@ -2487,7 +2485,11 @@ class _OutputCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, size: 16, color: AppColors.error),
+                    PIcon(
+                      Icons.error_outline,
+                      size: 16,
+                      color: AppColors.error,
+                    ),
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Text(
@@ -2502,7 +2504,7 @@ class _OutputCard extends StatelessWidget {
               ),
             ],
 
-            const SizedBox(height: AppSpacing.md),
+            if (canRemove) const SizedBox(height: AppSpacing.md),
 
             // Address input
             _RecipientAddressAutocompleteField(
@@ -2550,7 +2552,7 @@ class _OutputCard extends StatelessWidget {
                 'Memo (optional)'.tr,
                 style: AppTypography.bodyMedium,
               ),
-              leading: Icon(
+              leading: PIcon(
                 Icons.edit_note_rounded,
                 color: AppColors.textSecondary,
               ),
@@ -2691,7 +2693,7 @@ class _RecipientAddressAutocompleteFieldState
                 IconButton(
                   onPressed: _pickContact,
                   tooltip: 'Address Book'.tr,
-                  icon: const Icon(Icons.contacts_outlined, size: 20),
+                  icon: const PIcon(Icons.contacts_outlined, size: 20),
                 ),
               ],
             ),
@@ -2706,7 +2708,7 @@ class _RecipientAddressAutocompleteFieldState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.content_paste, size: 20),
+                    icon: const PIcon(Icons.content_paste, size: 20),
                     onPressed: () async {
                       final data = await Clipboard.getData('text/plain');
                       final pasted = data?.text?.trim();
@@ -2718,13 +2720,13 @@ class _RecipientAddressAutocompleteFieldState
                   ),
                   if (widget.onImport != null)
                     IconButton(
-                      icon: const Icon(Icons.image_search, size: 20),
+                      icon: const PIcon(Icons.image_search, size: 20),
                       onPressed: widget.onImport,
                       tooltip: 'Import QR image'.tr,
                     ),
                   if (widget.onScan != null)
                     IconButton(
-                      icon: const Icon(Icons.qr_code_scanner, size: 20),
+                      icon: const PIcon(Icons.qr_code_scanner, size: 20),
                       onPressed: widget.onScan,
                       tooltip: 'Scan QR'.tr,
                     ),
@@ -2781,7 +2783,7 @@ class _RecipientAddressAutocompleteFieldState
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            PIcon(
                               option.isRecent
                                   ? Icons.history
                                   : Icons.bookmark_border,
@@ -2906,7 +2908,7 @@ class _AmountInputSuffix extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          icon: const Icon(Icons.swap_horiz, size: 20),
+          icon: const PIcon(Icons.swap_horiz, size: 20),
           color: iconColor,
           tooltip: tooltip,
           onPressed: canToggleFiatAmounts ? onToggleFiatAmounts : null,
@@ -2970,39 +2972,72 @@ class _ReviewStep extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: PCard(
                 child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
+                  padding: EdgeInsets.zero,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Text(
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final stacked =
+                              constraints.maxWidth < 420 ||
+                              MediaQuery.textScalerOf(context).scale(1) > 1.3;
+                          final label = Text(
                             'Recipient {number}'.trArgs({'number': i + 1}),
                             style: AppTypography.labelMedium,
-                          ),
-                          const Spacer(),
-                          if (showFiatAmounts &&
-                              quote != null &&
-                              quote!.pricePerArrr > 0) ...[
-                            Text(
-                              '${parseAmountInputToArrr(output.amountController.text).toStringAsFixed(8)} ARRR',
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textSecondary,
+                          );
+                          final amounts = Column(
+                            crossAxisAlignment: stacked
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.end,
+                            children: [
+                              if (showFiatAmounts &&
+                                  quote != null &&
+                                  quote!.pricePerArrr > 0) ...[
+                                Text(
+                                  '${parseAmountInputToArrr(output.amountController.text).toStringAsFixed(8)} ARRR',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                              ],
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: stacked
+                                    ? AlignmentDirectional.centerStart
+                                    : AlignmentDirectional.centerEnd,
+                                child: Text(
+                                  formatDisplayAmount(
+                                    parseAmountInputToArrr(
+                                      output.amountController.text,
+                                    ),
+                                  ),
+                                  style: AppTypography.mono.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                          ],
-                          Text(
-                            formatDisplayAmount(
-                              parseAmountInputToArrr(
-                                output.amountController.text,
-                              ),
-                            ),
-                            style: AppTypography.mono.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
+                            ],
+                          );
+                          if (stacked) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                label,
+                                const SizedBox(height: AppSpacing.sm),
+                                amounts,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: label),
+                              const SizedBox(width: AppSpacing.sm),
+                              Flexible(child: amounts),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       _SelectionAwareCopyBlock(
@@ -3024,7 +3059,7 @@ class _ReviewStep extends StatelessWidget {
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                              PIcon(
                                 Icons.note_outlined,
                                 size: 16,
                                 color: AppColors.textSecondary,
@@ -3034,8 +3069,6 @@ class _ReviewStep extends StatelessWidget {
                                 child: Text(
                                   output.memo,
                                   style: AppTypography.caption,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -3161,7 +3194,7 @@ class _ReviewStep extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
+                PIcon(
                   Icons.warning_amber_rounded,
                   color: AppColors.error,
                   size: 20,
@@ -3182,27 +3215,39 @@ class _ReviewStep extends StatelessWidget {
           const SizedBox(height: AppSpacing.xl),
 
           // Buttons
-          Row(
-            children: [
-              Expanded(
-                child: PButton(
-                  text: 'Edit'.tr,
-                  onPressed: onEdit,
-                  variant: PButtonVariant.outline,
-                  size: PButtonSize.large,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 2,
-                child: PButton(
-                  text: 'Unlock to send'.tr,
-                  onPressed: onConfirm,
-                  variant: PButtonVariant.primary,
-                  size: PButtonSize.large,
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final edit = PButton(
+                text: 'Edit'.tr,
+                onPressed: onEdit,
+                variant: PButtonVariant.outline,
+                size: PButtonSize.large,
+              );
+              final confirm = PButton(
+                text: 'Unlock to send'.tr,
+                onPressed: onConfirm,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+              );
+              if (constraints.maxWidth < 420 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    edit,
+                    const SizedBox(height: AppSpacing.sm),
+                    confirm,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: edit),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(flex: 2, child: confirm),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -3262,7 +3307,9 @@ class _SelectionAwareCopyBlockState extends State<_SelectionAwareCopyBlock> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.xs,
                 vertical: AppSpacing.xxs,
@@ -3310,30 +3357,38 @@ class _DetailRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.body.copyWith(color: AppColors.textSecondary),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.right,
-            style: AppTypography.mono.copyWith(
-              color: valueColor ?? AppColors.textPrimary,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+    final labelWidget = Text(
+      label,
+      style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+    );
+    final valueStyle = AppTypography.mono.copyWith(
+      color: valueColor ?? AppColors.textPrimary,
+      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              labelWidget,
+              const SizedBox(height: AppSpacing.xs),
+              Text(value, style: valueStyle),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: labelWidget),
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
+              child: Text(value, textAlign: TextAlign.end, style: valueStyle),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -3347,7 +3402,7 @@ class _SendingStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: AppSpacing.screenPadding(
           MediaQuery.of(context).size.width,
           vertical: AppSpacing.xl,
@@ -3409,7 +3464,7 @@ class _ErrorStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: AppSpacing.screenPadding(
           MediaQuery.of(context).size.width,
           vertical: AppSpacing.xl,
@@ -3417,7 +3472,7 @@ class _ErrorStep extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.error_outline, size: 64, color: AppColors.error),
+            PIcon(Icons.error_outline, size: 64, color: AppColors.error),
             const SizedBox(height: AppSpacing.lg),
             Text(
               'Send failed'.tr,

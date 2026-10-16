@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -271,9 +273,8 @@ class _DisclosureHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PCard(
-      padding: const EdgeInsets.all(PSpacing.lg),
-      backgroundColor: AppColors.backgroundElevated,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: PSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -286,7 +287,7 @@ class _DisclosureHero extends StatelessWidget {
                   color: AppColors.selectedBackground,
                   borderRadius: BorderRadius.circular(PSpacing.radiusSM),
                 ),
-                child: Icon(
+                child: PIcon(
                   Icons.fact_check_outlined,
                   color: AppColors.focusRing,
                   size: 22,
@@ -349,7 +350,7 @@ class _DisclosureInputCard extends StatelessWidget {
               IconButton(
                 tooltip: 'Paste'.tr,
                 onPressed: isVerifying ? null : onPaste,
-                icon: const Icon(Icons.content_paste_outlined),
+                icon: const PIcon(Icons.content_paste_outlined),
                 color: AppColors.textSecondary,
               ),
             ],
@@ -386,19 +387,19 @@ class _DisclosureInputCard extends StatelessWidget {
                 text: 'Verify disclosure'.tr,
                 onPressed: walletId == null || isVerifying ? null : onVerify,
                 loading: isVerifying,
-                icon: const Icon(Icons.verified_outlined),
+                icon: const PIcon(Icons.verified_outlined),
               ),
               PButton(
                 text: 'Paste'.tr,
                 variant: PButtonVariant.outline,
                 onPressed: isVerifying ? null : onPaste,
-                icon: const Icon(Icons.content_paste_outlined),
+                icon: const PIcon(Icons.content_paste_outlined),
               ),
               PButton(
                 text: 'Clear'.tr,
                 variant: PButtonVariant.ghost,
                 onPressed: isVerifying ? null : onClear,
-                icon: const Icon(Icons.close),
+                icon: const PIcon(Icons.close),
               ),
             ],
           ),
@@ -500,22 +501,16 @@ class _VerificationErrorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _ResultIconHeader(
-                  icon: Icons.error_outline,
-                  color: AppColors.error,
-                  title: 'Verification failed'.tr,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Dismiss'.tr,
-                onPressed: onDismissed,
-                icon: const Icon(Icons.close),
-                color: AppColors.textSecondary,
-              ),
-            ],
+          _ResultIconHeader(
+            icon: Icons.error_outline,
+            color: AppColors.error,
+            title: 'Verification failed'.tr,
+            trailing: IconButton(
+              tooltip: 'Dismiss'.tr,
+              onPressed: onDismissed,
+              icon: const PIcon(Icons.close),
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: PSpacing.md),
           Text(
@@ -549,23 +544,16 @@ class _VerifiedResultCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ResultIconHeader(
-                  icon: Icons.check_circle_outline,
-                  color: AppColors.success,
-                  title: 'Disclosure verified'.tr,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Copy summary'.tr,
-                onPressed: () => onCopy(summary, 'Verification summary'.tr),
-                icon: const Icon(Icons.copy_all_outlined),
-                color: AppColors.textSecondary,
-              ),
-            ],
+          _ResultIconHeader(
+            icon: Icons.check_circle_outline,
+            color: AppColors.success,
+            title: 'Disclosure verified'.tr,
+            trailing: IconButton(
+              tooltip: 'Copy summary'.tr,
+              onPressed: () => onCopy(summary, 'Verification summary'.tr),
+              icon: const PIcon(Icons.copy_all_outlined),
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: PSpacing.sm),
           Text(
@@ -606,7 +594,7 @@ class _VerifiedResultCard extends StatelessWidget {
             text: 'Copy verification summary'.tr,
             variant: PButtonVariant.outline,
             fullWidth: true,
-            icon: const Icon(Icons.copy_all_outlined),
+            icon: const PIcon(Icons.copy_all_outlined),
             onPressed: () => onCopy(summary, 'Verification summary'.tr),
           ),
         ],
@@ -620,32 +608,50 @@ class _ResultIconHeader extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.title,
+    this.trailing,
   });
 
   final IconData icon;
   final Color color;
   final String title;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(PSpacing.xs),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(PSpacing.radiusSM),
-          ),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        const SizedBox(width: PSpacing.sm),
-        Expanded(
-          child: Text(
-            title,
-            style: PTypography.titleLarge(color: AppColors.textPrimary),
-          ),
-        ),
-      ],
+    final indicator = Container(
+      padding: const EdgeInsets.all(PSpacing.xs),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(PSpacing.radiusSM),
+      ),
+      child: PIcon(icon, color: color, size: 20),
+    );
+    final heading = Text(
+      title,
+      style: PTypography.titleLarge(color: AppColors.textPrimary),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 300 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [indicator, const Spacer(), ?trailing]),
+              const SizedBox(height: PSpacing.sm),
+              heading,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            indicator,
+            const SizedBox(width: PSpacing.sm),
+            Expanded(child: heading),
+            ?trailing,
+          ],
+        );
+      },
     );
   }
 }
@@ -673,9 +679,14 @@ class _AmountBadge extends StatelessWidget {
             style: PTypography.labelSmall(color: AppColors.success),
           ),
           const SizedBox(height: PSpacing.xxs),
-          SelectableText(
-            amount,
-            style: PTypography.heading4(color: AppColors.textPrimary),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: SelectableText(
+              amount,
+              maxLines: 1,
+              style: PTypography.heading4(color: AppColors.textPrimary),
+            ),
           ),
         ],
       ),
@@ -726,7 +737,7 @@ class _ProofField extends StatelessWidget {
                     tooltip: 'Copy {label}'.trArgs({'label': label}),
                     visualDensity: VisualDensity.compact,
                     onPressed: onCopy,
-                    icon: const Icon(Icons.copy, size: 18),
+                    icon: const PIcon(Icons.copy, size: 18),
                     color: AppColors.textSecondary,
                   ),
               ],
@@ -814,7 +825,7 @@ class _InlineNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color, size: 20),
+          PIcon(icon, color: color, size: 20),
           const SizedBox(width: PSpacing.sm),
           Expanded(
             child: Column(

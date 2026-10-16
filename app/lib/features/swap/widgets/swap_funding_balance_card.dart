@@ -1,7 +1,9 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
@@ -69,6 +71,12 @@ class SwapFundingBalanceCard extends StatelessWidget {
     final actionsAlignment = isMobile
         ? WrapAlignment.center
         : WrapAlignment.end;
+    final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final description = Text(
+      'Temporary KDF balances used for deposits, open orders, and recovery. These funds are recoverable from the same wallet seed in Komodo Wallet.'
+          .tr,
+      style: PTypography.bodySmall(color: AppColors.textSecondary),
+    );
 
     return PCard(
       padding: const EdgeInsets.all(PSpacing.md),
@@ -76,6 +84,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 padding: const EdgeInsets.all(PSpacing.sm),
@@ -85,7 +94,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                       : AppColors.info.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                 ),
-                child: Icon(
+                child: PIcon(
                   _hasFunds
                       ? Icons.account_balance_wallet_outlined
                       : Icons.account_balance_outlined,
@@ -105,13 +114,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      'Temporary KDF balances used for deposits, open orders, and recovery. These funds are recoverable from the same wallet seed in Komodo Wallet.'
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
+                    if (!spaciousText) description,
                   ],
                 ),
               ),
@@ -127,7 +130,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                           color: AppColors.accentPrimary,
                         ),
                       )
-                    : Icon(
+                    : PIcon(
                         Icons.refresh,
                         color: AppColors.textSecondary,
                         size: 20,
@@ -135,6 +138,10 @@ class SwapFundingBalanceCard extends StatelessWidget {
               ),
             ],
           ),
+          if (spaciousText) ...[
+            const SizedBox(height: PSpacing.sm),
+            description,
+          ],
           const SizedBox(height: PSpacing.md),
           Wrap(
             alignment: contentAlignment,
@@ -247,7 +254,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                 subtitle: Text(
                   '${'Balance'.tr}: ${_formatBalance(balance)} ${asset.ticker}',
                 ),
-                trailing: Icon(
+                trailing: PIcon(
                   Icons.chevron_right,
                   color: AppColors.textTertiary,
                 ),
@@ -556,7 +563,7 @@ class _Notice extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: color),
+        PIcon(icon, size: 18, color: color),
         const SizedBox(width: PSpacing.sm),
         Expanded(
           child: Text(text, style: PTypography.bodySmall(color: color)),

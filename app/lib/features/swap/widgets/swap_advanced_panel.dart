@@ -1,7 +1,9 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
@@ -16,12 +18,11 @@ import '../swap_viewmodel.dart';
 /// Order book view mode (matches MEXC's three-icon toggle).
 enum OrderBookViewMode { both, bidsOnly, asksOnly }
 
-typedef OrderbookDepthSelectionCallback =
-    void Function({
-      required SwapSide side,
-      required Decimal priceRelPerArrr,
-      required Decimal payAmount,
-    });
+typedef OrderbookDepthSelectionCallback = void Function({
+  required SwapSide side,
+  required Decimal priceRelPerArrr,
+  required Decimal payAmount,
+});
 
 String? _usdPriceLabel({
   required Decimal relPrice,
@@ -956,7 +957,7 @@ class _MidPriceRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: PSpacing.xs),
-          Icon(
+          PIcon(
             goingUp ? Icons.arrow_upward : Icons.arrow_downward,
             color: color,
             size: 14,
@@ -1137,7 +1138,7 @@ class _GroupingSelector extends StatelessWidget {
         dropdownColor: AppColors.backgroundElevated,
         style: PTypography.labelSmall(color: AppColors.textPrimary),
         underline: const SizedBox(),
-        icon: Icon(
+        icon: PIcon(
           Icons.arrow_drop_down,
           color: AppColors.textSecondary,
           size: 16,
@@ -1387,7 +1388,7 @@ class _TradeForm extends StatelessWidget {
               errorText: ltcAddressError,
               suffixIcon: IconButton(
                 tooltip: 'Paste'.tr,
-                icon: Icon(
+                icon: PIcon(
                   Icons.content_paste,
                   size: 18,
                   color: AppColors.textSecondary,
@@ -1426,9 +1427,8 @@ class _TradeForm extends StatelessWidget {
                     child: Text(
                       '$estimatedReceiveAmount ${isBuy ? 'ARRR' : state.pair.relTicker}',
                       textAlign: TextAlign.end,
-                      style: PTypography.bodyMedium(
-                        color: activeColor,
-                      ).copyWith(fontWeight: PTypography.bold),
+                      style: PTypography.bodyMedium(color: activeColor)
+                          .copyWith(fontWeight: PTypography.bold),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1466,7 +1466,7 @@ class _TradeForm extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, color: AppColors.warning, size: 16),
+                  PIcon(Icons.info_outline, color: AppColors.warning, size: 16),
                   const SizedBox(width: PSpacing.xs),
                   Expanded(
                     child: Text(

@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_history_csv.dart';
@@ -163,7 +165,7 @@ class _SwapHistoryPanelState extends State<SwapHistoryPanel> {
                             color: AppColors.accentPrimary,
                           ),
                         )
-                      : const Icon(Icons.file_download_outlined),
+                      : const PIcon(Icons.file_download_outlined),
                   onPressed: _isExporting
                       ? null
                       : () => unawaited(_exportCsv(context)),
@@ -218,14 +220,14 @@ class _SwapHistoryPanelState extends State<SwapHistoryPanel> {
                   ),
                   IconButton(
                     tooltip: 'Previous'.tr,
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const PIcon(Icons.chevron_left),
                     onPressed: page == 0
                         ? null
                         : () => setState(() => _page = page - 1),
                   ),
                   IconButton(
                     tooltip: 'Next'.tr,
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const PIcon(Icons.chevron_right),
                     onPressed: page >= maxPage
                         ? null
                         : () => setState(() => _page = page + 1),
@@ -386,7 +388,11 @@ class _EmptyHistoryFilter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.filter_list_off, color: AppColors.textSecondary, size: 18),
+          PIcon(
+            Icons.filter_list_off,
+            color: AppColors.textSecondary,
+            size: 18,
+          ),
           const SizedBox(width: PSpacing.sm),
           Expanded(
             child: Text(
@@ -596,7 +602,7 @@ class _ResumeStatusPill extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(width: 2),
-          Icon(Icons.chevron_right, color: AppColors.accentPrimary, size: 16),
+          PIcon(Icons.chevron_right, color: AppColors.accentPrimary, size: 16),
         ],
       ),
     );

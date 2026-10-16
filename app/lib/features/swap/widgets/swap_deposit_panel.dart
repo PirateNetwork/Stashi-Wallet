@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/security/clipboard_manager.dart';
 import '../../../design/tokens/colors.dart';
@@ -119,7 +121,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                   color: AppColors.warning.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: PIcon(
                   Icons.hourglass_top_outlined,
                   color: AppColors.warning,
                 ),
@@ -162,7 +164,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
               ),
               child: Row(
                 children: [
-                  Icon(
+                  PIcon(
                     isExpired ? Icons.timer_off_outlined : Icons.timer_outlined,
                     color: isExpired ? AppColors.error : AppColors.warning,
                     size: 20,
@@ -212,7 +214,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                         ),
                         const SizedBox(width: PSpacing.xs),
                         IconButton(
-                          icon: Icon(
+                          icon: PIcon(
                             Icons.copy,
                             size: 18,
                             color: AppColors.textSecondary,
@@ -273,7 +275,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                           ),
                         ),
                         IconButton(
-                          icon: Icon(
+                          icon: PIcon(
                             Icons.copy,
                             size: 18,
                             color: AppColors.textSecondary,
@@ -317,7 +319,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                       ),
                     )
                   else
-                    Icon(
+                    PIcon(
                       widget.depositDetected
                           ? Icons.check_circle_outline
                           : Icons.search,
@@ -341,7 +343,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 onPressed: () => widget.onRecheck(),
-                icon: Icon(
+                icon: PIcon(
                   Icons.refresh,
                   size: 16,
                   color: AppColors.accentPrimary,

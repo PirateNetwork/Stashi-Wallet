@@ -15,13 +15,6 @@ class PrimaryActionDock extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.backgroundSurface,
         border: Border(top: BorderSide(color: AppColors.borderSubtle)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 12,
-            offset: const Offset(0, -6),
-          ),
-        ],
       ),
       child: SafeArea(
         top: false,

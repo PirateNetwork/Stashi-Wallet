@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../design/deep_space_theme.dart';
 
 /// An accessible, wrapping status banner for send validation failures.
@@ -30,7 +31,7 @@ class SendErrorBanner extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                PIcon(Icons.error_outline, color: AppColors.error, size: 20),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(

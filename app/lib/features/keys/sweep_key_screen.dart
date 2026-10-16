@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -275,7 +277,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
                       padding: EdgeInsets.all(PSpacing.sm),
                       child: Row(
                         children: [
-                          Icon(
+                          PIcon(
                             Icons.warning_amber_rounded,
                             color: AppColors.warning,
                             size: 18,
@@ -560,7 +562,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
                     ],
                   ),
                 ),
-                Icon(Icons.expand_more, color: AppColors.textSecondary),
+                PIcon(Icons.expand_more, color: AppColors.textSecondary),
               ],
             ),
           ),
@@ -584,7 +586,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         padding: EdgeInsets.all(PSpacing.md),
         child: Row(
           children: [
-            Icon(
+            PIcon(
               selected
                   ? Icons.check_circle
                   : Icons.account_balance_wallet_outlined,
@@ -630,7 +632,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         padding: EdgeInsets.all(PSpacing.md),
         child: Row(
           children: [
-            Icon(
+            PIcon(
               selected ? Icons.check_box : Icons.check_box_outline_blank,
               color: selected
                   ? AppColors.accentPrimary

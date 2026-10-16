@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -206,7 +207,7 @@ class _ImportSpendingKeyScreenState
                             PSpacing.radiusMD,
                           ),
                         ),
-                        child: Icon(
+                        child: PIcon(
                           Icons.key_outlined,
                           color: AppColors.accentPrimary,
                         ),
@@ -264,7 +265,7 @@ class _ImportSpendingKeyScreenState
                             onPressed: editable
                                 ? () => setState(() => _revealKey = !_revealKey)
                                 : null,
-                            icon: Icon(
+                            icon: PIcon(
                               _revealKey
                                   ? Icons.visibility_off_outlined
                                   : Icons.visibility_outlined,

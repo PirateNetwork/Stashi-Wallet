@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
+import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart'
     show AddressBalanceInfo, KeyAddressInfo, KeyGroupInfo, KeyTypeInfo;
@@ -445,7 +447,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.copy, size: 18),
+                icon: const PIcon(Icons.copy, size: 18),
                 onPressed: () => _copyManagedText(
                   value,
                   dataType: dataType,
@@ -584,7 +586,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       if (canGenerateSapling)
         _ActionItem(
           label: 'New Sapling address'.tr,
-          variant: PButtonVariant.soft,
+          variant: PButtonVariant.primary,
           onPressed: _isGenerating
               ? null
               : () => _generateAddress(useIronwood: false),
@@ -592,7 +594,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       if (canGenerateIronwood)
         _ActionItem(
           label: 'New Ironwood address'.tr,
-          variant: PButtonVariant.soft,
+          variant: PButtonVariant.primary,
           onPressed: _isGenerating
               ? null
               : () => _generateAddress(useIronwood: true),
@@ -607,7 +609,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       if (key.spendable)
         _ActionItem(
           label: 'Sweep balance'.tr,
-          variant: PButtonVariant.primary,
+          variant: PButtonVariant.outline,
           onPressed: () => context.push('/settings/keys/sweep?keyId=${key.id}'),
         ),
       _ActionItem(
@@ -639,7 +641,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
                 : () => _removeImportedKey(key),
             loading: _isRemoving,
             variant: PButtonVariant.danger,
-            icon: const Icon(Icons.delete_outline),
+            icon: const PIcon(Icons.delete_outline),
             child: Text('Remove imported key'.tr),
           ),
         ],
@@ -723,7 +725,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, color: AppColors.error, size: 40),
+            PIcon(Icons.error_outline, color: AppColors.error, size: 40),
             SizedBox(height: PSpacing.sm),
             Text(
               message,
@@ -982,7 +984,7 @@ class _AddressEmptyCard extends StatelessWidget {
         padding: EdgeInsets.all(PSpacing.lg),
         child: Column(
           children: [
-            Icon(Icons.history, color: AppColors.textTertiary, size: 40),
+            PIcon(Icons.history, color: AppColors.textTertiary, size: 40),
             SizedBox(height: PSpacing.sm),
             Text('No addresses yet.'.tr, style: PTypography.bodyMedium()),
             SizedBox(height: PSpacing.xs),
@@ -1021,7 +1023,7 @@ class _AddressListItem extends StatelessWidget {
               color: _colorTag(address),
               borderRadius: BorderRadius.circular(PSpacing.radiusSM),
             ),
-            child: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+            child: const PIcon(Icons.account_balance_wallet_outlined, size: 18),
           ),
           SizedBox(width: PSpacing.sm),
           Expanded(
@@ -1059,7 +1061,7 @@ class _AddressListItem extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.copy, size: 18),
+            icon: const PIcon(Icons.copy, size: 18),
             onPressed: () => onCopy(address),
             tooltip: 'Copy address'.tr,
           ),

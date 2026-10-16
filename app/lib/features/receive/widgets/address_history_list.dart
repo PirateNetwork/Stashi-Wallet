@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'package:timeago/timeago.dart' as timeago;
 
+import '../../../ui/atoms/p_icon.dart';
 import '../../../core/ffi/ffi_bridge.dart' show AddressBookColorTag;
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
@@ -53,7 +55,7 @@ class AddressHistorySliver extends StatelessWidget {
             padding: EdgeInsets.all(PSpacing.lg),
             child: Column(
               children: [
-                Icon(
+                PIcon(
                   showArchived ? Icons.archive_outlined : Icons.history,
                   size: 48,
                   color: AppColors.textTertiary,
@@ -127,7 +129,7 @@ class _AddressHistoryItem extends StatelessWidget {
           if (!address.isArchived)
             IconButton(
               onPressed: address.addressId == null ? null : onTogglePin,
-              icon: Icon(
+              icon: PIcon(
                 address.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
                 size: isCompact ? 18 : 20,
               ),
@@ -143,7 +145,7 @@ class _AddressHistoryItem extends StatelessWidget {
             ),
           IconButton(
             onPressed: onCopy,
-            icon: Icon(Icons.copy, size: isCompact ? 18 : 20),
+            icon: PIcon(Icons.copy, size: isCompact ? 18 : 20),
             tooltip: 'Copy address'.tr,
             visualDensity: VisualDensity.standard,
             style: IconButton.styleFrom(
@@ -154,7 +156,7 @@ class _AddressHistoryItem extends StatelessWidget {
           ),
           PopupMenuButton<_AddressHistoryAction>(
             tooltip: 'More actions'.tr,
-            icon: Icon(Icons.more_vert, size: isCompact ? 18 : 20),
+            icon: PIcon(Icons.more_vert, size: isCompact ? 18 : 20),
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             padding: EdgeInsets.zero,
             color: AppColors.backgroundElevated,
@@ -177,7 +179,7 @@ class _AddressHistoryItem extends StatelessWidget {
                 child: ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(
+                  leading: PIcon(
                     address.label != null ? Icons.edit : Icons.label_outline,
                   ),
                   title: Text('Label address'.tr),
@@ -188,7 +190,7 @@ class _AddressHistoryItem extends StatelessWidget {
                 child: ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.palette_outlined),
+                  leading: const PIcon(Icons.palette_outlined),
                   title: Text('Color tag'.tr),
                 ),
               ),
@@ -200,7 +202,7 @@ class _AddressHistoryItem extends StatelessWidget {
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(
+                    leading: PIcon(
                       address.isArchived
                           ? Icons.unarchive_outlined
                           : Icons.archive_outlined,
@@ -297,7 +299,7 @@ class _AddressHistoryItem extends StatelessWidget {
                             : _resolveColorTag(address),
                         borderRadius: BorderRadius.circular(PSpacing.radiusSM),
                       ),
-                      child: Icon(
+                      child: PIcon(
                         address.isActive
                             ? Icons.check_circle
                             : address.isArchived
@@ -330,22 +332,28 @@ class _AddressHistoryItem extends StatelessWidget {
                             runSpacing: PSpacing.xs,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.access_time,
-                                    size: 12,
-                                    color: AppColors.textTertiary,
-                                  ),
-                                  SizedBox(width: PSpacing.xs),
-                                  Text(
-                                    _formatTimestamp(address.createdAt),
-                                    style: PTypography.bodySmall().copyWith(
-                                      color: AppColors.textSecondary,
+                              SizedBox(
+                                width: double.infinity,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PIcon(
+                                      Icons.access_time,
+                                      size: 12,
+                                      color: AppColors.textTertiary,
                                     ),
-                                  ),
-                                ],
+                                    SizedBox(width: PSpacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        _formatTimestamp(address.createdAt),
+                                        style: PTypography.bodySmall().copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                               ...statusBadges,
                             ],
@@ -356,26 +364,32 @@ class _AddressHistoryItem extends StatelessWidget {
                             runSpacing: PSpacing.xs,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.account_balance_wallet_outlined,
-                                    size: 12,
-                                    color: AppColors.textTertiary,
-                                  ),
-                                  SizedBox(width: PSpacing.xs),
-                                  Flexible(
-                                    child: Text(
-                                      'Balance {balance}'.trArgs({
-                                        'balance': _formatArrr(address.balance),
-                                      }),
-                                      style: PTypography.bodySmall().copyWith(
-                                        color: AppColors.textSecondary,
+                              SizedBox(
+                                width: double.infinity,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PIcon(
+                                      Icons.account_balance_wallet_outlined,
+                                      size: 12,
+                                      color: AppColors.textTertiary,
+                                    ),
+                                    SizedBox(width: PSpacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        'Balance {balance}'.trArgs({
+                                          'balance': _formatArrr(
+                                            address.balance,
+                                          ),
+                                        }),
+                                        style: PTypography.bodySmall().copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                               if (address.pending > BigInt.zero)
                                 Text(
@@ -485,7 +499,7 @@ class _AddressStatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 11, color: foreground),
+            PIcon(icon, size: 11, color: foreground),
             const SizedBox(width: 3),
           ],
           Text(label, style: PTypography.labelSmall(color: foreground)),
