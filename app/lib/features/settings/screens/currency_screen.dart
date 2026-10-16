@@ -2,6 +2,9 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/deep_space_theme.dart';
@@ -28,18 +31,23 @@ class CurrencyScreen extends ConsumerWidget {
       ),
       body: ListView(
         padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        children: CurrencyPreference.values.map((preference) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _CurrencyOption(
-              preference: preference,
-              selected: selected,
-              onTap: () => ref
-                  .read(currencyPreferenceProvider.notifier)
-                  .setCurrency(preference),
+        children: [
+          PCard(
+            padding: const EdgeInsets.all(AppSpacing.xs),
+            child: Column(
+              children: [
+                for (final preference in CurrencyPreference.values)
+                  _CurrencyOption(
+                    preference: preference,
+                    selected: selected,
+                    onTap: () => ref
+                        .read(currencyPreferenceProvider.notifier)
+                        .setCurrency(preference),
+                  ),
+              ],
             ),
-          );
-        }).toList(),
+          ),
+        ],
       ),
     );
   }
@@ -59,21 +67,22 @@ class _CurrencyOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isSelected = preference == selected;
-    return PCard(
+    return Semantics(
+      selected: isSelected,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            border: isSelected
-                ? Border.all(color: AppColors.accentPrimary, width: 2)
+            color: isSelected
+                ? AppColors.accentPrimary.withValues(alpha: 0.06)
                 : null,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             children: [
-              Icon(
+              PIcon(
                 Icons.currency_exchange,
                 color: isSelected
                     ? AppColors.accentPrimary

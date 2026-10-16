@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui/atoms/p_button.dart';
@@ -59,7 +62,7 @@ class _WatchOnlyScreenState extends ConsumerState<WatchOnlyScreen>
               color: Colors.transparent,
               child: TabBar(
                 controller: _tabController,
-                indicatorColor: PirateTheme.accentColor,
+                indicatorColor: AppColors.accentPrimary,
                 labelColor: AppColors.textPrimary,
                 unselectedLabelColor: AppColors.textSecondary,
                 tabs: [
@@ -130,7 +133,7 @@ class _ExportSaplingViewingKeyTabState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.visibility, size: 80, color: PirateTheme.accentColor),
+          PIcon(Icons.visibility, size: 56, color: AppColors.accentPrimary),
           SizedBox(height: PirateSpacing.xl),
           Text(
             'Viewing key'.tr,
@@ -152,7 +155,7 @@ class _ExportSaplingViewingKeyTabState
             PButton(
               onPressed: _exportSaplingViewingKey,
               loading: _isLoading,
-              icon: const Icon(Icons.key),
+              icon: const PIcon(Icons.key),
               child: Text('Export'.tr),
             ),
           ] else ...[
@@ -160,7 +163,7 @@ class _ExportSaplingViewingKeyTabState
             SizedBox(height: PirateSpacing.lg),
             PButton(
               onPressed: _copyIvk,
-              icon: const Icon(Icons.copy),
+              icon: const PIcon(Icons.copy),
               variant: PButtonVariant.outline,
               child: Text('Copy to clipboard'.tr),
             ),
@@ -180,13 +183,15 @@ class _ExportSaplingViewingKeyTabState
             Container(
               padding: EdgeInsets.all(PirateSpacing.md),
               decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: 0.1),
-                border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                color: AppColors.error.withValues(alpha: 0.1),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.3),
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
                 _error!,
-                style: PirateTypography.body.copyWith(color: Colors.red[400]),
+                style: PirateTypography.body.copyWith(color: AppColors.error),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -200,8 +205,8 @@ class _ExportSaplingViewingKeyTabState
     return Container(
       padding: EdgeInsets.all(PirateSpacing.lg),
       decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.1),
-        border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+        color: AppColors.infoBackground,
+        border: Border.all(color: AppColors.infoBorder),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -209,7 +214,7 @@ class _ExportSaplingViewingKeyTabState
         children: [
           Row(
             children: [
-              Icon(Icons.info, color: Colors.blue, size: 24),
+              PIcon(Icons.info, color: AppColors.info, size: 24),
               SizedBox(width: PirateSpacing.sm),
               Expanded(
                 child: Text(
@@ -242,7 +247,7 @@ class _ExportSaplingViewingKeyTabState
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.circle, color: Colors.blue, size: 6),
+          PIcon(Icons.circle, color: AppColors.info, size: 6),
           SizedBox(width: PirateSpacing.sm),
           Expanded(
             child: Text(
@@ -393,7 +398,7 @@ class _ExportSaplingViewingKeyTabState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Viewing key copied. Clears in 30 seconds.'.tr),
-          backgroundColor: Colors.green[700],
+          backgroundColor: AppColors.successBackground,
         ),
       );
     }
@@ -486,13 +491,15 @@ class _ImportSaplingViewingKeyTabState
             Container(
               padding: EdgeInsets.all(PirateSpacing.md),
               decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: 0.1),
-                border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+                color: AppColors.error.withValues(alpha: 0.1),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.3),
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
                 _error!,
-                style: PirateTypography.body.copyWith(color: Colors.red[400]),
+                style: PirateTypography.body.copyWith(color: AppColors.error),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -501,7 +508,7 @@ class _ImportSaplingViewingKeyTabState
           PButton(
             onPressed: _importWallet,
             loading: _isLoading,
-            icon: const Icon(Icons.add),
+            icon: const PIcon(Icons.add),
             child: Text('Import view only wallet'.tr),
           ),
         ],
@@ -553,7 +560,7 @@ class _ImportSaplingViewingKeyTabState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('View only wallet imported.'.tr),
-            backgroundColor: Colors.green[700],
+            backgroundColor: AppColors.successBackground,
           ),
         );
         Navigator.pop(context);

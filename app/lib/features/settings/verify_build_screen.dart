@@ -4,6 +4,9 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -312,7 +315,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
               width: 2,
             ),
           ),
-          child: Icon(headerStatus.icon, size: 40, color: headerStatus.color),
+          child: PIcon(headerStatus.icon, size: 40, color: headerStatus.color),
         ),
         SizedBox(height: PSpacing.lg),
         Text(
@@ -678,32 +681,53 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final heading = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: PTypography.bodyLarge(color: AppColors.textPrimary)
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  if (subtitle != null) ...[
+                    SizedBox(height: PSpacing.xs),
+                    Text(
+                      subtitle,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              );
+              // A status is supporting information, not a fixed-width column.
+              // Put it beneath the heading when either available width or
+              // enlarged text would leave a sliver for the title.
+              final stackStatus =
+                  constraints.maxWidth < 500 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 18;
+              if (trailing == null) return heading;
+              if (stackStatus) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: PTypography.bodyLarge(color: AppColors.textPrimary)
-                          .copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    if (subtitle != null) ...[
-                      SizedBox(height: PSpacing.xs),
-                      Text(
-                        subtitle,
-                        style: PTypography.bodySmall(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
+                    heading,
+                    const SizedBox(height: PSpacing.md),
+                    trailing,
                   ],
-                ),
-              ),
-              if (trailing != null) ...[SizedBox(width: PSpacing.sm), trailing],
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: heading),
+                  const SizedBox(width: PSpacing.sm),
+                  trailing,
+                ],
+              );
+            },
           ),
           SizedBox(height: PSpacing.md),
           child,
@@ -753,7 +777,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
                 ),
                 if (copyable)
                   IconButton(
-                    icon: Icon(
+                    icon: PIcon(
                       Icons.copy,
                       size: 16,
                       color: AppColors.textTertiary,
@@ -876,7 +900,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
         ),
         child: Row(
           children: [
-            Icon(icon, color: AppColors.accentPrimary, size: 24),
+            PIcon(icon, color: AppColors.accentPrimary, size: 24),
             SizedBox(width: PSpacing.md),
             Expanded(
               child: Column(
@@ -896,7 +920,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
                 ],
               ),
             ),
-            Icon(Icons.open_in_new, color: AppColors.textTertiary, size: 18),
+            PIcon(Icons.open_in_new, color: AppColors.textTertiary, size: 18),
           ],
         ),
       ),
@@ -910,7 +934,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Copied to clipboard'.tr),
-          backgroundColor: AppColors.success,
+          backgroundColor: AppColors.successBackground,
           duration: Duration(seconds: 1),
         ),
       );
@@ -924,7 +948,7 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Invalid link'.tr),
-            backgroundColor: AppColors.error,
+            backgroundColor: AppColors.errorBackground,
             duration: Duration(seconds: 2),
           ),
         );

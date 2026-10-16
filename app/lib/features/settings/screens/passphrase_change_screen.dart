@@ -1,6 +1,9 @@
 // Passphrase change screen
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -286,7 +289,7 @@ class _PassphraseChangeScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Passphrase updated.'.tr),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -395,7 +398,7 @@ class _PassphraseChangeScreenState
                         hint: 'Enter your current passphrase'.tr,
                         obscureText: _obscureCurrent,
                         suffixIcon: IconButton(
-                          icon: Icon(
+                          icon: PIcon(
                             _obscureCurrent
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
@@ -441,7 +444,7 @@ class _PassphraseChangeScreenState
                         hint: 'Enter a new passphrase'.tr,
                         obscureText: _obscureNew,
                         suffixIcon: IconButton(
-                          icon: Icon(
+                          icon: PIcon(
                             _obscureNew
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
@@ -492,7 +495,7 @@ class _PassphraseChangeScreenState
                             ? 'Passphrases do not match'.tr
                             : null,
                         suffixIcon: IconButton(
-                          icon: Icon(
+                          icon: PIcon(
                             _obscureConfirm
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
@@ -530,7 +533,7 @@ class _PassphraseChangeScreenState
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            PIcon(
                               Icons.error_outline,
                               color: AppColors.error,
                               size: 18,

@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -66,11 +69,11 @@ class SettingsScreen extends ConsumerWidget {
                 final themeMode = ref.watch(appThemeModeProvider);
                 final theme = ref.watch(walletThemeProvider);
                 return PListTile(
-                  leading: const Icon(Icons.dark_mode_outlined),
+                  leading: const PIcon(Icons.dark_mode_outlined),
                   title: 'Theme'.tr,
                   subtitle: '${theme.name} · ${themeMode.label}',
                   onTap: () => context.push('/settings/theme'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -78,11 +81,11 @@ class SettingsScreen extends ConsumerWidget {
               builder: (context, ref, _) {
                 final currency = ref.watch(currencyPreferenceProvider);
                 return PListTile(
-                  leading: const Icon(Icons.currency_bitcoin),
+                  leading: const PIcon(Icons.currency_bitcoin),
                   title: 'Currency'.tr,
                   subtitle: currency.code,
                   onTap: () => context.push('/settings/currency'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -91,11 +94,11 @@ class SettingsScreen extends ConsumerWidget {
                 final locale = ref.watch(localePreferenceProvider);
                 final subtitle = locale.label;
                 return PListTile(
-                  leading: const Icon(Icons.language_outlined),
+                  leading: const PIcon(Icons.language_outlined),
                   title: 'Language'.tr,
                   subtitle: subtitle,
                   onTap: () => context.push('/settings/language'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -105,11 +108,11 @@ class SettingsScreen extends ConsumerWidget {
                   seedPhraseLanguagePreferenceProvider,
                 );
                 return PListTile(
-                  leading: const Icon(Icons.key_outlined),
+                  leading: const PIcon(Icons.key_outlined),
                   title: 'Seed phrase language'.tr,
                   subtitle: language.nativeLabel,
                   onTap: () => context.push('/settings/seed-language'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -138,27 +141,27 @@ class SettingsScreen extends ConsumerWidget {
                   error: (_, _) => enabled ? 'On'.tr : 'Off'.tr,
                 );
                 return PListTile(
-                  leading: const Icon(Icons.fingerprint),
+                  leading: const PIcon(Icons.fingerprint),
                   title: 'Biometrics'.tr,
                   subtitle: subtitle,
                   onTap: () => context.push('/settings/biometrics'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
             PListTile(
-              leading: const Icon(Icons.lock_reset_outlined),
+              leading: const PIcon(Icons.lock_reset_outlined),
               title: 'Change passphrase'.tr,
               subtitle: 'Update your app unlock passphrase'.tr,
               onTap: () => context.push('/settings/passphrase'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
             PListTile(
-              leading: Icon(Icons.emergency, color: AppColors.warning),
+              leading: PIcon(Icons.emergency, color: AppColors.warning),
               title: 'Duress passphrase'.tr,
               subtitle: 'Decoy wallet access'.tr,
               onTap: () => context.push('/settings/panic-pin'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
           ],
         ),
@@ -170,7 +173,7 @@ class SettingsScreen extends ConsumerWidget {
               builder: (context, ref, _) {
                 final wallet = ref.watch(activeWalletMetaProvider);
                 return PListTile(
-                  leading: Icon(Icons.key_outlined, color: AppColors.warning),
+                  leading: PIcon(Icons.key_outlined, color: AppColors.warning),
                   title: 'Backup seed phrase'.tr,
                   subtitle: wallet == null
                       ? 'No active wallet'.tr
@@ -182,7 +185,7 @@ class SettingsScreen extends ConsumerWidget {
                           '?walletId=${wallet.id}'
                           '&walletName=${Uri.encodeComponent(wallet.name)}',
                         ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -201,11 +204,11 @@ class SettingsScreen extends ConsumerWidget {
                   error: (_, _) => FfiBridge.defaultLightdUrl,
                 );
                 return PListTile(
-                  leading: const Icon(Icons.dns_outlined),
+                  leading: const PIcon(Icons.dns_outlined),
                   title: 'Node'.tr,
                   subtitle: subtitle,
                   onTap: () => context.push('/settings/node-picker'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -220,20 +223,20 @@ class SettingsScreen extends ConsumerWidget {
                   _ => 'Current: {mode}'.trArgs({'mode': config.mode}),
                 };
                 return PListTile(
-                  leading: const Icon(Icons.shield_outlined),
+                  leading: const PIcon(Icons.shield_outlined),
                   title: 'Transport'.tr,
                   subtitle: subtitle,
                   onTap: () => context.push('/settings/privacy-shield'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
             PListTile(
-              leading: const Icon(Icons.wifi_tethering_off_outlined),
+              leading: const PIcon(Icons.wifi_tethering_off_outlined),
               title: 'External connections'.tr,
               subtitle: 'Prices, updates and swap services'.tr,
               onTap: () => context.push('/settings/outbound-apis'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
           ],
         ),
@@ -242,17 +245,17 @@ class SettingsScreen extends ConsumerWidget {
           title: 'Wallet'.tr,
           children: [
             PListTile(
-              leading: const Icon(Icons.contacts_outlined),
+              leading: const PIcon(Icons.contacts_outlined),
               title: 'Address Book'.tr,
               onTap: () => context.push('/settings/address-book'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
             PListTile(
-              leading: const Icon(Icons.vpn_key_outlined),
+              leading: const PIcon(Icons.vpn_key_outlined),
               title: 'Keys & addresses'.tr,
               subtitle: 'Manage imported keys and addresses'.tr,
               onTap: () => context.push('/settings/keys'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
             Consumer(
               builder: (context, ref, _) {
@@ -272,7 +275,7 @@ class SettingsScreen extends ConsumerWidget {
                       : '{status} - Combine unlabeled notes during sends'
                             .trArgs({'status': status});
                   return PListTile(
-                    leading: const Icon(Icons.merge_type_outlined),
+                    leading: const PIcon(Icons.merge_type_outlined),
                     title: 'Auto consolidation'.tr,
                     subtitle: subtitle,
                     trailing: Switch(
@@ -308,11 +311,11 @@ class SettingsScreen extends ConsumerWidget {
               builder: (context, ref, _) {
                 final mode = ref.watch(swapInterfacePreferenceProvider);
                 return PListTile(
-                  leading: const Icon(Icons.swap_horiz),
+                  leading: const PIcon(Icons.swap_horiz),
                   title: 'Swap interface'.tr,
                   subtitle: mode.label,
                   onTap: () => context.push('/settings/swap-interface'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -331,24 +334,24 @@ class SettingsScreen extends ConsumerWidget {
                         'height': _formatHeight(meta.birthdayHeight),
                       });
                 return PListTile(
-                  leading: const Icon(Icons.cake_outlined),
+                  leading: const PIcon(Icons.cake_outlined),
                   title: 'Birthday height'.tr,
                   subtitle: subtitle,
                   onTap: () => context.push('/settings/birthday-height'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
             Consumer(
               builder: (context, ref, _) {
                 return PListTile(
-                  leading: const Icon(Icons.refresh_outlined),
+                  leading: const PIcon(Icons.refresh_outlined),
                   title: 'Rescan blockchain'.tr,
                   subtitle: 'Rebuild wallet state'.tr,
                   onTap: () {
                     _showRescanDialog(context, ref);
                   },
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const PIcon(Icons.chevron_right),
                 );
               },
             ),
@@ -356,7 +359,7 @@ class SettingsScreen extends ConsumerWidget {
               builder: (context, ref, _) {
                 final enabled = ref.watch(debugLoggingProvider);
                 return PListTile(
-                  leading: const Icon(Icons.bug_report_outlined),
+                  leading: const PIcon(Icons.bug_report_outlined),
                   title: 'Debug logging'.tr,
                   subtitle: enabled ? 'On'.tr : 'Off'.tr,
                   onTap: () => enabled
@@ -384,7 +387,7 @@ class SettingsScreen extends ConsumerWidget {
                   error: (_, _) => 'Unknown'.tr,
                 );
                 return PListTile(
-                  leading: const Icon(Icons.info_outlined),
+                  leading: const PIcon(Icons.info_outlined),
                   title: 'Version'.tr,
                   subtitle: subtitle,
                   trailing: null,
@@ -392,23 +395,23 @@ class SettingsScreen extends ConsumerWidget {
               },
             ),
             PListTile(
-              leading: const Icon(Icons.verified_user),
+              leading: const PIcon(Icons.verified_user),
               title: 'Verify build'.tr,
               subtitle: 'Reproducible build check'.tr,
               onTap: () => context.push('/settings/verify-build'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
             PListTile(
-              leading: const Icon(Icons.article_outlined),
+              leading: const PIcon(Icons.article_outlined),
               title: 'Terms and privacy'.tr,
               onTap: () => context.push('/settings/terms'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
             PListTile(
-              leading: const Icon(Icons.code_outlined),
+              leading: const PIcon(Icons.code_outlined),
               title: 'Open source licenses'.tr,
               onTap: () => context.push('/settings/licenses'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const PIcon(Icons.chevron_right),
             ),
           ],
         ),
@@ -563,7 +566,7 @@ class SettingsScreen extends ConsumerWidget {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('Enter a valid block height to rescan from.'.tr),
-                backgroundColor: AppColors.error,
+                backgroundColor: AppColors.errorBackground,
               ),
             );
           }
@@ -595,7 +598,7 @@ class SettingsScreen extends ConsumerWidget {
                             'error': e,
                           }),
                         ),
-                        backgroundColor: AppColors.error,
+                        backgroundColor: AppColors.errorBackground,
                       ),
                     );
                   }
@@ -609,7 +612,7 @@ class SettingsScreen extends ConsumerWidget {
                     'height': fromHeight,
                   }),
                 ),
-                backgroundColor: AppColors.success,
+                backgroundColor: AppColors.successBackground,
               ),
             );
           }
@@ -625,7 +628,7 @@ class SettingsScreen extends ConsumerWidget {
                 content: Text(
                   'Failed to start rescan: {error}'.trArgs({'error': e}),
                 ),
-                backgroundColor: AppColors.error,
+                backgroundColor: AppColors.errorBackground,
               ),
             );
           }
@@ -644,7 +647,7 @@ class SettingsScreen extends ConsumerWidget {
             content: Text(
               'Error showing rescan dialog: {error}'.trArgs({'error': e}),
             ),
-            backgroundColor: AppColors.error,
+            backgroundColor: AppColors.errorBackground,
           ),
         );
       }
@@ -692,7 +695,9 @@ class SettingsScreen extends ConsumerWidget {
         content: Text(
           enabled ? 'Debug logging enabled'.tr : 'Debug logs cleared'.tr,
         ),
-        backgroundColor: enabled ? AppColors.success : AppColors.info,
+        backgroundColor: enabled
+            ? AppColors.successBackground
+            : AppColors.infoBackground,
       ),
     );
   }
@@ -725,7 +730,7 @@ class SettingsScreen extends ConsumerWidget {
                       );
                     }
                   },
-                  leading: const Icon(Icons.folder_open_outlined),
+                  leading: const PIcon(Icons.folder_open_outlined),
                   contentPadding: EdgeInsets.zero,
                   title: Text('Open log folder'.tr),
                 ),
@@ -737,12 +742,12 @@ class SettingsScreen extends ConsumerWidget {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text('Debug logs cleared'.tr),
-                        backgroundColor: AppColors.info,
+                        backgroundColor: AppColors.infoBackground,
                       ),
                     );
                   }
                 },
-                leading: const Icon(Icons.delete_outline),
+                leading: const PIcon(Icons.delete_outline),
                 contentPadding: EdgeInsets.zero,
                 title: Text('Clear'.tr),
               ),
@@ -751,7 +756,7 @@ class SettingsScreen extends ConsumerWidget {
                   Navigator.of(dialogContext).pop();
                   await _shareDebugLog(context);
                 },
-                leading: const Icon(Icons.ios_share),
+                leading: const PIcon(Icons.ios_share),
                 contentPadding: EdgeInsets.zero,
                 title: Text('Share'.tr),
               ),
@@ -760,7 +765,7 @@ class SettingsScreen extends ConsumerWidget {
                   Navigator.of(dialogContext).pop();
                   await _setDebugLogging(context, ref, false);
                 },
-                leading: const Icon(Icons.power_settings_new),
+                leading: const PIcon(Icons.power_settings_new),
                 contentPadding: EdgeInsets.zero,
                 title: Text('Disable'.tr),
               ),
@@ -786,7 +791,7 @@ class SettingsScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('No debug log found'.tr),
-          backgroundColor: AppColors.info,
+          backgroundColor: AppColors.infoBackground,
         ),
       );
       return;
@@ -832,12 +837,15 @@ class _SettingsSection extends StatelessWidget {
             AppSpacing.lg,
             AppSpacing.md,
           ),
-          child: Text(
-            title,
-            style: AppTypography.caption.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.2,
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.1,
+              ),
             ),
           ),
         ),

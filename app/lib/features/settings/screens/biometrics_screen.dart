@@ -4,6 +4,9 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -275,7 +278,7 @@ class _BiometricsScreenState extends ConsumerState<BiometricsScreen> {
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Row(
                   children: [
-                    Icon(Icons.fingerprint, color: AppColors.accentPrimary),
+                    PIcon(Icons.fingerprint, color: AppColors.accentPrimary),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Column(
@@ -343,7 +346,11 @@ class _BiometricsScreenState extends ConsumerState<BiometricsScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                    PIcon(
+                      Icons.error_outline,
+                      color: AppColors.error,
+                      size: 18,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(

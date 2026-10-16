@@ -8,6 +8,7 @@ import 'package:pirate_wallet/features/settings/providers/endpoint_health_provid
 import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
 import 'package:pirate_wallet/features/settings/screens/node_settings_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_input.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 
 class _TestTransportConfigNotifier extends TransportConfigNotifier {
   @override
@@ -270,14 +271,20 @@ void main() {
       expect(
         find.descendant(
           of: auto,
-          matching: find.byIcon(Icons.radio_button_checked),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is PIcon && widget.icon == Icons.radio_button_checked,
+          ),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: official,
-          matching: find.byIcon(Icons.radio_button_unchecked),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is PIcon && widget.icon == Icons.radio_button_unchecked,
+          ),
         ),
         findsOneWidget,
       );

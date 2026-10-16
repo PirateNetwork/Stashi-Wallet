@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ffi/ffi_bridge.dart';
@@ -110,7 +113,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.emergency, size: 80, color: AppColors.warning),
+          PIcon(Icons.emergency, size: 80, color: AppColors.warning),
           const SizedBox(height: PSpacing.xl),
           Text(
             'Set duress passphrase'.tr,
@@ -128,6 +131,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
           _buildInfoCard(),
           const SizedBox(height: PSpacing.lg),
           SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: Text(
               'Use a custom duress passphrase'.tr,
               style: PTypography.bodyLarge(color: AppColors.textPrimary),
@@ -158,7 +162,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
               autocorrect: false,
               enableSuggestions: false,
               suffixIcon: IconButton(
-                icon: Icon(
+                icon: PIcon(
                   _obscureCustom
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
@@ -183,7 +187,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
                   ? 'Passphrases do not match'.tr
                   : null,
               suffixIcon: IconButton(
-                icon: Icon(
+                icon: PIcon(
                   _obscureConfirm
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
@@ -260,7 +264,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
+                      PIcon(
                         Icons.check_circle,
                         color: AppColors.success,
                         size: 32,
@@ -305,7 +309,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
                 const SizedBox(height: PSpacing.md),
                 PButton(
                   onPressed: _removeDuressPassphrase,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const PIcon(Icons.delete_outline),
                   variant: PButtonVariant.danger,
                   text: 'Remove duress passphrase'.tr,
                 ),
@@ -330,7 +334,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, color: AppColors.info, size: 24),
+              PIcon(Icons.info_outline, color: AppColors.info, size: 24),
               const SizedBox(width: PSpacing.sm),
               Text(
                 'How it works'.tr,
@@ -360,7 +364,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 7),
               child: ExcludeSemantics(
-                child: Icon(Icons.circle, color: AppColors.info, size: 6),
+                child: PIcon(Icons.circle, color: AppColors.info, size: 6),
               ),
             ),
             const SizedBox(width: PSpacing.sm),
@@ -417,7 +421,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Duress passphrase configured'.tr),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
           ),
         );
       }
@@ -486,7 +490,7 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Duress passphrase removed'.tr),
-              backgroundColor: AppColors.warning,
+              backgroundColor: AppColors.warningBackground,
             ),
           );
         }

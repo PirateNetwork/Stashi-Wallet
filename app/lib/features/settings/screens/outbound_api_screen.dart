@@ -39,6 +39,7 @@ class OutboundApiScreen extends ConsumerWidget {
         padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
         children: [
           PCard(
+            padding: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Row(
@@ -156,6 +157,7 @@ class _ApiToggleCard extends StatelessWidget {
     final effectiveEnabled = available && enabled;
 
     return PCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(

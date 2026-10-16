@@ -1,6 +1,7 @@
 library;
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/crypto/mnemonic_language.dart';
@@ -32,7 +33,6 @@ class SeedPhraseLanguageScreen extends ConsumerWidget {
             child: Column(
               children: supportedMnemonicLanguages
                   .map((option) {
-                    final isSelected = selected == option;
                     return InkWell(
                       onTap: () {
                         ref
@@ -69,12 +69,6 @@ class SeedPhraseLanguageScreen extends ConsumerWidget {
                                 activeColor: AppColors.accentPrimary,
                               ),
                             ),
-                            if (isSelected)
-                              Icon(
-                                Icons.check_circle,
-                                color: AppColors.accentPrimary,
-                                size: 18,
-                              ),
                           ],
                         ),
                       ),

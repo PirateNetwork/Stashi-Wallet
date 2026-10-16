@@ -8,9 +8,14 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../design/deep_space_theme.dart';
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/ffi/generated/models.dart' show SyncStatus;
@@ -112,7 +117,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, color: AppColors.warning, size: 16),
+                  PIcon(Icons.info_outline, color: AppColors.warning, size: 16),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -183,7 +188,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
             'No checkpoint available'.tr,
             style: AppTypography.body.copyWith(color: AppColors.textPrimary),
           ),
-          backgroundColor: AppColors.error,
+          backgroundColor: AppColors.errorBackground,
         ),
       );
       return;
@@ -228,7 +233,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(
+                  PIcon(
                     Icons.access_time,
                     color: AppColors.textSecondary,
                     size: 16,
@@ -263,7 +268,11 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.warning_amber, color: AppColors.warning, size: 16),
+                  PIcon(
+                    Icons.warning_amber,
+                    color: AppColors.warning,
+                    size: 16,
+                  ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -351,7 +360,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                   color: AppColors.textPrimary,
                 ),
               ),
-              backgroundColor: AppColors.error,
+              backgroundColor: AppColors.errorBackground,
             ),
           );
           setState(() {
@@ -374,7 +383,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         subtitle: 'Sync health & logs'.tr,
         actions: [
           PIconButton(
-            icon: Icon(Icons.refresh, color: AppColors.textSecondary),
+            icon: PIcon(Icons.refresh, color: AppColors.textSecondary),
             onPressed: () {
               ref.read(refreshSyncLogsProvider)();
               ref.invalidate(lastCheckpointProvider);
@@ -410,7 +419,11 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                    PIcon(
+                      Icons.error_outline,
+                      size: 48,
+                      color: AppColors.error,
+                    ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       'Failed to load logs'.tr,
@@ -482,7 +495,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                   ),
                 )
               else
-                Icon(Icons.check_circle, size: 16, color: AppColors.success),
+                PIcon(Icons.check_circle, size: 16, color: AppColors.success),
               const SizedBox(width: AppSpacing.sm),
               Text(
                 isComplete ? 'Rescan Complete'.tr : 'Rescanning...'.tr,
@@ -583,7 +596,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                       ),
                     ),
                   )
-                : Icon(
+                : PIcon(
                     Icons.save_outlined,
                     color: AppColors.gradientAStart,
                     size: 20,
@@ -656,10 +669,10 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         decoration: InputDecoration(
           hintText: 'Search logs...'.tr,
           hintStyle: AppTypography.body.copyWith(color: AppColors.textMuted),
-          prefixIcon: Icon(Icons.search, color: AppColors.textMuted),
+          prefixIcon: PIcon(Icons.search, color: AppColors.textMuted),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
-                  icon: Icon(Icons.clear, color: AppColors.textMuted),
+                  icon: PIcon(Icons.clear, color: AppColors.textMuted),
                   onPressed: () {
                     _searchController.clear();
                     setState(() => _searchQuery = '');
@@ -726,7 +739,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.article_outlined, size: 48, color: AppColors.textMuted),
+            PIcon(Icons.article_outlined, size: 48, color: AppColors.textMuted),
             const SizedBox(height: AppSpacing.md),
             Text(
               'No logs found'.tr,
@@ -765,7 +778,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: logs.isEmpty ? null : () => _copyRedactedLogs(logs),
-                icon: Icon(Icons.copy, size: 18),
+                icon: PIcon(Icons.copy, size: 18),
                 label: Text('Copy Redacted Logs'.tr),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.textSecondary,
@@ -799,7 +812,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                     )
                   : OutlinedButton.icon(
                       onPressed: hasCheckpoint ? _rebuildFromCheckpoint : null,
-                      icon: Icon(Icons.replay, size: 18),
+                      icon: PIcon(Icons.replay, size: 18),
                       label: Text('Rescan'.tr),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: hasCheckpoint
@@ -1012,7 +1025,7 @@ class _RedactionItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Icon(Icons.check, size: 14, color: AppColors.success),
+          PIcon(Icons.check, size: 14, color: AppColors.success),
           const SizedBox(width: 8),
           Text(
             '$label: ',

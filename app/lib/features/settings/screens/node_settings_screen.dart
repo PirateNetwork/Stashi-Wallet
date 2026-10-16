@@ -4,6 +4,9 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -425,7 +428,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
           ConnectionStatusIndicator(full: !isMobile),
           if (isMobile)
             PIconButton(
-              icon: Icon(Icons.refresh, color: AppColors.textSecondary),
+              icon: PIcon(Icons.refresh, color: AppColors.textSecondary),
               onPressed: () => _formKey.currentState?.reset(),
               tooltip: 'Reset'.tr,
             )
@@ -493,7 +496,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
                         keyboardType: TextInputType.url,
                         validator: _validateEndpoint,
                         onChanged: _onEndpointChanged,
-                        prefixIcon: const Icon(Icons.dns_outlined),
+                        prefixIcon: const PIcon(Icons.dns_outlined),
                       ),
 
                       const SizedBox(height: AppSpacing.lg),
@@ -558,7 +561,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
                             'Leave empty to skip certificate pinning'.tr,
                         validator: _validateTlsPin,
                         onChanged: _onTlsPinChanged,
-                        prefixIcon: const Icon(Icons.lock_outline),
+                        prefixIcon: const PIcon(Icons.lock_outline),
                         keyboardType: TextInputType.visiblePassword,
                         textInputAction: TextInputAction.done,
                         autocorrect: false,
@@ -605,7 +608,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
+                            PIcon(
                               Icons.info_outline,
                               color: AppColors.warning,
                               size: 20,
@@ -750,7 +753,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
                 )
               else
                 IconButton(
-                  icon: const Icon(Icons.refresh, size: 19),
+                  icon: const PIcon(Icons.refresh, size: 19),
                   onPressed: () => ref
                       .read(endpointHealthProvider.notifier)
                       .checkNow(probePool: true),
@@ -763,7 +766,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
 
           Row(
             children: [
-              Icon(
+              PIcon(
                 Icons.dns_outlined,
                 color: AppColors.textSecondary,
                 size: 20,
@@ -782,7 +785,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
               ),
               if (!config.automaticFailover)
                 IconButton(
-                  icon: const Icon(Icons.copy, size: 18),
+                  icon: const PIcon(Icons.copy, size: 18),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: config.url));
                     PSnack.show(
@@ -815,14 +818,14 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
             runSpacing: AppSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(securityIcon, color: securityColor, size: 16),
+              PIcon(securityIcon, color: securityColor, size: 16),
               Text(
                 securityLabel,
                 style: AppTypography.bodySmall.copyWith(color: securityColor),
               ),
               if (config.tlsPin != null) ...[
                 const SizedBox(width: AppSpacing.md),
-                Icon(
+                PIcon(
                   Icons.verified_user,
                   color: AppColors.accentPrimary,
                   size: 16,
@@ -955,7 +958,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
                         : AppColors.backgroundElevated,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(
+                  child: PIcon(
                     routeIcon,
                     size: 18,
                     color: selected
@@ -1023,7 +1026,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
         child: CircularProgressIndicator(strokeWidth: 2),
       );
     }
-    return Icon(
+    return PIcon(
       selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
       color: selected ? AppColors.accentPrimary : AppColors.textDisabled,
       size: 19,
@@ -1034,7 +1037,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
     return PCard(
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: AppColors.error),
+          PIcon(Icons.error_outline, color: AppColors.error),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(

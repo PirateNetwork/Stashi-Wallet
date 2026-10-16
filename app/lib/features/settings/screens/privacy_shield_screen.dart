@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -118,7 +121,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                 'Direct mode exposes your IP address to the selected server.'
                     .tr,
                 Icons.warning,
-                Colors.red,
+                AppColors.error,
               ),
 
             const SizedBox(height: 16),
@@ -208,7 +211,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
     return PCard(
       child: Row(
         children: [
-          Icon(icon, color: color, size: 32),
+          PIcon(icon, color: color, size: 32),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -297,7 +300,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         ? Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(choice.icon, color: foreground, size: 19),
+              PIcon(choice.icon, color: foreground, size: 19),
               const SizedBox(height: 4),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -316,7 +319,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         : Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(choice.icon, color: foreground, size: 20),
+              PIcon(choice.icon, color: foreground, size: 20),
               const SizedBox(width: PirateSpacing.xs),
               Flexible(
                 child: Text(
@@ -562,7 +565,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                                 'error': e,
                               }),
                             ),
-                            backgroundColor: AppColors.error,
+                            backgroundColor: AppColors.errorBackground,
                           ),
                         );
                       } finally {
@@ -686,19 +689,19 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
 
     switch (status.status) {
       case 'ready':
-        color = Colors.green;
+        color = AppColors.success;
         label = 'Ready'.tr;
         break;
       case 'bootstrapping':
-        color = Colors.orange;
+        color = AppColors.warning;
         label = 'Bootstrapping...'.tr;
         break;
       case 'error':
-        color = Colors.red;
+        color = AppColors.error;
         label = 'Error'.tr;
         break;
       default:
-        color = Colors.grey;
+        color = AppColors.textTertiary;
         label = 'Not Started'.tr;
     }
 
@@ -737,7 +740,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
           content: Text(
             'Failed to switch exit node: {error}'.trArgs({'error': e}),
           ),
-          backgroundColor: AppColors.error,
+          backgroundColor: AppColors.errorBackground,
         ),
       );
     }
@@ -1030,7 +1033,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.check_circle, color: Colors.green, size: 28),
+            PIcon(Icons.check_circle, color: AppColors.success, size: 28),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -1056,7 +1059,9 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
               _buildResultRow(
                 'Pin Verified'.tr,
                 result.tlsPinMatched! ? 'Yes ✓'.tr : 'MISMATCH ✗'.tr,
-                valueColor: result.tlsPinMatched! ? Colors.green : Colors.red,
+                valueColor: result.tlsPinMatched!
+                    ? AppColors.success
+                    : AppColors.error,
               ),
             if (result.latestBlockHeight != null)
               _buildResultRow('Latest Block'.tr, '#${result.latestBlockHeight}')
@@ -1097,9 +1102,9 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(
+            PIcon(
               isPinMismatch ? Icons.gpp_bad : Icons.error,
-              color: Colors.red,
+              color: AppColors.error,
               size: 28,
             ),
             const SizedBox(width: 12),
@@ -1135,10 +1140,10 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                 Container(
                   padding: EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
+                    color: AppColors.error.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: Colors.red.withValues(alpha: 0.3),
+                      color: AppColors.error.withValues(alpha: 0.3),
                     ),
                   ),
                   child: Column(
@@ -1147,7 +1152,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                       Text(
                         '⚠️ Security Warning'.tr,
                         style: TextStyle(
-                          color: Colors.red,
+                          color: AppColors.error,
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
                         ),
@@ -1218,7 +1223,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                     children: [
                       Row(
                         children: [
-                          Icon(
+                          PIcon(
                             Icons.error_outline,
                             color: AppColors.error,
                             size: 20,
@@ -1285,7 +1290,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.orange, size: 28),
+            PIcon(Icons.error_outline, color: AppColors.warning, size: 28),
             const SizedBox(width: 12),
             Expanded(
               child: Text(

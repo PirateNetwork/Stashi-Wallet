@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/features/settings/panic_pin_screen.dart';
+
 import '../test_flags.dart';
 
 final bool _skipFfiTests = shouldSkipFfiTests();
@@ -17,12 +19,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Set duress passphrase'), findsOneWidget);
-      expect(find.byIcon(Icons.emergency), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.emergency,
+        ),
+        findsOneWidget,
+      );
       expect(find.text('How it works'), findsOneWidget);
-      expect(find.byIcon(Icons.circle), findsNWidgets(4));
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.circle,
+        ),
+        findsNWidgets(4),
+      );
       expect(find.text('-'), findsNothing);
 
-      final bullet = tester.getRect(find.byIcon(Icons.circle).first);
+      final bullet = tester.getRect(
+        find
+            .byWidgetPredicate(
+              (widget) => widget is PIcon && widget.icon == Icons.circle,
+            )
+            .first,
+      );
       final firstItem = tester.getRect(
         find.text('Opens a decoy wallet with empty data.'),
       );

@@ -1,6 +1,7 @@
 library;
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -32,7 +33,6 @@ class LanguageScreen extends ConsumerWidget {
               children: AppLocalePreference.values
                   .map((option) {
                     final label = option.label;
-                    final isSelected = selected == option;
                     return InkWell(
                       onTap: () {
                         ref
@@ -66,12 +66,6 @@ class LanguageScreen extends ConsumerWidget {
                                 activeColor: AppColors.accentPrimary,
                               ),
                             ),
-                            if (isSelected)
-                              Icon(
-                                Icons.check_circle,
-                                color: AppColors.accentPrimary,
-                                size: 18,
-                              ),
                           ],
                         ),
                       ),

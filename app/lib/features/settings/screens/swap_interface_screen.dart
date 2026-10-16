@@ -2,6 +2,9 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/deep_space_theme.dart';
@@ -73,7 +76,7 @@ class _SwapInterfaceOption extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
+              PIcon(
                 preference == SwapInterfacePreference.simple
                     ? Icons.swap_horiz
                     : Icons.candlestick_chart_outlined,

@@ -2,6 +2,9 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -194,7 +197,7 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
                     })
                   : 'Birthday height saved.'.tr,
             ),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -277,33 +280,51 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Row(
-                  children: [
-                    Icon(Icons.public, color: AppColors.accentPrimary),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        _loadingHeight
-                            ? 'Fetching latest block height...'.tr
-                            : tip == null
-                            ? 'Latest block height unavailable'.tr
-                            : 'Network tip: {height}'.trArgs({
-                                'height': _formatHeight(tip),
-                              }),
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.textPrimary,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final heightLabel = Row(
+                    children: [
+                      PIcon(Icons.public, color: AppColors.accentPrimary),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _loadingHeight
+                              ? 'Fetching latest block height...'.tr
+                              : tip == null
+                              ? 'Latest block height unavailable'.tr
+                              : 'Network tip: {height}'.trArgs({
+                                  'height': _formatHeight(tip),
+                                }),
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    PTextButton(
-                      label: _loadingHeight ? 'Loading'.tr : 'Refresh'.tr,
-                      onPressed: _loadingHeight ? null : _loadLatestHeight,
-                      variant: PTextButtonVariant.subtle,
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                  final refresh = PTextButton(
+                    label: _loadingHeight ? 'Loading'.tr : 'Refresh'.tr,
+                    onPressed: _loadingHeight ? null : _loadLatestHeight,
+                    variant: PTextButtonVariant.subtle,
+                  );
+                  if (constraints.maxWidth < 440 ||
+                      MediaQuery.textScalerOf(context).scale(16) > 20) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        heightLabel,
+                        const SizedBox(height: AppSpacing.sm),
+                        refresh,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: heightLabel),
+                      refresh,
+                    ],
+                  );
+                },
               ),
             ),
             if (_heightError != null) ...[
@@ -472,7 +493,11 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                    PIcon(
+                      Icons.error_outline,
+                      color: AppColors.error,
+                      size: 18,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
@@ -533,6 +558,7 @@ class _ModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isSelected = mode == selected;
     return PCard(
+      padding: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
@@ -546,7 +572,7 @@ class _ModeCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
+              PIcon(
                 icon,
                 color: isSelected
                     ? AppColors.accentPrimary

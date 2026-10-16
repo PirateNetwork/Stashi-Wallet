@@ -96,6 +96,7 @@ Future<void> _captureIfRequested(WidgetTester tester, String filename) async {
 
 void main() {
   setUpAll(() async {
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
     await loadTestFont('Sora', 'assets/fonts/Sora/Sora.ttf');
     await loadTestFont(
       'monospace',
@@ -138,6 +139,30 @@ void main() {
     expect(tester.takeException(), isNull);
     await _captureIfRequested(tester, 'verify-build-desktop.png');
   });
+
+  testWidgets(
+    'status remains below a readable heading at 320px and 160% text',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pumpScreen(
+        tester,
+        const Size(320, 700),
+        result: _unavailableResult,
+      );
+
+      final heading = find.text('Official Release Verification');
+      final status = find.text('Check unavailable');
+      await tester.ensureVisible(status);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(heading).dy,
+        lessThan(tester.getTopLeft(status).dy),
+      );
+      expect(tester.takeException(), isNull);
+      await _captureIfRequested(tester, 'verify-build-narrow-status.png');
+    },
+  );
 
   testWidgets('does not present a network failure as a failed build', (
     tester,

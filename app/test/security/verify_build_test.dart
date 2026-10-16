@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/features/settings/verify_build_screen.dart';
+
 import '../test_flags.dart';
 
 final bool _skipFfiTests = shouldSkipFfiTests();
@@ -18,7 +20,12 @@ void main() {
 
       // Should show header
       expect(find.text('Reproducible Builds'), findsOneWidget);
-      expect(find.byIcon(Icons.verified_user), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.verified_user,
+        ),
+        findsOneWidget,
+      );
 
       // Should show build info
       expect(find.text('Build Information'), findsOneWidget);
@@ -56,7 +63,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap first copy button
-      final copyButtons = find.byIcon(Icons.copy);
+      final copyButtons = find.byWidgetPredicate(
+        (widget) => widget is PIcon && widget.icon == Icons.copy,
+      );
       if (copyButtons.evaluate().isEmpty) {
         return;
       }
@@ -103,7 +112,11 @@ void main() {
       }
 
       await tester.ensureVisible(gitCommitLabel);
-      final copyButton = find.byIcon(Icons.copy).first;
+      final copyButton = find
+          .byWidgetPredicate(
+            (widget) => widget is PIcon && widget.icon == Icons.copy,
+          )
+          .first;
       await tester.ensureVisible(copyButton);
       await tester.tap(copyButton, warnIfMissed: false);
       await tester.pumpAndSettle();

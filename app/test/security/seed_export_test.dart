@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/features/settings/export_seed_screen.dart';
+
 import '../test_flags.dart';
 
 final bool _skipFfiTests = shouldSkipFfiTests();
@@ -93,7 +95,12 @@ void main() {
 
       // Should show biometric screen
       expect(find.text('Confirm with biometrics'), findsOneWidget);
-      expect(find.byIcon(Icons.fingerprint), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.fingerprint,
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Verify'), findsOneWidget);
       expect(find.text('Use passphrase instead'), findsOneWidget);
     }, skip: _skipFfiTests);
@@ -122,7 +129,12 @@ void main() {
 
       // Should show passphrase screen
       expect(find.text('Enter your passphrase'), findsOneWidget);
-      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.lock,
+        ),
+        findsOneWidget,
+      );
     }, skip: _skipFfiTests);
 
     testWidgets('Requires passphrase entry', (WidgetTester tester) async {
@@ -241,7 +253,11 @@ void main() {
       await tester.pumpAndSettle(Duration(seconds: 1));
 
       // Try to close
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.close,
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Should show confirmation dialog

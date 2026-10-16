@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/features/settings/watch_only_screen.dart';
+
 import '../test_flags.dart';
 
 final bool _skipFfiTests = shouldSkipFfiTests();
@@ -95,7 +97,12 @@ void main() {
       // Should show badge
       expect(find.text('View only'), findsOneWidget);
       expect(find.textContaining('cannot spend'), findsOneWidget);
-      expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PIcon && widget.icon == Icons.visibility_off,
+        ),
+        findsOneWidget,
+      );
     }, skip: _skipFfiTests);
 
     testWidgets('Validates wallet name is required', (

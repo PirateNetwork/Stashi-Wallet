@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
 import '../../design/compat.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
@@ -35,7 +37,7 @@ class DecoyView extends StatelessWidget {
               color: PirateTheme.accentColor.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: PIcon(
               Icons.account_balance_wallet,
               color: PirateTheme.accentColor,
               size: 20,
@@ -63,7 +65,7 @@ class DecoyView extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: Icon(Icons.settings, color: Colors.grey[400]),
+            icon: PIcon(Icons.settings, color: Colors.grey[400]),
             onPressed: () {
               // Show basic settings without sensitive options
             },
@@ -175,7 +177,7 @@ class DecoyView extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 28),
+          PIcon(icon, color: color, size: 28),
           SizedBox(height: PSpacing.xs),
           Text(
             label,
@@ -245,7 +247,7 @@ class DecoyView extends StatelessWidget {
               ),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: PIcon(
               isPositive ? Icons.arrow_downward : Icons.arrow_upward,
               color: isPositive ? Colors.green : Colors.red,
               size: 20,

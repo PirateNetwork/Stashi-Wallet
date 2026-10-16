@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
@@ -18,6 +19,8 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:pirate_wallet/features/settings/screens/language_screen.dart';
 import 'package:pirate_wallet/features/settings/settings_screen.dart';
 import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
+
+import '../../support/test_font_loader.dart';
 
 class _TestLocalePreferenceNotifier extends LocalePreferenceNotifier {
   @override
@@ -101,17 +104,19 @@ Future<ByteData?> _loadI18nTestAsset(ByteData? message) async {
   final key = utf8.decode(
     message.buffer.asUint8List(message.offsetInBytes, message.lengthInBytes),
   );
-  if (!key.startsWith('assets/i18n/')) {
-    return null;
-  }
-  final bytes = File(key).readAsBytesSync();
+  final source = File(key);
+  final generated = File('build/unit_test_assets/$key');
+  final asset = source.existsSync() ? source : generated;
+  if (!asset.existsSync()) return null;
+  final bytes = asset.readAsBytesSync();
   return ByteData.sublistView(bytes);
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler('flutter/assets', _loadI18nTestAsset);
   });
@@ -122,6 +127,7 @@ void main() {
   });
 
   setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
     await ArbTextLocalizer.instance.setLocale('en');
   });
 
@@ -153,7 +159,7 @@ void main() {
     expect(find.text('Activity'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsOneWidget);
     expect(find.byKey(DesktopStatusBar.barKey), findsOneWidget);
-    expect(find.byKey(const ValueKey('desktop-nav-item-3')), findsNothing);
+    expect(find.byKey(const ValueKey('desktop-nav-item-3')), findsOneWidget);
 
     await tester.runAsync(
       () => container

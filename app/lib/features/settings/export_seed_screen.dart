@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui/atoms/p_button.dart';
@@ -259,7 +262,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Center(
-            child: Icon(
+            child: PIcon(
               Icons.warning_rounded,
               size: 88,
               color: AppColors.error,
@@ -337,7 +340,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             onPressed: _isLoading ? null : _startSeedExport,
             loading: _isLoading,
             fullWidth: true,
-            icon: const Icon(Icons.warning_amber_rounded),
+            icon: const PIcon(Icons.warning_amber_rounded),
             child: Text('Continue to recovery phrase'.tr),
           ),
           SizedBox(height: PirateSpacing.md),
@@ -381,7 +384,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
               color: AppColors.errorBackground,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon, color: AppColors.error, size: 24),
+            child: PIcon(icon, color: AppColors.error, size: 24),
           ),
           SizedBox(width: PirateSpacing.md),
           Expanded(
@@ -454,7 +457,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
       Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.fingerprint, size: 100, color: PirateTheme.accentColor),
+          PIcon(Icons.fingerprint, size: 56, color: AppColors.accentPrimary),
           SizedBox(height: PirateSpacing.xl),
           Text(
             'Confirm with biometrics'.tr,
@@ -502,7 +505,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(height: PirateSpacing.xxl),
-          Icon(Icons.lock, size: 80, color: PirateTheme.accentColor),
+          PIcon(Icons.lock, size: 56, color: AppColors.accentPrimary),
           SizedBox(height: PirateSpacing.xl),
           Text(
             'Enter your passphrase'.tr,
@@ -580,7 +583,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
                 ),
               ),
               IconButton(
-                icon: Icon(Icons.close, color: AppColors.textPrimary),
+                icon: PIcon(Icons.close, color: AppColors.textPrimary),
                 onPressed: _showExitConfirmation,
               ),
             ],
@@ -652,13 +655,15 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             Container(
               padding: EdgeInsets.all(PirateSpacing.md),
               decoration: BoxDecoration(
-                color: Colors.orange.withValues(alpha: 0.1),
-                border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+                color: AppColors.warning.withValues(alpha: 0.1),
+                border: Border.all(
+                  color: AppColors.warning.withValues(alpha: 0.3),
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.timer, color: Colors.orange, size: 20),
+                  PIcon(Icons.timer, color: AppColors.warning, size: 20),
                   SizedBox(width: PirateSpacing.sm),
                   Expanded(
                     child: Text(
@@ -668,7 +673,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: PirateTypography.body.copyWith(
-                        color: Colors.orange,
+                        color: AppColors.warning,
                       ),
                     ),
                   ),
@@ -837,7 +842,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Copied. Clears in 30 seconds.'.tr),
-        backgroundColor: Colors.orange[700],
+        backgroundColor: AppColors.warningBackground,
       ),
     );
   }

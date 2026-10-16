@@ -2,6 +2,9 @@
 library;
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -65,21 +68,28 @@ class ThemeScreen extends ConsumerWidget {
                 SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<AppThemeMode>(
+                    // At large text sizes a vertical group preserves whole
+                    // words instead of splitting "System" across lines.
+                    direction:
+                        MediaQuery.sizeOf(context).width < 360 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 18
+                        ? Axis.vertical
+                        : Axis.horizontal,
                     showSelectedIcon: false,
                     segments: [
                       ButtonSegment(
                         value: AppThemeMode.system,
-                        icon: const Icon(Icons.brightness_auto_outlined),
+                        icon: const PIcon(Icons.brightness_auto_outlined),
                         label: Text('System'.tr),
                       ),
                       ButtonSegment(
                         value: AppThemeMode.light,
-                        icon: const Icon(Icons.light_mode_outlined),
+                        icon: const PIcon(Icons.light_mode_outlined),
                         label: Text('Light'.tr),
                       ),
                       ButtonSegment(
                         value: AppThemeMode.dark,
-                        icon: const Icon(Icons.dark_mode_outlined),
+                        icon: const PIcon(Icons.dark_mode_outlined),
                         label: Text('Dark'.tr),
                       ),
                     ],
@@ -195,7 +205,7 @@ class _StyleCard extends StatelessWidget {
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    Icon(
+                    PIcon(
                       selected ? Icons.check_circle : Icons.circle_outlined,
                       size: 22,
                       color: selected
@@ -234,7 +244,7 @@ class _PalettePreview extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(
+            PIcon(
               Icons.account_balance_wallet_outlined,
               color: palette.gradientAStart,
               size: 16,
