@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -338,6 +341,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     });
 
     return PScaffold(
+      bodyMaxWidth: 600,
       title: 'Unlock Wallet'.tr,
       appBar: PAppBar(
         title: 'Unlock Wallet'.tr,
@@ -386,11 +390,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                               : AppSpacing.xl,
                         ),
 
-                        // Icon
-                        Icon(
-                          Icons.lock_outline,
-                          size: iconSize,
-                          color: AppColors.accentPrimary,
+                        Semantics(
+                          image: true,
+                          label: 'Stashi Wallet logo'.tr,
+                          child: Image.asset(
+                            'assets/icons/stashi-wallet-logo.png',
+                            width: iconSize,
+                            height: iconSize,
+                            fit: BoxFit.contain,
+                            color: AppColors.textPrimary,
+                            colorBlendMode: BlendMode.srcIn,
+                            excludeFromSemantics: true,
+                          ),
                         ),
 
                         SizedBox(height: iconSpacing),
@@ -400,6 +411,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           'Enter Passphrase'.tr,
                           style: AppTypography.h2.copyWith(
                             color: AppColors.textPrimary,
+                            letterSpacing: -0.7,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -429,7 +441,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => _unlock(),
                           suffixIcon: IconButton(
-                            icon: Icon(
+                            tooltip: _obscurePassphrase
+                                ? 'Show passphrase'.tr
+                                : 'Hide passphrase'.tr,
+                            icon: PIcon(
                               _obscurePassphrase
                                   ? Icons.visibility_outlined
                                   : Icons.visibility_off_outlined,
@@ -464,7 +479,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                             ),
                             child: Row(
                               children: [
-                                Icon(
+                                PIcon(
                                   Icons.error_outline,
                                   color: AppColors.error,
                                   size: 20,

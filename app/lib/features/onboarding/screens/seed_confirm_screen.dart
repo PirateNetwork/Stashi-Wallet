@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -192,7 +195,7 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Wallet created. Syncing...'.tr),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -202,7 +205,7 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Wallet created. Unlock to continue.'.tr),
-            backgroundColor: AppColors.warning,
+            backgroundColor: AppColors.warningBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -279,7 +282,7 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
                   controller: _walletNameController,
                   label: 'Wallet name'.tr,
                   hint: 'Enter a wallet name'.tr,
-                  prefixIcon: Icon(
+                  prefixIcon: PIcon(
                     Icons.account_balance_wallet_outlined,
                     color: AppColors.textSecondary,
                   ),
@@ -330,7 +333,7 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(
+                        PIcon(
                           Icons.error_outline,
                           color: AppColors.error,
                           size: 20,

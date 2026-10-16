@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -332,7 +335,7 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
         actions: [
           IconButton(
             tooltip: 'Paste seed phrase'.tr,
-            icon: const Icon(Icons.content_paste),
+            icon: const PIcon(Icons.content_paste),
             onPressed: _pasteFromClipboard,
           ),
         ],
@@ -519,7 +522,7 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    PIcon(
                                       Icons.error_outline,
                                       color: AppColors.error,
                                       size: 20,
@@ -608,7 +611,7 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(
+                                  PIcon(
                                     Icons.security,
                                     color: AppColors.warning,
                                     size: 20,

@@ -1,6 +1,9 @@
 // Seed Display Screen - Show the generated seed phrase to user
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -94,7 +97,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
             content: Text(
               'Failed to generate seed: {error}'.trArgs({'error': e}),
             ),
-            backgroundColor: AppColors.error,
+            backgroundColor: AppColors.errorBackground,
           ),
         );
       }
@@ -108,7 +111,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Seed phrase copied. Clears in 30 seconds.'.tr),
-          backgroundColor: AppColors.success,
+          backgroundColor: AppColors.successBackground,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
@@ -220,7 +223,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            PIcon(
                               Icons.translate,
                               color: AppColors.accentPrimary,
                               size: 20,
@@ -233,7 +236,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
                                   isExpanded: true,
                                   dropdownColor: AppColors.backgroundElevated,
                                   focusColor: AppColors.focusRingSubtle,
-                                  icon: Icon(
+                                  icon: PIcon(
                                     Icons.expand_more,
                                     color: AppColors.textPrimary,
                                   ),
@@ -275,7 +278,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
                           ),
                           child: Column(
                             children: [
-                              Icon(
+                              PIcon(
                                 Icons.visibility_off,
                                 size: 48,
                                 color: AppColors.textSecondary,
@@ -333,7 +336,7 @@ class _SeedDisplayScreenState extends ConsumerState<SeedDisplayScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                              PIcon(
                                 Icons.warning_amber_rounded,
                                 color: AppColors.warning,
                                 size: 20,

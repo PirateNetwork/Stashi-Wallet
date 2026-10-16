@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -71,263 +74,93 @@ class _CreateOrImportScreenState extends ConsumerState<CreateOrImportScreen> {
                 totalSteps: totalSteps,
               ),
               const SizedBox(height: AppSpacing.xxl),
-              PCard(
-                child: InkWell(
-                  onTap: () async {
-                    ref.read(onboardingControllerProvider.notifier)
-                      ..reset(startAt: OnboardingStep.createOrImport)
-                      ..setMode(OnboardingMode.create)
-                      ..nextStep();
-                    final hasPassphrase = await widget.securityServices
-                        .hasAppPassphrase();
-                    final isUnlocked = ref.read(appUnlockedProvider);
-                    if (!context.mounted) return;
-                    if (hasPassphrase && !isUnlocked) {
-                      unawaited(
-                        context.push(
-                          '/unlock?redirect=/onboarding/backup-warning',
-                        ),
-                      );
-                      return;
-                    }
-                    if (hasPassphrase) {
-                      unawaited(context.push('/onboarding/backup-warning'));
-                      return;
-                    }
-                    unawaited(context.push('/onboarding/passphrase'));
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    AppColors.accentPrimary,
-                                    AppColors.accentSecondary,
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                Icons.add_circle_outline,
-                                color: Colors.white,
-                                size: 32,
-                                semanticLabel: 'Create new wallet'.tr,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Create new wallet'.tr,
-                                    style: AppTypography.h4.copyWith(
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    'Generate a new secure wallet'.tr,
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              Icons.arrow_forward_ios,
-                              color: AppColors.textTertiary,
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _SetupOption(
+                icon: Icons.add_circle_outline,
+                title: 'Create new wallet'.tr,
+                subtitle: 'Generate a new secure wallet'.tr,
+                primary: true,
+                onTap: () async {
+                  ref.read(onboardingControllerProvider.notifier)
+                    ..reset(startAt: OnboardingStep.createOrImport)
+                    ..setMode(OnboardingMode.create)
+                    ..nextStep();
+                  final hasPassphrase = await widget.securityServices
+                      .hasAppPassphrase();
+                  final isUnlocked = ref.read(appUnlockedProvider);
+                  if (!context.mounted) return;
+                  if (hasPassphrase && !isUnlocked) {
+                    unawaited(
+                      context.push(
+                        '/unlock?redirect=/onboarding/backup-warning',
+                      ),
+                    );
+                    return;
+                  }
+                  if (hasPassphrase) {
+                    unawaited(context.push('/onboarding/backup-warning'));
+                    return;
+                  }
+                  unawaited(context.push('/onboarding/passphrase'));
+                },
               ),
               const SizedBox(height: AppSpacing.lg),
-              PCard(
-                child: InkWell(
-                  onTap: () async {
-                    ref.read(onboardingControllerProvider.notifier)
-                      ..reset(startAt: OnboardingStep.createOrImport)
-                      ..setMode(OnboardingMode.import)
-                      ..nextStep();
-                    final hasPassphrase = await widget.securityServices
-                        .hasAppPassphrase();
-                    final isUnlocked = ref.read(appUnlockedProvider);
-                    if (!context.mounted) return;
-                    if (hasPassphrase && !isUnlocked) {
-                      unawaited(
-                        context.push(
-                          '/unlock?redirect=/onboarding/import-seed',
-                        ),
-                      );
-                      return;
-                    }
-                    unawaited(context.push('/onboarding/import-seed'));
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceElevated,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppColors.border,
-                                  width: 2,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.file_download_outlined,
-                                color: AppColors.accentPrimary,
-                                size: 32,
-                                semanticLabel: 'Import existing wallet'.tr,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Import existing wallet'.tr,
-                                    style: AppTypography.h4.copyWith(
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    'Restore from a 12- or 24-word seed phrase'
-                                        .tr,
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              Icons.arrow_forward_ios,
-                              color: AppColors.textTertiary,
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _SetupOption(
+                icon: Icons.file_download_outlined,
+                title: 'Import existing wallet'.tr,
+                subtitle: 'Restore from a 12- or 24-word seed phrase'.tr,
+                primary: false,
+                onTap: () async {
+                  ref.read(onboardingControllerProvider.notifier)
+                    ..reset(startAt: OnboardingStep.createOrImport)
+                    ..setMode(OnboardingMode.import)
+                    ..nextStep();
+                  final hasPassphrase = await widget.securityServices
+                      .hasAppPassphrase();
+                  final isUnlocked = ref.read(appUnlockedProvider);
+                  if (!context.mounted) return;
+                  if (hasPassphrase && !isUnlocked) {
+                    unawaited(
+                      context.push('/unlock?redirect=/onboarding/import-seed'),
+                    );
+                    return;
+                  }
+                  unawaited(context.push('/onboarding/import-seed'));
+                },
               ),
               const SizedBox(height: AppSpacing.lg),
-              PCard(
-                child: InkWell(
-                  onTap: () async {
-                    final controller =
-                        ref.read(onboardingControllerProvider.notifier)
-                          ..reset(startAt: OnboardingStep.createOrImport)
-                          ..setMode(OnboardingMode.watchOnly);
-                    final hasPassphrase = await widget.securityServices
-                        .hasAppPassphrase();
-                    final isUnlocked = ref.read(appUnlockedProvider);
-                    if (!context.mounted) return;
-                    switch (resolveWalletSetupSecurity(
-                      hasAppPassphrase: hasPassphrase,
-                      appUnlocked: isUnlocked,
-                    )) {
-                      case WalletSetupSecurityRequirement.ready:
-                        controller.beginViewingKeyImport();
-                        unawaited(context.push('/onboarding/import-ivk'));
-                        break;
-                      case WalletSetupSecurityRequirement.createPassphrase:
-                        controller.nextStep();
-                        unawaited(context.push('/onboarding/passphrase'));
-                        break;
-                      case WalletSetupSecurityRequirement.unlock:
-                        unawaited(
-                          context.push(
-                            '/unlock?redirect=/onboarding/import-ivk',
-                          ),
-                        );
-                        break;
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(16),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceElevated,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppColors.border.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.visibility_outlined,
-                                color: AppColors.textSecondary,
-                                size: 32,
-                                semanticLabel: 'Import view only wallet'.tr,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'View only'.tr,
-                                    style: AppTypography.h4.copyWith(
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    'Import viewing key'.tr,
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              Icons.arrow_forward_ios,
-                              color: AppColors.textTertiary,
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _SetupOption(
+                icon: Icons.visibility_outlined,
+                title: 'View only'.tr,
+                subtitle: 'Import viewing key'.tr,
+                primary: false,
+                onTap: () async {
+                  final controller =
+                      ref.read(onboardingControllerProvider.notifier)
+                        ..reset(startAt: OnboardingStep.createOrImport)
+                        ..setMode(OnboardingMode.watchOnly);
+                  final hasPassphrase = await widget.securityServices
+                      .hasAppPassphrase();
+                  final isUnlocked = ref.read(appUnlockedProvider);
+                  if (!context.mounted) return;
+                  switch (resolveWalletSetupSecurity(
+                    hasAppPassphrase: hasPassphrase,
+                    appUnlocked: isUnlocked,
+                  )) {
+                    case WalletSetupSecurityRequirement.ready:
+                      controller.beginViewingKeyImport();
+                      unawaited(context.push('/onboarding/import-ivk'));
+                      break;
+                    case WalletSetupSecurityRequirement.createPassphrase:
+                      controller.nextStep();
+                      unawaited(context.push('/onboarding/passphrase'));
+                      break;
+                    case WalletSetupSecurityRequirement.unlock:
+                      unawaited(
+                        context.push('/unlock?redirect=/onboarding/import-ivk'),
+                      );
+                      break;
+                  }
+                },
               ),
               const SizedBox(height: AppSpacing.xxl),
               Container(
@@ -341,7 +174,7 @@ class _CreateOrImportScreenState extends ConsumerState<CreateOrImportScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
+                    PIcon(
                       Icons.info_outline,
                       color: AppColors.warning,
                       size: 20,
@@ -366,4 +199,81 @@ class _CreateOrImportScreenState extends ConsumerState<CreateOrImportScreen> {
       ),
     );
   }
+}
+
+/// A single, readable setup decision with one hover/focus/touch target.
+class _SetupOption extends StatelessWidget {
+  const _SetupOption({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.primary = false,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) => PCard(
+    onTap: onTap,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth < 250 ||
+            MediaQuery.textScalerOf(context).scale(16) > 20;
+        return Row(
+          children: [
+            if (!compact) ...[
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: primary
+                      ? AppColors.accentPrimary.withValues(alpha: 0.10)
+                      : AppColors.backgroundElevated,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: PIcon(
+                  icon,
+                  size: 22,
+                  color: primary
+                      ? AppColors.accentPrimary
+                      : AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTypography.bodyBold.copyWith(
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    subtitle,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            PIcon(Icons.chevron_right, size: 18, color: AppColors.textTertiary),
+          ],
+        );
+      },
+    ),
+  );
 }

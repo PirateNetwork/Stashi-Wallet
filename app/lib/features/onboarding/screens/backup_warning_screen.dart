@@ -1,6 +1,9 @@
 // Backup Warning Screen - Warn user about seed backup importance
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -59,7 +62,7 @@ class _BackupWarningScreenState extends ConsumerState<BackupWarningScreen> {
                 color: AppColors.warning.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
+              child: PIcon(
                 Icons.warning_amber_rounded,
                 size: 64,
                 color: AppColors.warning,
@@ -153,7 +156,7 @@ class _WarningPoint extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: AppColors.warning, size: 20),
+        PIcon(icon, color: AppColors.warning, size: 20),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Text(

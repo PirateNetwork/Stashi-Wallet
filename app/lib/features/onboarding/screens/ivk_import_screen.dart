@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -167,12 +170,12 @@ class _ViewingKeysImportScreenState
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.visibility, color: Colors.white, size: 20),
+                const PIcon(Icons.visibility, color: Colors.white, size: 20),
                 const SizedBox(width: 8),
                 Expanded(child: Text('View only wallet created.'.tr)),
               ],
             ),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -265,7 +268,11 @@ class _ViewingKeysImportScreenState
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                    PIcon(
+                      Icons.error_outline,
+                      color: AppColors.error,
+                      size: 20,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
@@ -292,7 +299,7 @@ class _ViewingKeysImportScreenState
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                  PIcon(Icons.info_outline, color: AppColors.warning, size: 20),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(

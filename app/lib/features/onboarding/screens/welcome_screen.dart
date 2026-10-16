@@ -1,6 +1,9 @@
 // Welcome screen - First screen in onboarding
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -57,8 +60,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
               : 0.0;
 
           final logoSize = isVeryCompactHeight
-              ? 56.0
-              : (isCompactHeight ? 76.0 : 120.0);
+              ? 44.0
+              : (isCompactHeight ? 56.0 : 72.0);
           final titleStyle = isCompactHeight
               ? AppTypography.h2
               : AppTypography.h1;
@@ -72,7 +75,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: isMobile ? double.infinity : 560,
+                    maxWidth: isMobile ? double.infinity : 440,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -87,6 +90,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                           width: logoSize,
                           height: logoSize,
                           fit: BoxFit.contain,
+                          color: AppColors.textPrimary,
+                          colorBlendMode: BlendMode.srcIn,
                           excludeFromSemantics: true,
                         ),
                       ),
@@ -97,7 +102,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                         'Stashi Wallet',
                         style: titleStyle.copyWith(
                           color: AppColors.textPrimary,
-                          height: isMobile ? 1.3 : null,
+                          height: 1.12,
+                          letterSpacing: -1.1,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -108,7 +114,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                         'Privacy made convenient'.tr,
                         style: AppTypography.body.copyWith(
                           color: AppColors.textSecondary,
-                          height: isMobile ? 1.6 : 1.5,
+                          height: 1.5,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -179,20 +185,16 @@ class _FeatureItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconPadding = compact ? AppSpacing.xs : AppSpacing.sm;
     final iconSize = compact ? 20.0 : 24.0;
 
     return Row(
       children: [
-        Container(
-          padding: EdgeInsets.all(iconPadding),
-          decoration: BoxDecoration(
-            color: AppColors.accentPrimary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(
+        SizedBox(
+          width: 40,
+          height: 40,
+          child: PIcon(
             icon,
-            color: AppColors.accentPrimary,
+            color: AppColors.textSecondary,
             size: iconSize,
             semanticLabel: title,
           ),

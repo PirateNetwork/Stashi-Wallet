@@ -60,55 +60,72 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     return Scaffold(
       backgroundColor: AppColors.backgroundBase,
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Semantics(
-              image: true,
-              label: 'Stashi Wallet logo'.tr,
-              child: Image.asset(
-                'assets/icons/stashi-wallet-logo.png',
-                width: 88,
-                height: 88,
-                fit: BoxFit.contain,
-                excludeFromSemantics: true,
-              ),
-            ),
-            SizedBox(height: AppSpacing.xl),
-            Text(
-              'Stashi Wallet',
-              style: AppTypography.h1.copyWith(color: AppColors.textPrimary),
-            ),
-            SizedBox(height: AppSpacing.md),
-            if (initError != null) ...[
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: Text(
-                  'Core failed to initialize.\n{error}'.trArgs({
-                    'error': initError,
-                  }),
-                  style: AppTypography.body.copyWith(color: Colors.redAccent),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  image: true,
+                  label: 'Stashi Wallet logo'.tr,
+                  child: Image.asset(
+                    'assets/icons/stashi-wallet-logo.png',
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.contain,
+                    color: AppColors.textPrimary,
+                    colorBlendMode: BlendMode.srcIn,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+                SizedBox(height: AppSpacing.xl),
+                Text(
+                  'Stashi Wallet',
                   textAlign: TextAlign.center,
+                  style: AppTypography.h3.copyWith(
+                    color: AppColors.textPrimary,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
-              SizedBox(height: AppSpacing.lg),
-              TextButton(
-                onPressed: () => ref.invalidate(rustInitProvider),
-                child: Text('Retry'.tr),
-              ),
-            ] else ...[
-              const CircularProgressIndicator(),
-              SizedBox(height: AppSpacing.md),
-              Text(
-                rustInit.isLoading
-                    ? 'Initializing core...'.tr
-                    : 'Loading wallets...'.tr,
-                style: AppTypography.body.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ],
+                SizedBox(height: AppSpacing.md),
+                if (initError != null) ...[
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                    child: Text(
+                      'Core failed to initialize.\n{error}'.trArgs({
+                        'error': initError,
+                      }),
+                      style: AppTypography.body.copyWith(
+                        color: AppColors.error,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  SizedBox(height: AppSpacing.lg),
+                  TextButton(
+                    onPressed: () => ref.invalidate(rustInitProvider),
+                    child: Text('Retry'.tr),
+                  ),
+                ] else ...[
+                  const SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(height: AppSpacing.md),
+                  Text(
+                    rustInit.isLoading
+                        ? 'Initializing core...'.tr
+                        : 'Loading wallets...'.tr,
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

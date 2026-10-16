@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -231,7 +234,7 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
               autocorrect: false,
               enableSuggestions: false,
               suffixIcon: IconButton(
-                icon: Icon(
+                icon: PIcon(
                   _obscurePassphrase ? Icons.visibility : Icons.visibility_off,
                 ),
                 onPressed: () {
@@ -294,7 +297,7 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
                   ? 'Passphrases do not match'.tr
                   : null,
               suffixIcon: IconButton(
-                icon: Icon(
+                icon: PIcon(
                   _obscureConfirm ? Icons.visibility : Icons.visibility_off,
                 ),
                 onPressed: () {
@@ -328,7 +331,7 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  PIcon(
                     Icons.warning_amber_rounded,
                     color: AppColors.error,
                     size: 24,
@@ -363,7 +366,11 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                    PIcon(
+                      Icons.error_outline,
+                      color: AppColors.error,
+                      size: 18,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
@@ -451,7 +458,7 @@ class _RequirementItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
         children: [
-          Icon(
+          PIcon(
             met ? Icons.check_circle : Icons.circle_outlined,
             size: 20,
             color: met ? AppColors.success : AppColors.textTertiary,

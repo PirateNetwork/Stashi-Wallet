@@ -3,6 +3,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../ui/atoms/p_icon.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -201,7 +204,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                       'height': _formatHeight(selectedHeight),
                     }),
             ),
-            backgroundColor: AppColors.success,
+            backgroundColor: AppColors.successBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -211,7 +214,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Wallet setup complete. Unlock to continue.'.tr),
-            backgroundColor: AppColors.warning,
+            backgroundColor: AppColors.warningBackground,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -315,7 +318,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                         controller: _walletNameController,
                         label: 'Wallet name'.tr,
                         hint: 'Enter a wallet name'.tr,
-                        prefixIcon: Icon(
+                        prefixIcon: PIcon(
                           Icons.account_balance_wallet_outlined,
                           color: AppColors.textSecondary,
                         ),
@@ -328,7 +331,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                           padding: const EdgeInsets.all(AppSpacing.md),
                           child: Row(
                             children: [
-                              Icon(
+                              PIcon(
                                 Icons.public,
                                 color: AppColors.accentPrimary,
                               ),
@@ -531,7 +534,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                              PIcon(
                                 Icons.error_outline,
                                 color: AppColors.error,
                                 size: 20,
@@ -562,7 +565,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
+                            PIcon(
                               Icons.info_outline,
                               color: AppColors.accentPrimary,
                               size: 20,
@@ -656,7 +659,7 @@ class _ModeCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(
+            PIcon(
               icon,
               color: isSelected
                   ? AppColors.accentPrimary
