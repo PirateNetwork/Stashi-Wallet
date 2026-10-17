@@ -42,7 +42,10 @@ class PScaffold extends StatelessWidget {
   final Widget? bottomNavigationBar;
   final bool useSafeArea;
 
-  /// Bounds task-focused forms while leaving dashboards and lists independent.
+  /// Bounds static or independently laid-out task bodies.
+  ///
+  /// Scrolling pages should use PPageBody inside [body] instead so their
+  /// viewport and scrollbar occupy the complete available pane.
   final double? bodyMaxWidth;
 
   bool get _isTest => Platform.environment.containsKey('FLUTTER_TEST');
