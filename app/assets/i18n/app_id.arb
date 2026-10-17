@@ -1027,7 +1027,6 @@
   "Send failed": "Pengiriman gagal",
   "Send to This Address": "Kirim ke Alamat Ini",
   "Send to {label}": "Kirim ke {label}",
-  "Send, receive, swap, or verify in a few steps.": "Kirim, terima, swap, atau verifikasi dalam beberapa langkah mudah.",
   "Sending": "Mengirim",
   "Sending ARRR to the swap engine...": "Mengirim ARRR ke mesin swap...",
   "Sending...": "Mengirim...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "Verifikasi Payment Disclosure",
   "Verify your backup": "Verifikasi Cadangan Anda",
   "Verify a payment disclosure": "Verifikasi payment disclosure",
-  "Verify a single payment": "Verifikasi pembayaran tunggal",
   "Verify build": "Verifikasi build",
   "Verify disclosure": "Verifikasi disclosure",
   "Verify identity to export keys": "Verifikasi identitas untuk mengekspor kunci",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "Ini adalah alamat penerimaan Anda saat ini.",
   "You can still receive payments here. Your current receive address stays the same.": "Anda tetap dapat menerima pembayaran di sini. Alamat penerimaan Anda saat ini tidak berubah.",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "Server tidak tersedia untuk sementara. Coba lagi sebentar atau pilih server lain.",
-  "Endpoint": "Titik akhir"
+  "Endpoint": "Titik akhir",
+  "Accounts & addresses": "Akun dan alamat",
+  "Check a shared payment proof": "Periksa bukti pembayaran yang dibagikan",
+  "Maximise or restore": "Maksimalkan atau pulihkan",
+  "Minimise": "Minimalkan",
+  "More tools": "Alat lainnya",
+  "Payment tools": "Alat pembayaran",
+  "Selected wallet": "Dompet yang dipilih",
+  "Unavailable in this release": "Tidak tersedia dalam rilis ini",
+  "Verify payment": "Verifikasi pembayaran",
+  "Wallet tools": "Alat dompet",
+  "Warm charcoal, soft sage and quiet clarity": "Abu arang hangat, hijau sage lembut, dan kejernihan yang tenang"
 }

@@ -1027,7 +1027,6 @@
   "Send failed": "بھیجنا ناکام ہو گیا۔",
   "Send to This Address": "اس ایڈریس پر بھیجیں۔",
   "Send to {label}": "{label} پر بھیجیں۔",
-  "Send, receive, swap, or verify in a few steps.": "چند مراحل میں بھیجیں، وصول کریں، تبدیل کریں یا تصدیق کریں۔",
   "Sending": "بھیج رہا ہے۔",
   "Sending ARRR to the swap engine...": "سویپ انجن کو ARRR بھیج رہا ہے...",
   "Sending...": "بھیج رہا ہے...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "ادائیگی کے انکشاف کی تصدیق کریں۔",
   "Verify your backup": "اپنے بیک اپ کی تصدیق کریں۔",
   "Verify a payment disclosure": "ادائیگی کے انکشاف کی تصدیق کریں۔",
-  "Verify a single payment": "ایک ہی ادائیگی کی تصدیق کریں۔",
   "Verify build": "تعمیر کی تصدیق کریں۔",
   "Verify disclosure": "انکشاف کی تصدیق کریں۔",
   "Verify identity to export keys": "چابیاں برآمد کرنے کے لیے شناخت کی تصدیق کریں۔",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "یہ آپ کا موجودہ وصولی کا پتہ ہے۔",
   "You can still receive payments here. Your current receive address stays the same.": "آپ یہاں اب بھی ادائیگیاں وصول کر سکتے ہیں۔ آپ کا موجودہ وصولی کا پتہ تبدیل نہیں ہوگا۔",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "سرور عارضی طور پر دستیاب نہیں ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں یا کوئی دوسرا سرور منتخب کریں۔",
-  "Endpoint": "رابطے کا نقطہ"
+  "Endpoint": "رابطے کا نقطہ",
+  "Accounts & addresses": "اکاؤنٹس اور پتے",
+  "Check a shared payment proof": "شیئر کیے گئے ادائیگی کے ثبوت کی جانچ کریں",
+  "Maximise or restore": "بڑا کریں یا بحال کریں",
+  "Minimise": "چھوٹا کریں",
+  "More tools": "مزید ٹولز",
+  "Payment tools": "ادائیگی کے ٹولز",
+  "Selected wallet": "منتخب والیٹ",
+  "Unavailable in this release": "اس ریلیز میں دستیاب نہیں",
+  "Verify payment": "ادائیگی کی تصدیق کریں",
+  "Wallet tools": "والیٹ کے ٹولز",
+  "Warm charcoal, soft sage and quiet clarity": "گرم چارکول، نرم سیج سبز اور پُرسکون وضاحت"
 }

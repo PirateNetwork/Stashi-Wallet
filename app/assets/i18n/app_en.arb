@@ -1129,7 +1129,6 @@
   "Send failed": "Send failed",
   "Send to This Address": "Send to This Address",
   "Send to {label}": "Send to {label}",
-  "Send, receive, swap, or verify in a few steps.": "Send, receive, swap, or verify in a few steps.",
   "Sending": "Sending",
   "Sending ARRR to the swap engine...": "Sending ARRR to the swap engine...",
   "Sending...": "Sending...",
@@ -1443,7 +1442,6 @@
   "Verify My Build": "Verify My Build",
   "Verify Payment Disclosure": "Verify Payment Disclosure",
   "Verify a payment disclosure": "Verify a payment disclosure",
-  "Verify a single payment": "Verify a single payment",
   "Verify and create wallet": "Verify and create wallet",
   "Verify build": "Verify build",
   "Verify disclosure": "Verify disclosure",
@@ -1588,5 +1586,16 @@
   "You can still receive payments here. Your current receive address stays the same.": "You can still receive payments here. Your current receive address stays the same.",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "The server is temporarily unavailable. Try again shortly or choose another server.",
   "Endpoint": "Endpoint",
-  "Unable to access the camera. Check camera permission in your device settings, then try again.": "Unable to access the camera. Check camera permission in your device settings, then try again."
+  "Unable to access the camera. Check camera permission in your device settings, then try again.": "Unable to access the camera. Check camera permission in your device settings, then try again.",
+  "Accounts & addresses": "Accounts & addresses",
+  "Check a shared payment proof": "Check a shared payment proof",
+  "Maximise or restore": "Maximise or restore",
+  "Minimise": "Minimise",
+  "More tools": "More tools",
+  "Payment tools": "Payment tools",
+  "Selected wallet": "Selected wallet",
+  "Unavailable in this release": "Unavailable in this release",
+  "Verify payment": "Verify payment",
+  "Wallet tools": "Wallet tools",
+  "Warm charcoal, soft sage and quiet clarity": "Warm charcoal, soft sage and quiet clarity"
 }

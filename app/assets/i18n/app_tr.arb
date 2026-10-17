@@ -1019,7 +1019,6 @@
   "Send failed": "Gönderim başarısız oldu",
   "Send to This Address": "Bu Adrese Gönder",
   "Send to {label}": "{label}'ye gönder",
-  "Send, receive, swap, or verify in a few steps.": "Birkaç adımda para gönderin, alın, takas yapın veya doğrulama yapın.",
   "Sending": "Gönderiliyor",
   "Sending ARRR to the swap engine...": "ARRR takas motoruna gönderiliyor...",
   "Sending...": "Gönderiliyor...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "Ödeme Açıklamasını Doğrulayın",
   "Verify your backup": "Yedeklemenizi Doğrulayın",
   "Verify a payment disclosure": "Ödeme ifşasını doğrulayın",
-  "Verify a single payment": "Tek bir ödemeyi doğrulayın",
   "Verify build": "Derlemeyi doğrula",
   "Verify disclosure": "Açıklamayı doğrula",
   "Verify identity to export keys": "Anahtarları dışa aktarmak için kimliği doğrulayın",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "“{name}” bu cüzdandan kaldırılsın mı? Özel anahtarı ve takip edilen adresleri kaldırılacak.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "Kurtarma ifadeniz bu anahtarı geri getiremez. Önce özel anahtarı kaydedin.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "Eski adreslerine gelecekte gönderilen ödemeler, anahtarı yeniden içe aktarıp yeniden tarama yapana kadar algılanmayacak. Kaldırma işlemi için cüzdanın tamamen eşitlenmiş olması ve bu anahtara ait harcanmamış fon bulunmaması gerekir.",
-  "Verify identity to remove an imported key": "İçe aktarılan bir anahtarı kaldırmak için kimliğinizi doğrulayın"
+  "Verify identity to remove an imported key": "İçe aktarılan bir anahtarı kaldırmak için kimliğinizi doğrulayın",
+  "Accounts & addresses": "Hesaplar ve adresler",
+  "Check a shared payment proof": "Paylaşılan ödeme kanıtını kontrol edin",
+  "Maximise or restore": "Ekranı kapla veya geri yükle",
+  "Minimise": "Simge durumuna küçült",
+  "More tools": "Diğer araçlar",
+  "Payment tools": "Ödeme araçları",
+  "Selected wallet": "Seçili cüzdan",
+  "Unavailable in this release": "Bu sürümde kullanılamıyor",
+  "Verify payment": "Ödemeyi doğrula",
+  "Wallet tools": "Cüzdan araçları",
+  "Warm charcoal, soft sage and quiet clarity": "Sıcak kömür tonu, yumuşak adaçayı yeşili ve sakin netlik"
 }

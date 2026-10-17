@@ -1027,7 +1027,6 @@
   "Send failed": "भेजना विफल",
   "Send to This Address": "इस पते पर भेजें",
   "Send to {label}": "{label} पर भेजें",
-  "Send, receive, swap, or verify in a few steps.": "कुछ चरणों में भेजें, प्राप्त करें, स्वैप करें या सत्यापित करें।",
   "Sending": "भेजा जा रहा है",
   "Sending ARRR to the swap engine...": "स्वैप इंजन पर ARRR भेजा जा रहा है...",
   "Sending...": "भेजा जा रहा है...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "भुगतान प्रकटीकरण सत्यापित करें",
   "Verify your backup": "अपना बैकअप सत्यापित करें",
   "Verify a payment disclosure": "भुगतान प्रकटीकरण सत्यापित करें",
-  "Verify a single payment": "एकल भुगतान सत्यापित करें",
   "Verify build": "निर्माण सत्यापित करें",
   "Verify disclosure": "प्रकटीकरण सत्यापित करें",
   "Verify identity to export keys": "कुंजियाँ निर्यात करने के लिए पहचान सत्यापित करें",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "यह आपका वर्तमान प्राप्ति पता है।",
   "You can still receive payments here. Your current receive address stays the same.": "आप यहाँ अब भी भुगतान प्राप्त कर सकते हैं। आपका वर्तमान प्राप्ति पता नहीं बदलेगा।",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "सर्वर अस्थायी रूप से उपलब्ध नहीं है। थोड़ी देर बाद फिर कोशिश करें या कोई दूसरा सर्वर चुनें।",
-  "Endpoint": "कनेक्शन बिंदु"
+  "Endpoint": "कनेक्शन बिंदु",
+  "Accounts & addresses": "खाते और पते",
+  "Check a shared payment proof": "साझा किए गए भुगतान प्रमाण की जाँच करें",
+  "Maximise or restore": "बड़ा करें या पुनर्स्थापित करें",
+  "Minimise": "छोटा करें",
+  "More tools": "अन्य टूल",
+  "Payment tools": "भुगतान टूल",
+  "Selected wallet": "चयनित वॉलेट",
+  "Unavailable in this release": "इस संस्करण में उपलब्ध नहीं",
+  "Verify payment": "भुगतान सत्यापित करें",
+  "Wallet tools": "वॉलेट टूल",
+  "Warm charcoal, soft sage and quiet clarity": "गर्म चारकोल, हल्का सेज हरा और शांत स्पष्टता"
 }

@@ -1019,7 +1019,6 @@
   "Send failed": "فشل الإرسال",
   "Send to This Address": "أرسل إلى هذا العنوان",
   "Send to {label}": "أرسل إلى {label}",
-  "Send, receive, swap, or verify in a few steps.": "أرسل أو استلم أو قم بالتبديل أو التحقق في بضع خطوات.",
   "Sending": "إرسال",
   "Sending ARRR to the swap engine...": "جارٍ إرسال ARRR إلى محرك التبادل...",
   "Sending...": "إرسال...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "التحقق من الإفصاح عن الدفع",
   "Verify your backup": "التحقق من النسخة الاحتياطية الخاصة بك",
   "Verify a payment disclosure": "التحقق من كشف الدفع",
-  "Verify a single payment": "التحقق من دفعة واحدة",
   "Verify build": "التحقق من البناء",
   "Verify disclosure": "التحقق من الإفصاح",
   "Verify identity to export keys": "التحقق من الهوية لتصدير المفاتيح",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "هل تريد إزالة «{name}» من هذه المحفظة؟ سيُزال مفتاحه الخاص والعناوين التي تتعقبها المحفظة.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "لا يمكن لعبارة الاسترداد استعادة هذا المفتاح. احفظ المفتاح الخاص أولًا.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "لن تُكتشف المدفوعات المستقبلية إلى عناوينه القديمة حتى تعيد استيراده وتُجري مسحًا جديدًا. تتطلب الإزالة محفظة متزامنة بالكامل وألا تبقى أي أموال غير منفقة مرتبطة بهذا المفتاح.",
-  "Verify identity to remove an imported key": "تحقق من هويتك لإزالة مفتاح مستورد"
+  "Verify identity to remove an imported key": "تحقق من هويتك لإزالة مفتاح مستورد",
+  "Accounts & addresses": "الحسابات والعناوين",
+  "Check a shared payment proof": "تحقق من إثبات دفع تمت مشاركته",
+  "Maximise or restore": "تكبير أو استعادة",
+  "Minimise": "تصغير",
+  "More tools": "المزيد من الأدوات",
+  "Payment tools": "أدوات الدفع",
+  "Selected wallet": "المحفظة المحددة",
+  "Unavailable in this release": "غير متاح في هذا الإصدار",
+  "Verify payment": "التحقق من الدفع",
+  "Wallet tools": "أدوات المحفظة",
+  "Warm charcoal, soft sage and quiet clarity": "فحمي دافئ وأخضر مريمي ناعم ووضوح هادئ"
 }

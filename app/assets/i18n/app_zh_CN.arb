@@ -1027,7 +1027,6 @@
   "Send failed": "发送失败",
   "Send to This Address": "发送到此地址",
   "Send to {label}": "发送至{label}",
-  "Send, receive, swap, or verify in a few steps.": "只需几个步骤即可发送、接收、兑换或验证。",
   "Sending": "正在发送",
   "Sending ARRR to the swap engine...": "正在将 ARRR 发送至兑换引擎...",
   "Sending...": "正在发送...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "验证付款披露",
   "Verify your backup": "验证您的备份",
   "Verify a payment disclosure": "验证付款披露",
-  "Verify a single payment": "验证单笔付款",
   "Verify build": "验证构建",
   "Verify disclosure": "验证披露",
   "Verify identity to export keys": "验证身份以导出密钥",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "这是您当前的收款地址。",
   "You can still receive payments here. Your current receive address stays the same.": "您仍可在此地址接收付款。您当前的收款地址保持不变。",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "服务器暂时不可用。请稍后重试或选择其他服务器。",
-  "Endpoint": "连接端点"
+  "Endpoint": "连接端点",
+  "Accounts & addresses": "账户和地址",
+  "Check a shared payment proof": "检查分享的付款证明",
+  "Maximise or restore": "最大化或还原",
+  "Minimise": "最小化",
+  "More tools": "更多工具",
+  "Payment tools": "付款工具",
+  "Selected wallet": "所选钱包",
+  "Unavailable in this release": "此版本暂不可用",
+  "Verify payment": "验证付款",
+  "Wallet tools": "钱包工具",
+  "Warm charcoal, soft sage and quiet clarity": "温暖炭灰、柔和鼠尾草绿与宁静清晰"
 }

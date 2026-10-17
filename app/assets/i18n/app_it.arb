@@ -1019,7 +1019,6 @@
   "Send failed": "Invio non riuscito",
   "Send to This Address": "Invia a questo indirizzo",
   "Send to {label}": "Invia a {label}",
-  "Send, receive, swap, or verify in a few steps.": "Invia, ricevi, scambia o verifica in pochi passaggi.",
   "Sending": "Invio",
   "Sending ARRR to the swap engine...": "Invio di ARRR al motore di scambio...",
   "Sending...": "Invio...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "Verificare l'informativa sui pagamenti",
   "Verify your backup": "Verifica il tuo backup",
   "Verify a payment disclosure": "Verificare un'informativa sul pagamento",
-  "Verify a single payment": "Verifica un unico pagamento",
   "Verify build": "Verifica costruzione",
   "Verify disclosure": "Verificare la divulgazione",
   "Verify identity to export keys": "Verifica l'identità per esportare le chiavi",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "Rimuovere “{name}” da questo portafoglio? La sua chiave privata e gli indirizzi monitorati verranno rimossi.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "La frase di recupero non può ripristinare questa chiave. Salva prima la chiave privata.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "I pagamenti futuri ai suoi vecchi indirizzi non saranno rilevati finché non reimporti la chiave ed esegui una nuova scansione. Per rimuoverla, il portafoglio deve essere completamente sincronizzato e questa chiave non deve avere fondi non spesi.",
-  "Verify identity to remove an imported key": "Verifica l'identità per rimuovere una chiave importata"
+  "Verify identity to remove an imported key": "Verifica l'identità per rimuovere una chiave importata",
+  "Accounts & addresses": "Conti e indirizzi",
+  "Check a shared payment proof": "Controlla una prova di pagamento condivisa",
+  "Maximise or restore": "Ingrandisci o ripristina",
+  "Minimise": "Riduci a icona",
+  "More tools": "Altri strumenti",
+  "Payment tools": "Strumenti di pagamento",
+  "Selected wallet": "Portafoglio selezionato",
+  "Unavailable in this release": "Non disponibile in questa versione",
+  "Verify payment": "Verifica pagamento",
+  "Wallet tools": "Strumenti del portafoglio",
+  "Warm charcoal, soft sage and quiet clarity": "Antracite caldo, verde salvia delicato e chiarezza serena"
 }

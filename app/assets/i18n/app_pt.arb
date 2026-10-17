@@ -1019,7 +1019,6 @@
   "Send failed": "Falha no envio",
   "Send to This Address": "Enviar para este endereço",
   "Send to {label}": "Enviar para {label}",
-  "Send, receive, swap, or verify in a few steps.": "Envie, receba, troque ou verifique em algumas etapas.",
   "Sending": "Enviando",
   "Sending ARRR to the swap engine...": "Enviando ARRR para o mecanismo de swap...",
   "Sending...": "Enviando...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "Verifique a divulgação de pagamento",
   "Verify your backup": "Verifique seu backup",
   "Verify a payment disclosure": "Verifique uma divulgação de pagamento",
-  "Verify a single payment": "Verifique um único pagamento",
   "Verify build": "Verifique a compilação",
   "Verify disclosure": "Verifique a divulgação",
   "Verify identity to export keys": "Verifique a identidade para exportar chaves",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "Remover “{name}” desta carteira? A respetiva chave privada e os endereços monitorizados serão removidos.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "A sua frase de recuperação não permite restaurar esta chave. Guarde primeiro a chave privada.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "Os futuros pagamentos para os endereços antigos não serão detetados até voltar a importar a chave e analisar novamente a cadeia. A remoção exige que a carteira esteja totalmente sincronizada e que esta chave não tenha fundos por gastar.",
-  "Verify identity to remove an imported key": "Confirme a sua identidade para remover uma chave importada"
+  "Verify identity to remove an imported key": "Confirme a sua identidade para remover uma chave importada",
+  "Accounts & addresses": "Contas e endereços",
+  "Check a shared payment proof": "Verificar um comprovativo de pagamento partilhado",
+  "Maximise or restore": "Maximizar ou restaurar",
+  "Minimise": "Minimizar",
+  "More tools": "Mais ferramentas",
+  "Payment tools": "Ferramentas de pagamento",
+  "Selected wallet": "Carteira selecionada",
+  "Unavailable in this release": "Indisponível nesta versão",
+  "Verify payment": "Verificar pagamento",
+  "Wallet tools": "Ferramentas da carteira",
+  "Warm charcoal, soft sage and quiet clarity": "Carvão quente, verde-sálvia suave e clareza serena"
 }

@@ -1019,7 +1019,6 @@
   "Send failed": "Verzenden mislukt",
   "Send to This Address": "Verzend naar dit adres",
   "Send to {label}": "Verzenden naar {label}",
-  "Send, receive, swap, or verify in a few steps.": "Verzenden, ontvangen, ruilen of verifiëren in een paar stappen.",
   "Sending": "Verzenden",
   "Sending ARRR to the swap engine...": "ARRR naar de swap-engine verzenden...",
   "Sending...": "Verzenden...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "Controleer de openbaarmaking van de betaling",
   "Verify your backup": "Controleer uw back-up",
   "Verify a payment disclosure": "Controleer een betalingsvrijgave",
-  "Verify a single payment": "Een enkele betaling verifiëren",
   "Verify build": "Controleer de constructie",
   "Verify disclosure": "Controleer de openbaarmaking",
   "Verify identity to export keys": "Verifieer de identiteit om sleutels te exporteren",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "‘{name}’ uit deze wallet verwijderen? De privésleutel en bijgehouden adressen worden verwijderd.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "Je herstelzin kan deze sleutel niet herstellen. Sla eerst de privésleutel op.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "Toekomstige betalingen aan de oude adressen worden niet opgemerkt totdat je de sleutel opnieuw importeert en de keten opnieuw scant. Verwijderen kan alleen als de wallet volledig gesynchroniseerd is en deze sleutel geen nog niet uitgegeven tegoeden heeft.",
-  "Verify identity to remove an imported key": "Verifieer je identiteit om een geïmporteerde sleutel te verwijderen"
+  "Verify identity to remove an imported key": "Verifieer je identiteit om een geïmporteerde sleutel te verwijderen",
+  "Accounts & addresses": "Accounts en adressen",
+  "Check a shared payment proof": "Een gedeeld betalingsbewijs controleren",
+  "Maximise or restore": "Maximaliseren of herstellen",
+  "Minimise": "Minimaliseren",
+  "More tools": "Meer hulpmiddelen",
+  "Payment tools": "Betalingshulpmiddelen",
+  "Selected wallet": "Geselecteerde wallet",
+  "Unavailable in this release": "Niet beschikbaar in deze versie",
+  "Verify payment": "Betaling verifiëren",
+  "Wallet tools": "Wallethulpmiddelen",
+  "Warm charcoal, soft sage and quiet clarity": "Warm antraciet, zacht saliegroen en rustige helderheid"
 }

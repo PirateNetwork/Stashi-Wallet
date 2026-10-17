@@ -294,6 +294,9 @@ bool shouldTranslateUiLiteral(String path, String value) {
     'ltc1... or L...',
     'obfs4',
     'Stashi Wallet',
+    // The lowercase wordmark and currency suffix are not translated.
+    'stashi',
+    ' ARRR',
     'Snowflake',
     'socks5',
     'status',

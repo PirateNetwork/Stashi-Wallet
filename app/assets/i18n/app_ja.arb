@@ -1027,7 +1027,6 @@
   "Send failed": "送信に失敗しました",
   "Send to This Address": "このアドレスに送信する",
   "Send to {label}": "{label} に送信",
-  "Send, receive, swap, or verify in a few steps.": "いくつかのステップで送信、受信、交換、または確認を行います。",
   "Sending": "送信中",
   "Sending ARRR to the swap engine...": "ARRR をスワップ エンジンに送信しています...",
   "Sending...": "送信中...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "支払い開示の確認",
   "Verify your backup": "バックアップを検証する",
   "Verify a payment disclosure": "支払い開示の確認",
-  "Verify a single payment": "単一の支払いを確認する",
   "Verify build": "ビルドの検証",
   "Verify disclosure": "開示の確認",
   "Verify identity to export keys": "キーをエクスポートするための ID を検証する",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "これは現在の受取アドレスです。",
   "You can still receive payments here. Your current receive address stays the same.": "このアドレスでも引き続き支払いを受け取れます。現在の受取アドレスは変わりません。",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "サーバーは一時的に利用できません。しばらくしてから再試行するか、別のサーバーを選択してください。",
-  "Endpoint": "接続先"
+  "Endpoint": "接続先",
+  "Accounts & addresses": "アカウントとアドレス",
+  "Check a shared payment proof": "共有された支払い証明を確認",
+  "Maximise or restore": "最大化または元に戻す",
+  "Minimise": "最小化",
+  "More tools": "その他のツール",
+  "Payment tools": "支払いツール",
+  "Selected wallet": "選択中のウォレット",
+  "Unavailable in this release": "このリリースでは利用できません",
+  "Verify payment": "支払いを検証",
+  "Wallet tools": "ウォレットツール",
+  "Warm charcoal, soft sage and quiet clarity": "温かみのあるチャコール、柔らかなセージ、落ち着いた明快さ"
 }

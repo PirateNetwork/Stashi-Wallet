@@ -1027,7 +1027,6 @@
   "Send failed": "보내기 실패",
   "Send to This Address": "이 주소로 보내기",
   "Send to {label}": "{label}로 보내기",
-  "Send, receive, swap, or verify in a few steps.": "몇 단계만 거치면 보내기, 받기, 교환 또는 확인이 가능합니다.",
   "Sending": "보내는 중",
   "Sending ARRR to the swap engine...": "ARRR를 스왑 엔진으로 보내는 중...",
   "Sending...": "보내는 중...",
@@ -1305,7 +1304,6 @@
   "Verify Payment Disclosure": "결제 공개 확인",
   "Verify your backup": "백업 확인",
   "Verify a payment disclosure": "결제 공개 확인",
-  "Verify a single payment": "단일 결제 확인",
   "Verify build": "빌드 확인",
   "Verify disclosure": "공개 확인",
   "Verify identity to export keys": "키를 내보내려면 신원을 확인하세요.",
@@ -1588,5 +1586,16 @@
   "This is your current receive address.": "현재 수신 주소입니다.",
   "You can still receive payments here. Your current receive address stays the same.": "이 주소에서도 계속 결제를 받을 수 있습니다. 현재 수신 주소는 변경되지 않습니다.",
   "The server is temporarily unavailable. Try again shortly or choose another server.": "서버를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하거나 다른 서버를 선택하세요.",
-  "Endpoint": "연결 지점"
+  "Endpoint": "연결 지점",
+  "Accounts & addresses": "계정 및 주소",
+  "Check a shared payment proof": "공유된 결제 증명 확인",
+  "Maximise or restore": "최대화 또는 복원",
+  "Minimise": "최소화",
+  "More tools": "기타 도구",
+  "Payment tools": "결제 도구",
+  "Selected wallet": "선택한 지갑",
+  "Unavailable in this release": "이 릴리스에서는 사용할 수 없음",
+  "Verify payment": "결제 검증",
+  "Wallet tools": "지갑 도구",
+  "Warm charcoal, soft sage and quiet clarity": "따뜻한 차콜, 부드러운 세이지와 차분한 명료함"
 }

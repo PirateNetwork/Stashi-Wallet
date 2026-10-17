@@ -1019,7 +1019,6 @@
   "Send failed": "Не удалось отправить",
   "Send to This Address": "Отправить на этот адрес",
   "Send to {label}": "Отправить на {label}",
-  "Send, receive, swap, or verify in a few steps.": "Отправьте, получите, обменяйте или подтвердите за несколько шагов.",
   "Sending": "Отправка",
   "Sending ARRR to the swap engine...": "Отправка ARRR в механизм обмена...",
   "Sending...": "Отправка...",
@@ -1297,7 +1296,6 @@
   "Verify Payment Disclosure": "Проверка раскрытия информации о платежах",
   "Verify your backup": "Проверьте резервную копию",
   "Verify a payment disclosure": "Проверьте раскрытие платежа",
-  "Verify a single payment": "Подтвердить один платеж",
   "Verify build": "Проверьте сборку",
   "Verify disclosure": "Проверка раскрытия информации",
   "Verify identity to export keys": "Подтвердите личность для экспорта ключей",
@@ -1588,5 +1586,16 @@
   "Remove “{name}” from this wallet? Its private key and tracked addresses will be removed.": "Удалить «{name}» из этого кошелька? Его закрытый ключ и отслеживаемые адреса будут удалены.",
   "Your recovery phrase cannot restore this key. Save the private key first.": "Фраза восстановления не позволяет восстановить этот ключ. Сначала сохраните закрытый ключ.",
   "Future payments to its old addresses will be missed until you reimport and rescan. Removal requires a fully synced wallet and no unspent funds for this key.": "Будущие платежи на его старые адреса не будут обнаружены, пока вы не импортируете ключ повторно и не выполните повторное сканирование. Для удаления кошелёк должен быть полностью синхронизирован, а за этим ключом не должно числиться неизрасходованных средств.",
-  "Verify identity to remove an imported key": "Подтвердите личность, чтобы удалить импортированный ключ"
+  "Verify identity to remove an imported key": "Подтвердите личность, чтобы удалить импортированный ключ",
+  "Accounts & addresses": "Аккаунты и адреса",
+  "Check a shared payment proof": "Проверить полученное подтверждение платежа",
+  "Maximise or restore": "Развернуть или восстановить",
+  "Minimise": "Свернуть",
+  "More tools": "Другие инструменты",
+  "Payment tools": "Инструменты платежей",
+  "Selected wallet": "Выбранный кошелёк",
+  "Unavailable in this release": "Недоступно в этом выпуске",
+  "Verify payment": "Проверить платёж",
+  "Wallet tools": "Инструменты кошелька",
+  "Warm charcoal, soft sage and quiet clarity": "Тёплый угольный, мягкий шалфейный и спокойная ясность"
 }
