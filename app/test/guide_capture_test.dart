@@ -1,8 +1,14 @@
 import 'package:pirate_wallet/routes/app_router.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 import 'package:pirate_wallet/ui/molecules/wallet_switcher.dart';
+import 'package:pirate_wallet/core/desktop/desktop_update_dialog.dart';
+import 'package:pirate_wallet/features/legal/privacy_policy_dialog.dart';
+import 'package:pirate_wallet/ui/organisms/qr_scanner_screen.dart';
 
 import 'dart:io';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    as frb;
 
 import 'package:decimal/decimal.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
@@ -15,6 +21,9 @@ import 'package:pirate_wallet/features/keys/key_detail_screen.dart';
 import 'package:pirate_wallet/features/keys/consolidate_key_screen.dart';
 import 'package:pirate_wallet/features/keys/sweep_key_screen.dart';
 import 'package:pirate_wallet/features/unlock/unlock_screen.dart';
+import 'package:pirate_wallet/features/settings/verify_build_screen.dart';
+import 'package:pirate_wallet/features/settings/screens/diagnostics_screen.dart';
+import 'package:pirate_wallet/core/security/release_verification_service.dart';
 import 'package:pirate_wallet/features/payment_disclosure/payment_disclosure_verifier_screen.dart';
 import 'package:pirate_wallet/features/onboarding/screens/passphrase_setup_screen.dart';
 import 'package:pirate_wallet/features/onboarding/screens/biometrics_screen.dart';
@@ -37,6 +46,7 @@ import 'support/restored_wallet_api.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -302,7 +312,7 @@ Widget _walletApp(
       if (includeReceiveState)
         receiveViewModelProvider.overrideWith(_GuideReceiveViewModel.new),
       if (includeAppVersion)
-        appVersionProvider.overrideWith((ref) async => 'v1.1.9'),
+        appVersionProvider.overrideWith((ref) async => 'v1.2.6'),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -362,6 +372,17 @@ Future<void> _capture(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   await tester.pumpWidget(widget);
+  // Real asset decoding runs outside fake time. Without this, a fast capture
+  // can omit the brand mark even though production displays it correctly.
+  final assetImages = tester.widgetList<Image>(find.byType(Image)).toList();
+  if (assetImages.isNotEmpty) {
+    final imageContext = tester.element(find.byType(Image).first);
+    await tester.runAsync(() async {
+      for (final image in assetImages) {
+        await precacheImage(image.image, imageContext);
+      }
+    });
+  }
   await tester.pump(const Duration(milliseconds: 900));
   // Let short data-arrival transitions finish before taking a still image.
   await tester.pump(const Duration(milliseconds: 250));
@@ -372,14 +393,62 @@ Future<void> _capture(
   verify?.call(tester);
 
   final outputDirectory = Platform.environment['PIRATE_UI_CAPTURE_DIR'];
-  if (outputDirectory != null && outputDirectory.isNotEmpty) {
-    final path = '$outputDirectory${Platform.pathSeparator}$filename';
+  final path = outputDirectory == null || outputDirectory.isEmpty
+      ? null
+      : '$outputDirectory${Platform.pathSeparator}$filename';
+  if (path != null) {
     await expectLater(
       captureOverlay
           ? find.byType(Overlay).first
           : find.byKey(_captureBoundaryKey),
       matchesGoldenFile(Uri.file(path)),
     );
+  }
+  // Exercise the whole page in CI too, not only its initial viewport. Saving
+  // the extra images remains opt-in so ordinary tests create no files.
+  if (!captureOverlay) {
+    final candidates =
+        tester
+            .stateList<ScrollableState>(find.byType(Scrollable))
+            .where(
+              (state) =>
+                  state.position.hasContentDimensions &&
+                  state.position.maxScrollExtent > 32 &&
+                  state.position.viewportDimension > 100 &&
+                  (state.axisDirection == AxisDirection.down ||
+                      state.axisDirection == AxisDirection.up),
+            )
+            .toList()
+          ..sort(
+            (a, b) => b.position.viewportDimension.compareTo(
+              a.position.viewportDimension,
+            ),
+          );
+    if (candidates.isNotEmpty) {
+      final position = candidates.first.position;
+      for (final fraction in [0.5, 1.0]) {
+        position.jumpTo(position.maxScrollExtent * fraction);
+        await tester.pump(const Duration(milliseconds: 250));
+        // Lazy lists initially estimate their extent from the visible items.
+        // A tall first item can overestimate the unseen tail. Re-target using
+        // the measured extent rather than photographing empty overscroll.
+        for (var attempt = 0; attempt < 3 && position.outOfRange; attempt++) {
+          position.jumpTo(position.maxScrollExtent * fraction);
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        await tester.pump();
+        final suffix = fraction == 1 ? 'bottom' : 'middle';
+        if (path != null &&
+            Platform.environment['STASHI_CAPTURE_SCROLL_EXTENTS'] == 'true') {
+          await expectLater(
+            find.byKey(_captureBoundaryKey),
+            matchesGoldenFile(
+              Uri.file(path.replaceFirst(RegExp(r'\.png$'), '-$suffix.png')),
+            ),
+          );
+        }
+      }
+    }
   }
 
   final exception = tester.takeException();
@@ -584,6 +653,8 @@ void main() {
   );
   _registerReviewCaptures();
   _registerQualityCaptures();
+  _registerUtilityCaptures();
+  _registerPaymentQualityCaptures();
   testWidgets('send review stays reachable above keyboard', (tester) async {
     addTearDown(tester.view.reset);
     RustLib.initMock(api: _ReviewApi());
@@ -656,6 +727,22 @@ void main() {
           },
         );
 
+    final inter = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
+    await inter.load();
+    for (final family in [
+      'NotoSans',
+      'NotoSansSymbols2',
+      'NotoSansArabic',
+      'NotoSansDevanagari',
+      'NotoSansSC',
+      'NotoSansJP',
+      'NotoSansKR',
+    ]) {
+      await (FontLoader(
+        family,
+      )..addFont(rootBundle.load('assets/fonts/$family/$family.ttf'))).load();
+    }
     final sora = FontLoader('Sora')
       ..addFont(rootBundle.load('assets/fonts/Sora/Sora.ttf'));
     await sora.load();
@@ -1488,6 +1575,29 @@ void _registerReviewCaptures() {
     colorTag: ColorTag.blue,
   );
   final pages = <String, Widget Function()>{
+    'home': () => const AppShell(
+      location: '/home',
+      child: HomeScreen(useScaffold: false),
+    ),
+    'wallets-page': () =>
+        const AppShell(location: '/pay', child: PayScreen(useScaffold: false)),
+    'diagnostics': () => const DiagnosticsScreen(),
+    'verify-build': () => VerifyBuildScreen(
+      buildInfoLoader: () async => const {
+        'version': '1.2.6',
+        'gitCommit': '0123456789abcdef0123456789abcdef01234567',
+        'buildDate': '2026-10-16T12:00:00Z',
+        'rustVersion': '1.90.0',
+        'targetTriple': 'x86_64-pc-windows-msvc',
+      },
+      releaseVerifier: (_, _) async => const ReleaseVerificationResult(
+        status: ReleaseVerificationStatus.unavailable,
+        reason: ReleaseVerificationReason.downloadFailed,
+        releaseTag: 'v1.2.6',
+        releaseUrl: 'https://github.com/PirateNetwork/Pirate-Unified-Light-Wallet/releases/tag/v1.2.6',
+        signatureAssetName: 'signatures-v1.2.6.zip',
+      ),
+    ),
     'transaction': () => TransactionDetailScreen(
       txid: _guideTransactions.first.txid,
       transaction: _guideTransactions.first,
@@ -1641,6 +1751,103 @@ void _registerReviewCaptures() {
   }
 }
 
+void _registerUtilityCaptures() {
+  for (final page in [
+    'scanner-error',
+    'update-dialog',
+    'privacy-dialog',
+    'wallet-management',
+    'sync-details',
+  ]) {
+    testWidgets('utility capture $page', (tester) async {
+      RustLib.initMock(api: _ReviewApi());
+      addTearDown(RustLib.dispose);
+      for (final variant in [
+        (size: const Size(390, 844), desktop: false, light: false, scale: 1.0),
+        (size: const Size(390, 844), desktop: false, light: true, scale: 1.0),
+        (size: const Size(1280, 900), desktop: true, light: false, scale: 1.0),
+        (size: const Size(1280, 900), desktop: true, light: true, scale: 1.0),
+        (size: const Size(320, 844), desktop: false, light: false, scale: 1.6),
+      ]) {
+        final screen = switch (page) {
+          'scanner-error' => QrScannerScreen(
+            readerBuilder: (_, controllerCreated) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                controllerCreated(
+                  null,
+                  Exception('Fixture camera unavailable'),
+                );
+              });
+              return const SizedBox.expand();
+            },
+          ),
+          'update-dialog' => const Scaffold(
+            body: Center(
+              child: DesktopUpdateDialog(
+                currentVersion: 'v1.2.6',
+                newVersion: 'v1.2.7',
+              ),
+            ),
+          ),
+          'privacy-dialog' => Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showPrivacyPolicyDialog(context),
+                child: const Text('Open privacy policy'),
+              ),
+            ),
+          ),
+          'wallet-management' => const AppShell(
+            location: '/pay',
+            child: PayScreen(useScaffold: false),
+          ),
+          _ => const AppShell(
+            location: '/home',
+            child: HomeScreen(useScaffold: false),
+          ),
+        };
+        await _capture(
+          tester,
+          size: variant.size,
+          filename:
+              'utility-$page-${variant.desktop ? 'desktop' : 'phone'}-${variant.light ? 'light' : 'dark'}${variant.scale > 1 ? '-large-text' : ''}.png',
+          platform: variant.desktop
+              ? TargetPlatform.windows
+              : TargetPlatform.android,
+          captureOverlay: page == 'privacy-dialog',
+          widget: _walletApp(
+            screen,
+            light: variant.light,
+            textScale: variant.scale,
+            includeAppVersion: true,
+          ),
+          interact: (tester) async {
+            if (page == 'privacy-dialog') {
+              await tester.tap(find.text('Open privacy policy'));
+            } else if (page == 'wallet-management') {
+              await tester.ensureVisible(find.text('Accounts & addresses'));
+              await tester.tap(find.text('Accounts & addresses'));
+            } else if (page == 'sync-details') {
+              await tester.scrollUntilVisible(
+                find.text('Up to date'),
+                200,
+                scrollable: find
+                    .descendant(
+                      of: find.byType(CustomScrollView),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              );
+              await tester.tap(find.text('Up to date'));
+            }
+            await tester.pumpAndSettle();
+          },
+        );
+      }
+    });
+  }
+}
+
 class _GatewayReviewApi extends _ReviewApi {
   @override
   Future<TunnelMode> crateApiGetTunnel() async => const TunnelMode.tor();
@@ -1780,6 +1987,329 @@ void _registerQualityCaptures() {
             },
           );
         }
+      }
+    });
+  }
+}
+
+// These fixtures stop at unsigned review. Any accidental signing or broadcast
+// invocation is counted and fails the test; the mock never reaches a wallet.
+class _PaymentVisualApi extends _ReviewApi {
+  int builds = 0;
+  int signatures = 0;
+  int broadcasts = 0;
+  bool rejectDisclosure = false;
+
+  @override
+  Future<PendingTx> crateApiBuildTx({
+    required String walletId,
+    required List<Output> outputs,
+    BigInt? feeOpt,
+  }) {
+    builds++;
+    return super.crateApiBuildTx(
+      walletId: walletId,
+      outputs: outputs,
+      feeOpt: feeOpt,
+    );
+  }
+
+  @override
+  Future<SignedTx> crateApiSignTx({
+    required String walletId,
+    required PendingTx pending,
+  }) async {
+    signatures++;
+    throw StateError('Visual review must never sign');
+  }
+
+  @override
+  Future<SignedTx> crateApiSignTxFiltered({
+    required String walletId,
+    required PendingTx pending,
+    frb.Int64List? keyIdsFilter,
+    frb.Int64List? addressIdsFilter,
+  }) async {
+    signatures++;
+    throw StateError('Visual review must never sign');
+  }
+
+  @override
+  Future<String> crateApiBroadcastTx({required SignedTx signed}) async {
+    broadcasts++;
+    throw StateError('Visual review must never broadcast');
+  }
+
+  @override
+  Future<PaymentDisclosureVerification> crateApiVerifyPaymentDisclosure({
+    required String walletId,
+    required String disclosure,
+  }) async {
+    if (rejectDisclosure) throw StateError('Invalid payment disclosure');
+    return PaymentDisclosureVerification(
+      disclosureType: 'sapling',
+      txid: 'e89060e026faec5713f9fbdcb80647fc9c13815ebcdafff052d8c225545bddff',
+      outputIndex: 0,
+      address: _paymentVisualAddress,
+      amount: BigInt.from(123456789),
+      memo: _paymentVisualMemo,
+      memoHex: '',
+    );
+  }
+}
+
+const _paymentVisualAddress =
+    'zs1stashi9x4y0ku3z7g5m2r8e6p0q4w7t9n3c5v8b2x6a0s4d7f9h3j5k8l2p6q0w4e7r9t';
+const _paymentVisualMemo =
+    'Invoice 1042. Thank you for your work on the studio project. '
+    'This complete private note must remain readable before approval, '
+    'including this final sentence.';
+
+Finder _paymentVisualField(String label, {int index = 0}) => find.descendant(
+  of: find
+      .byWidgetPredicate(
+        (widget) =>
+            widget is PInput && (widget.label == label || widget.hint == label),
+      )
+      .at(index),
+  matching: find.byType(TextField),
+);
+
+Finder _paymentRecipientField(String label, int recipient) => find.descendant(
+  of: find
+      .ancestor(
+        of: find.text('Recipient $recipient'),
+        matching: find.byType(Column),
+      )
+      .first,
+  matching: find.descendant(
+    of: find.byWidgetPredicate(
+      (widget) =>
+          widget is PInput && (widget.label == label || widget.hint == label),
+    ),
+    matching: find.byType(TextField),
+  ),
+);
+
+Future<void> _fillPaymentVisual(WidgetTester tester) async {
+  await tester.enterText(
+    _paymentVisualField('Paste address'),
+    _paymentVisualAddress,
+  );
+  await tester.enterText(_paymentVisualField('Amount (ARRR)'), '1.23456789');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.ensureVisible(find.text('Memo (optional)').first);
+  await tester.tap(find.text('Memo (optional)').first);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(_paymentVisualField('Add a private note'));
+  await tester.enterText(
+    _paymentVisualField('Add a private note'),
+    _paymentVisualMemo,
+  );
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+}
+
+void _registerPaymentQualityCaptures() {
+  const stages = [
+    'compose-memo',
+    'multi-recipient',
+    'source-selector',
+    'review',
+    'proof-result',
+    'proof-error',
+    'contact-qr',
+  ];
+  for (final stage in stages) {
+    testWidgets('payment quality $stage', (tester) async {
+      final api = _PaymentVisualApi();
+      RustLib.initMock(api: api);
+      addTearDown(RustLib.dispose);
+      for (final variant in [
+        (desktop: false, light: false, scale: 1.0),
+        (desktop: false, light: true, scale: 1.0),
+        (desktop: true, light: false, scale: 1.0),
+        (desktop: true, light: true, scale: 1.0),
+        (desktop: false, light: false, scale: 1.6),
+      ]) {
+        api.builds = 0;
+        api.rejectDisclosure = stage == 'proof-error';
+        final Widget screen;
+        if (stage.startsWith('proof-')) {
+          screen = const PaymentDisclosureVerifierScreen();
+        } else if (stage == 'contact-qr') {
+          screen = AddressBookDetailScreen(
+            entry: AddressEntry(
+              id: 1,
+              walletId: 'guide-wallet',
+              address: _paymentVisualAddress,
+              label: 'Alex',
+              notes: 'Monthly studio rent',
+              createdAt: DateTime(2026, 8, 30),
+              updatedAt: DateTime(2026, 8, 30),
+              colorTag: ColorTag.blue,
+            ),
+          );
+        } else {
+          screen = const SendScreen();
+        }
+        await _capture(
+          tester,
+          size: variant.desktop
+              ? const Size(1280, 900)
+              : Size(variant.scale > 1 ? 320 : 390, 844),
+          filename:
+              'payment-$stage-${variant.desktop ? 'desktop' : 'phone'}-${variant.light ? 'light' : 'dark'}${variant.scale > 1 ? '-160' : ''}.png',
+          platform: variant.desktop
+              ? TargetPlatform.windows
+              : TargetPlatform.android,
+          captureOverlay: stage == 'source-selector',
+          widget: _walletApp(
+            screen,
+            unlocked: true,
+            light: variant.light,
+            textScale: variant.scale,
+          ),
+          interact: (tester) async {
+            if (stage == 'contact-qr') {
+              await tester.ensureVisible(find.text('Show QR'));
+              await tester.tap(find.text('Show QR'));
+              await tester.pumpAndSettle();
+              await tester.ensureVisible(
+                find.byKey(const Key('contact-address-qr')),
+              );
+              expect(find.text('Hide QR'), findsOneWidget);
+            } else if (stage.startsWith('proof-')) {
+              await tester.enterText(
+                _paymentVisualField('Paste disclosure'),
+                'pirate-sapling-payment-disclosure1qreviewfixture',
+              );
+              FocusManager.instance.primaryFocus?.unfocus();
+              await tester.pumpAndSettle();
+              await tester.ensureVisible(find.text('Verify disclosure'));
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Verify disclosure').hitTestable(),
+                findsOneWidget,
+              );
+              await tester.tap(find.text('Verify disclosure'));
+              await tester.pumpAndSettle();
+              final title = stage == 'proof-error'
+                  ? 'Verification failed'
+                  : 'Disclosure verified';
+              await tester.ensureVisible(find.text(title));
+              await tester.pumpAndSettle();
+              expect(find.text(title), findsOneWidget);
+              if (stage == 'proof-result') {
+                expect(find.text('1.23456789 ARRR'), findsOneWidget);
+                expect(find.text(_paymentVisualMemo), findsOneWidget);
+                final amount = tester.widget<SelectableText>(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget is SelectableText &&
+                        widget.data == '1.23456789 ARRR',
+                  ),
+                );
+                expect(amount.maxLines, 1);
+                if (variant.scale > 1) {
+                  final paragraph = tester.renderObject<RenderParagraph>(
+                    find.text(title),
+                  );
+                  final word = paragraph.getBoxesForSelection(
+                    const TextSelection(baseOffset: 0, extentOffset: 10),
+                  );
+                  expect(word.map((box) => box.top).toSet(), hasLength(1));
+                }
+              }
+            } else if (stage == 'source-selector') {
+              await tester.ensureVisible(find.text('Additional options'));
+              await tester.tap(find.text('Additional options'));
+              await tester.pumpAndSettle();
+              await tester.ensureVisible(find.text('Spend from'));
+              await tester.tap(find.text('Spend from'));
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Let the wallet choose notes automatically.'),
+                findsOneWidget,
+              );
+              await tester.scrollUntilVisible(
+                find.text('Show change (advanced)'),
+                200,
+                scrollable: find
+                    .byWidgetPredicate(
+                      (widget) =>
+                          widget is Scrollable &&
+                          widget.axisDirection == AxisDirection.down,
+                    )
+                    .last,
+              );
+              expect(find.text('Show change (advanced)'), findsOneWidget);
+            } else {
+              await _fillPaymentVisual(tester);
+              if (stage == 'compose-memo') {
+                await tester.ensureVisible(find.text('Additional options'));
+                await tester.tap(find.text('Additional options'));
+                await tester.pumpAndSettle();
+                expect(find.text('Spend from'), findsOneWidget);
+                expect(find.text('Network fee'), findsWidgets);
+              } else if (stage == 'multi-recipient') {
+                await tester.ensureVisible(find.text('Add recipient'));
+                await tester.tap(find.text('Add recipient'));
+                await tester.pumpAndSettle();
+                await tester.scrollUntilVisible(
+                  find.text('Recipient 2'),
+                  200,
+                  scrollable: find
+                      .byWidgetPredicate(
+                        (widget) =>
+                            widget is Scrollable &&
+                            widget.axisDirection == AxisDirection.down,
+                      )
+                      .first,
+                );
+                await tester.ensureVisible(
+                  _paymentRecipientField('Paste address', 2),
+                );
+                await tester.enterText(
+                  _paymentRecipientField('Paste address', 2),
+                  _paymentVisualAddress,
+                );
+                await tester.enterText(
+                  _paymentRecipientField('Amount (ARRR)', 2),
+                  '2',
+                );
+                FocusManager.instance.primaryFocus?.unfocus();
+                expect(find.text('Recipient 2'), findsOneWidget);
+                expect(find.byTooltip('Remove'), findsWidgets);
+              } else {
+                await tester.ensureVisible(find.text('Review transaction'));
+                await tester.tap(find.text('Review transaction'));
+                await tester.pumpAndSettle();
+                expect(find.text('Review'), findsOneWidget);
+                expect(find.text(_paymentVisualMemo), findsOneWidget);
+                expect(api.builds, 1);
+                expect(find.text('Unlock to send'), findsOneWidget);
+                if (!variant.desktop) {
+                  await tester.ensureVisible(find.text('Unlock to send'));
+                  await tester.pumpAndSettle();
+                  final edit = tester.getRect(find.text('Edit'));
+                  final confirm = tester.getRect(find.text('Unlock to send'));
+                  expect(edit.bottom, lessThan(confirm.top));
+                  final label = tester.renderObject<RenderParagraph>(
+                    find.text('Edit'),
+                  );
+                  final boxes = label.getBoxesForSelection(
+                    const TextSelection(baseOffset: 0, extentOffset: 4),
+                  );
+                  expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+                }
+                // Do not activate the confirmation button.
+              }
+            }
+            expect(api.signatures, 0);
+            expect(api.broadcasts, 0);
+          },
+        );
       }
     });
   }
