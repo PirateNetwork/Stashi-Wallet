@@ -21,6 +21,7 @@ class PTextButton extends StatefulWidget {
     this.compact = false,
     this.fullWidth = false,
     this.wrapLabel = false,
+    this.labelStyle,
     super.key,
   }) : label = label ?? text ?? '',
        assert(label != null || text != null, 'Provide label or text');
@@ -36,6 +37,9 @@ class PTextButton extends StatefulWidget {
   /// Task-critical action names may reflow at enlarged text sizes. Existing
   /// compact utility actions keep their established single-line treatment.
   final bool wrapLabel;
+
+  /// Optional hierarchy for a contextual action; variant colours still apply.
+  final TextStyle? labelStyle;
 
   bool get _isDisabled => onPressed == null;
 
@@ -73,7 +77,9 @@ class _PTextButtonState extends State<PTextButton> {
             widget.label,
             maxLines: widget.wrapLabel ? null : 1,
             overflow: widget.wrapLabel ? null : TextOverflow.ellipsis,
-            style: PTypography.labelLarge(color: textColor),
+            style: (widget.labelStyle ?? PTypography.labelLarge()).copyWith(
+              color: textColor,
+            ),
             textAlign: widget.fullWidth ? TextAlign.center : TextAlign.left,
           ),
         ),
