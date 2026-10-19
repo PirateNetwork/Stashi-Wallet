@@ -25,6 +25,7 @@ import 'core/providers/app_version_provider.dart';
 import 'core/platform/platform_utils.dart';
 import 'core/security/clipboard_manager.dart';
 import 'core/security/mobile_app_lock.dart';
+import 'core/security/screenshot_protection.dart';
 import 'core/providers/wallet_providers.dart';
 import 'core/swaps/swap_availability.dart';
 import 'core/swaps/swap_providers.dart';
@@ -51,6 +52,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DebugLogController.initialize();
   _installFlutterErrorLogging();
+  // Restore the device's capture choice before showing any sensitive screens.
+  // Missing or unreadable preferences retain protection.
+  await ScreenshotProtection.initialize();
 
   final isTest = Platform.environment.containsKey('FLUTTER_TEST');
 
