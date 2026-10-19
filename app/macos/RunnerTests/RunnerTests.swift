@@ -49,4 +49,16 @@ class RunnerTests: XCTestCase {
                    "flutter_secure_storage_service")
   }
 
+  func testCapturePreferenceDefaultsToProtectedAndPersistsExplicitChoice() {
+    let suite = "StashiPreferenceTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = MacPreferenceStorage(defaults: defaults) { _ in nil }
+    XCTAssertNotEqual(store.read(key: "ui_capture_allowed_v1"), "true")
+    store.write(key: "ui_capture_allowed_v1", value: "true")
+    XCTAssertEqual(store.read(key: "ui_capture_allowed_v1"), "true")
+    store.write(key: "ui_capture_allowed_v1", value: "false")
+    XCTAssertEqual(store.read(key: "ui_capture_allowed_v1"), "false")
+  }
+
 }

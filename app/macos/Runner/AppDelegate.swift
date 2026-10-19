@@ -52,7 +52,7 @@ final class MacPreferenceStorage {
   static let allowedKeys: Set<String> = [
     "ui_theme_mode_v1", "ui_theme_style_v1", "ui_currency_pref_v1",
     "ui_swap_interface_pref_v1", "ui_locale_pref_v1", "seed_phrase_language_pref_v1",
-    "ui_biometrics_enabled_v1", "ui_balance_primary_fiat_v1",
+    "ui_biometrics_enabled_v1", "ui_balance_primary_fiat_v1", "ui_capture_allowed_v1",
     "ui_external_api_master_v1", "ui_external_api_prices_v1",
     "ui_external_api_github_v1", "ui_external_api_desktop_updates_v1",
     "ui_external_api_komodo_swaps_v1", "ui_debug_logging_enabled_v1",
