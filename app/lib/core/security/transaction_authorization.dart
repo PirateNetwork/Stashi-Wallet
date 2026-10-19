@@ -101,7 +101,8 @@ class _TransactionPassphraseDialogState
   }
 
   void _confirm() {
-    final value = _controller.text.trim();
+    // Credentials are byte-exact. Spaces may be part of an existing passphrase.
+    final value = _controller.text;
     if (value.isEmpty) {
       setState(() => _error = 'Passphrase is required.'.tr);
       return;
