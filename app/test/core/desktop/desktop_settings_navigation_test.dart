@@ -1,0 +1,272 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pirate_wallet/core/background/background_sync_handler.dart';
+import 'package:pirate_wallet/core/desktop/desktop_menu_bridge.dart';
+import 'package:pirate_wallet/core/providers/app_version_provider.dart';
+import 'package:pirate_wallet/core/providers/rust_init_provider.dart';
+import 'package:pirate_wallet/design/themes/theme_registry.dart';
+import 'package:pirate_wallet/design/tokens/colors.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+import 'package:pirate_wallet/features/settings/providers/theme_preferences.dart';
+import 'package:pirate_wallet/main.dart';
+import 'package:pirate_wallet/routes/app_router.dart';
+import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
+
+void main() {
+  testWidgets(
+    'native Settings returns through its shell to the existing draft',
+    (tester) async {
+      final fixture = await _pumpApp(tester);
+      await tester.enterText(
+        find.byKey(const Key('draft-input')),
+        'unfinished payment',
+      );
+      final originalState = tester.state(find.byType(_DraftPage));
+
+      await fixture.nativeSettings();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Settings page'), findsOneWidget);
+      final settingsContext = tester.element(find.text('Settings page'));
+      expect(Navigator.of(settingsContext).canPop(), isFalse);
+      expect(fixture.router.canPop(), isTrue);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      expect(fixture.router.routeInformationProvider.value.uri.path, '/send');
+      expect(tester.state(find.byType(_DraftPage)), same(originalState));
+      expect(find.text('unfinished payment'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'appearance changes preserve a retained draft and update its colors',
+    (tester) async {
+      final fixture = await _pumpApp(tester);
+      await tester.enterText(
+        find.byKey(const Key('draft-input')),
+        'keep my draft',
+      );
+      final originalState = tester.state(find.byType(_DraftPage));
+      await fixture.nativeSettings();
+      await tester.pumpAndSettle();
+
+      await fixture.container
+          .read(appThemeModeProvider.notifier)
+          .setThemeMode(AppThemeMode.light);
+      await fixture.container
+          .read(walletThemeProvider.notifier)
+          .select(WalletThemes.pirateGoldTheme.id);
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.text('Settings page'))).brightness,
+        Brightness.light,
+      );
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      expect(tester.state(find.byType(_DraftPage)), same(originalState));
+      expect(find.text('keep my draft'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Legacy palette sample')).style!.color,
+        WalletThemes.pirateGoldTheme.light.textPrimary,
+      );
+      expect(
+        Theme.of(tester.element(find.byKey(const Key('draft-input'))))
+            .scaffoldBackgroundColor,
+        WalletThemes.pirateGoldTheme.light.backgroundBase,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a locked native command cannot open Settings', (tester) async {
+    final fixture = await _pumpApp(tester);
+    fixture.unlocked = false;
+    fixture.router.go('/unlock');
+    await tester.pumpAndSettle();
+
+    await fixture.nativeSettings();
+    await tester.pumpAndSettle();
+
+    expect(fixture.router.routeInformationProvider.value.uri.path, '/unlock');
+    expect(find.text('Unlock page'), findsOneWidget);
+    expect(find.text('Settings page'), findsNothing);
+    expect(fixture.router.canPop(), isFalse);
+  });
+
+  testWidgets('root back fallback respects the nested page pop guard', (
+    tester,
+  ) async {
+    final fixture = await _pumpApp(tester, settingsCanPop: false);
+    await fixture.nativeSettings();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings page'), findsOneWidget);
+    expect(fixture.router.canPop(), isTrue);
+  });
+
+  testWidgets(
+    'repeated native Settings commands do not stack duplicate pages',
+    (tester) async {
+      final fixture = await _pumpApp(tester);
+      await fixture.nativeSettings();
+      await tester.pumpAndSettle();
+      await fixture.nativeSettings();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(fixture.router.routeInformationProvider.value.uri.path, '/send');
+      expect(fixture.router.canPop(), isFalse);
+    },
+  );
+}
+
+Future<_Fixture> _pumpApp(
+  WidgetTester tester, {
+  bool settingsCanPop = true,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1180, 900);
+  addTearDown(tester.view.reset);
+  const windowChannel = MethodChannel('window_manager');
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    windowChannel,
+    (_) async => null,
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      windowChannel,
+      null,
+    ),
+  );
+
+  final router = GoRouter(
+    initialLocation: '/send',
+    routes: [
+      GoRoute(path: '/send', builder: (_, _) => const _DraftPage()),
+      ShellRoute(
+        builder: (_, _, child) => child,
+        routes: [
+          GoRoute(
+            path: '/settings',
+            builder: (_, _) => PopScope(
+              canPop: settingsCanPop,
+              child: const Scaffold(
+                appBar: PAppBar(title: 'Settings'),
+                body: Text('Settings page'),
+              ),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/unlock',
+        builder: (_, _) => const Scaffold(body: Text('Unlock page')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  final container = ProviderContainer(
+    overrides: [
+      appRouterProvider.overrideWithValue(router),
+      appThemeModeProvider.overrideWith(_MemoryMode.new),
+      walletThemeProvider.overrideWith(_MemoryTheme.new),
+      localeProvider.overrideWithValue(const Locale('en')),
+      appVersionProvider.overrideWith((ref) async => 'v2.0.0'),
+      allowDesktopUpdateApisProvider.overrideWithValue(false),
+      rustInitProvider.overrideWith((ref) => Completer<void>().future),
+    ],
+  );
+  addTearDown(container.dispose);
+  final fixture = _Fixture(router, container, tester);
+  fixture.bridge.initialize();
+  addTearDown(fixture.bridge.dispose);
+  addTearDown(disposeBackgroundSyncHandler);
+  // Dispose app timers and listeners before the router/provider containers.
+  addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const StashiWalletApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return fixture;
+}
+
+class _Fixture {
+  _Fixture(this.router, this.container, this.tester) {
+    bridge = DesktopMenuBridge(
+      openSettings: () =>
+          openDesktopSettings(router: router, unlocked: unlocked),
+    );
+  }
+  final GoRouter router;
+  final ProviderContainer container;
+  final WidgetTester tester;
+  bool unlocked = true;
+  late final DesktopMenuBridge bridge;
+
+  Future<void> nativeSettings() =>
+      tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        bridge.channel.name,
+        bridge.channel.codec.encodeMethodCall(const MethodCall('openSettings')),
+        null,
+      );
+}
+
+class _MemoryMode extends ThemeModeNotifier {
+  @override
+  AppThemeMode build() => AppThemeMode.dark;
+  @override
+  Future<void> setThemeMode(AppThemeMode mode) async => state = mode;
+}
+
+class _MemoryTheme extends WalletThemeNotifier {
+  @override
+  WalletTheme build() => WalletThemes.onyxTheme;
+  @override
+  Future<void> select(String id) async => state = WalletThemes.resolve(id);
+}
+
+class _DraftPage extends StatefulWidget {
+  const _DraftPage();
+  @override
+  State<_DraftPage> createState() => _DraftPageState();
+}
+
+class _DraftPageState extends State<_DraftPage> {
+  final controller = TextEditingController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const PAppBar(title: 'Send'),
+    body: Column(
+      children: [
+        TextField(key: const Key('draft-input'), controller: controller),
+        // Deliberately uses the legacy palette, as existing forms still do.
+        Text(
+          'Legacy palette sample',
+          style: TextStyle(color: AppColors.textPrimary),
+        ),
+      ],
+    ),
+  );
+}

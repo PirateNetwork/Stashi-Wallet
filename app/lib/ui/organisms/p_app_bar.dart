@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../atoms/p_icon.dart';
@@ -66,10 +68,21 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
     }
     if (onBack != null) return true;
     final navigator = Navigator.maybeOf(context);
-    if (navigator == null) {
-      return false;
+    // A shell's first page may sit above a task on the root navigator.
+    return (navigator?.canPop() ?? false) ||
+        (GoRouter.maybeOf(context)?.canPop() ?? false);
+  }
+
+  Future<void> _goBack(BuildContext context) async {
+    final navigator = Navigator.maybeOf(context);
+    // Ask even when this navigator only has one page: PopScope may deliberately
+    // handle the request without popping (for example, an in-progress task).
+    if (navigator != null && await navigator.maybePop()) return;
+    if (!context.mounted) return;
+    final router = GoRouter.maybeOf(context);
+    if (router?.canPop() ?? false) {
+      await router!.routerDelegate.navigatorKey.currentState?.maybePop();
     }
-    return navigator.canPop();
   }
 
   bool _isOnboardingRoute(BuildContext context) {
@@ -229,7 +242,7 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
             Icons.arrow_back,
             color: AppColors.of(context).textPrimary,
           ),
-          onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+          onPressed: onBack ?? () => unawaited(_goBack(context)),
           tooltip: 'Back'.tr,
           size: PIconButtonSize.medium,
           shape: PIconButtonShape.circle,

@@ -67,11 +67,16 @@ class AppDelegate: FlutterAppDelegate {
   private let masterKeyAccount = "pirate_wallet_master_key"
   private let sealedKeyMarker = Data("macos-keychain-v1".utf8)
   private var securityChannel: FlutterMethodChannel?
+  private var menuChannel: FlutterMethodChannel?
 
   private let preferences = MacPreferenceStorage()
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if let controller = mainFlutterWindow?.contentViewController as? FlutterViewController {
+      menuChannel = FlutterMethodChannel(
+        name: "com.pirate.wallet/menu",
+        binaryMessenger: controller.engine.binaryMessenger
+      )
       let channel = FlutterMethodChannel(
         name: "com.pirate.wallet/keystore",
         binaryMessenger: controller.engine.binaryMessenger
@@ -106,6 +111,12 @@ class AppDelegate: FlutterAppDelegate {
     }
 
     super.applicationDidFinishLaunching(notification)
+  }
+
+  @IBAction func showSettings(_ sender: Any?) {
+    mainFlutterWindow?.makeKeyAndOrderFront(sender)
+    NSApp.activate(ignoringOtherApps: true)
+    menuChannel?.invokeMethod("openSettings", arguments: nil)
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

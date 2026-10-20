@@ -12,6 +12,7 @@ import 'core/background/background_sync_handler.dart';
 import 'core/background/background_sync_manager.dart';
 import 'core/desktop/adaptive_window.dart';
 import 'core/desktop/desktop_shutdown.dart';
+import 'core/desktop/desktop_menu_bridge.dart';
 import 'core/ffi/ffi_bridge.dart';
 import 'core/ffi/generated/models.dart' show SyncMode;
 import 'core/desktop/single_instance.dart';
@@ -188,6 +189,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   ProviderSubscription<AsyncValue<void>>? _rustInitSubscription;
   String? _lastArbLocale;
   MobileAppLock? _mobileAppLock;
+  DesktopMenuBridge? _desktopMenu;
 
   bool get _isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -213,6 +215,20 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isMacOS) {
+      _desktopMenu = DesktopMenuBridge(
+        openSettings: () {
+          // A native menu command must never bypass onboarding or app lock.
+          if (!mounted) return;
+          // Keep an unfinished payment underneath Settings rather than replacing
+          // its route and discarding the draft.
+          openDesktopSettings(
+            router: ref.read(appRouterProvider),
+            unlocked: ref.read(appUnlockedProvider),
+          );
+        },
+      )..initialize();
+    }
     if (Platform.isAndroid || Platform.isIOS) {
       final session = ref.read(appUnlockedProvider.notifier);
       _mobileAppLock = MobileAppLock(
@@ -261,6 +277,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _mobileAppLock?.dispose();
+    _desktopMenu?.dispose();
     if (_isDesktop) {
       windowManager.removeListener(this);
     }
