@@ -102,6 +102,24 @@ class WalletPalette extends ThemeExtension<WalletPalette> {
   static WalletPalette of(BuildContext context) =>
       Theme.of(context).extension<WalletPalette>()!;
 
+  /// Strengthens custom widgets as well as Material controls while preserving
+  /// the user's chosen appearance, accent and semantic status colours.
+  WalletPalette withIncreasedContrast() => copyWith(
+    textSecondary: textPrimary,
+    textTertiary: textPrimary,
+    textDisabled: textSecondary,
+    borderDefault: textSecondary,
+    borderSubtle: borderStrong,
+    borderStrong: textPrimary,
+    divider: borderStrong,
+    selectedBorder: textPrimary,
+    focusRing: textPrimary,
+    successBorder: success,
+    warningBorder: warning,
+    errorBorder: error,
+    infoBorder: info,
+  );
+
   @override
   WalletPalette copyWith({
     Color? backgroundBase,

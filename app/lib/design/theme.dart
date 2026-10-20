@@ -2,7 +2,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'tokens/colors.dart';
 import 'themes/onyx_palette.dart';
 import 'themes/wallet_palette.dart';
 import 'tokens/spacing.dart';
@@ -78,7 +77,8 @@ class PTheme {
 
   /// Dark theme (default) - Premium dark UI
   static ThemeData dark({bool highContrast = false, WalletPalette? palette}) {
-    final colors = palette ?? onyxDarkPalette;
+    final base = palette ?? onyxDarkPalette;
+    final colors = highContrast ? base.withIncreasedContrast() : base;
 
     return ThemeData(
       useMaterial3: true,
@@ -110,9 +110,7 @@ class PTheme {
         onSurface: colors.textPrimary,
         surfaceContainerHighest: colors.backgroundElevated,
         onSurfaceVariant: colors.textSecondary,
-        outline: highContrast
-            ? PColorsHighContrast.borderDefault
-            : colors.borderDefault,
+        outline: colors.borderDefault,
         outlineVariant: colors.borderSubtle,
         shadow: colors.shadow,
         scrim: colors.backgroundOverlay,
@@ -132,17 +130,13 @@ class PTheme {
       disabledColor: colors.textDisabled,
       scrollbarTheme: _pirateScrollbarTheme(
         idleThumbColor:
-            (highContrast
-                    ? PColorsHighContrast.textSecondary
-                    : colors.textDisabled)
+            (highContrast ? colors.textSecondary : colors.textDisabled)
                 .withValues(alpha: highContrast ? 0.56 : 0.46),
         hoveredThumbColor:
-            (highContrast
-                    ? PColorsHighContrast.textSecondary
-                    : colors.textDisabled)
+            (highContrast ? colors.textSecondary : colors.textDisabled)
                 .withValues(alpha: highContrast ? 0.78 : 0.72),
         draggedThumbColor: highContrast
-            ? PColorsHighContrast.textSecondary
+            ? colors.textSecondary
             : colors.textDisabled,
       ),
 
@@ -234,12 +228,7 @@ class PTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(PSpacing.radiusFull),
           ),
-          side: BorderSide(
-            color: highContrast
-                ? PColorsHighContrast.borderDefault
-                : colors.borderDefault,
-            width: 1.5,
-          ),
+          side: BorderSide(color: colors.borderDefault, width: 1.5),
           textStyle: PTypography.labelLarge(),
           foregroundColor: colors.textPrimary,
         ),
@@ -289,12 +278,7 @@ class PTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(PSpacing.radiusInput),
-          borderSide: BorderSide(
-            color: highContrast
-                ? PColorsHighContrast.focusRing
-                : colors.focusRing,
-            width: 2.0,
-          ),
+          borderSide: BorderSide(color: colors.focusRing, width: 2.0),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(PSpacing.radiusInput),
@@ -312,12 +296,8 @@ class PTheme {
         // Text styles
         labelStyle: PTypography.labelMedium(color: colors.textSecondary),
         floatingLabelStyle: _floatingInputLabelStyle(
-          idleColor: highContrast
-              ? PColorsHighContrast.textSecondary
-              : colors.textSecondary,
-          focusedColor: highContrast
-              ? PColorsHighContrast.focusRing
-              : colors.focusRing,
+          idleColor: colors.textSecondary,
+          focusedColor: colors.focusRing,
           disabledColor: colors.textDisabled,
           errorColor: colors.error,
         ),
@@ -450,17 +430,12 @@ class PTheme {
         checkColor: WidgetStateProperty.all(colors.textOnAccent),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
-            return BorderSide(
-              color: highContrast
-                  ? PColorsHighContrast.focusRing
-                  : colors.focusRing,
-              width: 2,
-            );
+            return BorderSide(color: colors.focusRing, width: 2);
           }
           final color = states.contains(WidgetState.disabled)
               ? colors.textDisabled.withValues(alpha: 0.45)
               : highContrast
-              ? PColorsHighContrast.borderDefault
+              ? colors.borderDefault
               : colors.textSecondary.withValues(alpha: 0.72);
           return BorderSide(color: color, width: 1.5);
         }),
@@ -536,8 +511,9 @@ class PTheme {
   }
 
   /// Light theme - Ivory
-  static ThemeData light({WalletPalette? palette}) {
-    final colors = palette ?? onyxLightPalette;
+  static ThemeData light({bool highContrast = false, WalletPalette? palette}) {
+    final base = palette ?? onyxLightPalette;
+    final colors = highContrast ? base.withIncreasedContrast() : base;
     return ThemeData(
       useMaterial3: true,
       splashFactory: NoSplash.splashFactory,

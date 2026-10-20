@@ -199,6 +199,11 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
     if (mounted) setState(() {});
   }
 
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) setState(() {});
+  }
+
   void _syncWindowBackground(Color color) {
     if (!_isDesktop) {
       return;
@@ -415,10 +420,19 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
         : themeModeSetting.themeMode == ThemeMode.light
         ? Brightness.light
         : WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final highContrast = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .highContrast;
     AppColors.syncWithTheme(
       brightness,
-      light: walletTheme.light,
-      dark: walletTheme.dark,
+      light: highContrast
+          ? walletTheme.light.withIncreasedContrast()
+          : walletTheme.light,
+      dark: highContrast
+          ? walletTheme.dark.withIncreasedContrast()
+          : walletTheme.dark,
     );
 
     return MaterialApp.router(
@@ -432,6 +446,14 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
       // Theme
       theme: PTheme.light(palette: walletTheme.light),
       darkTheme: PTheme.dark(palette: walletTheme.dark),
+      highContrastTheme: PTheme.light(
+        palette: walletTheme.light,
+        highContrast: true,
+      ),
+      highContrastDarkTheme: PTheme.dark(
+        palette: walletTheme.dark,
+        highContrast: true,
+      ),
       themeAnimationDuration: Duration.zero,
       themeMode: themeModeSetting.themeMode,
 
