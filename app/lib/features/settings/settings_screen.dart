@@ -22,6 +22,7 @@ import '../../core/platform/platform_utils.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_preferences.dart';
 import 'providers/transport_providers.dart';
+import 'widgets/screen_capture_tile.dart';
 import '../../ui/molecules/p_list_tile.dart';
 import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/wallet_switcher.dart';
@@ -156,6 +157,7 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => context.push('/settings/passphrase'),
               trailing: const PIcon(Icons.chevron_right),
             ),
+            const ScreenCaptureTile(),
             PListTile(
               leading: PIcon(Icons.emergency, color: AppColors.warning),
               title: 'Duress passphrase'.tr,
