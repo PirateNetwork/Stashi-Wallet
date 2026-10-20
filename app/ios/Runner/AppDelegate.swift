@@ -16,9 +16,11 @@ import LocalAuthentication
     private let biometricsPrefKey = "pirate_keystore_biometrics_enabled"
     private let screenShieldTag = 0x50525753
     private var screenShieldEnabled = false
+    private var screenShieldAppIsActive = false
     private var screenCaptureObserver: NSObjectProtocol?
     private var willResignObserver: NSObjectProtocol?
     private var didBecomeObserver: NSObjectProtocol?
+    private var scenePrivacyObservers: [NSObjectProtocol] = []
     private var protectedDataLockObserver: NSObjectProtocol?
     private var backgroundLockObserver: NSObjectProtocol?
     private var deviceLockPending = false
@@ -28,6 +30,7 @@ import LocalAuthentication
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         registerDeviceLockObserversIfNeeded()
+        registerScreenShieldLifecycleObserversIfNeeded()
         // Initialize background sync (iOS 13+)
         if #available(iOS 13.0, *) {
             setupBackgroundSync()
@@ -43,6 +46,9 @@ import LocalAuthentication
             if let observer = observer {
                 center.removeObserver(observer)
             }
+        }
+        for observer in scenePrivacyObservers {
+            center.removeObserver(observer)
         }
     }
 
@@ -101,9 +107,7 @@ import LocalAuthentication
     }
     
     override func applicationWillResignActive(_ application: UIApplication) {
-        if screenShieldEnabled {
-            setScreenShieldVisible(true)
-        }
+        setScreenShieldAppActive(false)
     }
     
     // Handle entering foreground
@@ -115,9 +119,7 @@ import LocalAuthentication
     }
 
     override func applicationDidBecomeActive(_ application: UIApplication) {
-        if screenShieldEnabled {
-            updateScreenShieldVisibility()
-        }
+        setScreenShieldAppActive(true)
     }
 
     private func handleKeystoreCall(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -352,6 +354,7 @@ import LocalAuthentication
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.setScreenShieldAppActive(false)
                 self?.notifyDeviceLocked()
             }
         }
@@ -363,6 +366,7 @@ import LocalAuthentication
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.setScreenShieldAppActive(false)
                 self?.notifyDeviceLocked()
             }
         }
@@ -376,8 +380,7 @@ import LocalAuthentication
     private func enableScreenShield(result: @escaping FlutterResult) {
         DispatchQueue.main.async {
             self.screenShieldEnabled = true
-            self.installScreenShieldIfNeeded()
-            self.registerScreenShieldObserversIfNeeded()
+            self.registerScreenCaptureObserverIfNeeded()
             self.updateScreenShieldVisibility()
             result(true)
         }
@@ -386,8 +389,9 @@ import LocalAuthentication
     private func disableScreenShield(result: @escaping FlutterResult) {
         DispatchQueue.main.async {
             self.screenShieldEnabled = false
-            self.unregisterScreenShieldObservers()
-            self.setScreenShieldVisible(false)
+            self.unregisterScreenCaptureObserver()
+            // Allowing active capture must not expose the app-switcher snapshot.
+            self.updateScreenShieldVisibility()
             result(true)
         }
     }
@@ -408,6 +412,9 @@ import LocalAuthentication
     }
 
     private func setScreenShieldVisible(_ visible: Bool) {
+        if visible {
+            installScreenShieldIfNeeded()
+        }
         guard let window = activeWindow else { return }
         if let shield = window.viewWithTag(screenShieldTag) {
             shield.isHidden = !visible
@@ -428,18 +435,30 @@ import LocalAuthentication
     }
 
     private func updateScreenShieldVisibility() {
-        guard screenShieldEnabled else { return }
-        if #available(iOS 11.0, *) {
-            let isCaptured = UIScreen.main.isCaptured
-            setScreenShieldVisible(isCaptured)
-        } else {
-            setScreenShieldVisible(false)
-        }
+        setScreenShieldVisible(Self.shouldShowScreenShield(
+            isActive: screenShieldAppIsActive,
+            captureProtectionEnabled: screenShieldEnabled,
+            isCaptured: UIScreen.main.isCaptured
+        ))
     }
 
-    private func registerScreenShieldObserversIfNeeded() {
+    // Background privacy is independent of the user's active capture preference.
+    static func shouldShowScreenShield(
+        isActive: Bool,
+        captureProtectionEnabled: Bool,
+        isCaptured: Bool
+    ) -> Bool {
+        return !isActive || (captureProtectionEnabled && isCaptured)
+    }
+
+    private func setScreenShieldAppActive(_ isActive: Bool) {
+        screenShieldAppIsActive = isActive
+        updateScreenShieldVisibility()
+    }
+
+    private func registerScreenCaptureObserverIfNeeded() {
         let center = NotificationCenter.default
-        if #available(iOS 11.0, *), screenCaptureObserver == nil {
+        if screenCaptureObserver == nil {
             screenCaptureObserver = center.addObserver(
                 forName: UIScreen.capturedDidChangeNotification,
                 object: nil,
@@ -448,13 +467,17 @@ import LocalAuthentication
                 self?.updateScreenShieldVisibility()
             }
         }
+    }
+
+    private func registerScreenShieldLifecycleObserversIfNeeded() {
+        let center = NotificationCenter.default
         if willResignObserver == nil {
             willResignObserver = center.addObserver(
                 forName: UIApplication.willResignActiveNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                self?.setScreenShieldVisible(true)
+                self?.setScreenShieldAppActive(false)
             }
         }
         if didBecomeObserver == nil {
@@ -463,24 +486,36 @@ import LocalAuthentication
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                self?.updateScreenShieldVisibility()
+                self?.setScreenShieldAppActive(true)
             }
+        }
+        // Scene-based applications do not receive every app-delegate transition.
+        if scenePrivacyObservers.isEmpty {
+            for name in [UIScene.willDeactivateNotification,
+                         UIScene.didEnterBackgroundNotification] {
+                scenePrivacyObservers.append(center.addObserver(
+                    forName: name,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    self?.setScreenShieldAppActive(false)
+                })
+            }
+            scenePrivacyObservers.append(center.addObserver(
+                forName: UIScene.didActivateNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.setScreenShieldAppActive(true)
+            })
         }
     }
 
-    private func unregisterScreenShieldObservers() {
+    private func unregisterScreenCaptureObserver() {
         let center = NotificationCenter.default
         if let observer = screenCaptureObserver {
             center.removeObserver(observer)
             screenCaptureObserver = nil
-        }
-        if let observer = willResignObserver {
-            center.removeObserver(observer)
-            willResignObserver = nil
-        }
-        if let observer = didBecomeObserver {
-            center.removeObserver(observer)
-            didBecomeObserver = nil
         }
     }
 

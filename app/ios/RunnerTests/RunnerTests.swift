@@ -1,12 +1,46 @@
 import Flutter
 import UIKit
 import XCTest
+@testable import Runner
 
 class RunnerTests: XCTestCase {
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  func testInactiveWalletAlwaysRemainsCovered() {
+    for protectionEnabled in [false, true] {
+      for captured in [false, true] {
+        XCTAssertTrue(AppDelegate.shouldShowScreenShield(
+          isActive: false,
+          captureProtectionEnabled: protectionEnabled,
+          isCaptured: captured
+        ))
+      }
+    }
+  }
+
+  func testActiveRecordingIsCoveredWhenProtectionIsEnabled() {
+    XCTAssertTrue(AppDelegate.shouldShowScreenShield(
+      isActive: true,
+      captureProtectionEnabled: true,
+      isCaptured: true
+    ))
+  }
+
+  func testActiveRecordingIsVisibleWhenUserAllowsCapture() {
+    XCTAssertFalse(AppDelegate.shouldShowScreenShield(
+      isActive: true,
+      captureProtectionEnabled: false,
+      isCaptured: true
+    ))
+  }
+
+  func testActiveUncapturedWalletRemainsVisible() {
+    for protectionEnabled in [false, true] {
+      XCTAssertFalse(AppDelegate.shouldShowScreenShield(
+        isActive: true,
+        captureProtectionEnabled: protectionEnabled,
+        isCaptured: false
+      ))
+    }
   }
 
 }
