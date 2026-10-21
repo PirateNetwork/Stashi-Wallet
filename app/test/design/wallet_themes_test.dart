@@ -19,6 +19,9 @@ void main() {
     () {
       expect(WalletThemes.all.first, same(WalletThemes.onyxTheme));
       expect(WalletThemes.resolve(null), same(WalletThemes.onyxTheme));
+      expect(WalletThemes.defaultTheme.name, 'Classic');
+      expect(WalletThemes.defaultTheme.id, 'default');
+      expect(WalletThemes.resolve('default'), same(WalletThemes.defaultTheme));
       expect(
         WalletThemes.resolve('removed-theme'),
         same(WalletThemes.onyxTheme),

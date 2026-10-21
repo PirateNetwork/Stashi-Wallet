@@ -38,6 +38,9 @@ void main() {
 
   test('new installation uses Onyx; saved selection restores', () async {
     expect(container.read(walletThemeProvider).id, 'onyx');
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(walletThemeProvider).id, 'onyx');
+    expect(store.writes, isEmpty);
     await container.read(walletThemeProvider.notifier).select('test-teal');
     expect(store.value, 'test-teal');
     container.invalidate(walletThemeProvider);
@@ -45,6 +48,18 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(container.read(walletThemeProvider).id, 'test-teal');
   });
+
+  test(
+    'an explicitly saved Classic selection is not reset on upgrade',
+    () async {
+      store.value = 'default';
+      container.read(walletThemeProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(walletThemeProvider).name, 'Classic');
+      expect(container.read(walletThemeProvider).id, 'default');
+      expect(store.writes, isEmpty);
+    },
+  );
 
   test('unknown saved theme falls back without changing storage', () async {
     store.value = 'removed-theme';

@@ -42,8 +42,9 @@ class WalletThemes {
   );
 
   static final defaultTheme = WalletTheme(
+    // Keep the original storage ID so an explicit saved choice survives upgrades.
     id: 'default',
-    nameBuilder: () => 'Default'.tr,
+    nameBuilder: () => 'Classic'.tr,
     descriptionBuilder: () => 'The original Stashi blue'.tr,
     light: defaultLightPalette,
     dark: defaultDarkPalette,

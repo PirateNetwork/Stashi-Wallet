@@ -10,8 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../design/themes/theme_registry.dart';
 import '../../../design/themes/wallet_palette.dart';
-import '../../../design/tokens/spacing.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../providers/preferences_providers.dart';
 import '../providers/theme_preferences.dart';
@@ -41,7 +41,6 @@ class ThemeScreen extends ConsumerWidget {
     }
 
     return PScaffold(
-      bodyMaxWidth: 920,
       title: 'Theme'.tr,
       appBar: PAppBar(
         title: 'Theme'.tr,
@@ -49,96 +48,99 @@ class ThemeScreen extends ConsumerWidget {
         showBackButton: true,
         showThemeToggle: false,
       ),
-      body: SingleChildScrollView(
-        padding: PSpacing.screenPadding(MediaQuery.sizeOf(context).width),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Appearance'.tr, style: theme.textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(
-                  'Choose when to use light or dark colors.'.tr,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<AppThemeMode>(
-                    // At large text sizes a vertical group preserves whole
-                    // words instead of splitting "System" across lines.
-                    direction:
-                        MediaQuery.sizeOf(context).width < 360 ||
-                            MediaQuery.textScalerOf(context).scale(14) > 18
-                        ? Axis.vertical
-                        : Axis.horizontal,
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: AppThemeMode.system,
-                        icon: const PIcon(Icons.brightness_auto_outlined),
-                        label: Text('System'.tr),
+      body: PPageBody(
+        maxWidth: 920,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Appearance'.tr, style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Choose when to use light or dark colors.'.tr,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<AppThemeMode>(
+                      // At large text sizes a vertical group preserves whole
+                      // words instead of splitting "System" across lines.
+                      direction:
+                          MediaQuery.sizeOf(context).width < 360 ||
+                              MediaQuery.textScalerOf(context).scale(14) > 18
+                          ? Axis.vertical
+                          : Axis.horizontal,
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: AppThemeMode.system,
+                          icon: const PIcon(Icons.brightness_auto_outlined),
+                          label: Text('System'.tr),
+                        ),
+                        ButtonSegment(
+                          value: AppThemeMode.light,
+                          icon: const PIcon(Icons.light_mode_outlined),
+                          label: Text('Light'.tr),
+                        ),
+                        ButtonSegment(
+                          value: AppThemeMode.dark,
+                          icon: const PIcon(Icons.dark_mode_outlined),
+                          label: Text('Dark'.tr),
+                        ),
+                      ],
+                      selected: {mode},
+                      onSelectionChanged: (selection) => save(
+                        () => ref
+                            .read(appThemeModeProvider.notifier)
+                            .setThemeMode(selection.single),
                       ),
-                      ButtonSegment(
-                        value: AppThemeMode.light,
-                        icon: const PIcon(Icons.light_mode_outlined),
-                        label: Text('Light'.tr),
-                      ),
-                      ButtonSegment(
-                        value: AppThemeMode.dark,
-                        icon: const PIcon(Icons.dark_mode_outlined),
-                        label: Text('Dark'.tr),
-                      ),
-                    ],
-                    selected: {mode},
-                    onSelectionChanged: (selection) => save(
-                      () => ref
-                          .read(appThemeModeProvider.notifier)
-                          .setThemeMode(selection.single),
                     ),
                   ),
-                ),
-                const SizedBox(height: 32),
-                Text('Wallet style'.tr, style: theme.textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(
-                  'Every style includes light and dark colors.'.tr,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns =
-                        constraints.maxWidth >= 640 && available.length > 1
-                        ? 2
-                        : 1;
-                    final width =
-                        (constraints.maxWidth - (columns - 1) * 16) / columns;
-                    return Wrap(
-                      spacing: 16,
-                      runSpacing: 16,
-                      children: [
-                        for (final definition in available)
-                          SizedBox(
-                            width: width,
-                            child: _StyleCard(
-                              definition: definition,
-                              selected: selected.id == definition.id,
-                              onTap: () => save(
-                                () => ref
-                                    .read(walletThemeProvider.notifier)
-                                    .select(definition.id),
+                  const SizedBox(height: 32),
+                  Text('Wallet style'.tr, style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Every style includes light and dark colors.'.tr,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns =
+                          constraints.maxWidth >= 640 && available.length > 1
+                          ? 2
+                          : 1;
+                      final width =
+                          (constraints.maxWidth - (columns - 1) * 16) / columns;
+                      return Wrap(
+                        spacing: 16,
+                        runSpacing: 16,
+                        children: [
+                          for (final definition in available)
+                            SizedBox(
+                              width: width,
+                              child: _StyleCard(
+                                definition: definition,
+                                selected: selected.id == definition.id,
+                                onTap: () => save(
+                                  () => ref
+                                      .read(walletThemeProvider.notifier)
+                                      .select(definition.id),
+                                ),
                               ),
                             ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

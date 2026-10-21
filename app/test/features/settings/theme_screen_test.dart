@@ -122,7 +122,7 @@ void main() {
     for (final mode in [AppThemeMode.dark, AppThemeMode.light]) {
       testWidgets('$id ${mode.name} phone layout', (tester) async {
         await pump(tester, const Size(390, 844), id, mode);
-        expect(find.text('Default'), findsOneWidget);
+        expect(find.text('Classic'), findsOneWidget);
         expect(find.text('Pirate Gold'), findsOneWidget);
         expect(find.text('Test Teal'), findsNothing);
         expect(tester.takeException(), isNull);
@@ -162,7 +162,7 @@ void main() {
 
   testWidgets('default desktop layout', (tester) async {
     await pump(tester, const Size(1280, 800), 'default', AppThemeMode.dark);
-    expect(find.text('Default'), findsOneWidget);
+    expect(find.text('Classic'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, 'themes-default-dark-desktop');
   });
@@ -194,11 +194,11 @@ void main() {
       settings: true,
     );
     await tester.scrollUntilVisible(
-      find.text('Default · Dark'),
+      find.text('Classic · Dark'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Default · Dark'), findsOneWidget);
+    expect(find.text('Classic · Dark'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, 'settings-default-dark-desktop');
     await tester.pumpWidget(const SizedBox.shrink());
