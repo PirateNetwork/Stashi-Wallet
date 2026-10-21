@@ -61,18 +61,19 @@ void main() {
       await tester.pump();
       expect(prompts, 0);
 
-      session.foreground = true;
-      await tester.pump();
-      await tester.pump();
-      expect(prompts, 1);
-      expect(container.read(appUnlockedProvider), isFalse);
-
       final passphrase = find.byType(TextField);
       await tester.enterText(passphrase, 'temporary local test passphrase');
       expect(
         tester.widget<TextField>(passphrase).controller!.text,
         'temporary local test passphrase',
       );
+
+      session.foreground = true;
+      await tester.pump();
+      await tester.pump();
+      expect(prompts, 1);
+      expect(container.read(appUnlockedProvider), isFalse);
+      expect(tester.widget<TextField>(passphrase).enabled, isFalse);
       session.foreground = false;
       await session.lock();
       await tester.pump();

@@ -16,6 +16,7 @@ import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../core/security/biometric_auth.dart';
@@ -42,6 +43,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   String? _error;
   bool _biometricAttempted = false;
 
+  bool get _isAuthenticating => _isUnlocking || _isBiometricUnlocking;
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +60,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   Future<void> _unlock() async {
+    // Keyboard submission must not start another attempt behind a native prompt.
+    if (_isAuthenticating) return;
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -203,7 +208,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     bool silentFailure = false,
     int? sessionGeneration,
   }) async {
-    if (_isBiometricUnlocking) return;
+    if (_isAuthenticating) return;
     final session = ref.read(appUnlockedProvider.notifier);
     int generation;
     try {
@@ -211,6 +216,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     } on AppAuthenticationInterrupted {
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _isBiometricUnlocking = true;
       if (!silentFailure) {
@@ -341,225 +347,188 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     });
 
     return PScaffold(
-      bodyMaxWidth: 600,
       title: 'Unlock Wallet'.tr,
       appBar: PAppBar(
         title: 'Unlock Wallet'.tr,
         subtitle: 'Enter your passphrase to access your wallets'.tr,
         showBackButton: false,
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final size = MediaQuery.of(context).size;
-          final isCompactHeight = constraints.maxHeight < 760;
-          final verticalPadding = isCompactHeight
-              ? AppSpacing.lg
-              : AppSpacing.xl;
-          final basePadding = AppSpacing.screenPadding(
-            size.width,
-            vertical: verticalPadding,
-          );
-          final contentPadding = basePadding;
-          final minContentHeight =
-              constraints.maxHeight > contentPadding.vertical
-              ? constraints.maxHeight - contentPadding.vertical
-              : 0.0;
-          final iconSize = isCompactHeight ? 52.0 : 64.0;
-          final iconSpacing = isCompactHeight ? AppSpacing.lg : AppSpacing.xl;
-          final titleSpacing = isCompactHeight ? AppSpacing.xs : AppSpacing.sm;
-          final sectionSpacing = isCompactHeight
-              ? AppSpacing.lg
-              : AppSpacing.xl;
-          final showBiometricOverlay = _isBiometricUnlocking && !_isUnlocking;
-          return Stack(
-            children: [
-              SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.manual,
-                padding: contentPadding,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: minContentHeight),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          height: isCompactHeight
-                              ? AppSpacing.lg
-                              : AppSpacing.xl,
+      body: PPageBody(
+        maxWidth: 600,
+        builder: (context, pagePadding) => LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompactHeight = constraints.maxHeight < 760;
+            final verticalPadding = isCompactHeight
+                ? AppSpacing.lg
+                : AppSpacing.xl;
+            final contentPadding = pagePadding.copyWith(
+              top: verticalPadding,
+              bottom: verticalPadding,
+            );
+            final minContentHeight =
+                constraints.maxHeight > contentPadding.vertical
+                ? constraints.maxHeight - contentPadding.vertical
+                : 0.0;
+            final iconSize = isCompactHeight ? 52.0 : 64.0;
+            final iconSpacing = isCompactHeight ? AppSpacing.lg : AppSpacing.xl;
+            final titleSpacing = isCompactHeight
+                ? AppSpacing.xs
+                : AppSpacing.sm;
+            final sectionSpacing = isCompactHeight
+                ? AppSpacing.lg
+                : AppSpacing.xl;
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+              padding: contentPadding,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minContentHeight),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: isCompactHeight ? AppSpacing.lg : AppSpacing.xl,
+                      ),
+
+                      Semantics(
+                        image: true,
+                        label: 'Stashi Wallet logo'.tr,
+                        child: Image.asset(
+                          'assets/icons/stashi-wallet-logo.png',
+                          width: iconSize,
+                          height: iconSize,
+                          fit: BoxFit.contain,
+                          color: AppColors.textPrimary,
+                          colorBlendMode: BlendMode.srcIn,
+                          excludeFromSemantics: true,
                         ),
+                      ),
 
-                        Semantics(
-                          image: true,
-                          label: 'Stashi Wallet logo'.tr,
-                          child: Image.asset(
-                            'assets/icons/stashi-wallet-logo.png',
-                            width: iconSize,
-                            height: iconSize,
-                            fit: BoxFit.contain,
-                            color: AppColors.textPrimary,
-                            colorBlendMode: BlendMode.srcIn,
-                            excludeFromSemantics: true,
-                          ),
+                      SizedBox(height: iconSpacing),
+
+                      // Title
+                      Text(
+                        'Enter Passphrase'.tr,
+                        style: AppTypography.h2.copyWith(
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.7,
                         ),
+                        textAlign: TextAlign.center,
+                      ),
 
-                        SizedBox(height: iconSpacing),
+                      SizedBox(height: titleSpacing),
 
-                        // Title
-                        Text(
-                          'Enter Passphrase'.tr,
-                          style: AppTypography.h2.copyWith(
-                            color: AppColors.textPrimary,
-                            letterSpacing: -0.7,
-                          ),
-                          textAlign: TextAlign.center,
+                      // Subtitle
+                      Text(
+                        'Enter your passphrase to unlock and access your wallets'
+                            .tr,
+                        style: AppTypography.body.copyWith(
+                          color: AppColors.textSecondary,
                         ),
+                        textAlign: TextAlign.center,
+                      ),
 
-                        SizedBox(height: titleSpacing),
+                      SizedBox(height: sectionSpacing),
 
-                        // Subtitle
-                        Text(
-                          'Enter your passphrase to unlock and access your wallets'
-                              .tr,
-                          style: AppTypography.body.copyWith(
+                      // Passphrase input
+                      PInput(
+                        controller: _passphraseController,
+                        label: 'Passphrase'.tr,
+                        hint: 'Enter your passphrase'.tr,
+                        obscureText: _obscurePassphrase,
+                        enabled: !_isAuthenticating,
+                        sensitive: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: _isAuthenticating
+                            ? null
+                            : (_) => _unlock(),
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassphrase
+                              ? 'Show passphrase'.tr
+                              : 'Hide passphrase'.tr,
+                          icon: PIcon(
+                            _obscurePassphrase
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
                             color: AppColors.textSecondary,
                           ),
-                          textAlign: TextAlign.center,
+                          onPressed: _isAuthenticating
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _obscurePassphrase = !_obscurePassphrase;
+                                  });
+                                },
                         ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Please enter your passphrase'.tr;
+                          }
+                          return null;
+                        },
+                      ),
 
-                        SizedBox(height: sectionSpacing),
+                      const SizedBox(height: AppSpacing.md),
 
-                        // Passphrase input
-                        PInput(
-                          controller: _passphraseController,
-                          label: 'Passphrase'.tr,
-                          hint: 'Enter your passphrase'.tr,
-                          obscureText: _obscurePassphrase,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _unlock(),
-                          suffixIcon: IconButton(
-                            tooltip: _obscurePassphrase
-                                ? 'Show passphrase'.tr
-                                : 'Hide passphrase'.tr,
-                            icon: PIcon(
-                              _obscurePassphrase
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              color: AppColors.textSecondary,
+                      // Error message
+                      if (_error != null)
+                        Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.error.withValues(alpha: 0.3),
                             ),
-                            onPressed: () {
-                              setState(() {
-                                _obscurePassphrase = !_obscurePassphrase;
-                              });
-                            },
                           ),
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Please enter your passphrase'.tr;
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: AppSpacing.md),
-
-                        // Error message
-                        if (_error != null)
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            decoration: BoxDecoration(
-                              color: AppColors.error.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: AppColors.error.withValues(alpha: 0.3),
+                          child: Row(
+                            children: [
+                              PIcon(
+                                Icons.error_outline,
+                                color: AppColors.error,
+                                size: 20,
                               ),
-                            ),
-                            child: Row(
-                              children: [
-                                PIcon(
-                                  Icons.error_outline,
-                                  color: AppColors.error,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: Text(
-                                    _error!,
-                                    style: AppTypography.body.copyWith(
-                                      color: AppColors.error,
-                                    ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: AppTypography.body.copyWith(
+                                    color: AppColors.error,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
+                        ),
 
-                        SizedBox(height: sectionSpacing),
+                      SizedBox(height: sectionSpacing),
 
-                        // Unlock button
-                        PButton(
-                          text: 'Unlock'.tr,
-                          onPressed: (_isUnlocking || _isBiometricUnlocking)
-                              ? null
-                              : _unlock,
+                      // Unlock button
+                      // The operating system owns the authentication prompt.
+                      // Keep feedback inline rather than darkening only the
+                      // constrained form behind the native dialog.
+                      Semantics(
+                        liveRegion: _isBiometricUnlocking,
+                        child: PButton(
+                          text: _isBiometricUnlocking
+                              ? 'Authenticating...'.tr
+                              : 'Unlock'.tr,
+                          onPressed: _isAuthenticating ? null : _unlock,
                           variant: PButtonVariant.primary,
                           size: PButtonSize.large,
-                          isLoading: _isUnlocking,
+                          isLoading: _isAuthenticating,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              if (showBiometricOverlay)
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: AppColors.overlay,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xl,
-                          vertical: AppSpacing.lg,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceElevated,
-                          borderRadius: BorderRadius.circular(AppSpacing.md),
-                          border: Border.all(color: AppColors.borderSubtle),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(strokeWidth: 3),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text(
-                              'Authenticating...'.tr,
-                              style: AppTypography.bodyBold.copyWith(
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Unlocking your wallet securely'.tr,
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
