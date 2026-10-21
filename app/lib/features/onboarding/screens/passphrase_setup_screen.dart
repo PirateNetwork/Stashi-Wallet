@@ -11,17 +11,18 @@ import 'package:go_router/go_router.dart';
 
 import '../../../design/deep_space_theme.dart';
 import '../../../core/ffi/ffi_bridge.dart';
+import '../../../core/security/passphrase_policy.dart';
 import '../../../core/security/screenshot_protection.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
+import '../../../ui/molecules/passphrase_feedback.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../onboarding_flow.dart';
 import '../widgets/onboarding_progress_indicator.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
-
-/// Passphrase strength
-enum PassphraseStrength { weak, fair, good, strong, veryStrong }
+import '../../../core/errors/wallet_error_messages.dart';
 
 /// Passphrase setup screen
 class PassphraseSetupScreen extends ConsumerStatefulWidget {
@@ -41,7 +42,6 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
   String? _error;
   ScreenProtection? _screenProtection;
 
-  PassphraseStrength _strength = PassphraseStrength.weak;
   bool _passwordsMatch = false;
 
   @override
@@ -72,7 +72,6 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
 
   void _onPassphraseChanged() {
     setState(() {
-      _strength = _calculateStrength(_passphraseController.text);
       _passwordsMatch = _passphraseController.text == _confirmController.text;
     });
   }
@@ -83,75 +82,16 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
     });
   }
 
-  PassphraseStrength _calculateStrength(String password) {
-    if (password.isEmpty) return PassphraseStrength.weak;
-
-    int score = 0;
-
-    // Length
-    if (password.length >= 8) score++;
-    if (password.length >= 12) score++;
-    if (password.length >= 16) score++;
-
-    // Complexity
-    if (RegExp('[a-z]').hasMatch(password)) score++;
-    if (RegExp('[A-Z]').hasMatch(password)) score++;
-    if (RegExp('[0-9]').hasMatch(password)) score++;
-    if (RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(password)) score++;
-
-    if (score <= 2) return PassphraseStrength.weak;
-    if (score <= 4) return PassphraseStrength.fair;
-    if (score <= 5) return PassphraseStrength.good;
-    if (score <= 6) return PassphraseStrength.strong;
-    return PassphraseStrength.veryStrong;
-  }
-
-  Color _getStrengthColor() {
-    switch (_strength) {
-      case PassphraseStrength.weak:
-        return AppColors.error;
-      case PassphraseStrength.fair:
-        return AppColors.warning;
-      case PassphraseStrength.good:
-        return AppColors.accentSecondary;
-      case PassphraseStrength.strong:
-        return AppColors.success;
-      case PassphraseStrength.veryStrong:
-        return AppColors.accentPrimary;
-    }
-  }
-
-  String _getStrengthText() {
-    switch (_strength) {
-      case PassphraseStrength.weak:
-        return 'Weak'.tr;
-      case PassphraseStrength.fair:
-        return 'Fair'.tr;
-      case PassphraseStrength.good:
-        return 'Good'.tr;
-      case PassphraseStrength.strong:
-        return 'Strong'.tr;
-      case PassphraseStrength.veryStrong:
-        return 'Very strong'.tr;
-    }
-  }
-
   bool _canProceed() {
-    return _passphraseController.text.isNotEmpty &&
-        _confirmController.text.isNotEmpty &&
-        _passwordsMatch &&
-        _strength.index >= PassphraseStrength.good.index &&
-        !_isPalindrome(_passphraseController.text);
-  }
-
-  bool _isPalindrome(String value) {
-    if (value.isEmpty) return false;
-    final reversed = value.split('').reversed.join();
-    return value == reversed;
+    return AppPassphrasePolicy.acceptsNewPassphrase(
+          _passphraseController.text,
+        ) &&
+        _passwordsMatch;
   }
 
   Future<void> _proceed() async {
     if (!_canProceed() || _isSaving) return;
+    final passphrase = _passphraseController.text;
 
     setState(() {
       _isSaving = true;
@@ -159,17 +99,19 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
     });
 
     try {
-      await FfiBridge.setAppPassphrase(_passphraseController.text);
-      ref
-          .read(onboardingControllerProvider.notifier)
-          .setPassphrase(_passphraseController.text);
+      await FfiBridge.setAppPassphrase(passphrase);
+      ref.read(onboardingControllerProvider.notifier).setPassphrase(passphrase);
       ref.read(onboardingControllerProvider.notifier).nextStep();
       if (mounted) {
         unawaited(context.push('/onboarding/biometrics'));
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = walletOperationErrorMessage(
+          e,
+          fallback: 'Could not save your passphrase. Please try again.'.tr,
+        );
       });
     } finally {
       if (mounted) {
@@ -186,296 +128,187 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
     final totalSteps = isWatchOnly ? 4 : (isImport ? 5 : 6);
     final currentStep = isWatchOnly ? 2 : (isImport ? 3 : 2);
 
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Set a passphrase'.tr,
       appBar: PAppBar(
         title: 'Set a passphrase'.tr,
-        subtitle: 'Unlocks this wallet on this device'.tr,
+        subtitle: 'Protect access on this device'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Column(
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, pagePadding) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            OnboardingProgressIndicator(
-              currentStep: currentStep,
-              totalSteps: totalSteps,
-            ),
-            const SizedBox(height: AppSpacing.xxl),
-            Text(
-              'Choose a strong passphrase'.tr,
-              style: AppTypography.h2.copyWith(color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'This encrypts your wallet on this device. You will need it each time you open the app.'
-                  .tr,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xxl),
-
-            // Passphrase input
-            PInput(
-              controller: _passphraseController,
-              label: 'Passphrase'.tr,
-              hint: 'Enter a passphrase'.tr,
-              obscureText: _obscurePassphrase,
-              autocorrect: false,
-              enableSuggestions: false,
-              suffixIcon: IconButton(
-                icon: PIcon(
-                  _obscurePassphrase ? Icons.visibility : Icons.visibility_off,
+            Expanded(
+              child: SingleChildScrollView(
+                padding: pagePadding.copyWith(
+                  top: AppSpacing.xl,
+                  bottom: AppSpacing.xl,
                 ),
-                onPressed: () {
-                  setState(() {
-                    _obscurePassphrase = !_obscurePassphrase;
-                  });
-                },
-                tooltip: _obscurePassphrase
-                    ? 'Show passphrase'.tr
-                    : 'Hide passphrase'.tr,
-              ),
-            ),
-
-            const SizedBox(height: AppSpacing.sm),
-
-            // Strength indicator
-            if (_passphraseController.text.isNotEmpty) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: (_strength.index + 1) / 5,
-                        backgroundColor: AppColors.surfaceElevated,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          _getStrengthColor(),
-                        ),
-                        minHeight: 6,
-                        semanticsLabel: 'Passphrase strength'.tr,
-                        semanticsValue: _getStrengthText(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    _getStrengthText(),
-                    style: AppTypography.caption.copyWith(
-                      color: _getStrengthColor(),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-            ],
-
-            const SizedBox(height: AppSpacing.md),
-
-            // Confirm passphrase input
-            PInput(
-              controller: _confirmController,
-              label: 'Confirm passphrase'.tr,
-              hint: 'Re-enter to confirm'.tr,
-              obscureText: _obscureConfirm,
-              autocorrect: false,
-              enableSuggestions: false,
-              enableInteractiveSelection: false,
-              errorText: _confirmController.text.isNotEmpty && !_passwordsMatch
-                  ? 'Passphrases do not match'.tr
-                  : null,
-              suffixIcon: IconButton(
-                icon: PIcon(
-                  _obscureConfirm ? Icons.visibility : Icons.visibility_off,
-                ),
-                onPressed: () {
-                  setState(() {
-                    _obscureConfirm = !_obscureConfirm;
-                  });
-                },
-                tooltip: _obscureConfirm
-                    ? 'Show passphrase'.tr
-                    : 'Hide passphrase'.tr,
-              ),
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Requirements checklist
-            _RequirementsList(passphrase: _passphraseController.text),
-
-            const SizedBox(height: AppSpacing.xxl),
-
-            // Security notice
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PIcon(
-                    Icons.warning_amber_rounded,
-                    color: AppColors.error,
-                    size: 24,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Never share your passphrase. We cannot recover it.'.tr,
-                      style: AppTypography.body.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Continue button
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    PIcon(
-                      Icons.error_outline,
-                      color: AppColors.error,
-                      size: 18,
+                    OnboardingProgressIndicator(
+                      currentStep: currentStep,
+                      totalSteps: totalSteps,
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.error,
+                    const SizedBox(height: AppSpacing.xl),
+                    LayoutBuilder(
+                      builder: (context, constraints) => Text(
+                        'Your device passphrase'.tr,
+                        style: AppTypography.h2.copyWith(
+                          color: AppColors.textPrimary,
+                          fontSize: constraints.maxWidth < 360 ? 24 : 32,
                         ),
                       ),
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      isWatchOnly
+                          ? 'Use this passphrase to unlock Stashi on this device. It is separate from your viewing key.'
+                                .tr
+                          : 'Use this passphrase to unlock Stashi on this device. It is separate from your recovery phrase.'
+                                .tr,
+                      style: AppTypography.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Passphrase input
+                    PInput(
+                      controller: _passphraseController,
+                      label: 'Passphrase'.tr,
+                      hint: 'Enter a passphrase'.tr,
+                      obscureText: _obscurePassphrase,
+                      sensitive: true,
+                      enabled: !_isSaving,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.next,
+                      suffixIcon: IconButton(
+                        icon: PIcon(
+                          _obscurePassphrase
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassphrase = !_obscurePassphrase;
+                          });
+                        },
+                        tooltip: _obscurePassphrase
+                            ? 'Show passphrase'.tr
+                            : 'Hide passphrase'.tr,
+                      ),
+                    ),
+
+                    const SizedBox(height: AppSpacing.sm),
+
+                    PassphraseFeedback(passphrase: _passphraseController.text),
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Confirm passphrase input
+                    PInput(
+                      controller: _confirmController,
+                      label: 'Confirm passphrase'.tr,
+                      hint: 'Re-enter to confirm'.tr,
+                      obscureText: _obscureConfirm,
+                      sensitive: true,
+                      enabled: !_isSaving,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableInteractiveSelection: false,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _proceed(),
+                      errorText:
+                          _confirmController.text.isNotEmpty && !_passwordsMatch
+                          ? 'Passphrases do not match'.tr
+                          : null,
+                      suffixIcon: IconButton(
+                        icon: PIcon(
+                          _obscureConfirm
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscureConfirm = !_obscureConfirm;
+                          });
+                        },
+                        tooltip: _obscureConfirm
+                            ? 'Show passphrase'.tr
+                            : 'Hide passphrase'.tr,
+                      ),
+                    ),
+
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Keep your passphrase private. Stashi cannot reset it.'
+                          .tr,
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+
+                    if (_error != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.error.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            PIcon(
+                              Icons.error_outline,
+                              color: AppColors.error,
+                              size: 18,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                _error!,
+                                style: AppTypography.body.copyWith(
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-            ],
-            const SizedBox(height: AppSpacing.xl),
-            PButton(
-              text: _isSaving ? 'Saving...'.tr : 'Continue'.tr,
-              onPressed: _canProceed() && !_isSaving ? _proceed : null,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-              isLoading: _isSaving,
+            ),
+            // Keep the next step reachable, including with the keyboard open.
+            // The scaffold already resizes the body for the keyboard.
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                pagePadding.left,
+                AppSpacing.md,
+                pagePadding.right,
+                AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.borderSubtle)),
+              ),
+              child: PButton(
+                text: _isSaving ? 'Saving...'.tr : 'Continue'.tr,
+                onPressed: _canProceed() && !_isSaving ? _proceed : null,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+                isLoading: _isSaving,
+              ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Requirements list widget
-class _RequirementsList extends StatelessWidget {
-  final String passphrase;
-
-  const _RequirementsList({required this.passphrase});
-
-  @override
-  Widget build(BuildContext context) {
-    final reversed = passphrase.split('').reversed.join();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Requirements'.tr,
-          style: AppTypography.bodyBold.copyWith(color: AppColors.textPrimary),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _RequirementItem(
-          text: 'At least 12 characters'.tr,
-          met: passphrase.length >= 12,
-        ),
-        _RequirementItem(
-          text: 'Uppercase letter'.tr,
-          met: RegExp('[A-Z]').hasMatch(passphrase),
-        ),
-        _RequirementItem(
-          text: 'Lowercase letter'.tr,
-          met: RegExp('[a-z]').hasMatch(passphrase),
-        ),
-        _RequirementItem(
-          text: 'Number'.tr,
-          met: RegExp('[0-9]').hasMatch(passphrase),
-        ),
-        _RequirementItem(
-          text: 'Symbol'.tr,
-          met: RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(passphrase),
-        ),
-        _RequirementItem(
-          text: 'Not the same backwards'.tr,
-          met: passphrase.isNotEmpty && passphrase != reversed,
-        ),
-      ],
-    );
-  }
-}
-
-/// Requirement item widget
-class _RequirementItem extends StatelessWidget {
-  final String text;
-  final bool met;
-
-  const _RequirementItem({required this.text, required this.met});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        children: [
-          PIcon(
-            met ? Icons.check_circle : Icons.circle_outlined,
-            size: 20,
-            color: met ? AppColors.success : AppColors.textTertiary,
-            semanticLabel: met
-                ? 'Requirement met'.tr
-                : 'Requirement not met'.tr,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              text,
-              style: AppTypography.body.copyWith(
-                color: met ? AppColors.textPrimary : AppColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
