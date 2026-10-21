@@ -12,16 +12,17 @@ import '../../../core/providers/wallet_providers.dart';
 import '../../../core/security/app_authentication_session.dart';
 import '../../../core/security/biometric_auth.dart';
 import '../../../core/security/passphrase_cache.dart';
+import '../../../core/security/passphrase_policy.dart';
 import '../../../design/deep_space_theme.dart';
 import '../../../features/settings/providers/preferences_providers.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/p_card.dart';
+import '../../../ui/molecules/passphrase_feedback.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
-
-enum _PassphraseStrength { weak, fair, good, strong, veryStrong }
 
 enum _AuthMethod { passphrase, biometrics }
 
@@ -47,7 +48,6 @@ class _PassphraseChangeScreenState
   bool _obscureNew = true;
   bool _obscureConfirm = true;
   String? _error;
-  _PassphraseStrength _strength = _PassphraseStrength.weak;
   bool _passwordsMatch = false;
 
   @override
@@ -67,7 +67,6 @@ class _PassphraseChangeScreenState
 
   void _onNewPassphraseChanged() {
     setState(() {
-      _strength = _calculateStrength(_newController.text);
       _passwordsMatch = _newController.text == _confirmController.text;
     });
   }
@@ -78,78 +77,9 @@ class _PassphraseChangeScreenState
     });
   }
 
-  _PassphraseStrength _calculateStrength(String password) {
-    if (password.isEmpty) return _PassphraseStrength.weak;
-
-    int score = 0;
-    if (password.length >= 8) score++;
-    if (password.length >= 12) score++;
-    if (password.length >= 16) score++;
-
-    if (RegExp('[a-z]').hasMatch(password)) score++;
-    if (RegExp('[A-Z]').hasMatch(password)) score++;
-    if (RegExp('[0-9]').hasMatch(password)) score++;
-    if (RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(password)) score++;
-
-    if (score <= 2) return _PassphraseStrength.weak;
-    if (score <= 4) return _PassphraseStrength.fair;
-    if (score <= 5) return _PassphraseStrength.good;
-    if (score <= 6) return _PassphraseStrength.strong;
-    return _PassphraseStrength.veryStrong;
-  }
-
-  bool _meetsRequirements(String password) {
-    if (password.length < 12) return false;
-    if (_isPalindrome(password)) return false;
-    if (!RegExp('[A-Z]').hasMatch(password)) return false;
-    if (!RegExp('[a-z]').hasMatch(password)) return false;
-    if (!RegExp('[0-9]').hasMatch(password)) return false;
-    if (!RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(password)) return false;
-    return true;
-  }
-
-  bool _isPalindrome(String value) {
-    if (value.isEmpty) return false;
-    final reversed = value.split('').reversed.join();
-    return value == reversed;
-  }
-
-  Color _strengthColor() {
-    switch (_strength) {
-      case _PassphraseStrength.weak:
-        return AppColors.error;
-      case _PassphraseStrength.fair:
-        return AppColors.warning;
-      case _PassphraseStrength.good:
-        return AppColors.accentSecondary;
-      case _PassphraseStrength.strong:
-        return AppColors.success;
-      case _PassphraseStrength.veryStrong:
-        return AppColors.accentPrimary;
-    }
-  }
-
-  String _strengthText() {
-    switch (_strength) {
-      case _PassphraseStrength.weak:
-        return 'Weak'.tr;
-      case _PassphraseStrength.fair:
-        return 'Fair'.tr;
-      case _PassphraseStrength.good:
-        return 'Good'.tr;
-      case _PassphraseStrength.strong:
-        return 'Strong'.tr;
-      case _PassphraseStrength.veryStrong:
-        return 'Very strong'.tr;
-    }
-  }
-
   bool get _canSave {
-    return _newController.text.isNotEmpty &&
-        _confirmController.text.isNotEmpty &&
-        _passwordsMatch &&
-        _strength.index >= _PassphraseStrength.good.index &&
-        _meetsRequirements(_newController.text);
+    return AppPassphrasePolicy.acceptsNewPassphrase(_newController.text) &&
+        _passwordsMatch;
   }
 
   Future<void> _verifyCurrentPassphrase() async {
@@ -166,7 +96,7 @@ class _PassphraseChangeScreenState
 
     try {
       final isValid = await FfiBridge.verifyAppPassphrase(
-        _currentController.text.trim(),
+        _currentController.text,
       );
       if (!isValid) {
         setState(() => _error = 'Current passphrase is incorrect.'.tr);
@@ -209,12 +139,8 @@ class _PassphraseChangeScreenState
       });
     } on BiometricException catch (e) {
       setState(() => _error = e.message);
-    } catch (e) {
-      setState(
-        () => _error = 'Biometric authentication failed: {error}'.trArgs({
-          'error': e,
-        }),
-      );
+    } catch (_) {
+      setState(() => _error = 'Unable to verify passphrase.'.tr);
     } finally {
       if (mounted) {
         setState(() => _isVerifying = false);
@@ -230,7 +156,7 @@ class _PassphraseChangeScreenState
     final session = ref.read(appUnlockedProvider.notifier);
     if (!session.unlocked) return;
     final generation = session.beginAuthentication();
-    final currentPassphrase = _currentController.text.trim();
+    final currentPassphrase = _currentController.text;
     final newPassphrase = _newController.text;
     final biometricsEnabled = ref.read(biometricsEnabledProvider);
     final biometrics = ref.read(biometricsEnabledProvider.notifier);
@@ -326,232 +252,222 @@ class _PassphraseChangeScreenState
         .maybeWhen(data: (available) => available, orElse: () => false);
     final showBiometric = biometricsEnabled && biometricAvailable;
     final isDesktop = AppSpacing.isDesktop(MediaQuery.of(context).size.width);
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Change passphrase'.tr,
       appBar: PAppBar(
         title: 'Change passphrase'.tr,
         subtitle: 'Update your app unlock passphrase'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: isDesktop ? 760 : 640),
-            child: PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!_authenticated) ...[
-                      Text(
-                        'Verify your identity'.tr,
-                        style: AppTypography.h2.copyWith(
-                          color: AppColors.textPrimary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(
+            top: AppSpacing.xl,
+            bottom: AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isDesktop ? 760 : 640),
+              child: PCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!_authenticated) ...[
+                        Text(
+                          'Verify your identity'.tr,
+                          style: AppTypography.h2.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Confirm with biometrics or your current passphrase.'
-                            .tr,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.textSecondary,
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'Confirm with biometrics or your current passphrase.'
+                              .tr,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      if (showBiometric) ...[
+                        const SizedBox(height: AppSpacing.xl),
+                        if (showBiometric) ...[
+                          _actionButton(
+                            isDesktop: isDesktop,
+                            child: PButton(
+                              text: 'Use biometrics'.tr,
+                              onPressed: _isVerifying
+                                  ? null
+                                  : _authenticateBiometric,
+                              variant: PButtonVariant.primary,
+                              size: PButtonSize.large,
+                              isLoading: _isVerifying,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            'Or verify with passphrase'.tr,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
+                        PInput(
+                          controller: _currentController,
+                          label: 'Current passphrase'.tr,
+                          hint: 'Enter your current passphrase'.tr,
+                          obscureText: _obscureCurrent,
+                          sensitive: true,
+                          suffixIcon: IconButton(
+                            tooltip: _obscureCurrent
+                                ? 'Show passphrase'.tr
+                                : 'Hide passphrase'.tr,
+                            icon: PIcon(
+                              _obscureCurrent
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: AppColors.textSecondary,
+                            ),
+                            onPressed: () {
+                              setState(
+                                () => _obscureCurrent = !_obscureCurrent,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
                         _actionButton(
                           isDesktop: isDesktop,
                           child: PButton(
-                            text: 'Use biometrics'.tr,
+                            text: 'Continue'.tr,
                             onPressed: _isVerifying
                                 ? null
-                                : _authenticateBiometric,
+                                : _verifyCurrentPassphrase,
                             variant: PButtonVariant.primary,
                             size: PButtonSize.large,
                             isLoading: _isVerifying,
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.lg),
+                      ] else ...[
                         Text(
-                          'Or verify with passphrase'.tr,
-                          style: AppTypography.caption.copyWith(
+                          'Choose a new passphrase'.tr,
+                          style: AppTypography.h2.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'Use a new passphrase that you do not use elsewhere.'
+                              .tr,
+                          style: AppTypography.body.copyWith(
                             color: AppColors.textSecondary,
                           ),
-                          textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      PInput(
-                        controller: _currentController,
-                        label: 'Current passphrase'.tr,
-                        hint: 'Enter your current passphrase'.tr,
-                        obscureText: _obscureCurrent,
-                        suffixIcon: IconButton(
-                          icon: PIcon(
-                            _obscureCurrent
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() => _obscureCurrent = !_obscureCurrent);
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      _actionButton(
-                        isDesktop: isDesktop,
-                        child: PButton(
-                          text: 'Continue'.tr,
-                          onPressed: _isVerifying
-                              ? null
-                              : _verifyCurrentPassphrase,
-                          variant: PButtonVariant.primary,
-                          size: PButtonSize.large,
-                          isLoading: _isVerifying,
-                        ),
-                      ),
-                    ] else ...[
-                      Text(
-                        'Choose a new passphrase'.tr,
-                        style: AppTypography.h2.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Use at least 12 characters with letters, numbers, and symbols.'
-                            .tr,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      PInput(
-                        controller: _newController,
-                        label: 'New passphrase'.tr,
-                        hint: 'Enter a new passphrase'.tr,
-                        obscureText: _obscureNew,
-                        suffixIcon: IconButton(
-                          icon: PIcon(
-                            _obscureNew
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() => _obscureNew = !_obscureNew);
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      if (_newController.text.isNotEmpty) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: (_strength.index + 1) / 5,
-                                  backgroundColor: AppColors.surfaceElevated,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    _strengthColor(),
-                                  ),
-                                  minHeight: 6,
-                                ),
-                              ),
+                        const SizedBox(height: AppSpacing.xl),
+                        PInput(
+                          controller: _newController,
+                          label: 'New passphrase'.tr,
+                          hint: 'Enter a new passphrase'.tr,
+                          obscureText: _obscureNew,
+                          sensitive: true,
+                          enabled: !_isSaving,
+                          suffixIcon: IconButton(
+                            tooltip: _obscureNew
+                                ? 'Show passphrase'.tr
+                                : 'Hide passphrase'.tr,
+                            icon: PIcon(
+                              _obscureNew
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: AppColors.textSecondary,
                             ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Text(
-                              _strengthText(),
-                              style: AppTypography.caption.copyWith(
-                                color: _strengthColor(),
-                                fontWeight: FontWeight.w600,
-                              ),
+                            onPressed: () {
+                              setState(() => _obscureNew = !_obscureNew);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        PassphraseFeedback(passphrase: _newController.text),
+                        const SizedBox(height: AppSpacing.lg),
+                        PInput(
+                          controller: _confirmController,
+                          label: 'Confirm new passphrase'.tr,
+                          hint: 'Re-enter to confirm'.tr,
+                          obscureText: _obscureConfirm,
+                          sensitive: true,
+                          enabled: !_isSaving,
+                          errorText:
+                              _confirmController.text.isNotEmpty &&
+                                  !_passwordsMatch
+                              ? 'Passphrases do not match'.tr
+                              : null,
+                          suffixIcon: IconButton(
+                            tooltip: _obscureConfirm
+                                ? 'Show passphrase'.tr
+                                : 'Hide passphrase'.tr,
+                            icon: PIcon(
+                              _obscureConfirm
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: AppColors.textSecondary,
                             ),
-                          ],
+                            onPressed: () {
+                              setState(
+                                () => _obscureConfirm = !_obscureConfirm,
+                              );
+                            },
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
+                        _actionButton(
+                          isDesktop: isDesktop,
+                          child: PButton(
+                            text: 'Update passphrase'.tr,
+                            onPressed: _canSave && !_isSaving
+                                ? _savePassphrase
+                                : null,
+                            variant: PButtonVariant.primary,
+                            size: PButtonSize.large,
+                            isLoading: _isSaving,
+                          ),
+                        ),
                       ],
-                      PInput(
-                        controller: _confirmController,
-                        label: 'Confirm new passphrase'.tr,
-                        hint: 'Re-enter to confirm'.tr,
-                        obscureText: _obscureConfirm,
-                        errorText:
-                            _confirmController.text.isNotEmpty &&
-                                !_passwordsMatch
-                            ? 'Passphrases do not match'.tr
-                            : null,
-                        suffixIcon: IconButton(
-                          icon: PIcon(
-                            _obscureConfirm
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() => _obscureConfirm = !_obscureConfirm);
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      _actionButton(
-                        isDesktop: isDesktop,
-                        child: PButton(
-                          text: 'Update passphrase'.tr,
-                          onPressed: _canSave && !_isSaving
-                              ? _savePassphrase
-                              : null,
-                          variant: PButtonVariant.primary,
-                          size: PButtonSize.large,
-                          isLoading: _isSaving,
-                        ),
-                      ),
-                    ],
-                    if (_error != null) ...[
-                      const SizedBox(height: AppSpacing.lg),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppColors.error.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            PIcon(
-                              Icons.error_outline,
-                              color: AppColors.error,
-                              size: 18,
+                      if (_error != null) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.error.withValues(alpha: 0.3),
                             ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                _error!,
-                                style: AppTypography.body.copyWith(
-                                  color: AppColors.error,
+                          ),
+                          child: Row(
+                            children: [
+                              PIcon(
+                                Icons.error_outline,
+                                color: AppColors.error,
+                                size: 18,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: AppTypography.body.copyWith(
+                                    color: AppColors.error,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
