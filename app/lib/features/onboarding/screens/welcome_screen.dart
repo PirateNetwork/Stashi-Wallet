@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../design/deep_space_theme.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../onboarding_flow.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../legal/privacy_policy_dialog.dart';
@@ -38,130 +39,137 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Stashi Wallet',
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final screenSize = MediaQuery.sizeOf(context);
-          final screenWidth = screenSize.width;
-          final isMobile = AppSpacing.isHandset(screenSize);
-          final isCompactHeight = constraints.maxHeight < 680;
-          final isVeryCompactHeight = constraints.maxHeight < 540;
-          final verticalPadding = isCompactHeight
-              ? AppSpacing.md
-              : AppSpacing.xl;
-          final contentPadding = AppSpacing.screenPadding(
-            screenWidth,
-            vertical: verticalPadding,
-          );
-          final minContentHeight =
-              constraints.maxHeight > contentPadding.vertical
-              ? constraints.maxHeight - contentPadding.vertical
-              : 0.0;
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, pagePadding) => LayoutBuilder(
+          builder: (context, constraints) {
+            final screenSize = MediaQuery.sizeOf(context);
+            final isMobile = AppSpacing.isHandset(screenSize);
+            final isCompactHeight = constraints.maxHeight < 680;
+            final isVeryCompactHeight = constraints.maxHeight < 540;
+            final verticalPadding = isCompactHeight
+                ? AppSpacing.md
+                : AppSpacing.xl;
+            final contentPadding = pagePadding.copyWith(
+              top: verticalPadding,
+              bottom: verticalPadding,
+            );
+            final minContentHeight =
+                constraints.maxHeight > contentPadding.vertical
+                ? constraints.maxHeight - contentPadding.vertical
+                : 0.0;
 
-          final logoSize = isVeryCompactHeight
-              ? 44.0
-              : (isCompactHeight ? 56.0 : 72.0);
-          final titleStyle = isCompactHeight
-              ? AppTypography.h2
-              : AppTypography.h1;
-          final largeGap = isCompactHeight ? AppSpacing.lg : AppSpacing.xxl;
-          final mediumGap = isCompactHeight ? AppSpacing.sm : AppSpacing.md;
+            final logoSize = isVeryCompactHeight
+                ? 44.0
+                : (isCompactHeight ? 56.0 : 72.0);
+            final titleStyle = isCompactHeight
+                ? AppTypography.h2
+                : AppTypography.h1;
+            final largeGap = isCompactHeight ? AppSpacing.lg : AppSpacing.xxl;
+            final mediumGap = isCompactHeight ? AppSpacing.sm : AppSpacing.md;
 
-          return SingleChildScrollView(
-            padding: contentPadding,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: minContentHeight),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: isMobile ? double.infinity : 440,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        key: const Key('welcome_logo'),
-                        image: true,
-                        label: 'Stashi Wallet logo'.tr,
-                        child: Image.asset(
-                          'assets/icons/stashi-wallet-logo.png',
-                          width: logoSize,
-                          height: logoSize,
-                          fit: BoxFit.contain,
-                          color: AppColors.textPrimary,
-                          colorBlendMode: BlendMode.srcIn,
-                          excludeFromSemantics: true,
+            return SingleChildScrollView(
+              padding: contentPadding,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minContentHeight),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isMobile ? double.infinity : 440,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Semantics(
+                          key: const Key('welcome_logo'),
+                          image: true,
+                          label: 'Stashi Wallet logo'.tr,
+                          child: Image.asset(
+                            'assets/icons/stashi-wallet-logo.png',
+                            width: logoSize,
+                            height: logoSize,
+                            fit: BoxFit.contain,
+                            color: AppColors.textPrimary,
+                            colorBlendMode: BlendMode.srcIn,
+                            excludeFromSemantics: true,
+                          ),
                         ),
-                      ),
-                      SizedBox(
-                        height: isCompactHeight ? AppSpacing.md : AppSpacing.xl,
-                      ),
-                      Text(
-                        'Stashi Wallet',
-                        style: titleStyle.copyWith(
-                          color: AppColors.textPrimary,
-                          height: 1.12,
-                          letterSpacing: -1.1,
+                        SizedBox(
+                          height: isCompactHeight
+                              ? AppSpacing.md
+                              : AppSpacing.xl,
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(
-                        height: isCompactHeight ? AppSpacing.xs : AppSpacing.md,
-                      ),
-                      Text(
-                        'Privacy made convenient'.tr,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.textSecondary,
-                          height: 1.5,
+                        Text(
+                          'Stashi Wallet',
+                          style: titleStyle.copyWith(
+                            color: AppColors.textPrimary,
+                            height: 1.12,
+                            letterSpacing: -1.1,
+                          ),
+                          textAlign: TextAlign.center,
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: largeGap),
-                      _FeatureItem(
-                        icon: Icons.key,
-                        title: 'Self-custody'.tr,
-                        subtitle: 'Keys stay on your device'.tr,
-                        compact: isCompactHeight,
-                        hideSubtitle: isVeryCompactHeight,
-                      ),
-                      SizedBox(height: mediumGap),
-                      _FeatureItem(
-                        icon: Icons.visibility_off,
-                        title: 'Always private'.tr,
-                        subtitle: 'Shielded transactions'.tr,
-                        compact: isCompactHeight,
-                        hideSubtitle: isVeryCompactHeight,
-                      ),
-                      SizedBox(height: mediumGap),
-                      _FeatureItem(
-                        icon: Icons.lock_outline,
-                        title: 'Encrypted'.tr,
-                        subtitle: 'No telemetry'.tr,
-                        compact: isCompactHeight,
-                        hideSubtitle: isVeryCompactHeight,
-                      ),
-                      SizedBox(height: largeGap),
-                      PButton(
-                        text: 'Get started'.tr,
-                        onPressed: _continueToOnboarding,
-                        loading: _isContinuing,
-                        variant: PButtonVariant.primary,
-                        size: PButtonSize.large,
-                        fullWidth: true,
-                      ),
-                      SizedBox(
-                        height: isCompactHeight ? AppSpacing.xs : AppSpacing.md,
-                      ),
-                      const PrivacyPolicyAgreement(),
-                    ],
+                        SizedBox(
+                          height: isCompactHeight
+                              ? AppSpacing.xs
+                              : AppSpacing.md,
+                        ),
+                        Text(
+                          'Privacy made convenient'.tr,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textSecondary,
+                            height: 1.5,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        SizedBox(height: largeGap),
+                        _FeatureItem(
+                          icon: Icons.key,
+                          title: 'Self-custody'.tr,
+                          subtitle: 'Keys stay on your device'.tr,
+                          compact: isCompactHeight,
+                          hideSubtitle: isVeryCompactHeight,
+                        ),
+                        SizedBox(height: mediumGap),
+                        _FeatureItem(
+                          icon: Icons.visibility_off,
+                          title: 'Always private'.tr,
+                          subtitle: 'Shielded transactions'.tr,
+                          compact: isCompactHeight,
+                          hideSubtitle: isVeryCompactHeight,
+                        ),
+                        SizedBox(height: mediumGap),
+                        _FeatureItem(
+                          icon: Icons.lock_outline,
+                          title: 'Encrypted'.tr,
+                          subtitle: 'No telemetry'.tr,
+                          compact: isCompactHeight,
+                          hideSubtitle: isVeryCompactHeight,
+                        ),
+                        SizedBox(height: largeGap),
+                        PButton(
+                          text: 'Get started'.tr,
+                          onPressed: _continueToOnboarding,
+                          loading: _isContinuing,
+                          variant: PButtonVariant.primary,
+                          size: PButtonSize.large,
+                          fullWidth: true,
+                        ),
+                        SizedBox(
+                          height: isCompactHeight
+                              ? AppSpacing.xs
+                              : AppSpacing.md,
+                        ),
+                        const PrivacyPolicyAgreement(),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

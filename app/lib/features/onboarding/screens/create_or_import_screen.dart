@@ -13,6 +13,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../core/providers/wallet_providers.dart';
 import '../onboarding_flow.dart';
 import '../onboarding_security.dart';
@@ -50,7 +51,6 @@ class _CreateOrImportScreenState extends ConsumerState<CreateOrImportScreen> {
     final totalSteps = onboardingState.mode == OnboardingMode.import ? 5 : 6;
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'New wallet'.tr,
       appBar: PAppBar(
         title: 'New wallet'.tr,
@@ -60,12 +60,10 @@ class _CreateOrImportScreenState extends ConsumerState<CreateOrImportScreen> {
           context.pop();
         },
       ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: AppSpacing.screenPadding(
-            MediaQuery.of(context).size.width,
-            vertical: AppSpacing.xl,
-          ),
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(top: AppSpacing.xl, bottom: AppSpacing.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

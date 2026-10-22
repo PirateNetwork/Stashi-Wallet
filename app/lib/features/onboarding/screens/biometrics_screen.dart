@@ -16,6 +16,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_text_button.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../onboarding_flow.dart';
 import '../widgets/onboarding_progress_indicator.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -162,89 +163,88 @@ class _OnboardingBiometricsScreenState
     final isWatchOnly = onboardingState.mode == OnboardingMode.watchOnly;
     final totalSteps = isWatchOnly ? 4 : (isImport ? 5 : 6);
     final currentStep = isWatchOnly ? 3 : (isImport ? 4 : 3);
-    final contentPadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Biometrics'.tr,
       appBar: PAppBar(
         title: 'Enable biometrics'.tr,
         subtitle: 'Faster unlock with device security'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OnboardingProgressIndicator(
-              currentStep: currentStep,
-              totalSteps: totalSteps,
-            ),
-            const SizedBox(height: AppSpacing.xxl),
-            Text(
-              'Use biometrics to unlock'.tr,
-              style: AppTypography.h2.copyWith(color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'You can still unlock with your passphrase. '
-                      'Biometrics never leave your device.'
-                  .tr,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(top: AppSpacing.xl, bottom: AppSpacing.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OnboardingProgressIndicator(
+                currentStep: currentStep,
+                totalSteps: totalSteps,
               ),
-            ),
-            const SizedBox(height: AppSpacing.xxl),
-            if (_error != null)
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.3),
-                  ),
+              const SizedBox(height: AppSpacing.xxl),
+              Text(
+                'Use biometrics to unlock'.tr,
+                style: AppTypography.h2.copyWith(color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'You can still unlock with your passphrase. '
+                        'Biometrics never leave your device.'
+                    .tr,
+                style: AppTypography.body.copyWith(
+                  color: AppColors.textSecondary,
                 ),
-                child: Row(
-                  children: [
-                    PIcon(
-                      Icons.error_outline,
-                      color: AppColors.error,
-                      size: 18,
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+              if (_error != null)
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.error,
+                  ),
+                  child: Row(
+                    children: [
+                      PIcon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.error,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+              PButton(
+                text: _isAvailable
+                    ? 'Enable biometrics'.tr
+                    : 'Biometrics unavailable'.tr,
+                onPressed: !_isAvailable || _isLoading
+                    ? null
+                    : _enableBiometrics,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+                isLoading: _isLoading,
               ),
-            PButton(
-              text: _isAvailable
-                  ? 'Enable biometrics'.tr
-                  : 'Biometrics unavailable'.tr,
-              onPressed: !_isAvailable || _isLoading ? null : _enableBiometrics,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-              isLoading: _isLoading,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            PTextButton(
-              label: 'Skip for now'.tr,
-              onPressed: _isLoading ? null : _skip,
-              variant: PTextButtonVariant.subtle,
-            ),
-          ],
+              const SizedBox(height: AppSpacing.md),
+              PTextButton(
+                label: 'Skip for now'.tr,
+                onPressed: _isLoading ? null : _skip,
+                variant: PTextButtonVariant.subtle,
+              ),
+            ],
+          ),
         ),
       ),
     );

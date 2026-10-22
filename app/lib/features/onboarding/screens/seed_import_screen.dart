@@ -16,6 +16,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_text_button.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../core/crypto/bip39_wordlist.dart';
 import '../../../core/crypto/mnemonic_language.dart';
 import '../../../core/ffi/ffi_bridge.dart';
@@ -321,12 +322,8 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final gutter = AppSpacing.responsiveGutter(
-      MediaQuery.of(context).size.width,
-    );
     final viewInsets = MediaQuery.of(context).viewInsets.bottom;
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Import seed'.tr,
       appBar: PAppBar(
         title: 'Import seed phrase'.tr,
@@ -340,208 +337,58 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Progress indicator
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              AppSpacing.lg,
-              gutter,
-              AppSpacing.lg,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, pagePadding) => Column(
+          children: [
+            // Progress indicator
+            Padding(
+              padding: pagePadding,
+              child: const OnboardingProgressIndicator(
+                currentStep: 2,
+                totalSteps: 5,
+              ),
             ),
-            child: const OnboardingProgressIndicator(
-              currentStep: 2,
-              totalSteps: 5,
-            ),
-          ),
 
-          Expanded(
-            child: CustomScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    0,
-                    gutter,
-                    AppSpacing.lg + viewInsets,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Form(
-                      key: _formKey,
-                      child: FormField<void>(
-                        onReset: _resetSeedImportForm,
-                        builder: (_) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Title
-                            Text(
-                              'Enter your seed phrase'.tr,
-                              style: AppTypography.h2.copyWith(
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-
-                            const SizedBox(height: AppSpacing.sm),
-
-                            Text(
-                              'Enter the {count} words in order.'.trArgs({
-                                'count': _wordCount,
-                              }),
-                              style: AppTypography.body.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-
-                            const SizedBox(height: AppSpacing.md),
-
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.md,
-                                vertical: AppSpacing.xs,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.backgroundSurface,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: AppColors.borderDefault,
-                                ),
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<MnemonicLanguage>(
-                                  value: _selectedLanguage,
-                                  isExpanded: true,
-                                  dropdownColor: AppColors.backgroundSurface,
-                                  iconEnabledColor: AppColors.textSecondary,
-                                  onChanged: (value) {
-                                    if (value != null) {
-                                      unawaited(_setSelectedLanguage(value));
-                                    }
-                                  },
-                                  items: supportedMnemonicLanguages
-                                      .map(
-                                        (language) => DropdownMenuItem(
-                                          value: language,
-                                          child: Text(
-                                            language.nativeLabel,
-                                            style: AppTypography.body.copyWith(
-                                              color: AppColors.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(growable: false),
-                                ),
-                              ),
-                            ),
-
-                            const SizedBox(height: AppSpacing.md),
-
-                            // Word count toggle
-                            Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.sm,
-                              children: [
-                                _WordCountChip(
-                                  label: '12 words'.tr,
-                                  selected: _wordCount == 12,
-                                  onTap: () => setState(() => _wordCount = 12),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                _WordCountChip(
-                                  label: '24 words'.tr,
-                                  selected: _wordCount == 24,
-                                  onTap: () => setState(() => _wordCount = 24),
-                                ),
-                                PTextButton(
-                                  label: 'Clear all'.tr,
-                                  leadingIcon: Icons.clear,
-                                  variant: PTextButtonVariant.subtle,
-                                  onPressed: () =>
-                                      _formKey.currentState?.reset(),
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: AppSpacing.lg),
-
-                            // Word grid
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount:
-                                        MediaQuery.textScalerOf(context)
-                                                .scale(1) >
-                                            1.3
-                                        ? 2
-                                        : 3,
-                                    mainAxisExtent:
-                                        52 *
-                                        MediaQuery.textScalerOf(context)
-                                            .scale(1),
-                                    crossAxisSpacing: AppSpacing.sm,
-                                    mainAxisSpacing: AppSpacing.sm,
-                                  ),
-                              itemCount: _wordCount,
-                              itemBuilder: (context, index) {
-                                return _WordInput(
-                                  index: index,
-                                  controller: _wordControllers[index],
-                                  focusNode: _focusNodes[index],
-                                  wordlist: _activeWordlist,
-                                  isLast: index == _wordCount - 1,
-                                  onSubmitted: () {
-                                    if (index < _wordCount - 1) {
-                                      _focusNodes[index + 1].requestFocus();
-                                    } else {
-                                      _focusNodes[index].unfocus();
-                                      _validateAndProceed();
-                                    }
-                                  },
-                                );
-                              },
-                            ),
-
-                            const SizedBox(height: AppSpacing.lg),
-
-                            // Error message
-                            if (_validationError != null)
-                              Container(
-                                padding: const EdgeInsets.all(AppSpacing.md),
-                                decoration: BoxDecoration(
-                                  color: AppColors.error.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: AppColors.error.withValues(
-                                      alpha: 0.3,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    PIcon(
-                                      Icons.error_outline,
-                                      color: AppColors.error,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: AppSpacing.sm),
-                                    Expanded(
-                                      child: Text(
-                                        _validationError!,
-                                        style: AppTypography.body.copyWith(
-                                          color: AppColors.error,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+            Expanded(
+              child: CustomScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverPadding(
+                    padding: pagePadding.copyWith(
+                      top: 0,
+                      bottom: AppSpacing.lg + viewInsets,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Form(
+                        key: _formKey,
+                        child: FormField<void>(
+                          onReset: _resetSeedImportForm,
+                          builder: (_) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Title
+                              Text(
+                                'Enter your seed phrase'.tr,
+                                style: AppTypography.h2.copyWith(
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
 
-                            if (_ambiguousLanguages.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.sm),
+
+                              Text(
+                                'Enter the {count} words in order.'.trArgs({
+                                  'count': _wordCount,
+                                }),
+                                style: AppTypography.body.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+
                               const SizedBox(height: AppSpacing.md),
+
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: AppSpacing.md,
@@ -556,25 +403,16 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
                                 ),
                                 child: DropdownButtonHideUnderline(
                                   child: DropdownButton<MnemonicLanguage>(
-                                    value: _ambiguousLanguageSelection,
+                                    value: _selectedLanguage,
                                     isExpanded: true,
                                     dropdownColor: AppColors.backgroundSurface,
                                     iconEnabledColor: AppColors.textSecondary,
                                     onChanged: (value) {
                                       if (value != null) {
-                                        setState(() {
-                                          _selectedLanguage = value;
-                                          _ambiguousLanguageSelection = value;
-                                        });
-                                        unawaited(
-                                          _setSelectedLanguage(
-                                            value,
-                                            clearAmbiguity: false,
-                                          ),
-                                        );
+                                        unawaited(_setSelectedLanguage(value));
                                       }
                                     },
-                                    items: _ambiguousLanguages
+                                    items: supportedMnemonicLanguages
                                         .map(
                                           (language) => DropdownMenuItem(
                                             value: language,
@@ -592,67 +430,232 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
                                   ),
                                 ),
                               ),
-                            ],
 
-                            const SizedBox(height: AppSpacing.lg),
+                              const SizedBox(height: AppSpacing.md),
 
-                            // Security notice
-                            Container(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              decoration: BoxDecoration(
-                                color: AppColors.warning.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppColors.warning.withValues(
-                                    alpha: 0.3,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              // Word count toggle
+                              Wrap(
+                                spacing: AppSpacing.sm,
+                                runSpacing: AppSpacing.sm,
                                 children: [
-                                  PIcon(
-                                    Icons.security,
-                                    color: AppColors.warning,
-                                    size: 20,
+                                  _WordCountChip(
+                                    label: '12 words'.tr,
+                                    selected: _wordCount == 12,
+                                    onTap: () =>
+                                        setState(() => _wordCount = 12),
                                   ),
                                   const SizedBox(width: AppSpacing.sm),
-                                  Expanded(
-                                    child: Text(
-                                      'Keep this private. Anyone with your '
-                                              'seed phrase can access your funds.'
-                                          .tr,
-                                      style: AppTypography.caption.copyWith(
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
+                                  _WordCountChip(
+                                    label: '24 words'.tr,
+                                    selected: _wordCount == 24,
+                                    onTap: () =>
+                                        setState(() => _wordCount = 24),
+                                  ),
+                                  PTextButton(
+                                    label: 'Clear all'.tr,
+                                    leadingIcon: Icons.clear,
+                                    variant: PTextButtonVariant.subtle,
+                                    onPressed: () =>
+                                        _formKey.currentState?.reset(),
                                   ),
                                 ],
                               ),
-                            ),
 
-                            PButton(
-                              text: _isValidating
-                                  ? 'Validating...'.tr
-                                  : 'Continue'.tr,
-                              onPressed: _isComplete && !_isValidating
-                                  ? _validateAndProceed
-                                  : null,
-                              variant: PButtonVariant.primary,
-                              size: PButtonSize.large,
-                              isLoading: _isValidating,
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                          ],
+                              const SizedBox(height: AppSpacing.lg),
+
+                              // Word grid
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount:
+                                          MediaQuery.textScalerOf(context)
+                                                  .scale(1) >
+                                              1.3
+                                          ? 2
+                                          : 3,
+                                      mainAxisExtent:
+                                          52 *
+                                          MediaQuery.textScalerOf(context)
+                                              .scale(1),
+                                      crossAxisSpacing: AppSpacing.sm,
+                                      mainAxisSpacing: AppSpacing.sm,
+                                    ),
+                                itemCount: _wordCount,
+                                itemBuilder: (context, index) {
+                                  return _WordInput(
+                                    index: index,
+                                    controller: _wordControllers[index],
+                                    focusNode: _focusNodes[index],
+                                    wordlist: _activeWordlist,
+                                    isLast: index == _wordCount - 1,
+                                    onSubmitted: () {
+                                      if (index < _wordCount - 1) {
+                                        _focusNodes[index + 1].requestFocus();
+                                      } else {
+                                        _focusNodes[index].unfocus();
+                                        _validateAndProceed();
+                                      }
+                                    },
+                                  );
+                                },
+                              ),
+
+                              const SizedBox(height: AppSpacing.lg),
+
+                              // Error message
+                              if (_validationError != null)
+                                Container(
+                                  padding: const EdgeInsets.all(AppSpacing.md),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.error.withValues(
+                                      alpha: 0.1,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: AppColors.error.withValues(
+                                        alpha: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      PIcon(
+                                        Icons.error_outline,
+                                        color: AppColors.error,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                      Expanded(
+                                        child: Text(
+                                          _validationError!,
+                                          style: AppTypography.body.copyWith(
+                                            color: AppColors.error,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                              if (_ambiguousLanguages.isNotEmpty) ...[
+                                const SizedBox(height: AppSpacing.md),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                    vertical: AppSpacing.xs,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.backgroundSurface,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: AppColors.borderDefault,
+                                    ),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<MnemonicLanguage>(
+                                      value: _ambiguousLanguageSelection,
+                                      isExpanded: true,
+                                      dropdownColor:
+                                          AppColors.backgroundSurface,
+                                      iconEnabledColor: AppColors.textSecondary,
+                                      onChanged: (value) {
+                                        if (value != null) {
+                                          setState(() {
+                                            _selectedLanguage = value;
+                                            _ambiguousLanguageSelection = value;
+                                          });
+                                          unawaited(
+                                            _setSelectedLanguage(
+                                              value,
+                                              clearAmbiguity: false,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      items: _ambiguousLanguages
+                                          .map(
+                                            (language) => DropdownMenuItem(
+                                              value: language,
+                                              child: Text(
+                                                language.nativeLabel,
+                                                style: AppTypography.body
+                                                    .copyWith(
+                                                      color:
+                                                          AppColors.textPrimary,
+                                                    ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(growable: false),
+                                    ),
+                                  ),
+                                ),
+                              ],
+
+                              const SizedBox(height: AppSpacing.lg),
+
+                              // Security notice
+                              Container(
+                                padding: const EdgeInsets.all(AppSpacing.md),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warning.withValues(
+                                    alpha: 0.1,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.warning.withValues(
+                                      alpha: 0.3,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PIcon(
+                                      Icons.security,
+                                      color: AppColors.warning,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        'Keep this private. Anyone with your '
+                                                'seed phrase can access your funds.'
+                                            .tr,
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              PButton(
+                                text: _isValidating
+                                    ? 'Validating...'.tr
+                                    : 'Continue'.tr,
+                                onPressed: _isComplete && !_isValidating
+                                    ? _validateAndProceed
+                                    : null,
+                                variant: PButtonVariant.primary,
+                                size: PButtonSize.large,
+                                isLoading: _isValidating,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

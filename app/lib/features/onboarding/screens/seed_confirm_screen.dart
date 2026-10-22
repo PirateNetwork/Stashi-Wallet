@@ -21,6 +21,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../onboarding_flow.dart';
 import '../../../core/providers/wallet_providers.dart';
 import '../../settings/providers/preferences_providers.dart';
@@ -229,141 +230,139 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Confirm seed'.tr,
       appBar: PAppBar(
         title: 'Verify your backup'.tr,
         subtitle: 'Confirm you wrote it down'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: contentPadding,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: AppSpacing.desktopFormMaxWidth,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const OnboardingProgressIndicator(
-                  currentStep: 6,
-                  totalSteps: 6,
-                ),
-                const SizedBox(height: AppSpacing.xxl),
-                Text(
-                  'Enter these words from your seed phrase'.tr,
-                  style: AppTypography.h2.copyWith(
-                    color: AppColors.textPrimary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: padding.copyWith(
+            top: AppSpacing.xl,
+            bottom: AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppSpacing.desktopFormMaxWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const OnboardingProgressIndicator(
+                    currentStep: 6,
+                    totalSteps: 6,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  "This confirms you've written down your seed phrase correctly."
-                      .tr,
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                PInput(
-                  controller: _walletNameController,
-                  label: 'Wallet name'.tr,
-                  hint: 'Enter a wallet name'.tr,
-                  prefixIcon: PIcon(
-                    Icons.account_balance_wallet_outlined,
-                    color: AppColors.textSecondary,
-                  ),
-                  textInputAction: TextInputAction.next,
-                  maxLength: 64,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Word inputs
-                ...List.generate(3, (i) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: _SeedWordInput(
-                      controller: _wordControllers[i],
-                      focusNode: _focusNodes[i],
-                      wordlist: _activeWordlist,
-                      label: 'Word {number}'.trArgs({
-                        'number': _selectedIndices[i],
-                      }),
-                      hint: 'Enter word {number}'.trArgs({
-                        'number': _selectedIndices[i],
-                      }),
-                      textInputAction: i < 2
-                          ? TextInputAction.next
-                          : TextInputAction.done,
-                      autofocus: i == 0,
-                      onSubmitted: () {
-                        if (i < 2) {
-                          _focusNodes[i + 1].requestFocus();
-                        } else {
-                          _verifyAndProceed();
-                        }
-                      },
+                  const SizedBox(height: AppSpacing.xxl),
+                  Text(
+                    'Enter these words from your seed phrase'.tr,
+                    style: AppTypography.h2.copyWith(
+                      color: AppColors.textPrimary,
                     ),
-                  );
-                }),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    "This confirms you've written down your seed phrase correctly."
+                        .tr,
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
 
-                if (_error != null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Container(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.error.withValues(alpha: 0.3),
+                  PInput(
+                    controller: _walletNameController,
+                    label: 'Wallet name'.tr,
+                    hint: 'Enter a wallet name'.tr,
+                    prefixIcon: PIcon(
+                      Icons.account_balance_wallet_outlined,
+                      color: AppColors.textSecondary,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    maxLength: 64,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+
+                  // Word inputs
+                  ...List.generate(3, (i) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      child: _SeedWordInput(
+                        controller: _wordControllers[i],
+                        focusNode: _focusNodes[i],
+                        wordlist: _activeWordlist,
+                        label: 'Word {number}'.trArgs({
+                          'number': _selectedIndices[i],
+                        }),
+                        hint: 'Enter word {number}'.trArgs({
+                          'number': _selectedIndices[i],
+                        }),
+                        textInputAction: i < 2
+                            ? TextInputAction.next
+                            : TextInputAction.done,
+                        autofocus: i == 0,
+                        onSubmitted: () {
+                          if (i < 2) {
+                            _focusNodes[i + 1].requestFocus();
+                          } else {
+                            _verifyAndProceed();
+                          }
+                        },
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        PIcon(
-                          Icons.error_outline,
-                          color: AppColors.error,
-                          size: 20,
+                    );
+                  }),
+
+                  if (_error != null) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.3),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            _error!,
-                            style: AppTypography.body.copyWith(
-                              color: AppColors.error,
+                      ),
+                      child: Row(
+                        children: [
+                          PIcon(
+                            Icons.error_outline,
+                            color: AppColors.error,
+                            size: 20,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: AppTypography.body.copyWith(
+                                color: AppColors.error,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                  ],
+
+                  const SizedBox(height: AppSpacing.xl),
+
+                  PButton(
+                    text: 'Verify and create wallet'.tr,
+                    onPressed: _isComplete && !_isVerifying
+                        ? _verifyAndProceed
+                        : null,
+                    variant: PButtonVariant.primary,
+                    size: PButtonSize.large,
+                    isLoading: _isVerifying,
                   ),
                 ],
-
-                const SizedBox(height: AppSpacing.xl),
-
-                PButton(
-                  text: 'Verify and create wallet'.tr,
-                  onPressed: _isComplete && !_isVerifying
-                      ? _verifyAndProceed
-                      : null,
-                  variant: PButtonVariant.primary,
-                  size: PButtonSize.large,
-                  isLoading: _isVerifying,
-                ),
-              ],
+              ),
             ),
           ),
         ),

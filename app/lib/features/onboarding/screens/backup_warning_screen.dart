@@ -12,6 +12,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_checkbox.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../onboarding_flow.dart';
 import '../widgets/onboarding_progress_indicator.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -35,111 +36,108 @@ class _BackupWarningScreenState extends ConsumerState<BackupWarningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final contentPadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Backup warning'.tr,
       appBar: PAppBar(
         title: 'Back up your seed'.tr,
         subtitle: 'Critical security step'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const OnboardingProgressIndicator(currentStep: 4, totalSteps: 6),
-            const SizedBox(height: AppSpacing.xxl),
-            // Warning icon
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: PIcon(
-                Icons.warning_amber_rounded,
-                size: 64,
-                color: AppColors.warning,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            Text(
-              'Your seed phrase is your backup'.tr,
-              style: AppTypography.h2.copyWith(color: AppColors.textPrimary),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.md),
-
-            Text(
-              'If you lose your device or forget your passphrase, your seed phrase is the only way to recover your wallet.'
-                  .tr,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _WarningPoint(
-                      icon: Icons.lock_outline,
-                      text: 'Never share your seed phrase with anyone'.tr,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _WarningPoint(
-                      icon: Icons.visibility_off_outlined,
-                      text: 'Store it securely offline'.tr,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _WarningPoint(
-                      icon: Icons.backup_outlined,
-                      text: 'Write it down and store it offline. Avoid screenshots or digital copies.'
-                          .tr,
-                    ),
-                  ],
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(top: AppSpacing.xl, bottom: AppSpacing.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const OnboardingProgressIndicator(currentStep: 4, totalSteps: 6),
+              const SizedBox(height: AppSpacing.xxl),
+              // Warning icon
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: PIcon(
+                  Icons.warning_amber_rounded,
+                  size: 64,
+                  color: AppColors.warning,
                 ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.xxl),
+              const SizedBox(height: AppSpacing.xl),
 
-            // Acknowledgment checkbox
-            Center(
-              child: ConstrainedBox(
-                key: const Key('seed-backup-acknowledgment'),
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: PCheckbox(
-                    value: _acknowledged,
-                    onChanged: (value) =>
-                        setState(() => _acknowledged = value ?? false),
-                    label: 'I understand that losing my seed phrase means losing access to my wallet forever'
-                        .tr,
+              Text(
+                'Your seed phrase is your backup'.tr,
+                style: AppTypography.h2.copyWith(color: AppColors.textPrimary),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              Text(
+                'If you lose your device or forget your passphrase, your seed phrase is the only way to recover your wallet.'
+                    .tr,
+                style: AppTypography.body.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _WarningPoint(
+                        icon: Icons.lock_outline,
+                        text: 'Never share your seed phrase with anyone'.tr,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _WarningPoint(
+                        icon: Icons.visibility_off_outlined,
+                        text: 'Store it securely offline'.tr,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _WarningPoint(
+                        icon: Icons.backup_outlined,
+                        text: 'Write it down and store it offline. Avoid screenshots or digital copies.'
+                            .tr,
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
+              const SizedBox(height: AppSpacing.xxl),
 
-            PButton(
-              text: 'Continue'.tr,
-              onPressed: _acknowledged ? _proceed : null,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-            ),
-          ],
+              // Acknowledgment checkbox
+              Center(
+                child: ConstrainedBox(
+                  key: const Key('seed-backup-acknowledgment'),
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: PCheckbox(
+                      value: _acknowledged,
+                      onChanged: (value) =>
+                          setState(() => _acknowledged = value ?? false),
+                      label: 'I understand that losing my seed phrase means losing access to my wallet forever'
+                          .tr,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              PButton(
+                text: 'Continue'.tr,
+                onPressed: _acknowledged ? _proceed : null,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+              ),
+            ],
+          ),
         ),
       ),
     );
