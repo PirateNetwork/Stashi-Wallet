@@ -11,6 +11,7 @@ import '../../ui/atoms/p_text_button.dart';
 import '../../design/compat.dart';
 import '../../design/tokens/colors.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -47,7 +48,6 @@ class _WatchOnlyScreenState extends ConsumerState<WatchOnlyScreen>
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'View Only Wallets'.tr,
       appBar: PAppBar(
         title: 'View Only Wallets'.tr,
@@ -58,17 +58,22 @@ class _WatchOnlyScreenState extends ConsumerState<WatchOnlyScreen>
         color: AppColors.backgroundBase,
         child: Column(
           children: [
-            Material(
-              color: Colors.transparent,
-              child: TabBar(
-                controller: _tabController,
-                indicatorColor: AppColors.accentPrimary,
-                labelColor: AppColors.textPrimary,
-                unselectedLabelColor: AppColors.textSecondary,
-                tabs: [
-                  Tab(text: 'Export'.tr),
-                  Tab(text: 'Import'.tr),
-                ],
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Material(
+                  color: Colors.transparent,
+                  child: TabBar(
+                    controller: _tabController,
+                    indicatorColor: AppColors.accentPrimary,
+                    labelColor: AppColors.textPrimary,
+                    unselectedLabelColor: AppColors.textSecondary,
+                    tabs: [
+                      Tab(text: 'Export'.tr),
+                      Tab(text: 'Import'.tr),
+                    ],
+                  ),
+                ),
               ),
             ),
             Expanded(
@@ -121,82 +126,80 @@ class _ExportSaplingViewingKeyTabState
 
   @override
   Widget build(BuildContext context) {
-    final basePadding = PirateSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: PirateSpacing.lg,
-    );
-    final padding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
-    return SingleChildScrollView(
-      padding: padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PIcon(Icons.visibility, size: 56, color: AppColors.accentPrimary),
-          SizedBox(height: PirateSpacing.xl),
-          Text(
-            'Viewing key'.tr,
-            style: PirateTypography.h2.copyWith(color: AppColors.textPrimary),
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: PirateSpacing.md),
-          Text(
-            'View incoming transactions without spending access.'.tr,
-            style: PirateTypography.body.copyWith(
-              color: AppColors.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: PirateSpacing.xxl),
-          _buildInfoCard(),
-          SizedBox(height: PirateSpacing.xl),
-          if (_ivk == null) ...[
-            PButton(
-              onPressed: _exportSaplingViewingKey,
-              loading: _isLoading,
-              icon: const PIcon(Icons.key),
-              child: Text('Export'.tr),
-            ),
-          ] else ...[
-            _buildIvkDisplay(),
-            SizedBox(height: PirateSpacing.lg),
-            PButton(
-              onPressed: _copyIvk,
-              icon: const PIcon(Icons.copy),
-              variant: PButtonVariant.outline,
-              child: Text('Copy to clipboard'.tr),
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => SingleChildScrollView(
+        padding: padding.copyWith(
+          bottom: padding.bottom + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PIcon(Icons.visibility, size: 56, color: AppColors.accentPrimary),
+            SizedBox(height: PirateSpacing.xl),
+            Text(
+              'Viewing key'.tr,
+              style: PirateTypography.h2.copyWith(color: AppColors.textPrimary),
+              textAlign: TextAlign.center,
             ),
             SizedBox(height: PirateSpacing.md),
-            PTextButton(
-              label: 'Clear'.tr,
-              onPressed: () async {
-                await ClipboardManager.clearNow();
-                _enableScreenshots();
-                setState(() => _ivk = null);
-              },
-              variant: PTextButtonVariant.subtle,
+            Text(
+              'View incoming transactions without spending access.'.tr,
+              style: PirateTypography.body.copyWith(
+                color: AppColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
             ),
-          ],
-          if (_error != null) ...[
-            SizedBox(height: PirateSpacing.lg),
-            Container(
-              padding: EdgeInsets.all(PirateSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.1),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.3),
+            SizedBox(height: PirateSpacing.xxl),
+            _buildInfoCard(),
+            SizedBox(height: PirateSpacing.xl),
+            if (_ivk == null) ...[
+              PButton(
+                onPressed: _exportSaplingViewingKey,
+                loading: _isLoading,
+                icon: const PIcon(Icons.key),
+                child: Text('Export'.tr),
+              ),
+            ] else ...[
+              _buildIvkDisplay(),
+              SizedBox(height: PirateSpacing.lg),
+              PButton(
+                onPressed: _copyIvk,
+                icon: const PIcon(Icons.copy),
+                variant: PButtonVariant.outline,
+                child: Text('Copy to clipboard'.tr),
+              ),
+              SizedBox(height: PirateSpacing.md),
+              PTextButton(
+                label: 'Clear'.tr,
+                onPressed: () async {
+                  await ClipboardManager.clearNow();
+                  _enableScreenshots();
+                  setState(() => _ivk = null);
+                },
+                variant: PTextButtonVariant.subtle,
+              ),
+            ],
+            if (_error != null) ...[
+              SizedBox(height: PirateSpacing.lg),
+              Container(
+                padding: EdgeInsets.all(PirateSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.1),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.3),
+                  ),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                borderRadius: BorderRadius.circular(12),
+                child: Text(
+                  _error!,
+                  style: PirateTypography.body.copyWith(color: AppColors.error),
+                  textAlign: TextAlign.center,
+                ),
               ),
-              child: Text(
-                _error!,
-                style: PirateTypography.body.copyWith(color: AppColors.error),
-                textAlign: TextAlign.center,
-              ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -423,14 +426,6 @@ class _ImportSaplingViewingKeyTabState
   bool _isLoading = false;
   String? _error;
 
-  Future<int?> _getDefaultBirthdayHeight() async {
-    try {
-      return await FfiBridge.getDefaultBirthdayHeight();
-    } catch (_) {
-      return null;
-    }
-  }
-
   @override
   void dispose() {
     _nameController.dispose();
@@ -442,76 +437,74 @@ class _ImportSaplingViewingKeyTabState
 
   @override
   Widget build(BuildContext context) {
-    final basePadding = PirateSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: PirateSpacing.lg,
-    );
-    final padding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
-    return SingleChildScrollView(
-      padding: padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'View incoming transactions without spending access.'.tr,
-            style: PirateTypography.body.copyWith(
-              color: AppColors.textSecondary,
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => SingleChildScrollView(
+        padding: padding.copyWith(
+          bottom: padding.bottom + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'View incoming transactions without spending access.'.tr,
+              style: PirateTypography.body.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
-          SizedBox(height: PirateSpacing.lg),
-          PInput(
-            controller: _nameController,
-            label: 'Wallet name'.tr,
-            hint: 'e.g., Savings (view only)'.tr,
-          ),
-          SizedBox(height: PirateSpacing.lg),
-          ViewingKeyFields(
-            saplingController: _ivkController,
-            ironwoodController: _ironwoodController,
-          ),
-          SizedBox(height: PirateSpacing.lg),
-          PInput(
-            controller: _birthdayController,
-            label: 'Birthday height (optional)'.tr,
-            hint: 'e.g., 4000000',
-            keyboardType: TextInputType.number,
-          ),
-          SizedBox(height: PirateSpacing.md),
-          Text(
-            'Birthday height helps speed up initial sync. Leave blank to use the default height.'
-                .tr,
-            style: PirateTypography.bodySmall.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-          if (_error != null) ...[
             SizedBox(height: PirateSpacing.lg),
-            Container(
-              padding: EdgeInsets.all(PirateSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.1),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.3),
+            PInput(
+              controller: _nameController,
+              label: 'Wallet name'.tr,
+              hint: 'e.g., Savings (view only)'.tr,
+            ),
+            SizedBox(height: PirateSpacing.lg),
+            ViewingKeyFields(
+              saplingController: _ivkController,
+              ironwoodController: _ironwoodController,
+            ),
+            SizedBox(height: PirateSpacing.lg),
+            PInput(
+              controller: _birthdayController,
+              label: 'Birthday height (optional)'.tr,
+              hint: 'e.g., 4000000',
+              keyboardType: TextInputType.number,
+            ),
+            SizedBox(height: PirateSpacing.md),
+            Text(
+              'Use block 1 if you do not know when this wallet was first used.'
+                  .tr,
+              style: PirateTypography.bodySmall.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            if (_error != null) ...[
+              SizedBox(height: PirateSpacing.lg),
+              Container(
+                padding: EdgeInsets.all(PirateSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.1),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.3),
+                  ),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                borderRadius: BorderRadius.circular(12),
+                child: Text(
+                  _error!,
+                  style: PirateTypography.body.copyWith(color: AppColors.error),
+                  textAlign: TextAlign.center,
+                ),
               ),
-              child: Text(
-                _error!,
-                style: PirateTypography.body.copyWith(color: AppColors.error),
-                textAlign: TextAlign.center,
-              ),
+            ],
+            SizedBox(height: PirateSpacing.xxl),
+            PButton(
+              onPressed: _importWallet,
+              loading: _isLoading,
+              icon: const PIcon(Icons.add),
+              child: Text('Import view only wallet'.tr),
             ),
           ],
-          SizedBox(height: PirateSpacing.xxl),
-          PButton(
-            onPressed: _importWallet,
-            loading: _isLoading,
-            icon: const PIcon(Icons.add),
-            child: Text('Import view only wallet'.tr),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -541,19 +534,14 @@ class _ImportSaplingViewingKeyTabState
     });
 
     try {
-      final birthday = _birthdayController.text.isNotEmpty
-          ? int.tryParse(_birthdayController.text)
-          : null;
-      final fallbackBirthday = birthday ?? await _getDefaultBirthdayHeight();
-      if (fallbackBirthday == null) {
-        throw StateError('Failed to resolve a default birthday height.'.tr);
-      }
+      // An unknown import age means full history, not a recent checkpoint.
+      final birthday = int.tryParse(birthdayText) ?? 1;
 
       await ref.read(importViewingWalletProvider)(
         name: _nameController.text.trim(),
         saplingViewingKey: saplingKey.isEmpty ? null : saplingKey,
         ironwoodViewingKey: ironwoodKey.isEmpty ? null : ironwoodKey,
-        birthday: fallbackBirthday,
+        birthday: birthday,
       );
 
       if (mounted) {

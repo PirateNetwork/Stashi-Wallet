@@ -9,6 +9,18 @@ import 'package:pirate_wallet/features/onboarding/screens/create_or_import_scree
 import 'package:pirate_wallet/features/onboarding/screens/ivk_import_screen.dart';
 
 void main() {
+  testWidgets('viewing-key restoration defaults to complete history offline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: ViewingKeysImportScreen())),
+    );
+    await tester.pumpAndSettle();
+    final birthday = tester.widgetList<TextField>(find.byType(TextField)).last;
+    expect(birthday.controller!.text, '1');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('first view-only wallet establishes local encryption first', (
     tester,
   ) async {

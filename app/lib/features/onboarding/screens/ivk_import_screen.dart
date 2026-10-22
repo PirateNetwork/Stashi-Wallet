@@ -15,7 +15,7 @@ import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/viewing_key_fields.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
-import '../../../core/ffi/ffi_bridge.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../core/providers/wallet_providers.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../onboarding_flow.dart';
@@ -40,7 +40,9 @@ class _ViewingKeysImportScreenState
   final _nameController = TextEditingController(text: 'View only wallet'.tr);
   final _saplingIvkController = TextEditingController();
   final _ironwoodIvkController = TextEditingController();
-  final _birthdayController = TextEditingController();
+  // Imported keys can predate current network checkpoints. A recent default
+  // would silently omit that history; only an explicit user height may skip it.
+  final _birthdayController = TextEditingController(text: '1');
 
   bool _isImporting = false;
   String? _error;
@@ -48,7 +50,6 @@ class _ViewingKeysImportScreenState
   @override
   void initState() {
     super.initState();
-    unawaited(_loadDefaultBirthday());
     _nameController.addListener(_onFieldChanged);
     _saplingIvkController.addListener(_onFieldChanged);
     _ironwoodIvkController.addListener(_onFieldChanged);
@@ -80,16 +81,6 @@ class _ViewingKeysImportScreenState
   void _onFieldChanged() {
     if (!mounted) return;
     setState(() {});
-  }
-
-  Future<void> _loadDefaultBirthday() async {
-    try {
-      final defaultBirthday = await FfiBridge.getDefaultBirthdayHeight();
-      if (!mounted) return;
-      if (_birthdayController.text.trim().isEmpty) {
-        _birthdayController.text = defaultBirthday.toString();
-      }
-    } catch (_) {}
   }
 
   Future<void> _importViewingKeys() async {
@@ -202,83 +193,114 @@ class _ViewingKeysImportScreenState
 
   @override
   Widget build(BuildContext context) {
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: AppSpacing.xl,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Import viewing keys'.tr,
       appBar: PAppBar(
         title: 'Import viewing keys'.tr,
         subtitle: 'Create a view only wallet'.tr,
         onBack: () => context.pop(),
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'View incoming transactions without spending access.'.tr,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(
+            top: AppSpacing.xl,
+            bottom: AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'View incoming transactions without spending access.'.tr,
+                style: AppTypography.body.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            // Wallet name input
-            PInput(
-              controller: _nameController,
-              label: 'Wallet name'.tr,
-              hint: 'e.g., View only wallet'.tr,
-            ),
+              const SizedBox(height: AppSpacing.lg),
+              // Wallet name input
+              PInput(
+                controller: _nameController,
+                label: 'Wallet name'.tr,
+                hint: 'e.g., View only wallet'.tr,
+              ),
 
-            const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.lg),
 
-            ViewingKeyFields(
-              saplingController: _saplingIvkController,
-              ironwoodController: _ironwoodIvkController,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            // Birthday height input
-            PInput(
-              controller: _birthdayController,
-              label: 'Birthday height'.tr,
-              hint: 'Block height when the wallet was created'.tr,
-              keyboardType: TextInputType.number,
-              helperText: 'Lower values scan more blocks and take longer.'.tr,
-            ),
+              ViewingKeyFields(
+                saplingController: _saplingIvkController,
+                ironwoodController: _ironwoodIvkController,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              // Birthday height input
+              PInput(
+                controller: _birthdayController,
+                label: 'Birthday height'.tr,
+                hint: 'Block height when the wallet was created'.tr,
+                keyboardType: TextInputType.number,
+                helperText: 'Use block 1 if you do not know when this wallet was first used.'
+                    .tr,
+              ),
 
-            const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.lg),
 
-            // Error message
-            if (_error != null)
+              // Error message
+              if (_error != null)
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      PIcon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Security notice
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
-                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
                 decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
+                  color: AppColors.warning.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.3),
+                    color: AppColors.warning.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     PIcon(
-                      Icons.error_outline,
-                      color: AppColors.error,
+                      Icons.info_outline,
+                      color: AppColors.warning,
                       size: 20,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        _error!,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.error,
+                        'A viewing key can view incoming activity but cannot '
+                                'spend. Keep your full seed backed up separately.'
+                            .tr,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textPrimary,
                         ),
                       ),
                     ),
@@ -286,48 +308,22 @@ class _ViewingKeysImportScreenState
                 ),
               ),
 
-            // Security notice
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.warning.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PIcon(Icons.info_outline, color: AppColors.warning, size: 20),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'A viewing key can view incoming activity but cannot '
-                              'spend. Keep your full seed backed up separately.'
-                          .tr,
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+              const SizedBox(height: AppSpacing.xxl),
 
-            const SizedBox(height: AppSpacing.xxl),
-
-            // Import button
-            PButton(
-              text: _isImporting
-                  ? 'Importing...'.tr
-                  : 'Import view only wallet'.tr,
-              onPressed: _isValid && !_isImporting ? _importViewingKeys : null,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-              isLoading: _isImporting,
-            ),
-          ],
+              // Import button
+              PButton(
+                text: _isImporting
+                    ? 'Importing...'.tr
+                    : 'Import view only wallet'.tr,
+                onPressed: _isValid && !_isImporting
+                    ? _importViewingKeys
+                    : null,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+                isLoading: _isImporting,
+              ),
+            ],
+          ),
         ),
       ),
     );

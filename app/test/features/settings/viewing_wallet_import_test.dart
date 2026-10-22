@@ -5,6 +5,39 @@ import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/features/settings/watch_only_screen.dart';
 
 void main() {
+  testWidgets('unknown viewing-wallet history scans from block 1', (
+    tester,
+  ) async {
+    int? submittedBirthday;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          importViewingWalletProvider.overrideWithValue(({
+            required String name,
+            String? saplingViewingKey,
+            String? ironwoodViewingKey,
+            required int birthday,
+          }) async {
+            submittedBirthday = birthday;
+            throw StateError('Stay on the form');
+          }),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: ImportSaplingViewingKeyTab()),
+        ),
+      ),
+    );
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'Old viewing wallet');
+    await tester.enterText(fields.at(1), 'pirate-extended-viewing-key1test');
+    final submit = find.text('Import view only wallet');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(submittedBirthday, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('imports Ironwood without putting it in the Sapling field', (
     tester,
   ) async {
