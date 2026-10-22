@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/address_entry.dart';
+import '../../../core/errors/wallet_error_messages.dart';
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -199,7 +200,13 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       state = state.copyWith(entries: entries, isLoading: false);
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(
+        isLoading: false,
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not load your contacts. Please retry.'.tr,
+        ),
+      );
     }
   }
 
@@ -251,7 +258,11 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       state = state.copyWith(
         error: e.toString().contains(invalidAddress)
             ? 'Enter a valid Sapling or Ironwood address.'.tr
-            : e.toString(),
+            : walletOperationErrorMessage(
+                e,
+                fallback: 'Could not save the contact. Check the details and try again.'
+                    .tr,
+              ),
       );
       return null;
     }
@@ -286,7 +297,13 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       state = state.copyWith(entries: entries, error: null);
       return true;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not save the contact. Check the details and try again.'.tr,
+        ),
+      );
       return false;
     }
   }
@@ -314,7 +331,12 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       state = state.copyWith(entries: entries, error: null);
       return true;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not delete the contact. Please try again.'.tr,
+        ),
+      );
       return false;
     }
   }
@@ -355,7 +377,13 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       state = state.copyWith(entries: entries, error: null);
       return true;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not save the contact. Check the details and try again.'.tr,
+        ),
+      );
       return false;
     }
   }
