@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../ui/atoms/p_icon.dart';
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -19,6 +20,7 @@ import '../../ui/molecules/viewing_key_fields.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'key_capabilities.dart';
@@ -124,23 +126,11 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     );
   }
 
-  Future<int?> _getDefaultBirthdayHeight() async {
-    try {
-      return await FfiBridge.getDefaultBirthdayHeight();
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _showImportViewingKeyDialog() async {
-    final defaultBirthday = await _getDefaultBirthdayHeight();
-    if (!mounted) return;
     final nameController = TextEditingController(text: 'View only wallet'.tr);
     final saplingController = TextEditingController();
     final ironwoodController = TextEditingController();
-    final birthdayController = TextEditingController(
-      text: defaultBirthday?.toString() ?? '',
-    );
+    final birthdayController = TextEditingController(text: '1');
     bool isLoading = false;
     String? error;
 
@@ -188,10 +178,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                 if (!context.mounted) return;
                 Navigator.of(context).pop(true);
               } catch (e) {
-                setDialogState(
-                  () =>
-                      error = 'Failed to import: {error}'.trArgs({'error': e}),
-                );
+                setDialogState(() => error = viewingKeyImportErrorMessage(e));
               } finally {
                 if (context.mounted) {
                   setDialogState(() => isLoading = false);
@@ -239,6 +226,8 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                               controller: birthdayController,
                               label: 'Birthday height'.tr,
                               hint: 'Block height to start scanning'.tr,
+                              helperText: 'Use block 1 if you do not know when this wallet was first used.'
+                                  .tr,
                               keyboardType: TextInputType.number,
                             ),
                             if (error != null) ...[
@@ -420,8 +409,8 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
       if (!mounted) return;
       if (added != null) {
         _showSnack(
-          'The accounts were added, but the rescan could not start: {error}'
-              .trArgs({'error': error}),
+          'Your accounts were added, but scanning could not start. Start a rescan from wallet settings; do not add the accounts again.'
+              .tr,
           color: AppColors.warning,
         );
       } else {
@@ -429,7 +418,11 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
           error.toString().contains('Wait for the current seed account scan')
               ? 'Your restored accounts are still being scanned. They will appear here when the scan finishes. You can then add more accounts.'
                     .tr
-              : 'Could not add seed accounts: {error}'.trArgs({'error': error}),
+              : walletOperationErrorMessage(
+                  error,
+                  fallback: 'Could not add seed accounts. Reopen this page to check the account list before trying again.'
+                      .tr,
+                ),
           color: AppColors.error,
         );
       }
@@ -704,7 +697,6 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
-      bodyMaxWidth: 1180,
       appBar: PAppBar(
         title: 'Keys & Addresses'.tr,
         subtitle: 'Manage keys & addresses'.tr,
@@ -722,19 +714,22 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                 }
                 if (snapshot.hasError) {
                   return _buildError(
-                    snapshot.error?.toString() ?? 'Failed to load keys'.tr,
+                    walletOperationErrorMessage(
+                      snapshot.error,
+                      fallback: 'Could not load your keys. Please retry.'.tr,
+                    ),
                   );
                 }
                 final keys = snapshot.data ?? [];
                 final hasSeed = keys.supportsSeedAccountDerivation;
                 return RefreshIndicator(
                   onRefresh: () async => _refresh(),
-                  child: LayoutBuilder(
-                    builder: (context, _) {
-                      final screenWidth = MediaQuery.sizeOf(context).width;
+                  child: PPageBody(
+                    maxWidth: 1180,
+                    builder: (context, padding) {
                       return ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: PSpacing.screenPadding(screenWidth),
+                        padding: padding,
                         children: [
                           Align(
                             alignment: Alignment.topCenter,

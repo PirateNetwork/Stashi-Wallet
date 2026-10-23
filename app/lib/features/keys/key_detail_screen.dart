@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 import '../../ui/atoms/p_icon.dart';
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart'
     show AddressBalanceInfo, KeyAddressInfo, KeyGroupInfo, KeyTypeInfo;
@@ -23,6 +24,7 @@ import '../../ui/atoms/p_button.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -182,7 +184,15 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       );
       await _refresh();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not create a new address. Your previous addresses still work. Please try again.'
+                .tr,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isGenerating = false);
@@ -269,7 +279,8 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       ].whereType<Widget>().toList();
 
       if (sections.isEmpty) {
-        throw StateError('No exportable keys for this key group.'.tr);
+        setState(() => _error = 'No exportable keys for this key group.'.tr);
+        return;
       }
 
       final protection = ScreenshotProtection.protect();
@@ -295,9 +306,15 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         protection.dispose();
       }
     } catch (e) {
-      setState(
-        () => _error = 'Failed to export keys: {error}'.trArgs({'error': e}),
-      );
+      if (mounted) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback:
+                'Could not export the keys. Reopen this page and try again.'.tr,
+          ),
+        );
+      }
     }
   }
 
@@ -378,11 +395,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       context.go('/settings/keys');
     } catch (e) {
       if (mounted && _walletId == walletId && widget.keyId == key.id) {
-        setState(
-          () => _error = 'Could not remove imported key: {error}'.trArgs({
-            'error': e,
-          }),
-        );
+        setState(() => _error = importedKeyRemovalErrorMessage(e));
       }
     } finally {
       if (mounted) setState(() => _isRemoving = false);
@@ -465,116 +478,116 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = PSpacing.screenPadding(MediaQuery.of(context).size.width);
     final walletId = ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
-      bodyMaxWidth: 760,
       appBar: PAppBar(
         title: 'Key details'.tr,
         subtitle: 'Manage addresses for this key'.tr,
         showBackButton: true,
       ),
-      body: walletId == null
-          ? _buildEmptyWallet()
-          : FutureBuilder<_KeyDetailData>(
-              key: ValueKey((walletId, widget.keyId, isDecoy)),
-              future: _loadFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    !snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return _buildError(
-                    snapshot.error?.toString() ??
-                        'Failed to load key details'.tr,
-                  );
-                }
-                final data = snapshot.data;
-                if (data == null) {
-                  return _buildError('Key details missing'.tr);
-                }
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => walletId == null
+            ? _buildEmptyWallet()
+            : FutureBuilder<_KeyDetailData>(
+                key: ValueKey((walletId, widget.keyId, isDecoy)),
+                future: _loadFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    return _buildError(
+                      walletOperationErrorMessage(
+                        snapshot.error,
+                        fallback: 'Could not load your keys. Please retry.'.tr,
+                      ),
+                    );
+                  }
+                  final data = snapshot.data;
+                  if (data == null) {
+                    return _buildError('Key details missing'.tr);
+                  }
 
-                final key = data.key;
-                return CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: padding,
-                      sliver: SliverList(
-                        delegate: SliverChildListDelegate([
-                          _KeySummaryCard(keyInfo: key),
-                          SizedBox(height: PSpacing.lg),
-                          _buildActions(context, key),
-                          if (_error != null) ...[
-                            SizedBox(height: PSpacing.md),
+                  final key = data.key;
+                  return CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: padding,
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            _KeySummaryCard(keyInfo: key),
+                            SizedBox(height: PSpacing.lg),
+                            _buildActions(context, key),
+                            if (_error != null) ...[
+                              SizedBox(height: PSpacing.md),
+                              Text(
+                                _error!,
+                                style: PTypography.bodySmall(
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ],
+                            SizedBox(height: PSpacing.lg),
+                            Text('Addresses'.tr, style: PTypography.heading3()),
+                            SizedBox(height: PSpacing.xs),
                             Text(
-                              _error!,
+                              'All addresses derived from this key.'.tr,
                               style: PTypography.bodySmall(
-                                color: AppColors.error,
+                                color: AppColors.textSecondary,
                               ),
                             ),
-                          ],
-                          SizedBox(height: PSpacing.lg),
-                          Text('Addresses'.tr, style: PTypography.heading3()),
-                          SizedBox(height: PSpacing.xs),
-                          Text(
-                            'All addresses derived from this key.'.tr,
-                            style: PTypography.bodySmall(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          SizedBox(height: PSpacing.md),
-                        ]),
+                            SizedBox(height: PSpacing.md),
+                          ]),
+                        ),
                       ),
-                    ),
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        PSpacing.lg,
-                        0,
-                        PSpacing.lg,
-                        PSpacing.lg,
-                      ),
-                      sliver: data.addresses.isEmpty
-                          ? const SliverToBoxAdapter(child: _AddressEmptyCard())
-                          : SliverList(
-                              delegate: SliverChildBuilderDelegate((
-                                context,
-                                index,
-                              ) {
-                                final address = data.addresses[index];
-                                final isInternal = !data.externalAddresses
-                                    .contains(address.address);
-                                return Padding(
-                                  padding: EdgeInsets.only(bottom: PSpacing.sm),
-                                  child: _AddressListItem(
-                                    address: address,
-                                    isInternal: isInternal,
-                                    onCopy: _copyAddress,
-                                  ),
-                                );
-                              }, childCount: data.addresses.length),
-                            ),
-                    ),
-                    if (!_isDecoy &&
-                        key.keyType == KeyTypeInfo.importedSpending)
                       SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          PSpacing.lg,
-                          0,
-                          PSpacing.lg,
-                          PSpacing.xl,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: _buildRemovalCard(key),
-                        ),
+                        padding: padding.copyWith(top: 0),
+                        sliver: data.addresses.isEmpty
+                            ? const SliverToBoxAdapter(
+                                child: _AddressEmptyCard(),
+                              )
+                            : SliverList(
+                                delegate: SliverChildBuilderDelegate((
+                                  context,
+                                  index,
+                                ) {
+                                  final address = data.addresses[index];
+                                  final isInternal = !data.externalAddresses
+                                      .contains(address.address);
+                                  return Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: PSpacing.sm,
+                                    ),
+                                    child: _AddressListItem(
+                                      address: address,
+                                      isInternal: isInternal,
+                                      onCopy: _copyAddress,
+                                    ),
+                                  );
+                                }, childCount: data.addresses.length),
+                              ),
                       ),
-                  ],
-                );
-              },
-            ),
+                      if (!_isDecoy &&
+                          key.keyType == KeyTypeInfo.importedSpending)
+                        SliverPadding(
+                          padding: padding.copyWith(
+                            top: 0,
+                            bottom: PSpacing.xl,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: _buildRemovalCard(key),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+      ),
     );
   }
 

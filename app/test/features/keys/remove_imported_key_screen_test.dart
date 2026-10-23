@@ -256,10 +256,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.removals, [('removal-test-wallet', 2)]);
-    expect(
-      find.textContaining('Could not remove imported key:'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Could not remove the key.'), findsOneWidget);
     expect(find.text('Keys home'), findsNothing);
   });
 

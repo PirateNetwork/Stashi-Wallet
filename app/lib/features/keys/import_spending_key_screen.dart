@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/errors/wallet_error_messages.dart';
 import '../../ui/atoms/p_icon.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -13,6 +14,7 @@ import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import 'spending_key_input.dart';
 
@@ -170,7 +172,11 @@ class _ImportSpendingKeyScreenState
             : invalidKey
             ? 'The spending key could not be validated. Check that you copied the entire key.'
                   .tr
-            : 'Could not import the key. Unlock your wallet and try again.'.tr;
+            : walletOperationErrorMessage(
+                error,
+                fallback: 'Could not import the key. Check the key and birthday height, then try again.'
+                    .tr,
+              );
       });
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -183,145 +189,150 @@ class _ImportSpendingKeyScreenState
     return PopScope(
       canPop: !_isSubmitting,
       child: PScaffold(
-        bodyMaxWidth: 760,
         appBar: PAppBar(
           title: 'Import private key'.tr,
           subtitle: 'Add an existing key to this wallet'.tr,
           showBackButton: true,
         ),
-        body: SingleChildScrollView(
-          padding: PSpacing.screenPadding(MediaQuery.sizeOf(context).width),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(PSpacing.sm),
-                        decoration: BoxDecoration(
-                          color: AppColors.selectedBackground,
-                          borderRadius: BorderRadius.circular(
-                            PSpacing.radiusMD,
-                          ),
-                        ),
-                        child: PIcon(
-                          Icons.key_outlined,
-                          color: AppColors.accentPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: PSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          'Add a private key'.tr,
-                          style: PTypography.heading4(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: PSpacing.sm),
-                  Text(
-                    'Import a Sapling or Ironwood spending key. The format is detected automatically.'
-                        .tr,
-                    style: PTypography.bodyMedium(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: PSpacing.lg),
-                  PCard(
-                    padding: const EdgeInsets.all(PSpacing.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: PPageBody(
+          maxWidth: 760,
+          builder: (context, padding) => SingleChildScrollView(
+            padding: padding,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
-                        PInput(
-                          controller: _keyController,
-                          focusNode: _keyFocus,
-                          label: 'Spending key'.tr,
-                          hint: _imported == null
-                              ? 'Paste your spending key'.tr
-                              : 'Key imported'.tr,
-                          sensitive: true,
-                          obscureText: !_revealKey,
-                          enabled: editable,
-                          monospace: true,
-                          keyboardType: TextInputType.visiblePassword,
-                          textInputAction: TextInputAction.next,
-                          errorText: _keyError,
-                          onChanged: (_) {
-                            if (_keyError != null || _error != null) {
-                              setState(() {
-                                _keyError = null;
-                                _error = null;
-                              });
-                            }
-                          },
-                          onSubmitted: (_) => _birthdayFocus.requestFocus(),
-                          suffixIcon: IconButton(
-                            tooltip: _revealKey ? 'Hide key'.tr : 'Show key'.tr,
-                            onPressed: editable
-                                ? () => setState(() => _revealKey = !_revealKey)
-                                : null,
-                            icon: PIcon(
-                              _revealKey
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
+                        Container(
+                          padding: const EdgeInsets.all(PSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: AppColors.selectedBackground,
+                            borderRadius: BorderRadius.circular(
+                              PSpacing.radiusMD,
+                            ),
+                          ),
+                          child: PIcon(
+                            Icons.key_outlined,
+                            color: AppColors.accentPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: PSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            'Add a private key'.tr,
+                            style: PTypography.heading4(
+                              color: AppColors.textPrimary,
                             ),
                           ),
                         ),
-                        const SizedBox(height: PSpacing.lg),
-                        PInput(
-                          controller: _birthdayController,
-                          focusNode: _birthdayFocus,
-                          label: 'Birthday height'.tr,
-                          hint: 'Block height to start scanning'.tr,
-                          helperText: 'Use a height from before the key first received funds. An earlier height takes longer to scan.'
-                              .tr,
-                          keyboardType: TextInputType.number,
-                          textInputAction: TextInputAction.next,
-                          enabled: editable,
-                          errorText: _birthdayError,
-                          onChanged: (_) {
-                            if (_birthdayError != null) {
-                              setState(() => _birthdayError = null);
-                            }
-                          },
-                        ),
-                        const SizedBox(height: PSpacing.lg),
-                        PInput(
-                          controller: _labelController,
-                          label: 'Label (optional)'.tr,
-                          hint: 'Example: Legacy wallet'.tr,
-                          enabled: editable,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _submit(),
-                        ),
                       ],
                     ),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: PSpacing.md),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _error!,
-                        style: PTypography.bodySmall(color: AppColors.error),
+                    const SizedBox(height: PSpacing.sm),
+                    Text(
+                      'Import a Sapling or Ironwood spending key. The format is detected automatically.'
+                          .tr,
+                      style: PTypography.bodyMedium(
+                        color: AppColors.textSecondary,
                       ),
                     ),
+                    const SizedBox(height: PSpacing.lg),
+                    PCard(
+                      padding: const EdgeInsets.all(PSpacing.md),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PInput(
+                            controller: _keyController,
+                            focusNode: _keyFocus,
+                            label: 'Spending key'.tr,
+                            hint: _imported == null
+                                ? 'Paste your spending key'.tr
+                                : 'Key imported'.tr,
+                            sensitive: true,
+                            obscureText: !_revealKey,
+                            enabled: editable,
+                            monospace: true,
+                            keyboardType: TextInputType.visiblePassword,
+                            textInputAction: TextInputAction.next,
+                            errorText: _keyError,
+                            onChanged: (_) {
+                              if (_keyError != null || _error != null) {
+                                setState(() {
+                                  _keyError = null;
+                                  _error = null;
+                                });
+                              }
+                            },
+                            onSubmitted: (_) => _birthdayFocus.requestFocus(),
+                            suffixIcon: IconButton(
+                              tooltip: _revealKey
+                                  ? 'Hide key'.tr
+                                  : 'Show key'.tr,
+                              onPressed: editable
+                                  ? () =>
+                                        setState(() => _revealKey = !_revealKey)
+                                  : null,
+                              icon: PIcon(
+                                _revealKey
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: PSpacing.lg),
+                          PInput(
+                            controller: _birthdayController,
+                            focusNode: _birthdayFocus,
+                            label: 'Birthday height'.tr,
+                            hint: 'Block height to start scanning'.tr,
+                            helperText: 'Use a height from before the key first received funds. An earlier height takes longer to scan.'
+                                .tr,
+                            keyboardType: TextInputType.number,
+                            textInputAction: TextInputAction.next,
+                            enabled: editable,
+                            errorText: _birthdayError,
+                            onChanged: (_) {
+                              if (_birthdayError != null) {
+                                setState(() => _birthdayError = null);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: PSpacing.lg),
+                          PInput(
+                            controller: _labelController,
+                            label: 'Label (optional)'.tr,
+                            hint: 'Example: Legacy wallet'.tr,
+                            enabled: editable,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _submit(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: PSpacing.md),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _error!,
+                          style: PTypography.bodySmall(color: AppColors.error),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: PSpacing.lg),
+                    PButton(
+                      onPressed: _isSubmitting ? null : _submit,
+                      loading: _isSubmitting,
+                      fullWidth: true,
+                      text: _imported != null
+                          ? 'Retry scanning'.tr
+                          : 'Import and scan'.tr,
+                    ),
                   ],
-                  const SizedBox(height: PSpacing.lg),
-                  PButton(
-                    onPressed: _isSubmitting ? null : _submit,
-                    loading: _isSubmitting,
-                    fullWidth: true,
-                    text: _imported != null
-                        ? 'Retry scanning'.tr
-                        : 'Import and scan'.tr,
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -14,11 +14,18 @@ class _DecoyMode extends DecoyModeNotifier {
   bool build() => true;
 }
 
-Widget _testApp({double textScale = 1}) {
+class _RealMode extends DecoyModeNotifier {
+  @override
+  bool build() => false;
+}
+
+Widget _testApp({double textScale = 1, bool decoy = true}) {
   return ProviderScope(
     overrides: [
       activeWalletProvider.overrideWith(_ActiveWallet.new),
-      decoyModeProvider.overrideWith(_DecoyMode.new),
+      decoyModeProvider.overrideWith(decoy ? _DecoyMode.new : _RealMode.new),
+      if (!decoy)
+        syncProgressStreamProvider.overrideWith((ref) => const Stream.empty()),
     ],
     child: MaterialApp(
       theme: ThemeData(splashFactory: NoSplash.splashFactory),
@@ -27,12 +34,33 @@ Widget _testApp({double textScale = 1}) {
             .copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: const KeyManagementScreen(),
+      home: decoy
+          ? const KeyManagementScreen()
+          : KeyManagementScreen(keyLoader: (_) async => []),
     ),
   );
 }
 
 void main() {
+  testWidgets(
+    'viewing-key management starts at block 1 without a network lookup',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_testApp(decoy: false));
+      await tester.pumpAndSettle();
+      final import = find.text('Viewing Key');
+      await tester.ensureVisible(import);
+      await tester.tap(import);
+      await tester.pumpAndSettle();
+      final birthday = tester
+          .widgetList<TextField>(find.byType(TextField))
+          .last;
+      expect(birthday.controller!.text, '1');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('phone layout stacks actions and opens account help', (
     tester,
   ) async {
