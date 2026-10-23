@@ -29,6 +29,7 @@ import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/molecules/watch_only_banner.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/qr_scanner_screen.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart' hide AddressBookEntryFfi;
@@ -41,6 +42,7 @@ import '../address_book/address_book_screen.dart';
 import '../address_book/models/address_entry.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'send_fee.dart';
+import 'send_amount.dart';
 import 'send_fee_selector.dart';
 import 'widgets/send_error_banner.dart';
 
@@ -219,7 +221,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   // Fee information
   SendFeeState _feeState = const SendFeeState();
   double _totalAmount = 0;
-  double _change = 0;
   bool _isValidating = false;
   bool _isSending = false;
   bool _isAuthorizing = false;
@@ -235,7 +236,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
   // Watch-only check
   bool _isWatchOnly = false;
-  double? _cachedBalance;
+  BigInt? _cachedSpendable;
 
   WalletId? _walletId;
   Future<void>? _spendSourcesLoadInFlight;
@@ -572,31 +573,47 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   }
 
   /// Get available balance from provider
-  double get _availableBalance {
+  BigInt get _availableBalanceAtomic {
     final balanceAsync = ref.watch(balanceStreamProvider);
     return balanceAsync.when(
       data: (balance) {
-        if (balance?.spendable == null) return 0.0;
+        if (balance?.spendable == null) return BigInt.zero;
         final spendable = balance!.spendable;
-        final value = spendable.toDouble() / 100000000.0;
-        _cachedBalance = value;
-        return value;
+        _cachedSpendable = spendable;
+        return spendable;
       },
-      loading: () => _cachedBalance ?? 0.0,
-      error: (_, _) => _cachedBalance ?? 0.0,
+      loading: () => _cachedSpendable ?? BigInt.zero,
+      error: (_, _) => _cachedSpendable ?? BigInt.zero,
     );
   }
 
-  double get _availableBalanceForSelection {
-    final overall = _availableBalance;
+  BigInt get _availableBalanceAtomicForSelection {
+    final overall = _availableBalanceAtomic;
     if (_selectedAddresses.isNotEmpty) {
-      return _toArrr(_selectedAddressSpendable());
+      return _selectedAddressSpendable();
     }
     if (_selectedKey != null) {
-      final spendable = _spendableForKey(_selectedKey!.id);
-      return _toArrr(spendable);
+      return _spendableForKey(_selectedKey!.id);
     }
     return overall;
+  }
+
+  String? _maxArrrAmountInput(int index, BigInt available) {
+    var remaining = available - BigInt.from(_selectedFeeArrrtoshis);
+    for (var i = 0; i < _outputs.length; i++) {
+      if (i == index) continue;
+      final raw = _outputs[i].amountController.text.trim();
+      if (raw.isEmpty) continue;
+      final amount = parseArrrAmount(raw);
+      if (amount == null) return null;
+      remaining -= amount;
+    }
+    if (remaining <= BigInt.zero) return null;
+    return formatArrrAmount(
+      remaining,
+      groupThousands: false,
+      includeTicker: false,
+    );
   }
 
   BigInt _spendableForKey(int keyId) {
@@ -1389,7 +1406,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       _pendingKeyIds = null;
       _pendingAddressIds = null;
       _totalAmount = 0;
-      _change = 0;
       _isValidating = false;
       _isSending = false;
     });
@@ -1574,6 +1590,11 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           ..error = 'Amount is required'.tr
           ..isValid = false;
         allValid = false;
+      } else if (!_showFiatAmounts && parseArrrAmount(rawAmount) == null) {
+        output
+          ..error = 'Enter an ARRR amount with up to 8 decimal places.'.tr
+          ..isValid = false;
+        allValid = false;
       } else {
         final value = _parseInputAmountToArrr(rawAmount);
         if (value <= 0) {
@@ -1667,7 +1688,11 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         final amountArrr = _parseInputAmountToArrr(o.amountController.text);
         return Output(
           addr: o.address,
-          amount: BigInt.from((amountArrr * 100000000).round()),
+          // Fiat is an estimate converted using the selected quote. Direct
+          // ARRR entry is already exact and must not pass through a double.
+          amount: _showFiatAmounts
+              ? BigInt.from((amountArrr * 100000000).round())
+              : parseArrrAmount(o.amountController.text)!,
           memo: o.memo.isNotEmpty ? o.memo : null,
         );
       }).toList();
@@ -1695,7 +1720,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         _pendingAddressIds = addressIds;
         _feeState = _feeState.withSelectedFeeArrrtoshis(pendingTx.fee.toInt());
         _totalAmount = pendingTx.totalAmount.toDouble() / 100000000.0;
-        _change = pendingTx.change.toDouble() / 100000000.0;
         _isValidating = false;
         _currentStep = SendStep.review;
       });
@@ -1995,7 +2019,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               ),
           ],
         ),
-        bodyMaxWidth: 1180,
         body: _buildStepContent(),
       ),
     );
@@ -2012,6 +2035,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
     switch (_currentStep) {
       case SendStep.recipients:
+        final available = _availableBalanceAtomicForSelection;
         return Form(
           key: _sendFormKey,
           child: FormField<void>(
@@ -2019,7 +2043,10 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             builder: (_) => _RecipientsStep(
               outputs: _outputs,
               addressSuggestions: _recipientSuggestions,
-              availableBalance: _availableBalanceForSelection,
+              availableBalance: _toArrr(available),
+              exactMaxAmountInput: showFiat
+                  ? null
+                  : (index) => _maxArrrAmountInput(index, available),
               calculatedFee: _calculatedFee,
               totalAmount: _totalAmount,
               errorMessage: _errorMessage,
@@ -2060,15 +2087,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
       case SendStep.review:
         return _ReviewStep(
-          outputs: _outputs,
-          fee: _calculatedFee,
-          totalAmount: _totalAmount,
-          change: _change,
-          pendingTx: _pendingTx,
+          pendingTx: _pendingTx!,
           spendFromLabel: _spendFromLabel,
-          quote: quote,
           showFiatAmounts: showFiat,
-          parseAmountInputToArrr: _parseInputAmountToArrr,
           formatDisplayAmount: (amount) => _formatDisplayAmount(
             arrrAmount: amount,
             currency: currency,
@@ -2120,6 +2141,7 @@ class _RecipientsStep extends StatelessWidget {
   final String Function(double amountArrr) formatDisplayAmount;
   final double Function(String raw) parseAmountInputToArrr;
   final String Function(double amountArrr) formatAmountInput;
+  final String? Function(int index)? exactMaxAmountInput;
   final VoidCallback onToggleFiatAmounts;
   final VoidCallback onContinue;
 
@@ -2148,6 +2170,7 @@ class _RecipientsStep extends StatelessWidget {
     required this.formatDisplayAmount,
     required this.parseAmountInputToArrr,
     required this.formatAmountInput,
+    this.exactMaxAmountInput,
     required this.onToggleFiatAmounts,
     required this.onContinue,
   });
@@ -2217,7 +2240,11 @@ class _RecipientsStep extends StatelessWidget {
             index: index,
             output: output,
             addressSuggestions: addressSuggestions,
-            maxAmount: _maxAmountForOutput(index),
+            maxAmountInput: exactMaxAmountInput != null
+                ? exactMaxAmountInput!(index)
+                : (_maxAmountForOutput(index) >= 0.00000001
+                      ? formatAmountInput(_maxAmountForOutput(index))
+                      : null),
             canRemove: outputs.length > 1,
             onRemove: () => onRemoveOutput(index),
             onChanged: () => onOutputChanged(index),
@@ -2285,19 +2312,38 @@ class _RecipientsStep extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('Network fee'.tr, style: AppTypography.caption),
-            ),
-            Flexible(
-              child: Text(
-                feeText,
-                textAlign: TextAlign.end,
-                style: AppTypography.mono.copyWith(fontSize: 12),
-              ),
-            ),
-          ],
+        Builder(
+          builder: (context) {
+            final label = Text(
+              'Network fee'.tr,
+              key: const Key('payment-compose-fee-label'),
+              style: AppTypography.caption,
+            );
+            final value = Text(
+              feeText,
+              key: const Key('payment-compose-fee-value'),
+              textAlign: TextAlign.end,
+              style: AppTypography.mono.copyWith(fontSize: 12),
+            );
+            // At enlarged text sizes the amount needs the full reading width;
+            // splitting it into half a row unnecessarily wraps its ARRR unit.
+            if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  label,
+                  const SizedBox(height: AppSpacing.xs),
+                  value,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: label),
+                Expanded(child: value),
+              ],
+            );
+          },
         ),
         const SizedBox(height: AppSpacing.xs),
         Text('Total'.tr, style: AppTypography.labelMedium),
@@ -2325,59 +2371,66 @@ class _RecipientsStep extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 1000 &&
-            MediaQuery.textScalerOf(context).scale(1) <= 1.3) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  children: fields,
-                ),
-              ),
-              SizedBox(
-                width: 320,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(
-                    0,
-                    AppSpacing.lg,
-                    AppSpacing.lg,
-                    AppSpacing.lg,
-                  ),
-                  child: PCard(child: summary),
-                ),
-              ),
-            ],
-          );
-        }
+        final wide =
+            constraints.maxWidth >= 1000 &&
+            MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+        final sideMargin = ((constraints.maxWidth - 1180) / 2).clamp(
+          0.0,
+          double.infinity,
+        );
         // Let everything scroll when the keyboard or enlarged text leaves little
         // room. Otherwise keep the payment total and review action in view.
         final scrollSummary =
             constraints.maxHeight < 500 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.3;
-        // Preserve the fields' ancestry while the IME resizes the viewport.
-        // Replacing Column with ListView disposes their focus nodes mid-edit.
-        return Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                children: [
-                  ...fields,
-                  if (scrollSummary) ...[
-                    const SizedBox(height: AppSpacing.lg),
-                    summary,
+        // Preserve the fields' ancestry across both keyboard and width changes.
+        // Only the Flex axis and the summary placement change; the editable
+        // fields retain their focus nodes and scroll position when resized.
+        return PPageBody(
+          maxWidth: 860,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          builder: (context, padding) => Flex(
+            direction: wide ? Axis.horizontal : Axis.vertical,
+            crossAxisAlignment: wide
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: wide
+                      ? EdgeInsetsDirectional.fromSTEB(
+                          sideMargin + AppSpacing.lg,
+                          AppSpacing.lg,
+                          AppSpacing.lg,
+                          AppSpacing.lg,
+                        )
+                      : padding,
+                  children: [
+                    ...fields,
+                    if (!wide && scrollSummary) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      summary,
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            if (!scrollSummary)
-              PrimaryActionDock(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: summary,
-              ),
-          ],
+              if (wide)
+                SizedBox(
+                  width: 320 + sideMargin,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      0,
+                      AppSpacing.lg,
+                      sideMargin + AppSpacing.lg,
+                      AppSpacing.lg,
+                    ),
+                    child: PCard(child: summary),
+                  ),
+                )
+              else if (!scrollSummary)
+                PrimaryActionDock(padding: padding, child: summary),
+            ],
+          ),
         );
       },
     );
@@ -2389,7 +2442,7 @@ class _OutputCard extends StatelessWidget {
   final int index;
   final OutputEntry output;
   final List<_RecipientSuggestion> addressSuggestions;
-  final double maxAmount;
+  final String? maxAmountInput;
   final bool canRemove;
   final VoidCallback onRemove;
   final VoidCallback onChanged;
@@ -2408,7 +2461,7 @@ class _OutputCard extends StatelessWidget {
     required this.index,
     required this.output,
     required this.addressSuggestions,
-    required this.maxAmount,
+    required this.maxAmountInput,
     required this.canRemove,
     required this.onRemove,
     required this.onChanged,
@@ -2425,7 +2478,7 @@ class _OutputCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canMax = maxAmount >= 0.00000001;
+    final canMax = maxAmountInput?.isNotEmpty ?? false;
     final amountLabel = showFiatAmounts
         ? 'Amount ({currency})'.trArgs({'currency': currency.code})
         : 'Amount (ARRR)'.tr;
@@ -2436,6 +2489,7 @@ class _OutputCard extends StatelessWidget {
         : '0.00000000';
 
     return Padding(
+      key: ValueKey('payment-compose-recipient-$index'),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Padding(
         padding: EdgeInsets.zero,
@@ -2534,7 +2588,7 @@ class _OutputCard extends StatelessWidget {
                 canMax: canMax,
                 onMaxTap: () {
                   if (!canMax) return;
-                  output.amountController.text = formatAmountInput(maxAmount);
+                  output.amountController.text = maxAmountInput!;
                   onChanged();
                 },
               ),
@@ -2921,334 +2975,373 @@ class _AmountInputSuffix extends StatelessWidget {
 
 /// Review transaction step
 class _ReviewStep extends StatelessWidget {
-  final List<OutputEntry> outputs;
-  final double fee;
-  final double totalAmount;
-  final double change;
-  final PendingTx? pendingTx;
+  final PendingTx pendingTx;
   final String spendFromLabel;
-  final ArrrPriceQuote? quote;
   final bool showFiatAmounts;
-  final double Function(String raw) parseAmountInputToArrr;
   final String Function(double amountArrr) formatDisplayAmount;
   final Future<void> Function() onConfirm;
   final VoidCallback onEdit;
 
   const _ReviewStep({
-    required this.outputs,
-    required this.fee,
-    required this.totalAmount,
-    this.change = 0,
-    this.pendingTx,
+    required this.pendingTx,
     required this.spendFromLabel,
-    required this.quote,
     required this.showFiatAmounts,
-    required this.parseAmountInputToArrr,
     required this.formatDisplayAmount,
     required this.onConfirm,
     required this.onEdit,
   });
 
+  String? _approximateFiat(BigInt amount) => showFiatAmounts
+      ? '≈ ${formatDisplayAmount(amount.toDouble() / 100000000)}'
+      : null;
+
   @override
   Widget build(BuildContext context) {
-    final grandTotal = totalAmount + fee;
-    final gutter = PSpacing.responsiveGutter(MediaQuery.of(context).size.width);
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        gutter,
-        AppSpacing.lg,
-        gutter,
-        AppSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Output summaries
-          ...outputs.asMap().entries.map((entry) {
-            final i = entry.key;
-            final output = entry.value;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: PCard(
-                child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final stacked =
-                              constraints.maxWidth < 420 ||
-                              MediaQuery.textScalerOf(context).scale(1) > 1.3;
-                          final label = Text(
-                            'Recipient {number}'.trArgs({'number': i + 1}),
-                            style: AppTypography.labelMedium,
-                          );
-                          final amounts = Column(
-                            crossAxisAlignment: stacked
-                                ? CrossAxisAlignment.start
-                                : CrossAxisAlignment.end,
-                            children: [
-                              if (showFiatAmounts &&
-                                  quote != null &&
-                                  quote!.pricePerArrr > 0) ...[
-                                Text(
-                                  '${parseAmountInputToArrr(output.amountController.text).toStringAsFixed(8)} ARRR',
-                                  style: AppTypography.caption.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                              ],
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: stacked
-                                    ? AlignmentDirectional.centerStart
-                                    : AlignmentDirectional.centerEnd,
-                                child: Text(
-                                  formatDisplayAmount(
-                                    parseAmountInputToArrr(
-                                      output.amountController.text,
-                                    ),
-                                  ),
-                                  style: AppTypography.mono.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                          if (stacked) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                label,
-                                const SizedBox(height: AppSpacing.sm),
-                                amounts,
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: label),
-                              const SizedBox(width: AppSpacing.sm),
-                              Flexible(child: amounts),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      _SelectionAwareCopyBlock(
-                        child: SelectableText(
-                          output.address,
-                          style: AppTypography.mono.copyWith(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      if (output.memo.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Container(
-                          padding: const EdgeInsets.all(AppSpacing.sm),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            children: [
-                              PIcon(
-                                Icons.note_outlined,
-                                size: 16,
-                                color: AppColors.textSecondary,
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Expanded(
-                                child: Text(
-                                  output.memo,
-                                  style: AppTypography.caption,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }),
-
-          // Totals
-          const Divider(height: AppSpacing.xl),
-
-          _DetailRow(
-            label: 'Amount'.tr,
-            value: formatDisplayAmount(totalAmount),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _DetailRow(
-            label: 'Network Fee'.tr,
-            value: formatDisplayAmount(fee),
-            valueColor: AppColors.textSecondary,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _DetailRow(
-            label: 'Total'.tr,
-            value: formatDisplayAmount(grandTotal),
-            valueColor: AppColors.accentPrimary,
-            bold: true,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _DetailRow(
-            label: 'Spend from'.tr,
-            value: spendFromLabel,
-            valueColor: AppColors.textSecondary,
-          ),
-
-          if (change > 0) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _DetailRow(
-              label: 'Change (returned)'.tr,
-              value: formatDisplayAmount(change),
-              valueColor: AppColors.success,
-            ),
-          ],
-
-          // Transaction details
-          if (pendingTx != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceElevated,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Inputs'.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption,
-                        ),
-                      ),
-                      Text(
-                        '${pendingTx!.numInputs}',
-                        style: AppTypography.caption,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Outputs'.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption,
-                        ),
-                      ),
-                      Text(
-                        '${outputs.length + (change > 0 ? 1 : 0)}',
-                        style: AppTypography.caption,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Expiry'.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption,
-                        ),
-                      ),
-                      Text('~30 min'.tr, style: AppTypography.caption),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: AppSpacing.xl),
-
-          // Warning
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final colors = AppColors.of(context);
+    final outputs = pendingTx.outputs;
+    final grandTotal = pendingTx.totalAmount + pendingTx.fee;
+    return PPageBody(
+      maxWidth: 808,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      builder: (context, padding) => SingleChildScrollView(
+        padding: padding,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PIcon(
-                  Icons.warning_amber_rounded,
-                  color: AppColors.error,
-                  size: 20,
+                Text(
+                  'Check the recipient, amount and memo before sending.'.tr,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    "Transactions can't be undone.".tr,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textPrimary,
+                const SizedBox(height: AppSpacing.lg),
+                // Output summaries
+                ...outputs.asMap().entries.map((entry) {
+                  final i = entry.key;
+                  final output = entry.value;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: PCard(
+                      child: Padding(
+                        padding: EdgeInsets.zero,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final stacked =
+                                    constraints.maxWidth < 420 ||
+                                    MediaQuery.textScalerOf(context).scale(1) >
+                                        1.3;
+                                final label = Text(
+                                  'Recipient {number}'.trArgs({
+                                    'number': i + 1,
+                                  }),
+                                  style: AppTypography.labelMedium,
+                                );
+                                final amounts = Column(
+                                  crossAxisAlignment: stacked
+                                      ? CrossAxisAlignment.start
+                                      : CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      formatArrrAmount(output.amount),
+                                      textAlign: stacked
+                                          ? TextAlign.start
+                                          : TextAlign.end,
+                                      style:
+                                          PTypography.heading4(
+                                            color: colors.textPrimary,
+                                          ).copyWith(
+                                            fontFeatures: const [
+                                              ui.FontFeature.tabularFigures(),
+                                            ],
+                                            height: 1.25,
+                                          ),
+                                    ),
+                                    if (showFiatAmounts) ...[
+                                      const SizedBox(height: AppSpacing.xs),
+                                      Text(
+                                        _approximateFiat(output.amount)!,
+                                        textAlign: stacked
+                                            ? TextAlign.start
+                                            : TextAlign.end,
+                                        style: PTypography.bodySmall(
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                                if (stacked) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      label,
+                                      const SizedBox(height: AppSpacing.sm),
+                                      amounts,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: label),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(child: amounts),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            _SelectionAwareCopyBlock(
+                              child: SelectableText(
+                                output.addr,
+                                style: AppTypography.mono.copyWith(
+                                  fontSize: 13,
+                                  height: 1.6,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (output.memo?.isNotEmpty ?? false) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              Container(
+                                padding: const EdgeInsets.all(AppSpacing.sm),
+                                decoration: BoxDecoration(
+                                  color: colors.backgroundSurface,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Memo'.tr,
+                                      style: PTypography.labelSmall(
+                                        color: colors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xs),
+                                    SelectableText(
+                                      output.memo!,
+                                      style: PTypography.bodySmall(
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+
+                // Totals
+                PCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _DetailRow(
+                        label: 'Payment amount'.tr,
+                        value: formatArrrAmount(pendingTx.totalAmount),
+                        secondaryValue: _approximateFiat(pendingTx.totalAmount),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _DetailRow(
+                        label: 'Network fee'.tr,
+                        value: formatArrrAmount(pendingTx.fee),
+                        secondaryValue: _approximateFiat(pendingTx.fee),
+                        valueColor: colors.textSecondary,
+                      ),
+                      const Divider(height: AppSpacing.xl),
+                      _DetailRow(
+                        label: 'Total leaving wallet'.tr,
+                        value: formatArrrAmount(grandTotal),
+                        valueKey: const Key('payment-review-total'),
+                        secondaryValue: _approximateFiat(grandTotal),
+                        prominent: true,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      _DetailRow(
+                        label: 'Spend from'.tr,
+                        value: spendFromLabel,
+                        valueColor: colors.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Transaction details
+                const SizedBox(height: AppSpacing.md),
+                _ReviewTechnicalDetails(
+                  pending: pendingTx,
+                  outputCount:
+                      outputs.length + (pendingTx.change > BigInt.zero ? 1 : 0),
+                  change: pendingTx.change,
+                  approximateFiatChange: _approximateFiat(pendingTx.change),
+                ),
+
+                const SizedBox(height: AppSpacing.xl),
+
+                // Warning
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: colors.error.withValues(alpha: 0.3),
                     ),
                   ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      PIcon(
+                        Icons.warning_amber_rounded,
+                        color: colors.error,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          "Transactions can't be undone.".tr,
+                          style: AppTypography.caption.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: AppSpacing.xl),
+
+                // Buttons
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final edit = PButton(
+                      text: 'Edit'.tr,
+                      onPressed: onEdit,
+                      variant: PButtonVariant.outline,
+                      size: PButtonSize.large,
+                    );
+                    final confirm = PButton(
+                      text: 'Unlock to send'.tr,
+                      onPressed: onConfirm,
+                      variant: PButtonVariant.primary,
+                      size: PButtonSize.large,
+                    );
+                    if (constraints.maxWidth < 420 ||
+                        MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          edit,
+                          const SizedBox(height: AppSpacing.sm),
+                          confirm,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: edit),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(flex: 2, child: confirm),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: AppSpacing.xl),
+/// Lower-priority mechanics stay available without competing with the payment.
+class _ReviewTechnicalDetails extends StatefulWidget {
+  const _ReviewTechnicalDetails({
+    required this.pending,
+    required this.outputCount,
+    required this.change,
+    this.approximateFiatChange,
+  });
 
-          // Buttons
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final edit = PButton(
-                text: 'Edit'.tr,
-                onPressed: onEdit,
-                variant: PButtonVariant.outline,
-                size: PButtonSize.large,
-              );
-              final confirm = PButton(
-                text: 'Unlock to send'.tr,
-                onPressed: onConfirm,
-                variant: PButtonVariant.primary,
-                size: PButtonSize.large,
-              );
-              if (constraints.maxWidth < 420 ||
-                  MediaQuery.textScalerOf(context).scale(1) > 1.3) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    edit,
-                    const SizedBox(height: AppSpacing.sm),
-                    confirm,
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: edit),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(flex: 2, child: confirm),
-                ],
-              );
-            },
+  final PendingTx pending;
+  final int outputCount;
+  final BigInt change;
+  final String? approximateFiatChange;
+
+  @override
+  State<_ReviewTechnicalDetails> createState() =>
+      _ReviewTechnicalDetailsState();
+}
+
+class _ReviewTechnicalDetailsState extends State<_ReviewTechnicalDetails> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return PCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: const Key('payment-review-technical-details'),
+        onExpansionChanged: (expanded) => setState(() => _expanded = expanded),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.md,
+        ),
+        title: Text(
+          'Technical details'.tr,
+          style: PTypography.bodySmall(color: colors.textSecondary),
+        ),
+        trailing: AnimatedRotation(
+          turns: _expanded ? 0.5 : 0,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: PIcon(
+            Icons.expand_more,
+            size: 16,
+            color: colors.textSecondary,
           ),
+        ),
+        children: [
+          _DetailRow(label: 'Inputs'.tr, value: '${widget.pending.numInputs}'),
+          const SizedBox(height: AppSpacing.md),
+          _DetailRow(label: 'Outputs'.tr, value: '${widget.outputCount}'),
+          const SizedBox(height: AppSpacing.md),
+          _DetailRow(
+            label: 'Expiry block'.tr,
+            value: '${widget.pending.expiryHeight}',
+          ),
+          if (widget.change > BigInt.zero) ...[
+            const SizedBox(height: AppSpacing.md),
+            _DetailRow(
+              label: 'Change (returned)'.tr,
+              value: formatArrrAmount(widget.change),
+              secondaryValue: widget.approximateFiatChange,
+              valueColor: colors.textSecondary,
+            ),
+          ],
         ],
       ),
     );
@@ -3345,47 +3438,87 @@ class _SelectionAwareCopyBlockState extends State<_SelectionAwareCopyBlock> {
 class _DetailRow extends StatelessWidget {
   final String label;
   final String value;
+  final Key? valueKey;
   final Color? valueColor;
-  final bool bold;
+  final String? secondaryValue;
+  final bool prominent;
 
   const _DetailRow({
     required this.label,
     required this.value,
+    this.valueKey,
     this.valueColor,
-    this.bold = false,
+    this.secondaryValue,
+    this.prominent = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final labelWidget = Text(
       label,
-      style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+      style: prominent
+          ? PTypography.labelMedium(color: colors.textSecondary)
+          : PTypography.bodySmall(color: colors.textSecondary),
     );
-    final valueStyle = AppTypography.mono.copyWith(
-      color: valueColor ?? AppColors.textPrimary,
-      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-    );
+    final valueStyle = prominent
+        ? PTypography.heading3(color: colors.textPrimary).copyWith(
+            height: 1.2,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          )
+        : AppTypography.mono.copyWith(
+            color: valueColor ?? colors.textPrimary,
+            fontSize: 14,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 420 ||
-            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+        final stacked =
+            constraints.maxWidth < 420 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final amounts = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: stacked
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.end,
+          children: [
+            Text(
+              value,
+              key: valueKey,
+              textAlign: stacked ? TextAlign.start : TextAlign.end,
+              style: valueStyle,
+            ),
+            if (secondaryValue != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                secondaryValue!,
+                textAlign: stacked ? TextAlign.start : TextAlign.end,
+                style: PTypography.caption(color: colors.textSecondary),
+              ),
+            ],
+          ],
+        );
+        if (stacked) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               labelWidget,
-              const SizedBox(height: AppSpacing.xs),
-              Text(value, style: valueStyle),
+              SizedBox(height: prominent ? AppSpacing.sm : AppSpacing.xs),
+              amounts,
             ],
           );
         }
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: prominent
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
           children: [
             Expanded(child: labelWidget),
             const SizedBox(width: AppSpacing.sm),
-            Flexible(
-              child: Text(value, textAlign: TextAlign.end, style: valueStyle),
-            ),
+            // A loose Flexible only occupies the text's intrinsic width and
+            // leaves unused space after it. Tight columns give every value the
+            // same trailing edge, including the amount and its fiat estimate.
+            Expanded(flex: prominent ? 2 : 1, child: amounts),
           ],
         );
       },
@@ -3401,53 +3534,58 @@ class _SendingStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: AppSpacing.screenPadding(
-          MediaQuery.of(context).size.width,
-          vertical: AppSpacing.xl,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Animated progress indicator
-            SizedBox(
-              width: 80,
-              height: 80,
-              child: Semantics(
-                label: 'Transaction send progress indicator'.tr,
-                value: stage,
-                liveRegion: true,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.accentPrimary,
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => Center(
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            padding: padding,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Animated progress indicator
+                SizedBox(
+                  width: 80,
+                  height: 80,
+                  child: Semantics(
+                    label: 'Transaction send progress indicator'.tr,
+                    value: stage,
+                    liveRegion: true,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 4,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        AppColors.accentPrimary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: AppSpacing.xxl),
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  label: 'Transaction send stage'.tr,
+                  value: stage,
+                  child: Text(
+                    stage,
+                    style: AppTypography.h4.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Please keep the app open.'.tr,
+                  style: AppTypography.body.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.xl),
+              ],
             ),
-            const SizedBox(height: AppSpacing.xxl),
-            Semantics(
-              container: true,
-              liveRegion: true,
-              label: 'Transaction send stage'.tr,
-              value: stage,
-              child: Text(
-                stage,
-                style: AppTypography.h4.copyWith(color: AppColors.textPrimary),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Please keep the app open.'.tr,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-          ],
+          ),
         ),
       ),
     );
@@ -3463,37 +3601,42 @@ class _ErrorStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: AppSpacing.screenPadding(
-          MediaQuery.of(context).size.width,
-          vertical: AppSpacing.xl,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            PIcon(Icons.error_outline, size: 64, color: AppColors.error),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Send failed'.tr,
-              style: AppTypography.h3.copyWith(color: AppColors.textPrimary),
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => Center(
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            padding: padding,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                PIcon(Icons.error_outline, size: 64, color: AppColors.error),
+                const SizedBox(height: AppSpacing.lg),
+                Text(
+                  'Send failed'.tr,
+                  style: AppTypography.h3.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  error,
+                  style: AppTypography.body.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                PButton(
+                  text: 'Try Again'.tr,
+                  onPressed: onRetry,
+                  variant: PButtonVariant.primary,
+                  size: PButtonSize.large,
+                ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              error,
-              style: AppTypography.body.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xxl),
-            PButton(
-              text: 'Try Again'.tr,
-              onPressed: onRetry,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-            ),
-          ],
+          ),
         ),
       ),
     );
