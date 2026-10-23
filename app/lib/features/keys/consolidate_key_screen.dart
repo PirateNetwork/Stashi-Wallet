@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart' hide AddressBookColorTag;
 import '../../core/providers/wallet_providers.dart';
@@ -12,8 +13,10 @@ import '../../design/tokens/typography.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
+import '../send/send_amount.dart';
 
 class ConsolidateKeyScreen extends ConsumerStatefulWidget {
   const ConsolidateKeyScreen({super.key, required this.keyId});
@@ -34,13 +37,41 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
   bool _useIronwood = false;
   bool _isLoading = true;
   bool _isBuilding = false;
+  bool _isGenerating = false;
   bool _isSending = false;
   bool _isAuthorizing = false;
   String? _error;
   PendingTx? _pending;
+  int _previewGeneration = 0;
+  String _targetValue = '';
+
+  bool get _controlsBusy =>
+      _isBuilding || _isGenerating || _isSending || _isAuthorizing;
+
+  @override
+  void initState() {
+    super.initState();
+    _addressController.addListener(_targetChanged);
+  }
+
+  void _clearPreview() {
+    _previewGeneration++;
+    _pending = null;
+  }
+
+  void _targetChanged() {
+    if (_targetValue == _addressController.text) return;
+    _targetValue = _addressController.text;
+    if (mounted) setState(_clearPreview);
+  }
+
+  bool _matchesTarget(PendingTx pending) =>
+      pending.outputs.length == 1 &&
+      pending.outputs.single.addr == _addressController.text.trim();
 
   @override
   void dispose() {
+    _addressController.removeListener(_targetChanged);
     _addressController.dispose();
     super.dispose();
   }
@@ -50,6 +81,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
     super.didChangeDependencies();
     final walletId = ref.read(activeWalletProvider);
     if (_walletId != walletId) {
+      _clearPreview();
       _walletId = walletId;
       _loadKey();
     }
@@ -66,12 +98,21 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
 
     try {
       final keys = await FfiBridge.listKeyGroups(walletId);
+      if (!mounted || _walletId != walletId) return;
       final key = keys.firstWhere((k) => k.id == widget.keyId);
       _key = key;
       _useIronwood = key.hasIronwood && !key.hasSapling;
       await _loadAddresses();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not load the key balances. Reopen this page to try again.'
+                .tr,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -81,19 +122,37 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
 
   Future<void> _generateAddress() async {
     final walletId = _walletId;
-    if (walletId == null) return;
+    if (walletId == null || _controlsBusy) return;
+    setState(() {
+      _clearPreview();
+      _isGenerating = true;
+    });
+    final generation = _previewGeneration;
     try {
       final address = await FfiBridge.generateAddressForKey(
         walletId: walletId,
         keyId: widget.keyId,
         useIronwood: _useIronwood,
       );
-      _addressController.text = address;
+      if (!mounted ||
+          ref.read(activeWalletProvider) != walletId ||
+          _walletId != walletId ||
+          generation != _previewGeneration) {
+        return;
+      }
       await _loadAddresses(selectAddress: address);
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString());
+      if (mounted && generation == _previewGeneration) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not create a new address. Your previous addresses still work. Please try again.'
+                .tr,
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
     }
   }
 
@@ -104,6 +163,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
       walletId,
       keyId: widget.keyId,
     );
+    if (!mounted || _walletId != walletId) return;
     addresses.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     if (addresses.isEmpty) {
       if (mounted) {
@@ -139,7 +199,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
 
   Future<void> _buildConsolidation() async {
     final walletId = _walletId;
-    if (walletId == null) return;
+    if (walletId == null || _controlsBusy) return;
     final target = _addressController.text.trim();
     if (target.isEmpty) {
       setState(() => _error = 'Enter a target address'.tr);
@@ -147,9 +207,11 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
     }
 
     setState(() {
+      _clearPreview();
       _isBuilding = true;
       _error = null;
     });
+    final generation = _previewGeneration;
 
     try {
       final pending = await FfiBridge.buildConsolidationTx(
@@ -157,11 +219,20 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         keyId: widget.keyId,
         targetAddress: target,
       );
+      if (!mounted ||
+          ref.read(activeWalletProvider) != walletId ||
+          _walletId != walletId ||
+          generation != _previewGeneration ||
+          !_matchesTarget(pending)) {
+        return;
+      }
       setState(() {
         _pending = pending;
       });
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted && generation == _previewGeneration) {
+        setState(() => _error = transactionPreparationErrorMessage(e));
+      }
     } finally {
       if (mounted) {
         setState(() => _isBuilding = false);
@@ -172,7 +243,10 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
   Future<void> _send() async {
     final walletId = _walletId;
     final pending = _pending;
-    if (_isSending || _isAuthorizing || walletId == null || pending == null) {
+    if (_controlsBusy ||
+        walletId == null ||
+        pending == null ||
+        !_matchesTarget(pending)) {
       return;
     }
     final keyId = widget.keyId;
@@ -182,13 +256,15 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
       _error = null;
     });
 
+    var broadcastAttempted = false;
     try {
       final authorized = await authorizeTransaction(context, ref);
       if (!mounted || !authorized) return;
       if (ref.read(activeWalletProvider) != walletId ||
           ref.read(decoyModeProvider) ||
           widget.keyId != keyId ||
-          !identical(_pending, pending)) {
+          !identical(_pending, pending) ||
+          !_matchesTarget(pending)) {
         return;
       }
       setState(() {
@@ -200,8 +276,10 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         pending: pending,
         keyId: widget.keyId,
       );
+      broadcastAttempted = true;
       final txid = await FfiBridge.broadcastTx(signed);
       if (!mounted) return;
+      setState(_clearPreview);
       await PDialog.show<void>(
         context: context,
         title: 'Consolidation sent'.tr,
@@ -223,7 +301,14 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         actions: [PDialogAction(label: 'Close'.tr)],
       );
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() {
+          if (broadcastAttempted) _clearPreview();
+          _error = broadcastAttempted
+              ? unconfirmedBroadcastMessage
+              : transactionPreparationErrorMessage(e);
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -236,70 +321,71 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = PSpacing.screenPadding(MediaQuery.of(context).size.width);
     return PScaffold(
-      bodyMaxWidth: 760,
       appBar: PAppBar(
         title: 'Consolidate balances'.tr,
         subtitle: 'Repack funds into a wallet address'.tr,
         showBackButton: true,
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: padding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_key != null) _buildKeySummary(_key!),
-                  SizedBox(height: PSpacing.md),
-                  if (_key != null && _key!.hasSapling && _key!.hasIronwood)
-                    _buildPoolToggle(),
-                  if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_key != null) _buildKeySummary(_key!),
                     SizedBox(height: PSpacing.md),
-                  _buildTargetAddressSelector(),
-                  SizedBox(height: PSpacing.sm),
-                  PButton(
-                    onPressed: _isBuilding ? null : _generateAddress,
-                    variant: PButtonVariant.soft,
-                    child: Text('Generate new address'.tr),
-                  ),
-                  SizedBox(height: PSpacing.md),
-                  PButton(
-                    onPressed: _isBuilding ? null : _buildConsolidation,
-                    variant: PButtonVariant.primary,
-                    child: Text(
-                      _isBuilding
-                          ? 'Building...'.tr
-                          : 'Preview consolidation'.tr,
+                    if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+                      _buildPoolToggle(),
+                    if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+                      SizedBox(height: PSpacing.md),
+                    _buildTargetAddressSelector(),
+                    SizedBox(height: PSpacing.sm),
+                    PButton(
+                      onPressed: _controlsBusy ? null : _generateAddress,
+                      variant: PButtonVariant.soft,
+                      child: Text('Generate new address'.tr),
                     ),
-                  ),
-                  if (_pending != null) ...[
-                    SizedBox(height: PSpacing.lg),
-                    _buildSummary(_pending!),
                     SizedBox(height: PSpacing.md),
                     PButton(
-                      onPressed: _isSending || _isAuthorizing ? null : _send,
+                      onPressed: _controlsBusy ? null : _buildConsolidation,
                       variant: PButtonVariant.primary,
                       child: Text(
-                        _isAuthorizing
-                            ? 'Verifying...'.tr
-                            : _isSending
-                            ? 'Sending...'.tr
-                            : 'Confirm and send'.tr,
+                        _isBuilding
+                            ? 'Building...'.tr
+                            : 'Preview consolidation'.tr,
                       ),
                     ),
+                    if (_pending != null) ...[
+                      SizedBox(height: PSpacing.lg),
+                      _buildSummary(_pending!),
+                      SizedBox(height: PSpacing.md),
+                      PButton(
+                        onPressed: _controlsBusy ? null : _send,
+                        variant: PButtonVariant.primary,
+                        child: Text(
+                          _isAuthorizing
+                              ? 'Verifying...'.tr
+                              : _isSending
+                              ? 'Sending...'.tr
+                              : 'Confirm and send'.tr,
+                        ),
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      SizedBox(height: PSpacing.md),
+                      Text(
+                        _error!,
+                        style: PTypography.bodySmall(color: AppColors.error),
+                      ),
+                    ],
                   ],
-                  if (_error != null) ...[
-                    SizedBox(height: PSpacing.md),
-                    Text(
-                      _error!,
-                      style: PTypography.bodySmall(color: AppColors.error),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
+      ),
     );
   }
 
@@ -323,7 +409,9 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
       children: [
         Expanded(
           child: PButton(
-            onPressed: _useIronwood ? null : () => _setPool(true),
+            onPressed: _controlsBusy || _useIronwood
+                ? null
+                : () => _setPool(true),
             variant: _useIronwood
                 ? PButtonVariant.primary
                 : PButtonVariant.soft,
@@ -333,7 +421,9 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         SizedBox(width: PSpacing.sm),
         Expanded(
           child: PButton(
-            onPressed: _useIronwood ? () => _setPool(false) : null,
+            onPressed: _controlsBusy || !_useIronwood
+                ? null
+                : () => _setPool(false),
             variant: _useIronwood
                 ? PButtonVariant.soft
                 : PButtonVariant.primary,
@@ -345,9 +435,10 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
   }
 
   void _setPool(bool useIronwood) {
+    if (_controlsBusy) return;
     setState(() {
       _useIronwood = useIronwood;
-      _pending = null;
+      _clearPreview();
     });
     _generateAddress();
   }
@@ -363,6 +454,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
     return DropdownMenuFormField<AddressBalanceInfo>(
       key: ValueKey(_selectedTargetAddress?.addressId),
       initialSelection: _selectedTargetAddress,
+      enabled: !_controlsBusy,
       width: double.infinity,
       label: Text('Target wallet address'.tr),
       inputDecorationTheme: PInputDecorations.elevatedDropdown(context),
@@ -375,11 +467,11 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
           )
           .toList(),
       onSelected: (value) {
-        if (value == null) return;
+        if (value == null || _controlsBusy) return;
         setState(() {
           _selectedTargetAddress = value;
           _addressController.text = value.address;
-          _pending = null;
+          _clearPreview();
         });
       },
     );
@@ -406,45 +498,71 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         children: [
           Text('Preview'.tr, style: PTypography.heading4()),
           SizedBox(height: PSpacing.sm),
-          _summaryRow('Amount', _formatArrr(pending.totalAmount)),
-          _summaryRow('Fee', _formatArrr(pending.fee)),
-          _summaryRow('Inputs', '${pending.numInputs}'),
+          Text('Target address'.tr, style: PTypography.labelMedium()),
+          SizedBox(height: PSpacing.xs),
+          for (final output in pending.outputs)
+            SelectableText(
+              output.addr,
+              style: PTypography.codeMedium(
+                color: AppColors.of(context).textPrimary,
+              ),
+            ),
+          SizedBox(height: PSpacing.md),
+          _summaryRow('Amount'.tr, _formatArrr(pending.totalAmount)),
+          _summaryRow('Network fee'.tr, _formatArrr(pending.fee)),
+          _summaryRow(
+            'Total leaving wallet'.tr,
+            _formatArrr(pending.totalAmount + pending.fee),
+          ),
+          _summaryRow('Inputs'.tr, '${pending.numInputs}'),
         ],
       ),
     );
   }
 
   Widget _summaryRow(String label, String value) {
+    final colors = AppColors.of(context);
     return Padding(
-      padding: EdgeInsets.only(bottom: PSpacing.xs),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: PTypography.bodySmall(color: AppColors.textSecondary),
-            ),
-          ),
-          const SizedBox(width: PSpacing.sm),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: PTypography.bodyMedium(),
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(bottom: PSpacing.sm),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 420 ||
+              MediaQuery.textScalerOf(context).scale(1) > 1.3;
+          final labelWidget = Text(
+            label,
+            style: PTypography.bodySmall(color: colors.textSecondary),
+          );
+          final valueWidget = Text(
+            value,
+            textAlign: stacked ? TextAlign.start : TextAlign.end,
+            style: PTypography.bodyMedium(color: colors.textPrimary),
+          );
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                labelWidget,
+                const SizedBox(height: PSpacing.xs),
+                valueWidget,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: labelWidget),
+              const SizedBox(width: PSpacing.sm),
+              Flexible(child: valueWidget),
+            ],
+          );
+        },
       ),
     );
   }
 
   String _formatArrr(BigInt value) {
-    final amount = value.toDouble() / 100000000.0;
-    return '${amount.toStringAsFixed(8)} ARRR';
+    return formatArrrAmount(value);
   }
 
   String _displayKeyLabel(KeyGroupInfo key) {

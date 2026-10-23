@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui/atoms/p_icon.dart';
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
@@ -16,8 +17,10 @@ import '../../ui/molecules/p_bottom_sheet.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
+import '../send/send_amount.dart';
 
 class SweepKeyScreen extends ConsumerStatefulWidget {
   const SweepKeyScreen({super.key, required this.keyId});
@@ -37,15 +40,45 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
   bool _useIronwood = false;
   bool _isLoading = true;
   bool _isBuilding = false;
+  bool _isGenerating = false;
   bool _isSending = false;
   bool _isAuthorizing = false;
   String? _error;
   PendingTx? _pending;
   List<int>? _pendingKeyIds;
   List<int>? _pendingAddressIds;
+  int _previewGeneration = 0;
+  String _targetValue = '';
+
+  bool get _controlsBusy =>
+      _isBuilding || _isGenerating || _isSending || _isAuthorizing;
+
+  @override
+  void initState() {
+    super.initState();
+    _addressController.addListener(_targetChanged);
+  }
+
+  void _clearPreview() {
+    _previewGeneration++;
+    _pending = null;
+    _pendingKeyIds = null;
+    _pendingAddressIds = null;
+  }
+
+  void _targetChanged() {
+    if (_targetValue == _addressController.text) return;
+    _targetValue = _addressController.text;
+    if (mounted) setState(_clearPreview);
+  }
+
+  bool _matchesTarget(PendingTx pending) =>
+      pending.outputs.length == 1 &&
+      pending.outputs.single.addr == _addressController.text.trim();
 
   @override
   void dispose() {
+    _addressController.removeListener(_targetChanged);
     _addressController.dispose();
     super.dispose();
   }
@@ -55,6 +88,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
     super.didChangeDependencies();
     final walletId = ref.read(activeWalletProvider);
     if (_walletId != walletId) {
+      _clearPreview();
       _walletId = walletId;
       _loadKey();
     }
@@ -76,6 +110,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         walletId,
         keyId: widget.keyId,
       );
+      if (!mounted || _walletId != walletId) return;
       addresses.sort((a, b) => b.spendable.compareTo(a.spendable));
       _key = key;
       _addresses = addresses;
@@ -84,15 +119,23 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
       _selectedAddressIds.removeWhere((id) => !addressIds.contains(id));
       if (_addressController.text.trim().isEmpty) {
         try {
-          _addressController.text = await FfiBridge.currentReceiveAddress(
-            walletId,
-          );
+          final address = await FfiBridge.currentReceiveAddress(walletId);
+          if (!mounted || _walletId != walletId) return;
+          _addressController.text = address;
         } catch (_) {
           // Ignore target address fallback errors.
         }
       }
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not load the key balances. Reopen this page to try again.'
+                .tr,
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -102,24 +145,43 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
 
   Future<void> _generateAddress() async {
     final walletId = _walletId;
-    if (walletId == null) return;
+    if (walletId == null || _controlsBusy) return;
+    setState(() {
+      _clearPreview();
+      _isGenerating = true;
+    });
+    final generation = _previewGeneration;
     try {
       final address = await FfiBridge.generateAddressForKey(
         walletId: walletId,
         keyId: widget.keyId,
         useIronwood: _useIronwood,
       );
+      if (!mounted ||
+          ref.read(activeWalletProvider) != walletId ||
+          _walletId != walletId ||
+          generation != _previewGeneration) {
+        return;
+      }
       _addressController.text = address;
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString());
+      if (mounted && generation == _previewGeneration) {
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not create a new address. Your previous addresses still work. Please try again.'
+                .tr,
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
     }
   }
 
   Future<void> _buildSweep() async {
     final walletId = _walletId;
-    if (walletId == null) return;
+    if (walletId == null || _controlsBusy) return;
     final target = _addressController.text.trim();
     if (target.isEmpty) {
       setState(() => _error = 'Enter a target address'.tr);
@@ -127,9 +189,11 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
     }
 
     setState(() {
+      _clearPreview();
       _isBuilding = true;
       _error = null;
     });
+    final generation = _previewGeneration;
 
     try {
       final addressIds = _selectedAddressIds.isNotEmpty
@@ -142,13 +206,22 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         keyIds: keyIds,
         addressIds: addressIds,
       );
+      if (!mounted ||
+          ref.read(activeWalletProvider) != walletId ||
+          _walletId != walletId ||
+          generation != _previewGeneration ||
+          !_matchesTarget(pending)) {
+        return;
+      }
       setState(() {
         _pending = pending;
         _pendingKeyIds = keyIds;
         _pendingAddressIds = addressIds;
       });
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted && generation == _previewGeneration) {
+        setState(() => _error = transactionPreparationErrorMessage(e));
+      }
     } finally {
       if (mounted) {
         setState(() => _isBuilding = false);
@@ -159,7 +232,10 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
   Future<void> _send() async {
     final walletId = _walletId;
     final pending = _pending;
-    if (_isSending || _isAuthorizing || walletId == null || pending == null) {
+    if (_controlsBusy ||
+        walletId == null ||
+        pending == null ||
+        !_matchesTarget(pending)) {
       return;
     }
     final keyId = widget.keyId;
@@ -169,13 +245,15 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
       _error = null;
     });
 
+    var broadcastAttempted = false;
     try {
       final authorized = await authorizeTransaction(context, ref);
       if (!mounted || !authorized) return;
       if (ref.read(activeWalletProvider) != walletId ||
           ref.read(decoyModeProvider) ||
           widget.keyId != keyId ||
-          !identical(_pending, pending)) {
+          !identical(_pending, pending) ||
+          !_matchesTarget(pending)) {
         return;
       }
       setState(() {
@@ -188,8 +266,10 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         keyIds: _pendingKeyIds,
         addressIds: _pendingAddressIds,
       );
+      broadcastAttempted = true;
       final txid = await FfiBridge.broadcastTx(signed);
       if (!mounted) return;
+      setState(_clearPreview);
       await PDialog.show<void>(
         context: context,
         title: 'Sweep sent'.tr,
@@ -211,7 +291,14 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         actions: [PDialogAction(label: 'Close'.tr)],
       );
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() {
+          if (broadcastAttempted) _clearPreview();
+          _error = broadcastAttempted
+              ? unconfirmedBroadcastMessage
+              : transactionPreparationErrorMessage(e);
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -241,101 +328,105 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = PSpacing.screenPadding(MediaQuery.of(context).size.width);
     return PScaffold(
-      bodyMaxWidth: 760,
       appBar: PAppBar(
         title: 'Sweep balance'.tr,
         subtitle: 'Send all funds to a chosen address'.tr,
         showBackButton: true,
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: padding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_key != null) _buildKeySummary(_key!),
-                  SizedBox(height: PSpacing.md),
-                  if (_key != null && _key!.hasSapling && _key!.hasIronwood)
-                    _buildPoolToggle(),
-                  if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_key != null) _buildKeySummary(_key!),
                     SizedBox(height: PSpacing.md),
-                  _buildSweepSourceSelector(),
-                  SizedBox(height: PSpacing.md),
-                  PInput(
-                    controller: _addressController,
-                    label: 'Target address'.tr,
-                    hint: 'Any address (external or wallet)'.tr,
-                    maxLines: 2,
-                  ),
-                  SizedBox(height: PSpacing.sm),
-                  PCard(
-                    backgroundColor: AppColors.warningBackground,
-                    child: Padding(
-                      padding: EdgeInsets.all(PSpacing.sm),
-                      child: Row(
-                        children: [
-                          PIcon(
-                            Icons.warning_amber_rounded,
-                            color: AppColors.warning,
-                            size: 18,
-                          ),
-                          SizedBox(width: PSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Sweep can send funds to addresses not owned by this wallet.'
-                                  .tr,
-                              style: PTypography.bodySmall(
-                                color: AppColors.warning,
+                    if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+                      _buildPoolToggle(),
+                    if (_key != null && _key!.hasSapling && _key!.hasIronwood)
+                      SizedBox(height: PSpacing.md),
+                    _buildSweepSourceSelector(),
+                    SizedBox(height: PSpacing.md),
+                    PInput(
+                      controller: _addressController,
+                      label: 'Target address'.tr,
+                      hint: 'Any address (external or wallet)'.tr,
+                      maxLines: 2,
+                      enabled: !_isSending && !_isAuthorizing,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                    ),
+                    SizedBox(height: PSpacing.sm),
+                    PCard(
+                      backgroundColor: AppColors.warningBackground,
+                      child: Padding(
+                        padding: EdgeInsets.all(PSpacing.sm),
+                        child: Row(
+                          children: [
+                            PIcon(
+                              Icons.warning_amber_rounded,
+                              color: AppColors.warning,
+                              size: 18,
+                            ),
+                            SizedBox(width: PSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                'Sweep can send funds to addresses not owned by this wallet.'
+                                    .tr,
+                                style: PTypography.bodySmall(
+                                  color: AppColors.warning,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(height: PSpacing.sm),
-                  PButton(
-                    onPressed: _isBuilding ? null : _generateAddress,
-                    variant: PButtonVariant.soft,
-                    child: Text('Generate new address'.tr),
-                  ),
-                  SizedBox(height: PSpacing.md),
-                  PButton(
-                    onPressed: _isBuilding ? null : _buildSweep,
-                    variant: PButtonVariant.primary,
-                    child: Text(
-                      _isBuilding ? 'Building...'.tr : 'Preview sweep'.tr,
+                    SizedBox(height: PSpacing.sm),
+                    PButton(
+                      onPressed: _controlsBusy ? null : _generateAddress,
+                      variant: PButtonVariant.soft,
+                      child: Text('Generate new address'.tr),
                     ),
-                  ),
-                  if (_pending != null) ...[
-                    SizedBox(height: PSpacing.lg),
-                    _buildSummary(_pending!),
                     SizedBox(height: PSpacing.md),
                     PButton(
-                      onPressed: _isSending || _isAuthorizing ? null : _send,
+                      onPressed: _controlsBusy ? null : _buildSweep,
                       variant: PButtonVariant.primary,
                       child: Text(
-                        _isAuthorizing
-                            ? 'Verifying...'.tr
-                            : _isSending
-                            ? 'Sending...'.tr
-                            : 'Confirm and send'.tr,
+                        _isBuilding ? 'Building...'.tr : 'Preview sweep'.tr,
                       ),
                     ),
+                    if (_pending != null) ...[
+                      SizedBox(height: PSpacing.lg),
+                      _buildSummary(_pending!),
+                      SizedBox(height: PSpacing.md),
+                      PButton(
+                        onPressed: _controlsBusy ? null : _send,
+                        variant: PButtonVariant.primary,
+                        child: Text(
+                          _isAuthorizing
+                              ? 'Verifying...'.tr
+                              : _isSending
+                              ? 'Sending...'.tr
+                              : 'Confirm and send'.tr,
+                        ),
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      SizedBox(height: PSpacing.md),
+                      Text(
+                        _error!,
+                        style: PTypography.bodySmall(color: AppColors.error),
+                      ),
+                    ],
                   ],
-                  if (_error != null) ...[
-                    SizedBox(height: PSpacing.md),
-                    Text(
-                      _error!,
-                      style: PTypography.bodySmall(color: AppColors.error),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
+      ),
     );
   }
 
@@ -361,7 +452,9 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
       children: [
         Expanded(
           child: PButton(
-            onPressed: _useIronwood ? null : () => _setPool(true),
+            onPressed: _controlsBusy || _useIronwood
+                ? null
+                : () => _setPool(true),
             variant: _useIronwood
                 ? PButtonVariant.primary
                 : PButtonVariant.soft,
@@ -371,7 +464,9 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         SizedBox(width: PSpacing.sm),
         Expanded(
           child: PButton(
-            onPressed: _useIronwood ? () => _setPool(false) : null,
+            onPressed: _controlsBusy || !_useIronwood
+                ? null
+                : () => _setPool(false),
             variant: _useIronwood
                 ? PButtonVariant.soft
                 : PButtonVariant.primary,
@@ -383,9 +478,10 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
   }
 
   void _setPool(bool useIronwood) {
+    if (_controlsBusy) return;
     setState(() {
       _useIronwood = useIronwood;
-      _pending = null;
+      _clearPreview();
     });
     _generateAddress();
   }
@@ -400,7 +496,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
   }
 
   Future<void> _openSweepSourceSelector() async {
-    if (_addresses.isEmpty) return;
+    if (_addresses.isEmpty || _controlsBusy) return;
     final pendingIds = Set<int>.from(_selectedAddressIds);
 
     await PBottomSheet.showAdaptive<void>(
@@ -423,9 +519,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
             void commitSelection() {
               setState(() {
                 _selectedAddressIds = Set<int>.from(pendingIds);
-                _pending = null;
-                _pendingKeyIds = null;
-                _pendingAddressIds = null;
+                _clearPreview();
               });
             }
 
@@ -541,7 +635,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         Text('Sweep from'.tr, style: PTypography.labelMedium()),
         SizedBox(height: PSpacing.xs),
         PCard(
-          onTap: _openSweepSourceSelector,
+          onTap: _controlsBusy ? null : _openSweepSourceSelector,
           backgroundColor: AppColors.surfaceElevated,
           child: Padding(
             padding: EdgeInsets.all(PSpacing.md),
@@ -674,45 +768,71 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         children: [
           Text('Preview'.tr, style: PTypography.heading4()),
           SizedBox(height: PSpacing.sm),
-          _summaryRow('Amount', _formatArrr(pending.totalAmount)),
-          _summaryRow('Fee', _formatArrr(pending.fee)),
-          _summaryRow('Inputs', '${pending.numInputs}'),
+          Text('Target address'.tr, style: PTypography.labelMedium()),
+          SizedBox(height: PSpacing.xs),
+          for (final output in pending.outputs)
+            SelectableText(
+              output.addr,
+              style: PTypography.codeMedium(
+                color: AppColors.of(context).textPrimary,
+              ),
+            ),
+          SizedBox(height: PSpacing.md),
+          _summaryRow('Amount'.tr, _formatArrr(pending.totalAmount)),
+          _summaryRow('Network fee'.tr, _formatArrr(pending.fee)),
+          _summaryRow(
+            'Total leaving wallet'.tr,
+            _formatArrr(pending.totalAmount + pending.fee),
+          ),
+          _summaryRow('Inputs'.tr, '${pending.numInputs}'),
         ],
       ),
     );
   }
 
   Widget _summaryRow(String label, String value) {
+    final colors = AppColors.of(context);
     return Padding(
-      padding: EdgeInsets.only(bottom: PSpacing.xs),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: PTypography.bodySmall(color: AppColors.textSecondary),
-            ),
-          ),
-          const SizedBox(width: PSpacing.sm),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: PTypography.bodyMedium(),
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(bottom: PSpacing.sm),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 420 ||
+              MediaQuery.textScalerOf(context).scale(1) > 1.3;
+          final labelWidget = Text(
+            label,
+            style: PTypography.bodySmall(color: colors.textSecondary),
+          );
+          final valueWidget = Text(
+            value,
+            textAlign: stacked ? TextAlign.start : TextAlign.end,
+            style: PTypography.bodyMedium(color: colors.textPrimary),
+          );
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                labelWidget,
+                const SizedBox(height: PSpacing.xs),
+                valueWidget,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: labelWidget),
+              const SizedBox(width: PSpacing.sm),
+              Flexible(child: valueWidget),
+            ],
+          );
+        },
       ),
     );
   }
 
   String _formatArrr(BigInt value) {
-    final amount = value.toDouble() / 100000000.0;
-    return '${amount.toStringAsFixed(8)} ARRR';
+    return formatArrrAmount(value);
   }
 
   String _displayKeyLabel(KeyGroupInfo key) {
