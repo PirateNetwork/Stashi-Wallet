@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart' show KeyGroupInfo, KeyTypeInfo;
 import '../../core/providers/wallet_providers.dart';
@@ -180,8 +181,8 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
           Future.microtask(_init);
           return const ReceiveState(isLoading: true);
         } else {
-          return const ReceiveState(
-            error: 'No wallet selected',
+          return ReceiveState(
+            error: 'Select a wallet, then try again.'.tr,
             isLoading: false,
           );
         }
@@ -198,8 +199,8 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
 
       // If no wallet, return error state
       if (walletId == null) {
-        return const ReceiveState(
-          error: 'No wallet selected',
+        return ReceiveState(
+          error: 'Select a wallet, then try again.'.tr,
           isLoading: false,
         );
       }
@@ -209,9 +210,16 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       // This handles the case where we're waiting for _init to complete
       return _lastState ?? const ReceiveState(isLoading: true);
     } catch (e, stackTrace) {
-      debugPrint('Error in ReceiveViewModel.build(): $e');
+      debugPrint('Receive screen initialisation failed.');
       debugPrint('Stack trace: $stackTrace');
-      return ReceiveState(error: 'Error initializing: $e', isLoading: false);
+      return ReceiveState(
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not load your addresses. Retry, or reopen Stashi Wallet if the problem continues.'
+              .tr,
+        ),
+        isLoading: false,
+      );
     }
   }
 
@@ -219,7 +227,7 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
   Future<void> _init() async {
     if (_walletId == null) {
       final errorState = ReceiveState(
-        error: 'No wallet selected'.tr,
+        error: 'Select a wallet, then try again.'.tr,
         isLoading: false,
       );
       _lastState = errorState;
@@ -235,10 +243,17 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       await _loadAddressHistory(currentAddressOverride: state.currentAddress);
       _lastState = state;
     } catch (e, stackTrace) {
-      debugPrint('Error in _init(): $e');
+      debugPrint('Receive address initialisation failed.');
       debugPrint('Stack trace: $stackTrace');
       // Ensure error is set if initialization fails
-      final errorState = ReceiveState(error: e.toString(), isLoading: false);
+      final errorState = ReceiveState(
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not load your addresses. Retry, or reopen Stashi Wallet if the problem continues.'
+              .tr,
+        ),
+        isLoading: false,
+      );
       _lastState = errorState;
       state = errorState;
     }
@@ -281,7 +296,14 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       );
       _lastState = state;
     } catch (e) {
-      state = state.copyWith(error: e.toString(), isLoading: false);
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not load your addresses. Retry, or reopen Stashi Wallet if the problem continues.'
+              .tr,
+        ),
+        isLoading: false,
+      );
       _lastState = state;
     }
   }
@@ -341,7 +363,14 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       _lastState = state;
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(error: e.toString(), isLoading: false);
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback: 'Could not create a new address. Your previous addresses still work. Please try again.'
+              .tr,
+        ),
+        isLoading: false,
+      );
       _lastState = state;
     }
   }
@@ -393,7 +422,7 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to copy: {error}'.trArgs({'error': e})),
+            content: Text('Could not copy the address. Please try again.'.tr),
             backgroundColor: AppColors.error,
           ),
         );
@@ -427,7 +456,7 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to copy: {error}'.trArgs({'error': e})),
+            content: Text('Could not copy the address. Please try again.'.tr),
             backgroundColor: AppColors.error,
           ),
         );
@@ -470,7 +499,9 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to share: {error}'.trArgs({'error': e})),
+            content: Text(
+              'Could not open sharing. Copy the address instead.'.tr,
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -490,7 +521,13 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       await _loadAddressHistory(currentAddressOverride: state.currentAddress);
     } catch (e) {
       // Error handling
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not save the address preferences. Please try again.'.tr,
+        ),
+      );
       _lastState = state;
     }
   }
@@ -505,7 +542,13 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
       await FfiBridge.setAddressColorTag(walletId, address, tag);
       await _loadAddressHistory(currentAddressOverride: state.currentAddress);
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not save the address preferences. Please try again.'.tr,
+        ),
+      );
       _lastState = state;
     }
   }
