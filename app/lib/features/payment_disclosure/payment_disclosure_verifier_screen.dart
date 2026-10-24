@@ -18,6 +18,7 @@ import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_snack.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 
 /// Verifies a Stashi Wallet payment disclosure.
@@ -49,12 +50,13 @@ class _PaymentDisclosureVerifierScreenState
 
   Future<void> _pasteFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || _isVerifying) return;
     final text = data?.text?.trim();
     if (text == null || text.isEmpty) {
       if (!mounted) return;
       PSnack.show(
         context: context,
-        message: 'Clipboard does not contain a payment disclosure'.tr,
+        message: 'Clipboard does not contain a payment proof'.tr,
         variant: PSnackVariant.warning,
       );
       return;
@@ -75,7 +77,7 @@ class _PaymentDisclosureVerifierScreenState
     final disclosure = _extractDisclosure(_controller.text);
     if (disclosure.isEmpty) {
       setState(() {
-        _error = 'Paste a payment disclosure first.'.tr;
+        _error = 'Paste a payment proof first.'.tr;
         _result = null;
       });
       _focusNode.requestFocus();
@@ -104,7 +106,7 @@ class _PaymentDisclosureVerifierScreenState
       });
       PSnack.show(
         context: context,
-        message: 'Payment disclosure verified'.tr,
+        message: 'Verification complete'.tr,
         variant: PSnackVariant.success,
       );
     } catch (error) {
@@ -140,6 +142,10 @@ class _PaymentDisclosureVerifierScreenState
       onPaste: _pasteFromClipboard,
       onClear: _clear,
       onVerify: walletId == null ? null : () => _verify(walletId),
+      onInputChanged: () => setState(() {
+        _error = null;
+        _result = null;
+      }),
       onCopy: _copyText,
       onErrorDismissed: () => setState(() => _error = null),
     );
@@ -149,11 +155,10 @@ class _PaymentDisclosureVerifierScreenState
     }
 
     return PScaffold(
-      bodyMaxWidth: 760,
-      title: 'Verify Payment Disclosure'.tr,
+      title: 'Verify payment'.tr,
       appBar: PAppBar(
-        title: 'Verify Payment Disclosure'.tr,
-        subtitle: 'Confirm a shared single-payment proof.'.tr,
+        title: 'Verify payment'.tr,
+        subtitle: 'Check a proof shared with you'.tr,
         actions: [
           ConnectionStatusIndicator(full: !isMobile),
           if (!isMobile) const WalletSwitcherButton(compact: true),
@@ -179,16 +184,15 @@ class _PaymentDisclosureVerifierScreenState
     if (message.contains('network') ||
         message.contains('connect') ||
         message.contains('lightwalletd')) {
-      return 'Could not reach the configured lightwalletd endpoint. Check network settings and try again.'
+      return 'Could not reach your configured server. Check network settings and try again.'
           .tr;
     }
     if (message.contains('Unsupported payment disclosure prefix') ||
         message.contains('Invalid payment disclosure')) {
-      return 'This does not look like a supported Pirate payment disclosure.'
-          .tr;
+      return 'This does not look like a supported Pirate payment proof.'.tr;
     }
     if (message.contains('Failed to decrypt')) {
-      return 'The disclosure was found, but it could not decrypt the selected output. Check that the disclosure was copied completely.'
+      return 'The proof could not reveal the selected payment. Check that it was copied completely.'
           .tr;
     }
     return message.isEmpty ? 'Verification failed. Try again.'.tr : message;
@@ -206,6 +210,7 @@ class _VerifierContent extends StatelessWidget {
     required this.onPaste,
     required this.onClear,
     required this.onVerify,
+    required this.onInputChanged,
     required this.onCopy,
     required this.onErrorDismissed,
   });
@@ -219,15 +224,12 @@ class _VerifierContent extends StatelessWidget {
   final VoidCallback onPaste;
   final VoidCallback onClear;
   final VoidCallback? onVerify;
+  final VoidCallback onInputChanged;
   final Future<void> Function(String text, String label) onCopy;
   final VoidCallback onErrorDismissed;
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final isWide = size.width >= 980;
-    final padding = PSpacing.screenPadding(size.width);
-
     final inputCard = _DisclosureInputCard(
       controller: controller,
       focusNode: focusNode,
@@ -236,6 +238,7 @@ class _VerifierContent extends StatelessWidget {
       onPaste: onPaste,
       onClear: onClear,
       onVerify: onVerify,
+      onInputChanged: onInputChanged,
     );
     final resultPanel = _ResultPanel(
       error: error,
@@ -244,26 +247,20 @@ class _VerifierContent extends StatelessWidget {
       onErrorDismissed: onErrorDismissed,
     );
 
-    return ListView(
-      padding: padding,
-      children: [
-        const _DisclosureHero(),
-        const SizedBox(height: PSpacing.lg),
-        if (isWide)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 6, child: inputCard),
-              const SizedBox(width: PSpacing.lg),
-              Expanded(flex: 5, child: resultPanel),
-            ],
-          )
-        else ...[
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => ListView(
+        padding: padding,
+        children: [
+          const _DisclosureHero(),
+          const SizedBox(height: PSpacing.lg),
           inputCard,
           const SizedBox(height: PSpacing.lg),
           resultPanel,
+          const SizedBox(height: PSpacing.lg),
+          const _HowProofWorks(),
         ],
-      ],
+      ),
     );
   }
 }
@@ -296,7 +293,7 @@ class _DisclosureHero extends StatelessWidget {
               const SizedBox(width: PSpacing.md),
               Expanded(
                 child: Text(
-                  'Verify a payment disclosure'.tr,
+                  'Verify a payment proof'.tr,
                   style: PTypography.heading4(color: AppColors.textPrimary),
                 ),
               ),
@@ -304,7 +301,7 @@ class _DisclosureHero extends StatelessWidget {
           ),
           const SizedBox(height: PSpacing.md),
           Text(
-            "Paste a disclosure key to confirm the transaction, recipient, amount, and memo for one shielded output. It does not require a viewing key and does not reveal anyone else's wallet history."
+            'Check the recipient, amount and memo for one payment, without a viewing key.'
                 .tr,
             style: PTypography.bodyMedium(color: AppColors.textSecondary),
           ),
@@ -323,6 +320,7 @@ class _DisclosureInputCard extends StatelessWidget {
     required this.onPaste,
     required this.onClear,
     required this.onVerify,
+    required this.onInputChanged,
   });
 
   final TextEditingController controller;
@@ -332,6 +330,7 @@ class _DisclosureInputCard extends StatelessWidget {
   final VoidCallback onPaste;
   final VoidCallback onClear;
   final VoidCallback? onVerify;
+  final VoidCallback onInputChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -339,44 +338,55 @@ class _DisclosureInputCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Disclosure key'.tr,
-                  style: PTypography.titleLarge(color: AppColors.textPrimary),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Paste'.tr,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final title = Text(
+                'Payment proof'.tr,
+                style: PTypography.titleLarge(color: AppColors.textPrimary),
+              );
+              final paste = PButton(
+                text: 'Paste'.tr,
+                size: PButtonSize.small,
+                variant: PButtonVariant.ghost,
                 onPressed: isVerifying ? null : onPaste,
                 icon: const PIcon(Icons.content_paste_outlined),
-                color: AppColors.textSecondary,
-              ),
-            ],
+              );
+              final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+              if (constraints.maxWidth < 280 * textScale) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    const SizedBox(height: PSpacing.xs),
+                    paste,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: title),
+                  paste,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: PSpacing.xs),
-          Text(
-            'Single transaction verification for Sapling outputs and Ironwood actions.'
-                .tr,
-            style: PTypography.bodySmall(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: PSpacing.md),
+          const SizedBox(height: PSpacing.sm),
           PInput(
             controller: controller,
             focusNode: focusNode,
-            label: 'Paste disclosure'.tr,
-            hint: 'pirate-sapling-payment-disclosure1... or pirate-ironwood-payment-disclosure1...'
-                .tr,
+            label: 'Proof shared by the sender'.tr,
+            hint: 'Paste a payment proof'.tr,
             helperText:
-                'You can paste the raw key or text that contains the key.'.tr,
-            maxLines: 7,
+                'Paste the proof itself or the message containing it.'.tr,
+            maxLines: 4,
             autocorrect: false,
             enableSuggestions: false,
+            sensitive: true,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
             monospace: true,
             enabled: !isVerifying,
+            onChanged: (_) => onInputChanged(),
           ),
           const SizedBox(height: PSpacing.lg),
           Wrap(
@@ -384,16 +394,10 @@ class _DisclosureInputCard extends StatelessWidget {
             runSpacing: PSpacing.sm,
             children: [
               PButton(
-                text: 'Verify disclosure'.tr,
+                text: 'Verify proof'.tr,
                 onPressed: walletId == null || isVerifying ? null : onVerify,
                 loading: isVerifying,
                 icon: const PIcon(Icons.verified_outlined),
-              ),
-              PButton(
-                text: 'Paste'.tr,
-                variant: PButtonVariant.outline,
-                onPressed: isVerifying ? null : onPaste,
-                icon: const PIcon(Icons.content_paste_outlined),
               ),
               PButton(
                 text: 'Clear'.tr,
@@ -408,13 +412,74 @@ class _DisclosureInputCard extends StatelessWidget {
             _InlineNotice(
               icon: Icons.account_balance_wallet_outlined,
               title: 'No active wallet'.tr,
-              message: "Verification uses the active wallet's configured lightwalletd endpoint to fetch the transaction."
+              message: 'Choose a wallet so Stashi can use its configured server to look up the payment.'
                   .tr,
               color: AppColors.warning,
               background: AppColors.warningBackground,
               border: AppColors.warningBorder,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _HowProofWorks extends StatefulWidget {
+  const _HowProofWorks();
+
+  @override
+  State<_HowProofWorks> createState() => _HowProofWorksState();
+}
+
+class _HowProofWorksState extends State<_HowProofWorks> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return PCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        onExpansionChanged: (expanded) => setState(() => _expanded = expanded),
+        tilePadding: const EdgeInsets.symmetric(
+          horizontal: PSpacing.cardPadding,
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          PSpacing.cardPadding,
+          0,
+          PSpacing.cardPadding,
+          PSpacing.cardPadding,
+        ),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(
+          'How this works'.tr,
+          style: PTypography.bodyMedium(color: AppColors.textPrimary),
+        ),
+        trailing: AnimatedRotation(
+          key: const Key('proof-explanation-chevron'),
+          turns: _expanded ? 0.5 : 0,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: PIcon(
+            Icons.expand_more,
+            size: 18,
+            color: AppColors.textTertiary,
+          ),
+        ),
+        children: [
+          Text(
+            "Stashi checks a payment disclosure key against the transaction from your configured server. Supported proofs reveal one Sapling output or one Ironwood action. They do not verify the whole transaction, confirm its settlement or reveal anyone's wallet balance or history."
+                .tr,
+            style: PTypography.bodySmall(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: PSpacing.sm),
+          Text(
+            'Supported mainnet proofs begin with pirate-sapling-payment-disclosure1 or pirate-ironwood-payment-disclosure1. Use a wallet on the same network as the payment.'
+                .tr,
+            style: PTypography.bodySmall(color: AppColors.textSecondary),
+          ),
         ],
       ),
     );
@@ -472,12 +537,12 @@ class _VerificationEmptyCard extends StatelessWidget {
           const SizedBox(height: PSpacing.lg),
           _InfoStep(
             index: '1',
-            text: 'Paste a payment disclosure shared by the sender.'.tr,
+            text: 'Paste a payment proof shared by the sender.'.tr,
           ),
           _InfoStep(index: '2', text: 'Verify it against the transaction.'.tr),
           _InfoStep(
             index: '3',
-            text: 'Review the amount, recipient, memo, and txid.'.tr,
+            text: 'Review the amount, recipient, memo and transaction ID.'.tr,
           ),
         ],
       ),
@@ -519,7 +584,7 @@ class _VerificationErrorCard extends StatelessWidget {
           ),
           const SizedBox(height: PSpacing.md),
           Text(
-            'Check that the disclosure was copied completely and that this wallet is connected to the matching Pirate network.'
+            'Check that the proof was copied completely and that this wallet is connected to the matching Pirate network.'
                 .tr,
             style: PTypography.bodySmall(color: AppColors.textSecondary),
           ),
@@ -547,7 +612,7 @@ class _VerifiedResultCard extends StatelessWidget {
           _ResultIconHeader(
             icon: Icons.check_circle_outline,
             color: AppColors.success,
-            title: 'Disclosure verified'.tr,
+            title: 'Payment proof verified'.tr,
             trailing: IconButton(
               tooltip: 'Copy summary'.tr,
               onPressed: () => onCopy(summary, 'Verification summary'.tr),
@@ -557,9 +622,8 @@ class _VerifiedResultCard extends StatelessWidget {
           ),
           const SizedBox(height: PSpacing.sm),
           Text(
-            'This disclosure decrypts one {type} payment only.'.trArgs({
-              'type': result.disclosureType,
-            }),
+            "Only this payment is verified. This does not confirm settlement, verify the whole transaction or reveal the sender's balance."
+                .tr,
             style: PTypography.bodySmall(color: AppColors.textSecondary),
           ),
           const SizedBox(height: PSpacing.lg),
@@ -876,7 +940,9 @@ String _formatArrr(BigInt arrrtoshis) {
 String _verificationSummary(PaymentDisclosureVerification result) {
   final memo = result.memo?.trim();
   return [
-    'Payment disclosure verified'.tr,
+    'Payment proof verified'.tr,
+    "Only this payment is verified. This does not confirm settlement, verify the whole transaction or reveal the sender's balance."
+        .tr,
     'Type: {type}'.trArgs({'type': result.disclosureType}),
     'Amount: {amount}'.trArgs({'amount': _formatArrr(result.amount)}),
     'Recipient: {address}'.trArgs({'address': result.address}),
