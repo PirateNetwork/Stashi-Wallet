@@ -94,35 +94,96 @@ class PNav extends StatelessWidget {
         ),
       );
     }
-    return Material(
-      color: colors.backgroundBase,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          key: mobileNavigationKey,
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.borderSubtle)),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final safePadding = MediaQuery.paddingOf(context);
+        final slotWidth =
+            (width - safePadding.horizontal - 24) / destinations.length;
+        final textScaler = MediaQuery.textScalerOf(context);
+        final direction = Directionality.of(context);
+        final expandedNavigation = destinations.any((destination) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: destination.label,
+              style: PTypography.caption().copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            textDirection: direction,
+            textScaler: textScaler,
+            maxLines: 1,
+          )..layout();
+          final fits = painter.width <= slotWidth - 16;
+          painter.dispose();
+          return !fits;
+        });
+
+        Widget destination(int index) => _NavItem(
+          key: ValueKey('mobile-nav-item-$index'),
+          destination: destinations[index],
+          selected: index == currentIndex,
+          desktop: false,
+          compact: compactLandscape,
+          expandedMobile: expandedNavigation,
+          onTap: () => activate(index),
+        );
+
+        return Material(
+          color: colors.backgroundBase,
+          child: SafeArea(
+            top: false,
+            child: Container(
+              key: mobileNavigationKey,
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.borderSubtle)),
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: compactLandscape ? 2 : 6,
+              ),
+              // Enlarged labels get room, not a smaller effective font. All
+              // destinations remain visible and use the same typography.
+              child: expandedNavigation
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (
+                          var start = 0;
+                          start < destinations.length;
+                          start += 2
+                        )
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: destination(start)),
+                                Expanded(
+                                  child: start + 1 < destinations.length
+                                      ? destination(start + 1)
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        for (
+                          var index = 0;
+                          index < destinations.length;
+                          index++
+                        )
+                          Expanded(child: destination(index)),
+                      ],
+                    ),
+            ),
           ),
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: compactLandscape ? 2 : 6,
-          ),
-          child: Row(
-            children: [
-              for (var index = 0; index < destinations.length; index++)
-                Expanded(
-                  child: _NavItem(
-                    destination: destinations[index],
-                    selected: index == currentIndex,
-                    desktop: false,
-                    compact: compactLandscape,
-                    onTap: () => activate(index),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -135,11 +196,13 @@ class _NavItem extends StatelessWidget {
     required this.desktop,
     required this.onTap,
     this.compact = false,
+    this.expandedMobile = false,
   });
   final PNavDestination destination;
   final bool selected;
   final bool desktop;
   final bool compact;
+  final bool expandedMobile;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
@@ -148,9 +211,9 @@ class _NavItem extends StatelessWidget {
     final icon = PIcon(destination.icon, size: 21, color: foreground);
     final label = Text(
       destination.label,
-      maxLines: 1,
-      softWrap: false,
-      textAlign: TextAlign.center,
+      maxLines: expandedMobile ? null : 1,
+      softWrap: expandedMobile,
+      textAlign: expandedMobile ? TextAlign.start : TextAlign.center,
       style: (desktop ? PTypography.bodyMedium : PTypography.caption)(
         color: foreground,
       ).copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w400),
@@ -159,57 +222,78 @@ class _NavItem extends StatelessWidget {
       selected: selected,
       button: true,
       child: Material(
-        color: desktop && selected
+        color: (desktop || expandedMobile) && selected
             ? colors.backgroundSurface
             : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: desktop ? 14 : 2,
-              vertical: compact ? 4 : 10,
-            ),
-            child: desktop
-                ? Row(
-                    children: [
-                      icon,
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: expandedMobile ? 56 : 0),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: desktop ? 14 : (expandedMobile ? 8 : 2),
+                vertical: compact ? 4 : 10,
+              ),
+              child: desktop
+                  ? Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: label,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : expandedMobile
+                  ? Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: label,
                           ),
                         ),
-                      ),
-                    ],
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? colors.backgroundSurface
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? colors.backgroundSurface
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(18),
                           ),
-                          child: icon,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            child: icon,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      FittedBox(fit: BoxFit.scaleDown, child: label),
-                    ],
-                  ),
+                        const SizedBox(height: 4),
+                        Padding(
+                          // The navigation reflows before labels outgrow these
+                          // slots; never scale individual destination text down.
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: SizedBox(width: double.infinity, child: label),
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ),
       ),

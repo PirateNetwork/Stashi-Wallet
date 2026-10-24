@@ -32,6 +32,7 @@ void main() {
     TargetPlatform platform = TargetPlatform.windows,
     Size size = const Size(1280, 900),
     double textScale = 1,
+    EdgeInsets safePadding = EdgeInsets.zero,
     int selected = 1,
     List<PNavDestination> destinations = _destinations,
     ValueChanged<int>? onSelected,
@@ -50,6 +51,7 @@ void main() {
           data: MediaQueryData(
             size: size,
             textScaler: TextScaler.linear(textScale),
+            padding: safePadding,
           ),
           child: Scaffold(
             body: Center(
@@ -266,6 +268,196 @@ void main() {
     expect(find.byKey(const ValueKey('desktop-navigation-rail')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  for (final selected in [0, 1, 2, 3]) {
+    testWidgets(
+      '320px navigation reflows without shrinking 200 percent labels with destination $selected selected',
+      (tester) async {
+        var activated = -1;
+        final semantics = tester.ensureSemantics();
+        await pumpNav(
+          tester,
+          platform: TargetPlatform.android,
+          size: const Size(320, 844),
+          textScale: 2,
+          selected: selected,
+          onSelected: (value) => activated = value,
+        );
+        final nav = find.byKey(PNav.mobileNavigationKey);
+        expect(
+          find.descendant(of: nav, matching: find.byType(FittedBox)),
+          findsNothing,
+        );
+        final targetBounds = <Rect>[];
+        for (var index = 0; index < _destinations.length; index++) {
+          final label = _destinations[index].label;
+          final finder = find.text(label);
+          final paragraph = tester.renderObject<RenderParagraph>(finder);
+          final glyphBounds = paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: label.length),
+              )
+              .map((box) => box.toRect())
+              .reduce((a, b) => a.expandToInclude(b));
+          final paintedBounds = MatrixUtils.transformRect(
+            paragraph.getTransformTo(null),
+            glyphBounds,
+          );
+          final target = find
+              .ancestor(of: finder, matching: find.byType(InkWell))
+              .first;
+          final bounds = tester.getRect(target);
+          targetBounds.add(bounds);
+          expect(bounds.width, greaterThanOrEqualTo(140));
+          expect(bounds.height, greaterThanOrEqualTo(56));
+          expect(paragraph.textScaler.scale(12), 24);
+          expect(paragraph.getTransformTo(null).getMaxScaleOnAxis(), 1);
+          expect(paintedBounds.left, greaterThanOrEqualTo(bounds.left + 8));
+          expect(paintedBounds.right, lessThanOrEqualTo(bounds.right - 8));
+          expect(paragraph.didExceedMaxLines, isFalse);
+          expect(tester.widget<Text>(finder).maxLines, isNull);
+          expect(
+            tester.getSemantics(finder).hasFlag(ui.SemanticsFlag.isSelected),
+            index == selected,
+          );
+          // The outer edges remain part of the destination's touch target.
+          await tester.tapAt(Offset(bounds.right - 1, bounds.center.dy));
+          expect(activated, index);
+        }
+        expect(targetBounds[0].top, targetBounds[1].top);
+        expect(targetBounds[2].top, targetBounds[3].top);
+        expect(
+          targetBounds[2].top,
+          greaterThanOrEqualTo(targetBounds[0].bottom),
+        );
+        expect(targetBounds[0].left, targetBounds[2].left);
+        expect(targetBounds[1].left, targetBounds[3].left);
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
+  }
+
+  testWidgets('normal phone navigation remains a compact single row', (
+    tester,
+  ) async {
+    await pumpNav(
+      tester,
+      platform: TargetPlatform.android,
+      size: const Size(320, 640),
+    );
+    final nav = find.byKey(PNav.mobileNavigationKey);
+    final labels = _destinations
+        .map((destination) => tester.getRect(find.text(destination.label)))
+        .toList();
+    for (final label in labels.skip(1)) {
+      expect(label.top, labels.first.top);
+    }
+    expect(tester.getSize(nav).height, lessThan(100));
+    expect(
+      find.descendant(of: nav, matching: find.byType(FittedBox)),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('landscape safe-area insets participate in navigation reflow', (
+    tester,
+  ) async {
+    await pumpNav(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: const Size(600, 390),
+      textScale: 2,
+      safePadding: const EdgeInsets.symmetric(horizontal: 90),
+    );
+    final nav = tester.getRect(find.byKey(PNav.mobileNavigationKey));
+    expect(nav.left, 90);
+    expect(nav.right, 510);
+    final first = tester.getRect(
+      find.byKey(const ValueKey('mobile-nav-item-0')),
+    );
+    final third = tester.getRect(
+      find.byKey(const ValueKey('mobile-nav-item-2')),
+    );
+    expect(third.top, greaterThanOrEqualTo(first.bottom));
+    for (final destination in _destinations) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.text(destination.label),
+      );
+      expect(paragraph.getTransformTo(null).getMaxScaleOnAxis(), 1);
+      expect(paragraph.didExceedMaxLines, isFalse);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'accessible navigation allows translated labels to wrap naturally',
+    (tester) async {
+      final destinations = [
+        const PNavDestination(icon: Icons.home_outlined, label: 'Home'),
+        const PNavDestination(icon: Icons.wallet_outlined, label: 'My wallets'),
+        const PNavDestination(icon: Icons.receipt_outlined, label: 'Activity'),
+        const PNavDestination(
+          icon: Icons.settings_outlined,
+          label: 'App settings',
+        ),
+      ];
+      await pumpNav(
+        tester,
+        platform: TargetPlatform.android,
+        size: const Size(320, 844),
+        textScale: 2,
+        destinations: destinations,
+      );
+      for (final destination in destinations) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(destination.label),
+        );
+        expect(paragraph.textScaler.scale(12), 24);
+        expect(paragraph.getTransformTo(null).getMaxScaleOnAxis(), 1);
+        expect(paragraph.didExceedMaxLines, isFalse);
+      }
+      final settings = tester.renderObject<RenderParagraph>(
+        find.text('App settings'),
+      );
+      final lines = settings
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: 12),
+          )
+          .map((box) => box.top)
+          .toSet();
+      expect(lines.length, greaterThan(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final size in [const Size(800, 1280), const Size(1280, 800)]) {
+    testWidgets('tablet navigation retains full labels and targets at $size', (
+      tester,
+    ) async {
+      var activated = -1;
+      await pumpNav(
+        tester,
+        platform: TargetPlatform.android,
+        size: size,
+        textScale: 2,
+        onSelected: (value) => activated = value,
+      );
+      for (var index = 0; index < _destinations.length; index++) {
+        final label = find.text(_destinations[index].label);
+        expect(label, findsOneWidget);
+        expect(tester.widget<Text>(label).maxLines, 1);
+        final target = find
+            .ancestor(of: label, matching: find.byType(InkWell))
+            .first;
+        expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+        await tester.tap(label);
+        expect(activated, index);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'optional legacy action callback remains available without affecting page navigation',
