@@ -43,10 +43,12 @@ class HomeHeaderControls extends ConsumerWidget {
           onTap: onConnectionTap,
         );
 
+        // A compact secure-state dot needs only its touch target. Keep it
+        // beside the selector even at enlarged text; give actual warnings a
+        // separate, readable row instead of creating an orphan dot row.
         if (shouldStack(constraints.maxWidth) &&
-            (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
-                ref.watch(connectionStatusLevelProvider) !=
-                    ConnectionStatusLevel.secure)) {
+            ref.watch(connectionStatusLevelProvider) !=
+                ConnectionStatusLevel.secure) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

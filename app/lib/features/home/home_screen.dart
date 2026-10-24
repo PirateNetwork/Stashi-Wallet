@@ -44,6 +44,8 @@ class HomeScreen extends ConsumerStatefulWidget {
   static const Key headerKey = Key('home-dashboard-header');
   static const Key headerSurfaceKey = Key('home-dashboard-header-surface');
   static const Key recentActivityTitleKey = Key('recent-activity-title');
+  static const Key scrollViewKey = Key('home-scroll-viewport');
+  static const Key activitySurfaceKey = Key('home-activity-surface');
 
   final bool useScaffold;
 
@@ -54,162 +56,222 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final gutter = screenWidth < 600
-        ? 24.0
-        : PSpacing.responsiveGutter(screenWidth);
-
-    final content = CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          key: HomeScreen.headerKey,
-          child: _HomeHeader(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              PSpacing.sm,
-              gutter,
-              PSpacing.sm,
-            ),
-            hideBalance: ref.watch(balancesHiddenProvider),
-            onToggleVisibility: () {
-              ref.read(balancesHiddenProvider.notifier).toggle();
-            },
-            showConnectionStatus: widget.useScaffold || !isDesktopPlatform,
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              PSpacing.xs,
-              gutter,
-              PSpacing.md,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _QuickActionButton(
-                        icon: Icons.north_east,
-                        label: 'Send'.tr,
-                        color: AppColors.of(context).gradientAStart,
-                        onTap: () => context.push('/send'),
-                      ),
-                    ),
-                    const SizedBox(width: PSpacing.md),
-                    Expanded(
-                      child: _QuickActionButton(
-                        icon: Icons.south_west,
-                        label: 'Receive'.tr,
-                        color: AppColors.of(context).gradientBStart,
-                        onTap: () => context.push('/receive'),
-                      ),
-                    ),
-                  ],
+    final desktopLayout =
+        isDesktopPlatform && !PSpacing.isHandset(MediaQuery.sizeOf(context));
+    final content = LayoutBuilder(
+      builder: (context, constraints) {
+        // The shell/sidebar reduces this pane independently of the window size.
+        // Keep the viewport full-width; constrain only the content inside it.
+        final paneWidth = constraints.maxWidth;
+        final enlargedHandset =
+            paneWidth < 480 && MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final gutter = enlargedHandset
+            ? 16.0
+            : (paneWidth / 25).clamp(24.0, 32.0);
+        final contentInset = ((paneWidth - 1120) / 2).clamp(
+          gutter,
+          double.infinity,
+        );
+        final compactHeight = constraints.maxHeight < 680;
+        return CustomScrollView(
+          key: HomeScreen.scrollViewKey,
+          slivers: [
+            SliverToBoxAdapter(
+              key: HomeScreen.headerKey,
+              child: _HomeHeader(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  compactHeight ? PSpacing.xxs : PSpacing.sm,
+                  gutter,
+                  compactHeight ? PSpacing.xxs : PSpacing.sm,
                 ),
+                compact: compactHeight,
+                hideBalance: ref.watch(balancesHiddenProvider),
+                onToggleVisibility: () {
+                  ref.read(balancesHiddenProvider.notifier).toggle();
+                },
+                showConnectionStatus: widget.useScaffold || !desktopLayout,
               ),
             ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Center(
-            child: PTextButton(
-              label: 'More tools'.tr,
-              trailingIcon: Icons.expand_more,
-              variant: PTextButtonVariant.subtle,
-              onPressed: () => PBottomSheet.showAdaptive<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (sheetContext) => PaySheet(
-                  toolsOnly: true,
-                  onSend: () {
-                    Navigator.of(sheetContext).pop();
-                    context.push('/send');
-                  },
-                  onReceive: () {
-                    Navigator.of(sheetContext).pop();
-                    context.push('/receive');
-                  },
-                  onVerify: () {
-                    Navigator.of(sheetContext).pop();
-                    context.push('/payment-disclosure');
-                  },
-                  onSwap: () {
-                    Navigator.of(sheetContext).pop();
-                    context.push('/swap');
-                  },
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  contentInset,
+                  PSpacing.xs,
+                  contentInset,
+                  compactHeight ? PSpacing.xs : PSpacing.md,
                 ),
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, PSpacing.sm),
-          sliver: const SliverToBoxAdapter(child: _HomeSyncIndicator()),
-        ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            PSpacing.md,
-            gutter,
-            PSpacing.lg,
-          ),
-          sliver: DecoratedSliver(
-            decoration: BoxDecoration(
-              color: AppColors.of(context).backgroundSurface,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            sliver: SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              sliver: SliverMainAxisGroup(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            key: HomeScreen.recentActivityTitleKey,
-                            'Recent activity'.tr,
-                            style:
-                                PTypography.titleMedium(
-                                  color: AppColors.of(context).textPrimary,
-                                ).copyWith(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                          ),
-                        ),
-                        PTextButton(
-                          label: 'View all'.tr,
-                          variant: PTextButtonVariant.subtle,
-                          onPressed: () => context.push('/activity'),
-                        ),
-                      ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final send = _QuickActionButton(
+                          icon: Icons.north_east,
+                          label: 'Send'.tr,
+                          color: AppColors.of(context).gradientAStart,
+                          onTap: () => context.push('/send'),
+                        );
+                        final receive = _QuickActionButton(
+                          icon: Icons.south_west,
+                          label: 'Receive'.tr,
+                          color: AppColors.of(context).gradientBStart,
+                          onTap: () => context.push('/receive'),
+                        );
+                        // Preserve enlarged labels rather than squeezing two
+                        // primary actions into narrow half-width buttons.
+                        if (constraints.maxWidth < 400 &&
+                            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              send,
+                              const SizedBox(height: PSpacing.sm),
+                              receive,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: send),
+                            const SizedBox(width: PSpacing.md),
+                            Expanded(child: receive),
+                          ],
+                        );
+                      },
                     ),
                   ),
-                  const _HomeTransactionsSection(gutter: 0),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ],
-    );
-
-    final composed = Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 940),
-        child: content,
-      ),
+            SliverToBoxAdapter(
+              child: Center(
+                child: PTextButton(
+                  label: 'More tools'.tr,
+                  trailingIcon: Icons.expand_more,
+                  variant: PTextButtonVariant.subtle,
+                  compact: enlargedHandset,
+                  labelStyle: enlargedHandset
+                      ? PTypography.labelMedium()
+                      : null,
+                  onPressed: () => PBottomSheet.showAdaptive<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    useSafeArea: true,
+                    builder: (sheetContext) => PaySheet(
+                      toolsOnly: true,
+                      onSend: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/send');
+                      },
+                      onReceive: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/receive');
+                      },
+                      onVerify: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/payment-disclosure');
+                      },
+                      onSwap: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/swap');
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                contentInset,
+                0,
+                contentInset,
+                PSpacing.sm,
+              ),
+              sliver: const SliverToBoxAdapter(child: _HomeSyncIndicator()),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                contentInset,
+                PSpacing.md,
+                contentInset,
+                PSpacing.lg,
+              ),
+              sliver: DecoratedSliver(
+                key: HomeScreen.activitySurfaceKey,
+                decoration: BoxDecoration(
+                  color: AppColors.of(context).backgroundSurface,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final title = Text(
+                              key: HomeScreen.recentActivityTitleKey,
+                              'Recent activity'.tr,
+                              style:
+                                  PTypography.titleMedium(
+                                    color: AppColors.of(context).textPrimary,
+                                  ).copyWith(
+                                    fontSize: enlargedHandset ? 14 : 18,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                            );
+                            final viewAll = PTextButton(
+                              label: 'View all'.tr,
+                              variant: PTextButtonVariant.subtle,
+                              compact: enlargedHandset,
+                              labelStyle: enlargedHandset
+                                  ? PTypography.labelSmall()
+                                  : null,
+                              onPressed: () => context.push('/activity'),
+                            );
+                            if (constraints.maxWidth < 300 ||
+                                (constraints.maxWidth < 420 &&
+                                    MediaQuery.textScalerOf(context).scale(1) >
+                                        1.3)) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  title,
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: viewAll,
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: title),
+                                viewAll,
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const _HomeTransactionsSection(gutter: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
     if (!widget.useScaffold) {
-      return composed;
+      return content;
     }
 
-    return PScaffold(title: 'Wallet Home'.tr, body: composed);
+    return PScaffold(title: 'Wallet Home'.tr, body: content);
   }
 }
 
@@ -235,12 +297,14 @@ class _HomeHeader extends ConsumerWidget {
     required this.hideBalance,
     required this.onToggleVisibility,
     required this.showConnectionStatus,
+    required this.compact,
   });
 
   final EdgeInsets padding;
   final bool hideBalance;
   final VoidCallback onToggleVisibility;
   final bool showConnectionStatus;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -305,24 +369,29 @@ class _HomeHeader extends ConsumerWidget {
                 onConnectionTap: () => context.push('/settings/privacy-shield'),
                 showConnectionStatus: showConnectionStatus,
               ),
-              const SizedBox(height: PSpacing.sm),
-              SizedBox(
-                width: double.infinity,
-                child: BalanceHero(
-                  label: 'Wallet balance'.tr,
-                  compact: false,
-                  balanceText: primaryText,
-                  secondaryText: secondaryText,
-                  helperText: balanceHelper,
-                  isHidden: hideBalance,
-                  onToggleVisibility: onToggleVisibility,
-                  onSwapDisplay: secondaryText == null
-                      ? null
-                      : () {
-                          ref
-                              .read(balancePrimaryFiatProvider.notifier)
-                              .setPrimaryFiat(enabled: !primaryFiat);
-                        },
+              SizedBox(height: compact ? PSpacing.xs : PSpacing.sm),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: BalanceHero(
+                      label: 'Wallet balance'.tr,
+                      compact: compact,
+                      balanceText: primaryText,
+                      secondaryText: secondaryText,
+                      helperText: balanceHelper,
+                      isHidden: hideBalance,
+                      onToggleVisibility: onToggleVisibility,
+                      onSwapDisplay: secondaryText == null
+                          ? null
+                          : () {
+                              ref
+                                  .read(balancePrimaryFiatProvider.notifier)
+                                  .setPrimaryFiat(enabled: !primaryFiat);
+                            },
+                    ),
+                  ),
                 ),
               ),
               if (balanceAsync.hasError && balanceData == null)

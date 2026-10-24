@@ -1,9 +1,103 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
 
+import '../../support/test_font_loader.dart';
+
 void main() {
+  setUpAll(() => loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf'));
+
+  for (final scale in [1.6, 2.0]) {
+    testWidgets('large-text balance has a readable hierarchy at $scale', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: BalanceHero(
+                label: 'Wallet balance',
+                balanceText: '22,475.23456789 ARRR',
+                secondaryText: r'USD $5,618.81',
+                onToggleVisibility: () {},
+                onSwapDisplay: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = tester.renderObject<RenderParagraph>(
+        find.byKey(BalanceHero.labelKey),
+      );
+      final labelLines = label
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: 14),
+          )
+          .map((box) => box.top.round())
+          .toSet();
+      expect(
+        labelLines,
+        hasLength(1),
+        reason: 'An invisible balancing spacer must not force a second line.',
+      );
+      final amount = tester.renderObject<RenderParagraph>(
+        find.byKey(BalanceHero.amountKey),
+      );
+      expect(amount.text.toPlainText(), '22,475.23456789');
+      final span =
+          tester.widget<Text>(find.byKey(BalanceHero.amountKey)).textSpan!
+              as TextSpan;
+      expect(
+        span.children!.where((child) => child.style?.fontSize != null),
+        isEmpty,
+        reason:
+            'Do not shrink individual fractional digits in the reading layout.',
+      );
+      final effectiveFont =
+          span.style!.fontSize! *
+          scale *
+          amount.getTransformTo(null).getMaxScaleOnAxis();
+      expect(effectiveFont, greaterThanOrEqualTo(28));
+      expect(
+        effectiveFont,
+        greaterThan(12 * scale),
+        reason:
+            'The exact amount must remain stronger than secondary fiat text.',
+      );
+      final painted = MatrixUtils.transformRect(
+        amount.getTransformTo(null),
+        Offset.zero & amount.size,
+      );
+      expect(painted.left, closeTo(16, .1));
+      expect(painted.right, lessThanOrEqualTo(304.1));
+      expect(find.byTooltip('Hide balance'), findsOneWidget);
+      expect(find.byTooltip('Swap balance display'), findsOneWidget);
+      final conversion = tester.getRect(find.text(r'USD $5,618.81'));
+      final swap = tester.getRect(find.byTooltip('Swap balance display'));
+      final currency = tester.getRect(find.text('ARRR'));
+      expect(
+        swap.center.dy,
+        closeTo(conversion.center.dy, .1),
+        reason: 'Keep the swap control beside its value, not on its own row.',
+      );
+      expect(currency.center.dy, closeTo(conversion.center.dy, .1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('hiding removes every balance immediately, including pending', (
     tester,
   ) async {

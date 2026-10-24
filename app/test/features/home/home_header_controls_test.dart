@@ -13,6 +13,7 @@ Widget _testApp({
   required double width,
   double textScale = 1.0,
   bool showConnectionStatus = true,
+  ConnectionStatusLevel status = ConnectionStatusLevel.secure,
 }) {
   return ProviderScope(
     overrides: [
@@ -26,9 +27,7 @@ Widget _testApp({
           networkType: 'mainnet',
         ),
       ),
-      connectionStatusLevelProvider.overrideWithValue(
-        ConnectionStatusLevel.secure,
-      ),
+      connectionStatusLevelProvider.overrideWithValue(status),
     ],
     child: MaterialApp(
       theme: PTheme.dark(),
@@ -61,7 +60,13 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(width, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(_testApp(width: width, textScale: 1.6));
+    await tester.pumpWidget(
+      _testApp(
+        width: width,
+        textScale: 1.6,
+        status: ConnectionStatusLevel.limited,
+      ),
+    );
     await tester.pump();
 
     final walletRect = tester.getRect(
@@ -76,6 +81,27 @@ void main() {
     expect(connectionRect.top, greaterThan(walletRect.bottom));
     expect(connectionRect.left, _horizontalGutter);
     expect(connectionRect.right, lessThanOrEqualTo(width - _horizontalGutter));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('keeps secure control beside selector at 200 percent text', (
+    tester,
+  ) async {
+    const width = 320.0;
+    await tester.binding.setSurfaceSize(const Size(width, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_testApp(width: width, textScale: 2));
+    await tester.pump();
+    final wallet = tester.getRect(
+      find.byKey(HomeHeaderControls.walletControlKey),
+    );
+    final connection = tester.getRect(
+      find.byKey(HomeHeaderControls.connectionControlKey),
+    );
+    expect(wallet.right, lessThan(connection.left));
+    expect(wallet.center.dy, closeTo(connection.center.dy, .5));
+    expect(connection.size.width, greaterThanOrEqualTo(44));
+    expect(connection.size.height, greaterThanOrEqualTo(44));
     expect(tester.takeException(), isNull);
   });
 

@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
@@ -10,8 +12,10 @@ import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/features/home/home_screen.dart';
+import 'package:pirate_wallet/features/home/widgets/home_header_controls.dart';
 import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
 
@@ -25,6 +29,16 @@ class _TestTunnelModeNotifier extends TunnelModeNotifier {
 class _TestTorStatusNotifier extends TorStatusNotifier {
   @override
   TorStatusDetails build() => const TorStatusDetails(status: 'ready');
+}
+
+class _TestBalancePrimaryFiatNotifier extends BalancePrimaryFiatNotifier {
+  @override
+  bool build() => false;
+
+  @override
+  Future<void> setPrimaryFiat({required bool enabled}) async {
+    state = enabled;
+  }
 }
 
 class _TestTransportConfigNotifier extends TransportConfigNotifier {
@@ -54,6 +68,8 @@ Widget _testApp({
   Future<List<TxInfo>> Function()? loadTransactions,
   Stream<Balance>? balanceStream,
   SyncStatus? syncStatus,
+  double leadingPaneWidth = 0,
+  GoRouter? router,
 }) {
   final syncedStatus = SyncStatus(
     localHeight: BigInt.from(4100000),
@@ -65,6 +81,12 @@ Widget _testApp({
     blocksPerSecond: 0,
     notesDecrypted: BigInt.zero,
     lastBatchMs: BigInt.zero,
+  );
+
+  Widget scaleText(BuildContext context, Widget? child) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
+    child: child!,
   );
 
   return ProviderScope(
@@ -113,6 +135,9 @@ Widget _testApp({
         ),
       ),
       decoySyncHeightProvider.overrideWith((ref) async => 0),
+      balancePrimaryFiatProvider.overrideWith(
+        _TestBalancePrimaryFiatNotifier.new,
+      ),
       tunnelModeProvider.overrideWith(_TestTunnelModeNotifier.new),
       torStatusProvider.overrideWith(_TestTorStatusNotifier.new),
       transportConfigProvider.overrideWith(_TestTransportConfigNotifier.new),
@@ -121,16 +146,75 @@ Widget _testApp({
             const LightdEndpointConfig(url: 'https://lightd1.pirate.black:443'),
       ),
     ],
-    child: MaterialApp(
-      theme: PTheme.dark(),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(textScale)),
-        child: child!,
-      ),
-      home: const Scaffold(body: HomeScreen(useScaffold: false)),
-    ),
+    child: router == null
+        ? MaterialApp(
+            theme: PTheme.dark(),
+            builder: scaleText,
+            home: Scaffold(
+              body: Row(
+                children: [
+                  SizedBox(width: leadingPaneWidth),
+                  const Expanded(child: HomeScreen(useScaffold: false)),
+                ],
+              ),
+            ),
+          )
+        : MaterialApp.router(
+            theme: PTheme.dark(),
+            builder: scaleText,
+            routerConfig: router,
+          ),
   );
+}
+
+List<TxInfo> _recentTransactions() => [
+  for (var index = 0; index < 10; index++)
+    TxInfo(
+      txid: 'recent-$index',
+      height: 4099999 - index,
+      timestamp: DateTime(2026, 10, 3).millisecondsSinceEpoch ~/ 1000 - index,
+      amount: index.isEven ? 99990000 : -99990000,
+      fee: index.isEven ? BigInt.zero : BigInt.from(10000),
+      memo: null,
+      confirmed: true,
+      expired: false,
+    ),
+];
+
+// DecoratedSliver has sliver geometry, not a RenderBox. Measure the painted
+// surface itself so a narrower panel cannot hide behind a full-width title.
+Rect _activityBounds(WidgetTester tester) {
+  final sliver = tester.renderObject<RenderSliver>(
+    find.byType(DecoratedSliver),
+  );
+  final topLeft = MatrixUtils.transformPoint(
+    sliver.getTransformTo(null),
+    Offset.zero,
+  );
+  return Rect.fromLTWH(
+    topLeft.dx,
+    topLeft.dy,
+    sliver.constraints.crossAxisExtent,
+    sliver.geometry!.paintExtent,
+  );
+}
+
+class _ViewportCase {
+  const _ViewportCase(
+    this.name,
+    this.size, {
+    this.pixelRatio = 1,
+    this.textScale = 1,
+    this.platform = TargetPlatform.android,
+    this.paneInset = 0,
+  });
+
+  final String name;
+  final Size size;
+  final double pixelRatio;
+  final double textScale;
+  final TargetPlatform platform;
+  final double paneInset;
 }
 
 void main() {
@@ -142,6 +226,344 @@ void main() {
       'JetBrainsMono',
       'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
     );
+  });
+
+  testWidgets(
+    'maximising never shrinks the activity surface or insets the viewport',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(940, 900);
+      await tester.pumpWidget(
+        _testApp(leadingPaneWidth: 200, transactions: _recentTransactions()),
+      );
+      await tester.pumpAndSettle();
+      final homeState = tester.state(find.byType(HomeScreen));
+      var previousWidth = 0.0;
+
+      for (final windowWidth in [940.0, 1024.0, 1440.0, 1920.0, 2560.0]) {
+        tester.view.physicalSize = Size(windowWidth, 900);
+        await tester.pumpAndSettle();
+        final viewport = tester.getRect(find.byType(CustomScrollView));
+        expect(viewport.left, closeTo(200, 0.1));
+        expect(viewport.right, closeTo(windowWidth, 0.1));
+        final scrollbar = find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byWidgetPredicate((widget) => widget is RawScrollbar),
+        );
+        expect(scrollbar, findsOneWidget);
+        expect(tester.getRect(scrollbar).right, closeTo(viewport.right, 0.1));
+
+        final activity = _activityBounds(tester);
+        expect(
+          activity.width,
+          greaterThanOrEqualTo(previousWidth - 0.1),
+          reason: 'The activity panel shrank when widened to $windowWidth.',
+        );
+        expect(activity.left, greaterThanOrEqualTo(viewport.left + 16));
+        expect(activity.right, lessThanOrEqualTo(viewport.right - 16));
+        expect(activity.center.dx, closeTo(viewport.center.dx, 0.1));
+        final walletLeft = tester
+            .getRect(find.byKey(HomeHeaderControls.walletControlKey))
+            .left;
+        // The page-level wallet selector stays near the navigation edge,
+        // independently of the centred reading column on large desktops.
+        expect(walletLeft - viewport.left, inInclusiveRange(24, 32));
+        if (viewport.width >= 800) {
+          expect(walletLeft, closeTo(viewport.left + 32, 0.1));
+        }
+        expect(
+          tester.getRect(find.byType(BalanceHero)).center.dx,
+          closeTo(activity.center.dx, 0.1),
+        );
+        expect(tester.state(find.byType(HomeScreen)), same(homeState));
+        expect(tester.takeException(), isNull);
+        previousWidth = activity.width;
+      }
+      // Large desktops should use their available pane without creating an
+      // unreadably wide history or retaining the old sub-900-pixel panel.
+      expect(previousWidth, inInclusiveRange(1000, 1200));
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  for (final viewportCase in const [
+    _ViewportCase(
+      'small mobile with large text',
+      Size(320, 640),
+      textScale: 1.6,
+    ),
+    _ViewportCase('mobile high DPI', Size(390, 844), pixelRatio: 3),
+    _ViewportCase('mobile landscape', Size(844, 390), pixelRatio: 3),
+    _ViewportCase('small tablet', Size(600, 960), pixelRatio: 1.5),
+    _ViewportCase('portrait tablet', Size(768, 1024), pixelRatio: 2),
+    _ViewportCase(
+      'landscape tablet',
+      Size(1024, 768),
+      pixelRatio: 2,
+      platform: TargetPlatform.iOS,
+    ),
+    _ViewportCase(
+      'tablet multitasking pane',
+      Size(1024, 768),
+      pixelRatio: 2,
+      paneInset: 384,
+      platform: TargetPlatform.iOS,
+    ),
+    _ViewportCase(
+      'Windows 125 percent scaling',
+      Size(1280, 720),
+      pixelRatio: 1.25,
+      platform: TargetPlatform.windows,
+      paneInset: 200,
+    ),
+    _ViewportCase(
+      'Windows 150 percent scaling',
+      Size(1706, 960),
+      pixelRatio: 1.5,
+      platform: TargetPlatform.windows,
+      paneInset: 200,
+    ),
+    _ViewportCase(
+      'retina desktop',
+      Size(1920, 1080),
+      pixelRatio: 2,
+      platform: TargetPlatform.macOS,
+      paneInset: 200,
+    ),
+    _ViewportCase(
+      'ultrawide desktop',
+      Size(3440, 1440),
+      platform: TargetPlatform.linux,
+      paneInset: 200,
+    ),
+  ]) {
+    testWidgets('keeps the Home pane coherent on ${viewportCase.name}', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = viewportCase.platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = viewportCase.pixelRatio;
+      tester.view.physicalSize = viewportCase.size * viewportCase.pixelRatio;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _testApp(
+          transactions: _recentTransactions(),
+          pending: BigInt.from(50000000),
+          textScale: viewportCase.textScale,
+          leadingPaneWidth: viewportCase.paneInset,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final viewport = tester.getRect(find.byType(CustomScrollView));
+      expect(viewport.left, closeTo(viewportCase.paneInset, 0.1));
+      expect(viewport.right, closeTo(viewportCase.size.width, 0.1));
+      final heroBounds = tester.getRect(find.byType(BalanceHero));
+      final hero = tester.widget<BalanceHero>(find.byType(BalanceHero));
+      expect(hero.balanceText, '1.00000000 ARRR');
+      expect(hero.helperText, 'Pending: 0.50000000 ARRR');
+
+      // Short landscape and enlarged text may need vertical scrolling, but
+      // neither primary action nor the recent-activity rows may be clipped.
+      final scrollable = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      for (final label in ['Send', 'Receive']) {
+        await tester.scrollUntilVisible(
+          find.text(label),
+          120,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      await tester.scrollUntilVisible(
+        find.byKey(HomeScreen.recentActivityTitleKey),
+        120,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      final activity = _activityBounds(tester);
+      expect(activity.left, greaterThanOrEqualTo(viewport.left + 16));
+      expect(activity.right, lessThanOrEqualTo(viewport.right - 16));
+      expect(activity.center.dx, closeTo(viewport.center.dx, 0.1));
+      expect(heroBounds.center.dx, closeTo(activity.center.dx, 0.1));
+      final firstRow = tester.getRect(find.byType(TransactionRowV2).first);
+      expect(firstRow.left, greaterThanOrEqualTo(activity.left));
+      expect(firstRow.right, lessThanOrEqualTo(activity.right));
+      expect(find.text('View all').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets('short windows compact the hero without hiding balance data', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _testApp(leadingPaneWidth: 200, transactions: _recentTransactions()),
+    );
+    await tester.pumpAndSettle();
+    final regularHeroHeight = tester.getSize(find.byType(BalanceHero)).height;
+    expect(
+      tester.widget<BalanceHero>(find.byType(BalanceHero)).compact,
+      isFalse,
+    );
+
+    tester.view.physicalSize = const Size(1280, 600);
+    await tester.pumpAndSettle();
+    final hero = tester.widget<BalanceHero>(find.byType(BalanceHero));
+    expect(hero.compact, isTrue);
+    expect(hero.balanceText, '1.00000000 ARRR');
+    expect(hero.secondaryText, r'USD $0.25');
+    expect(
+      tester.getSize(find.byType(BalanceHero)).height,
+      lessThan(regularHeroHeight),
+    );
+    expect(find.text('Send').hitTestable(), findsOneWidget);
+    expect(find.text('Receive').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(HomeScreen.recentActivityTitleKey)).bottom,
+      lessThan(600),
+    );
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('resizing preserves balance privacy and the activity scroll', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_testApp(transactions: _recentTransactions()));
+    await tester.pumpAndSettle();
+    final homeState = tester.state(find.byType(HomeScreen));
+    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.pumpAndSettle();
+
+    for (final size in const [
+      Size(2560, 1440),
+      Size(768, 1024),
+      Size(390, 844),
+      Size(844, 390),
+      Size(1280, 900),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(HomeScreen)), same(homeState));
+      expect(
+        tester.widget<BalanceHero>(find.byType(BalanceHero)).isHidden,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('Show balance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Swap balance display'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<BalanceHero>(find.byType(BalanceHero)).balanceText,
+      r'USD $0.25',
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final scrollState = tester.state<ScrollableState>(scrollable.first);
+    final scrollOffset = scrollState.position.pixels;
+    expect(scrollOffset, greaterThan(0));
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scrollable.first), same(scrollState));
+    expect(scrollState.position.pixels, closeTo(scrollOffset, 0.1));
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('primary actions and payment tools still navigate after resize', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) =>
+              const Scaffold(body: HomeScreen(useScaffold: false)),
+        ),
+        for (final path in [
+          '/send',
+          '/receive',
+          '/payment-disclosure',
+          '/activity',
+        ])
+          GoRoute(
+            path: path,
+            builder: (_, _) => Scaffold(body: Text('Opened $path')),
+          ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _testApp(router: router, transactions: _recentTransactions()),
+    );
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1920, 1080);
+    await tester.pumpAndSettle();
+
+    for (final (label, path) in const [
+      ('Send', '/send'),
+      ('Receive', '/receive'),
+      ('View all', '/activity'),
+    ]) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.text('Opened $path'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(
+      find.text('More tools'),
+      -180,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More tools'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verify payment'), findsOneWidget);
+    expect(find.text('Unavailable in this release'), findsOneWidget);
+    await tester.tap(find.text('Verify payment'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opened /payment-disclosure'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('sizes the header to include fiat and pending balance', (
@@ -361,6 +783,45 @@ void main() {
     expect(find.text('Receive ARRR').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final width in [320.0, 390.0]) {
+    for (final scale in [1.6, 2.0]) {
+      testWidgets('large-text payment actions reflow at $width / $scale', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        addTearDown(tester.view.reset);
+        try {
+          await tester.pumpWidget(_testApp(textScale: scale));
+          await tester.pumpAndSettle();
+          final send = find.ancestor(
+            of: find.text('Send'),
+            matching: find.byType(PButton),
+          );
+          final receive = find.ancestor(
+            of: find.text('Receive'),
+            matching: find.byType(PButton),
+          );
+          expect(
+            tester.getRect(receive).top,
+            greaterThan(tester.getRect(send).bottom),
+          );
+          expect(tester.getSize(receive).width, greaterThan(width - 65));
+          final label = tester.renderObject<RenderBox>(find.text('Receive'));
+          final painted = MatrixUtils.transformRect(
+            label.getTransformTo(null),
+            Offset.zero & label.size,
+          );
+          expect(painted.width, greaterThanOrEqualTo(label.size.width * 0.99));
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+  }
 
   testWidgets('an unavailable balance is never displayed as zero', (
     tester,
