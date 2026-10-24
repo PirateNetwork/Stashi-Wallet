@@ -22,6 +22,7 @@ import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
+import '../../ui/organisms/p_page_body.dart';
 import 'widgets/address_qr_widget.dart';
 import 'widgets/address_history_list.dart';
 import 'address_history_selection.dart';
@@ -159,9 +160,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         });
 
       final screenSize = MediaQuery.sizeOf(context);
-      final screenWidth = screenSize.width;
       final isMobile = PSpacing.isHandset(screenSize);
-      final gutter = PSpacing.responsiveGutter(screenWidth);
       final amountText = _amountController.text.trim();
       final memoText = _memoController.text.trim();
       final hasRequestData = amountText.isNotEmpty || memoText.isNotEmpty;
@@ -189,7 +188,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       final archivedAddressCount = groupAddresses.length - visibleAddressCount;
 
       return PScaffold(
-        bodyMaxWidth: 760,
         appBar: PAppBar(
           title: 'Receive'.tr,
           subtitle: 'Share a QR code to get paid.'.tr,
@@ -202,8 +200,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
           ],
           showBackButton: true,
         ),
-        body: Builder(
-          builder: (context) {
+        body: PPageBody(
+          maxWidth: 760,
+          padding: const EdgeInsets.all(PSpacing.lg),
+          builder: (context, padding) {
+            final gutter = padding.left;
             try {
               return CustomScrollView(
                 controller: _scrollController,
@@ -298,6 +299,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
 
                         // Success state
                         if (state.currentAddress != null) ...[
+                          if (state.error != null) ...[
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                state.error!,
+                                style: PTypography.bodySmall(
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: PSpacing.md),
+                          ],
                           // QR Code Card
                           AddressQRWidget(
                             address: state.currentAddress!,
@@ -471,7 +484,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 SizedBox(width: PSpacing.sm),
                                 Expanded(
                                   child: Text(
-                                    'Each address is fresh and unlinkable for maximum privacy'
+                                    'Use a new address to avoid sharing the same address with different senders. Your previous addresses still work.'
                                         .tr,
                                     style: PTypography.bodySmall().copyWith(
                                       color: AppColors.textSecondary,
@@ -688,44 +701,40 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               );
             } catch (e, stackTrace) {
               // If there's an error in the widget tree, show error screen
-              debugPrint('Error in CustomScrollView: $e');
+              debugPrint('Receive content rendering failed.');
               debugPrint('Stack trace: $stackTrace');
-              return Center(
-                child: Padding(
-                  padding: PSpacing.screenPadding(
-                    MediaQuery.of(context).size.width,
-                    vertical: PSpacing.xl,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      PIcon(
-                        Icons.error_outline,
-                        size: 64,
-                        color: AppColors.error,
-                      ),
-                      const SizedBox(height: PSpacing.md),
-                      Text(
-                        'Error rendering content'.tr,
-                        style: PTypography.heading3(),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: PSpacing.sm),
-                      Text(
-                        e.toString(),
-                        style: PTypography.bodySmall(),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: PSpacing.xl),
-                      PButton(
-                        onPressed: () {
-                          ref.invalidate(receiveViewModelProvider);
-                        },
-                        variant: PButtonVariant.primary,
-                        child: Text('Retry'.tr),
-                      ),
-                    ],
-                  ),
+              return SingleChildScrollView(
+                padding: padding,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    PIcon(
+                      Icons.error_outline,
+                      size: 64,
+                      color: AppColors.error,
+                    ),
+                    const SizedBox(height: PSpacing.md),
+                    Text(
+                      'Error rendering content'.tr,
+                      style: PTypography.heading3(),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: PSpacing.sm),
+                    Text(
+                      'Please retry. If the problem continues, reopen Stashi Wallet.'
+                          .tr,
+                      style: PTypography.bodySmall(),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: PSpacing.xl),
+                    PButton(
+                      onPressed: () {
+                        ref.invalidate(receiveViewModelProvider);
+                      },
+                      variant: PButtonVariant.primary,
+                      child: Text('Retry'.tr),
+                    ),
+                  ],
                 ),
               );
             }
@@ -734,16 +743,13 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       );
     } catch (e, stackTrace) {
       // If there's an error, show error screen instead of grey screen
-      debugPrint('Error in ReceiveScreen build: $e');
+      debugPrint('Receive screen rendering failed.');
       debugPrint('Stack trace: $stackTrace');
       return PScaffold(
-        bodyMaxWidth: 760,
-        body: Center(
-          child: Padding(
-            padding: PSpacing.screenPadding(
-              MediaQuery.of(context).size.width,
-              vertical: PSpacing.xl,
-            ),
+        body: PPageBody(
+          maxWidth: 760,
+          builder: (context, padding) => SingleChildScrollView(
+            padding: padding,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -756,7 +762,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 ),
                 const SizedBox(height: PSpacing.sm),
                 Text(
-                  e.toString(),
+                  'Please retry. If the problem continues, reopen Stashi Wallet.'
+                      .tr,
                   style: PTypography.bodySmall(),
                   textAlign: TextAlign.center,
                 ),

@@ -48,7 +48,7 @@ Widget _history(
 
 void main() {
   testWidgets(
-    'address history wraps balance and timestamp at narrow large text',
+    'address history keeps exact balances together at narrow large text',
     (tester) async {
       tester.view.physicalSize = const Size(320, 844);
       tester.view.devicePixelRatio = 1;
@@ -64,7 +64,29 @@ void main() {
       );
       await tester.pumpWidget(_history([address], textScale: 1.6));
       await tester.pumpAndSettle();
-      expect(find.text('Balance 123456789.12345678 ARRR'), findsOneWidget);
+      final amount = find.text('Balance 123456789.12345678 ARRR');
+      expect(amount, findsOneWidget);
+      final text = tester.widget<Text>(amount);
+      expect(text.softWrap, isFalse);
+      expect(text.maxLines, 1);
+      expect(
+        tester.getTopLeft(amount).dx,
+        lessThan(tester.getTopLeft(find.text('Savings')).dx),
+        reason:
+            'Amounts must use the card width, not the indented title column',
+      );
+      expect(find.text('Pending 0.00000001 ARRR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'address history preserves an atomic unit beyond double precision',
+    (tester) async {
+      final address = _address(1)
+          .copyWith(balance: BigInt.parse('9007199254740993'));
+      await tester.pumpWidget(_history([address]));
+      expect(find.text('Balance 90071992.54740993 ARRR'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

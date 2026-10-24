@@ -4,6 +4,7 @@ import 'package:timeago/timeago.dart' as timeago;
 
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/ffi/ffi_bridge.dart' show AddressBookColorTag;
+import '../../../core/formatting/arrr_amount.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
@@ -124,7 +125,9 @@ class _AddressHistoryItem extends StatelessWidget {
       builder: (context, constraints) {
         // Keep actions below the content on phones, including wider handsets.
         // A balance plus three trailing actions cannot share a narrow row.
-        final isCompact = constraints.maxWidth < 600;
+        final isCompact =
+            constraints.maxWidth < 600 ||
+            MediaQuery.textScalerOf(context).scale(16) > 22;
         final actionButtons = <Widget>[
           if (!address.isArchived)
             IconButton(
@@ -263,6 +266,9 @@ class _AddressHistoryItem extends StatelessWidget {
         }
 
         return PCard(
+          padding: EdgeInsets.all(
+            isCompact ? PSpacing.md : PSpacing.cardPadding,
+          ),
           key: ValueKey(
             'address-history-${address.addressId ?? address.address}',
           ),
@@ -272,172 +278,138 @@ class _AddressHistoryItem extends StatelessWidget {
               : address.isArchived
               ? AppColors.backgroundPanel
               : AppColors.backgroundSurface,
-          child: Padding(
-            padding: EdgeInsets.all(PSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (address.keyLabel != null) ...[
-                  Text(
-                    address.keyLabel!,
-                    style: PTypography.labelSmall(
-                      color: AppColors.textSecondary,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (address.keyLabel != null) ...[
+                Text(
+                  address.keyLabel!,
+                  style: PTypography.labelSmall(color: AppColors.textSecondary),
+                ),
+                SizedBox(height: PSpacing.sm),
+              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Address Icon
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: address.isActive
+                          ? AppColors.focusRing
+                          : _resolveColorTag(address),
+                      borderRadius: BorderRadius.circular(PSpacing.radiusSM),
+                    ),
+                    child: PIcon(
+                      address.isActive
+                          ? Icons.check_circle
+                          : address.isArchived
+                          ? Icons.archive_outlined
+                          : Icons.shield_outlined,
+                      color: AppColors.textOnAccent,
+                      size: 20,
                     ),
                   ),
-                  SizedBox(height: PSpacing.sm),
-                ],
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Address Icon
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: address.isActive
-                            ? AppColors.focusRing
-                            : _resolveColorTag(address),
-                        borderRadius: BorderRadius.circular(PSpacing.radiusSM),
-                      ),
-                      child: PIcon(
-                        address.isActive
-                            ? Icons.check_circle
-                            : address.isArchived
-                            ? Icons.archive_outlined
-                            : Icons.shield_outlined,
-                        color: AppColors.textOnAccent,
-                        size: 20,
-                      ),
-                    ),
-                    SizedBox(width: PSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Label or truncated address
-                          Text(
-                            address.label ?? _truncateAddress(address.address),
-                            maxLines: isCompact ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: PTypography.bodyMedium().copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: address.isActive
-                                  ? AppColors.focusRing
-                                  : AppColors.textPrimary,
-                            ),
+                  SizedBox(width: PSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Label or truncated address
+                        Text(
+                          address.label ?? _truncateAddress(address.address),
+                          maxLines: isCompact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PTypography.bodyMedium().copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: address.isActive
+                                ? AppColors.focusRing
+                                : AppColors.textPrimary,
                           ),
-                          SizedBox(height: PSpacing.xs),
-                          Wrap(
-                            spacing: PSpacing.sm,
-                            runSpacing: PSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: double.infinity,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    PIcon(
-                                      Icons.access_time,
-                                      size: 12,
-                                      color: AppColors.textTertiary,
-                                    ),
-                                    SizedBox(width: PSpacing.xs),
-                                    Flexible(
-                                      child: Text(
-                                        _formatTimestamp(address.createdAt),
-                                        style: PTypography.bodySmall().copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ...statusBadges,
-                            ],
-                          ),
-                          SizedBox(height: PSpacing.xs),
-                          Wrap(
-                            spacing: PSpacing.sm,
-                            runSpacing: PSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: double.infinity,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    PIcon(
-                                      Icons.account_balance_wallet_outlined,
-                                      size: 12,
-                                      color: AppColors.textTertiary,
-                                    ),
-                                    SizedBox(width: PSpacing.xs),
-                                    Flexible(
-                                      child: Text(
-                                        'Balance {balance}'.trArgs({
-                                          'balance': _formatArrr(
-                                            address.balance,
-                                          ),
-                                        }),
-                                        style: PTypography.bodySmall().copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (address.pending > BigInt.zero)
-                                Text(
-                                  'Pending {amount}'.trArgs({
-                                    'amount': _formatArrr(address.pending),
-                                  }),
-                                  style: PTypography.bodySmall().copyWith(
-                                    color: AppColors.warning,
+                        ),
+                        SizedBox(height: PSpacing.xs),
+                        Wrap(
+                          spacing: PSpacing.sm,
+                          runSpacing: PSpacing.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: double.infinity,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  PIcon(
+                                    Icons.access_time,
+                                    size: 12,
+                                    color: AppColors.textTertiary,
                                   ),
-                                ),
-                            ],
-                          ),
-                          if (address.label != null &&
-                              address.label!.isNotEmpty)
-                            Padding(
-                              padding: EdgeInsets.only(top: PSpacing.xs),
-                              child: Text(
-                                address.truncatedAddress,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: PTypography.codeSmall(
-                                  color: AppColors.textTertiary,
-                                ),
+                                  SizedBox(width: PSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      _formatTimestamp(address.createdAt),
+                                      style: PTypography.bodySmall().copyWith(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                        ],
-                      ),
+                            ...statusBadges,
+                          ],
+                        ),
+                        if (address.label != null && address.label!.isNotEmpty)
+                          Padding(
+                            padding: EdgeInsets.only(top: PSpacing.xs),
+                            child: Text(
+                              address.truncatedAddress,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PTypography.codeSmall(
+                                color: AppColors.textTertiary,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (!isCompact)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: actionButtons,
-                      ),
-                  ],
-                ),
-                if (isCompact) ...[
-                  SizedBox(height: PSpacing.sm),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: PSpacing.xs,
-                      runSpacing: PSpacing.xs,
+                  ),
+                  if (!isCompact)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: actionButtons,
                     ),
-                  ),
                 ],
+              ),
+              SizedBox(height: PSpacing.sm),
+              _AddressAmountLine(
+                text: 'Balance {balance}'.trArgs({
+                  'balance': _formatArrr(address.balance),
+                }),
+                color: AppColors.textSecondary,
+              ),
+              if (address.pending > BigInt.zero) ...[
+                SizedBox(height: PSpacing.xs),
+                _AddressAmountLine(
+                  text: 'Pending {amount}'.trArgs({
+                    'amount': _formatArrr(address.pending),
+                  }),
+                  color: AppColors.warning,
+                ),
               ],
-            ),
+              if (isCompact) ...[
+                SizedBox(height: PSpacing.sm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: PSpacing.xs,
+                    runSpacing: PSpacing.xs,
+                    children: actionButtons,
+                  ),
+                ),
+              ],
+            ],
           ),
         );
       },
@@ -464,8 +436,33 @@ class _AddressHistoryItem extends StatelessWidget {
   }
 
   String _formatArrr(BigInt value) {
-    final amount = value.toDouble() / 100000000.0;
-    return '${amount.toStringAsFixed(8)} ARRR';
+    return '${formatArrrAtomic(value, minimumFractionDigits: 8)} ARRR';
+  }
+}
+
+/// Monetary values use the whole card width and never break inside a number.
+/// Very long balances may scale down, but are never rounded or truncated.
+class _AddressAmountLine extends StatelessWidget {
+  const _AddressAmountLine({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          text,
+          softWrap: false,
+          maxLines: 1,
+          style: PTypography.bodySmall(color: color),
+        ),
+      ),
+    );
   }
 }
 
