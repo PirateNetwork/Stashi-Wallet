@@ -18,6 +18,7 @@ import '../../design/tokens/typography.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../core/formatting/arrr_amount.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/organisms/p_skeleton.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -74,7 +75,6 @@ class TransactionDetailScreen extends ConsumerWidget {
     return PScaffold(
       title: 'Transaction'.tr,
       appBar: PAppBar(title: 'Transaction'.tr, showBackButton: true),
-      bodyMaxWidth: 760,
       body: content,
     );
   }
@@ -151,7 +151,6 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = PSpacing.screenPadding(MediaQuery.of(context).size.width);
     final tx = widget.tx;
     final isReceived = tx.amount >= 0;
     final walletId = ref.watch(activeWalletProvider);
@@ -199,285 +198,288 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
       TimeOfDay.fromDateTime(timestamp),
     );
 
-    return ListView(
-      padding: padding,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: PSpacing.lg),
-          child: Column(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.10),
-                  shape: BoxShape.circle,
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => ListView(
+        padding: padding,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: PSpacing.lg),
+            child: Column(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: PIcon(
+                    tx.expired
+                        ? Icons.timer_off_outlined
+                        : (isReceived
+                              ? Icons.south_west_rounded
+                              : Icons.north_east_rounded),
+                    color: statusColor,
+                    size: 26,
+                  ),
                 ),
-                child: PIcon(
-                  tx.expired
-                      ? Icons.timer_off_outlined
-                      : (isReceived
-                            ? Icons.south_west_rounded
-                            : Icons.north_east_rounded),
-                  color: statusColor,
-                  size: 26,
+                const SizedBox(height: PSpacing.md),
+                Text(
+                  isReceived ? 'Received'.tr : 'Sent'.tr,
+                  style: PTypography.bodyMedium(color: AppColors.textSecondary),
                 ),
-              ),
-              const SizedBox(height: PSpacing.md),
-              Text(
-                isReceived ? 'Received'.tr : 'Sent'.tr,
-                style: PTypography.bodyMedium(color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: PSpacing.xs),
-              Semantics(
-                label: amountArrr,
-                excludeSemantics: true,
-                child: Column(
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        formatArrrAtomic(
-                          BigInt.from(tx.amount.toInt()).abs(),
-                          minimumFractionDigits: 0,
-                          groupThousands: true,
+                const SizedBox(height: PSpacing.xs),
+                Semantics(
+                  label: amountArrr,
+                  excludeSemantics: true,
+                  child: Column(
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          formatArrrAtomic(
+                            BigInt.from(tx.amount.toInt()).abs(),
+                            minimumFractionDigits: 0,
+                            groupThousands: true,
+                          ),
+                          maxLines: 1,
+                          softWrap: false,
+                          style:
+                              PTypography.displaySmall(
+                                color: AppColors.textPrimary,
+                              ).copyWith(
+                                fontSize: 40,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                         ),
-                        maxLines: 1,
-                        softWrap: false,
-                        style:
-                            PTypography.displaySmall(
-                              color: AppColors.textPrimary,
-                            ).copyWith(
-                              fontSize: 40,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                      ),
+                      const SizedBox(height: PSpacing.xxs),
+                      Text(
+                        'ARRR',
+                        style: PTypography.bodyMedium(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: PSpacing.md),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: PSpacing.sm,
+                    vertical: PSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(PSpacing.radiusFull),
+                  ),
+                  child: Text(
+                    statusText,
+                    style: PTypography.labelSmall(color: statusColor),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: PSpacing.md),
+          PCard(
+            padding: const EdgeInsets.all(PSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DetailRow(label: 'Date'.tr, value: dateText),
+                const SizedBox(height: PSpacing.md),
+                _DetailRow(label: 'Time'.tr, value: timeText),
+                if (showNetworkFee) ...[
+                  const SizedBox(height: PSpacing.md),
+                  _DetailRow(label: 'Network fee'.tr, value: feeArrr),
+                ],
+              ],
+            ),
+          ),
+          if (tx.expired) ...[
+            const SizedBox(height: PSpacing.lg),
+            PCard(
+              child: Padding(
+                padding: const EdgeInsets.all(PSpacing.md),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(PSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: PIcon(
+                        Icons.timer_off_outlined,
+                        color: AppColors.error,
+                        size: PSpacing.iconMD,
                       ),
                     ),
-                    const SizedBox(height: PSpacing.xxs),
-                    Text(
-                      'ARRR',
-                      style: PTypography.bodyMedium(
-                        color: AppColors.textSecondary,
+                    const SizedBox(width: PSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Transaction expired'.tr,
+                            style: PTypography.titleMedium(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: PSpacing.xs),
+                          Text(
+                            'This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.'
+                                .tr,
+                            style: PTypography.bodySmall(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: PSpacing.md),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: PSpacing.sm,
-                  vertical: PSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(PSpacing.radiusFull),
-                ),
-                child: Text(
-                  statusText,
-                  style: PTypography.labelSmall(color: statusColor),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: PSpacing.md),
-        PCard(
-          padding: const EdgeInsets.all(PSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _DetailRow(label: 'Date'.tr, value: dateText),
-              const SizedBox(height: PSpacing.md),
-              _DetailRow(label: 'Time'.tr, value: timeText),
-              if (showNetworkFee) ...[
-                const SizedBox(height: PSpacing.md),
-                _DetailRow(label: 'Network fee'.tr, value: feeArrr),
-              ],
-            ],
-          ),
-        ),
-        if (tx.expired) ...[
-          const SizedBox(height: PSpacing.lg),
-          PCard(
-            child: Padding(
-              padding: const EdgeInsets.all(PSpacing.md),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(PSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: PIcon(
-                      Icons.timer_off_outlined,
-                      color: AppColors.error,
-                      size: PSpacing.iconMD,
-                    ),
-                  ),
-                  const SizedBox(width: PSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Transaction expired'.tr,
-                          style: PTypography.titleMedium(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: PSpacing.xs),
-                        Text(
-                          'This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.'
-                              .tr,
-                          style: PTypography.bodySmall(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
-        ],
-        if (displayFeeArrrtoshis > 0 &&
-            tx.amount.abs() == displayFeeArrrtoshis) ...[
-          const SizedBox(height: PSpacing.lg),
-          PCard(
-            child: Padding(
-              padding: const EdgeInsets.all(PSpacing.md),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PIcon(
-                    Icons.swap_horiz,
-                    color: AppColors.textSecondary,
-                    size: 20,
-                  ),
-                  const SizedBox(width: PSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Internal transfer between your addresses. Net change equals the network fee.'
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
+          ],
+          if (displayFeeArrrtoshis > 0 &&
+              tx.amount.abs() == displayFeeArrrtoshis) ...[
+            const SizedBox(height: PSpacing.lg),
+            PCard(
+              child: Padding(
+                padding: const EdgeInsets.all(PSpacing.md),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PIcon(
+                      Icons.swap_horiz,
+                      color: AppColors.textSecondary,
+                      size: 20,
+                    ),
+                    const SizedBox(width: PSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Internal transfer between your addresses. Net change equals the network fee.'
+                            .tr,
+                        style: PTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
-        if (tx.memo != null && tx.memo!.isNotEmpty) ...[
+          ],
+          if (tx.memo != null && tx.memo!.isNotEmpty) ...[
+            const SizedBox(height: PSpacing.lg),
+            _MemoCard(memo: tx.memo!),
+          ] else if (_memoFuture != null) ...[
+            const SizedBox(height: PSpacing.lg),
+            FutureBuilder<String?>(
+              future: _memoFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return _MemoLoadingCard();
+                }
+                final memo = snapshot.data;
+                if (memo == null || memo.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return _MemoCard(memo: memo);
+              },
+            ),
+          ],
           const SizedBox(height: PSpacing.lg),
-          _MemoCard(memo: tx.memo!),
-        ] else if (_memoFuture != null) ...[
-          const SizedBox(height: PSpacing.lg),
-          FutureBuilder<String?>(
-            future: _memoFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return _MemoLoadingCard();
-              }
-              final memo = snapshot.data;
-              if (memo == null || memo.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return _MemoCard(memo: memo);
-            },
-          ),
-        ],
-        const SizedBox(height: PSpacing.lg),
-        PCard(
-          padding: EdgeInsets.zero,
-          child: ExpansionTile(
-            key: const PageStorageKey('transaction-technical-details'),
-            shape: const Border(),
-            collapsedShape: const Border(),
-            tilePadding: const EdgeInsets.symmetric(
-              horizontal: PSpacing.lg,
-              vertical: PSpacing.xs,
-            ),
-            title: Text(
-              'Technical details'.tr,
-              style: PTypography.bodyMedium(color: AppColors.textPrimary),
-            ),
-            childrenPadding: const EdgeInsets.fromLTRB(
-              PSpacing.lg,
-              0,
-              PSpacing.lg,
-              PSpacing.lg,
-            ),
-            children: [
-              if (tx.height != null) ...[
-                _DetailRow(
-                  label: 'Block height'.tr,
-                  value: tx.height.toString(),
-                ),
-                const SizedBox(height: PSpacing.md),
-                _DetailRow(
-                  label: 'Confirmations'.tr,
-                  value: confirmations.toString(),
-                ),
-                const SizedBox(height: PSpacing.md),
-              ],
-              if (tx.expiryHeight != null) ...[
-                _DetailRow(
-                  label: 'Expiry'.tr,
-                  value: tx.expiryHeight.toString(),
-                ),
-                const SizedBox(height: PSpacing.md),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Transaction ID'.tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
+          PCard(
+            padding: EdgeInsets.zero,
+            child: ExpansionTile(
+              key: const PageStorageKey('transaction-technical-details'),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.symmetric(
+                horizontal: PSpacing.lg,
+                vertical: PSpacing.xs,
+              ),
+              title: Text(
+                'Technical details'.tr,
+                style: PTypography.bodyMedium(color: AppColors.textPrimary),
+              ),
+              childrenPadding: const EdgeInsets.fromLTRB(
+                PSpacing.lg,
+                0,
+                PSpacing.lg,
+                PSpacing.lg,
+              ),
+              children: [
+                if (tx.height != null) ...[
+                  _DetailRow(
+                    label: 'Block height'.tr,
+                    value: tx.height.toString(),
+                  ),
+                  const SizedBox(height: PSpacing.md),
+                  _DetailRow(
+                    label: 'Confirmations'.tr,
+                    value: confirmations.toString(),
+                  ),
+                  const SizedBox(height: PSpacing.md),
+                ],
+                if (tx.expiryHeight != null) ...[
+                  _DetailRow(
+                    label: 'Expiry'.tr,
+                    value: tx.expiryHeight.toString(),
+                  ),
+                  const SizedBox(height: PSpacing.md),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Transaction ID'.tr,
+                        style: PTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: tx.txid));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Transaction ID copied'.tr)),
-                      );
-                    },
-                    icon: const PIcon(Icons.copy, size: 18),
-                    tooltip: 'Copy transaction ID'.tr,
-                  ),
-                ],
-              ),
-              SelectableText(
-                key: _transactionIdStorageKey,
-                tx.txid,
-                style: PTypography.codeMedium(color: AppColors.textPrimary),
-              ),
-            ],
-          ),
-        ),
-        if (disclosures != null) ...[
-          const SizedBox(height: PSpacing.lg),
-          disclosures.when(
-            loading: () => const _PaymentDisclosureLoadingCard(),
-            error: (_, _) => _PaymentDisclosureUnavailableCard(
-              onRetry: () => ref.invalidate(disclosureProvider!),
+                    IconButton(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: tx.txid));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Transaction ID copied'.tr)),
+                        );
+                      },
+                      icon: const PIcon(Icons.copy, size: 18),
+                      tooltip: 'Copy transaction ID'.tr,
+                    ),
+                  ],
+                ),
+                SelectableText(
+                  key: _transactionIdStorageKey,
+                  tx.txid,
+                  style: PTypography.codeMedium(color: AppColors.textPrimary),
+                ),
+              ],
             ),
-            data: (items) => items.isEmpty
-                ? const SizedBox.shrink()
-                : _PaymentDisclosureCard(disclosures: items),
           ),
+          if (disclosures != null) ...[
+            const SizedBox(height: PSpacing.lg),
+            disclosures.when(
+              loading: () => const _PaymentDisclosureLoadingCard(),
+              error: (_, _) => _PaymentDisclosureUnavailableCard(
+                onRetry: () => ref.invalidate(disclosureProvider!),
+              ),
+              data: (items) => items.isEmpty
+                  ? const SizedBox.shrink()
+                  : _PaymentDisclosureCard(disclosures: items),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -500,12 +502,12 @@ class _PaymentDisclosureCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Payment disclosure'.tr,
+              'Payment proof'.tr,
               style: PTypography.titleMedium(color: AppColors.textPrimary),
             ),
             const SizedBox(height: PSpacing.sm),
             Text(
-              'Share a disclosure only when you want someone to verify this specific sent output. It does not reveal your full wallet history.'
+              'Share a payment proof only when you want someone to verify this payment. It reveals the recipient, amount and memo, not your full wallet history.'
                   .tr,
               style: PTypography.bodySmall(color: AppColors.textSecondary),
             ),
@@ -561,11 +563,11 @@ class _PaymentDisclosureTile extends StatelessWidget {
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: disclosure.disclosure));
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Payment disclosure copied'.tr)),
+                    SnackBar(content: Text('Payment proof copied'.tr)),
                   );
                 },
                 icon: const PIcon(Icons.copy, size: 18),
-                tooltip: 'Copy payment disclosure'.tr,
+                tooltip: 'Copy payment proof'.tr,
                 color: AppColors.textSecondary,
               ),
             ],
@@ -649,7 +651,7 @@ class _PaymentDisclosureUnavailableCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Payment disclosure unavailable'.tr,
+                    'Payment proof unavailable'.tr,
                     style: PTypography.titleSmall(color: AppColors.textPrimary),
                   ),
                   const SizedBox(height: PSpacing.xxs),

@@ -25,6 +25,7 @@ import '../../ui/molecules/transaction_row_v2.dart';
 import '../../ui/state/balance_visibility_provider.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
@@ -206,59 +207,85 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       }),
     );
     final currentHeight = progressHeight ?? fallbackHeight;
-    final screenWidth = size.width;
-    final gutter = PSpacing.responsiveGutter(screenWidth);
+    final content = PPageBody(
+      maxWidth: 920,
+      builder: (context, padding) => historyAsync.when(
+        data: (history) {
+          final filtered = _applyFilters(history.transactions, currentHeight);
+          _fillViewportIfNeeded(history);
+          const headerCount = 4;
+          final bodyCount = filtered.isEmpty ? 1 : filtered.length;
+          final showFooter = filtered.isNotEmpty && history.hasMore;
+          final itemCount = headerCount + bodyCount + (showFooter ? 1 : 0);
 
-    final content = historyAsync.when(
-      data: (history) {
-        final filtered = _applyFilters(history.transactions, currentHeight);
-        _fillViewportIfNeeded(history);
-        const headerCount = 4;
-        final bodyCount = filtered.isEmpty ? 1 : filtered.length;
-        final showFooter = filtered.isNotEmpty && history.hasMore;
-        final itemCount = headerCount + bodyCount + (showFooter ? 1 : 0);
+          return ListView.builder(
+            controller: _scrollController,
+            padding: padding,
+            itemCount: itemCount,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return PInput(
+                  controller: _searchController,
+                  label: 'Search'.tr,
+                  hint: 'Search activity'.tr,
+                  prefixIcon: const PIcon(Icons.search),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search'.tr,
+                          icon: const PIcon(Icons.close),
+                          onPressed: _clearSearch,
+                        ),
+                  textInputAction: TextInputAction.search,
+                  onChanged: _onSearchChanged,
+                );
+              }
+              if (index == 1) {
+                return const SizedBox(height: PSpacing.md);
+              }
+              if (index == 2) {
+                return _FilterChips(
+                  selected: _filter,
+                  onSelected: (filter) => setState(() => _filter = filter),
+                );
+              }
+              if (index == 3) {
+                return const SizedBox(height: PSpacing.lg);
+              }
+              if (filtered.isEmpty) {
+                if (history.hasMore) {
+                  return _ActivityLoadMoreState(
+                    error: history.loadMoreError,
+                    onRetry: () => unawaited(
+                      ref
+                          .read(activityHistoryProvider.notifier)
+                          .retryLoadMore(),
+                    ),
+                  );
+                }
+                final hasFilters =
+                    _filter != ActivityFilter.all || _query.trim().isNotEmpty;
+                return PContentState(
+                  icon: hasFilters
+                      ? Icons.search_off
+                      : Icons.receipt_long_outlined,
+                  title: hasFilters
+                      ? 'No matching transactions'.tr
+                      : 'No activity yet'.tr,
+                  message: hasFilters
+                      ? 'Try a different search or clear your filters.'.tr
+                      : 'Your sent and received payments will appear here.'.tr,
+                  actionLabel: hasFilters
+                      ? 'Clear filters'.tr
+                      : 'Receive ARRR'.tr,
+                  onAction: hasFilters
+                      ? () => _clearSearch(resetFilter: true)
+                      : () => context.push('/receive'),
+                );
+              }
 
-        return ListView.builder(
-          controller: _scrollController,
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            PSpacing.lg,
-            gutter,
-            PSpacing.lg,
-          ),
-          itemCount: itemCount,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return PInput(
-                controller: _searchController,
-                label: 'Search'.tr,
-                hint: 'Search activity'.tr,
-                prefixIcon: const PIcon(Icons.search),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear search'.tr,
-                        icon: const PIcon(Icons.close),
-                        onPressed: _clearSearch,
-                      ),
-                textInputAction: TextInputAction.search,
-                onChanged: _onSearchChanged,
-              );
-            }
-            if (index == 1) {
-              return const SizedBox(height: PSpacing.md);
-            }
-            if (index == 2) {
-              return _FilterChips(
-                selected: _filter,
-                onSelected: (filter) => setState(() => _filter = filter),
-              );
-            }
-            if (index == 3) {
-              return const SizedBox(height: PSpacing.lg);
-            }
-            if (filtered.isEmpty) {
-              if (history.hasMore) {
+              final txIndex = index - headerCount;
+              if (txIndex >= filtered.length) {
                 return _ActivityLoadMoreState(
                   error: history.loadMoreError,
                   onRetry: () => unawaited(
@@ -266,111 +293,84 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                   ),
                 );
               }
-              final hasFilters =
-                  _filter != ActivityFilter.all || _query.trim().isNotEmpty;
-              return PContentState(
-                icon: hasFilters
-                    ? Icons.search_off
-                    : Icons.receipt_long_outlined,
-                title: hasFilters
-                    ? 'No matching transactions'.tr
-                    : 'No activity yet'.tr,
-                message: hasFilters
-                    ? 'Try a different search or clear your filters.'.tr
-                    : 'Your sent and received payments will appear here.'.tr,
-                actionLabel: hasFilters
-                    ? 'Clear filters'.tr
-                    : 'Receive ARRR'.tr,
-                onAction: hasFilters
-                    ? () => _clearSearch(resetFilter: true)
-                    : () => context.push('/receive'),
-              );
-            }
-
-            final txIndex = index - headerCount;
-            if (txIndex >= filtered.length) {
-              return _ActivityLoadMoreState(
-                error: history.loadMoreError,
-                onRetry: () => unawaited(
-                  ref.read(activityHistoryProvider.notifier).retryLoadMore(),
-                ),
-              );
-            }
-            final tx = filtered[txIndex];
-            final date = _convertPlatformInt64ToDateTime(tx.timestamp);
-            final showDate =
-                txIndex == 0 ||
-                !DateUtils.isSameDay(
-                  date,
-                  _convertPlatformInt64ToDateTime(
-                    filtered[txIndex - 1].timestamp,
-                  ),
-                );
-            return Padding(
-              key: ValueKey('${tx.txid}:${tx.amount}'),
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (showDate)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        top: txIndex == 0 ? 0 : PSpacing.lg,
-                        bottom: PSpacing.sm,
-                      ),
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          _dateLabel(context, date),
-                          style: PTypography.labelMedium(
-                            color: AppColors.textSecondary,
+              final tx = filtered[txIndex];
+              final date = _convertPlatformInt64ToDateTime(tx.timestamp);
+              final showDate =
+                  txIndex == 0 ||
+                  !DateUtils.isSameDay(
+                    date,
+                    _convertPlatformInt64ToDateTime(
+                      filtered[txIndex - 1].timestamp,
+                    ),
+                  );
+              return Padding(
+                key: ValueKey('${tx.txid}:${tx.amount}'),
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showDate)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: txIndex == 0 ? 0 : PSpacing.lg,
+                          bottom: PSpacing.sm,
+                        ),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            _dateLabel(context, date),
+                            style: PTypography.labelMedium(
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         ),
                       ),
+                    TransactionRowV2(
+                      amountHidden: balancesHidden,
+                      groupedByDay: true,
+                      compactHistory: true,
+                      isReceived: tx.amount >= 0,
+                      isConfirmed: _isConfirmedTx(tx, currentHeight),
+                      isExpired: tx.expired,
+                      amountText:
+                          '${formatArrrAtomic(BigInt.from(tx.amount.toInt()), minimumFractionDigits: 0, groupThousands: true, showPositiveSign: true)} ARRR',
+                      timestamp: date,
+                      memo: tx.memo,
+                      onTap: () => context.push(
+                        '/transaction/${tx.txid}?amount=${tx.amount.toInt()}',
+                        extra: tx,
+                      ),
                     ),
-                  TransactionRowV2(
-                    amountHidden: balancesHidden,
-                    groupedByDay: true,
-                    compactHistory: true,
-                    isReceived: tx.amount >= 0,
-                    isConfirmed: _isConfirmedTx(tx, currentHeight),
-                    isExpired: tx.expired,
-                    amountText:
-                        '${formatArrrAtomic(BigInt.from(tx.amount.toInt()), minimumFractionDigits: 0, groupThousands: true, showPositiveSign: true)} ARRR',
-                    timestamp: date,
-                    memo: tx.memo,
-                    onTap: () => context.push(
-                      '/transaction/${tx.txid}?amount=${tx.amount.toInt()}',
-                      extra: tx,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-      loading: () => SingleChildScrollView(
-        child: PContentState(
-          icon: Icons.history,
-          title: 'Loading activity'.tr,
-          message: 'Your transactions will appear here.'.tr,
-          loading: true,
+                  ],
+                ),
+              );
+            },
+          );
+        },
+        loading: () => SingleChildScrollView(
+          padding: padding,
+          child: PContentState(
+            icon: Icons.history,
+            title: 'Loading activity'.tr,
+            message: 'Your transactions will appear here.'.tr,
+            loading: true,
+          ),
         ),
-      ),
-      error: (error, _) => SingleChildScrollView(
-        child: PContentState(
-          icon: Icons.history,
-          title: 'Unable to load activity'.tr,
-          message: 'Your activity could not be loaded. Try again.'.tr,
-          actionLabel: 'Retry'.tr,
-          onAction: () => ref.invalidate(activityHistoryProvider),
+        error: (error, _) => SingleChildScrollView(
+          padding: padding,
+          child: PContentState(
+            icon: Icons.history,
+            title: 'Unable to load activity'.tr,
+            message: 'Your activity could not be loaded. Try again.'.tr,
+            actionLabel: 'Retry'.tr,
+            onAction: () => ref.invalidate(activityHistoryProvider),
+          ),
         ),
       ),
     );
 
     final isMobile = PSpacing.isHandset(size);
-    final isDesktop = isDesktopPlatform;
+    final isDesktop = isDesktopPlatform && !isMobile;
     final appBarActions = [
       ConnectionStatusIndicator(
         full: !isMobile,
@@ -381,16 +381,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
     if (!widget.useScaffold) {
       if (isDesktop) {
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
-            child: content,
-          ),
-        );
+        return content;
       }
       return PScaffold(
-        bodyMaxWidth: 920,
         title: 'Activity'.tr,
         useSafeArea: false,
         appBar: PAppBar(title: 'Activity'.tr, actions: appBarActions),
@@ -399,7 +392,6 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     }
 
     return PScaffold(
-      bodyMaxWidth: 920,
       title: 'Activity'.tr,
       appBar: isDesktop
           ? null
