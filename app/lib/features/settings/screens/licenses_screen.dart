@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../design/deep_space_theme.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -39,46 +40,48 @@ SOFTWARE.
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Open Source Licenses'.tr,
       appBar: PAppBar(title: 'Open Source Licenses'.tr, showBackButton: true),
-      body: SingleChildScrollView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  'Stashi Wallet is open-source and distributed under the MIT License.'
-                      .tr,
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: SelectionArea(
-                  child: SelectableText(
-                    _mitLicense
-                        .trim()
-                        .split('\n\n')
-                        .map((paragraph) => paragraph.replaceAll('\n', ' '))
-                        .join('\n\n'),
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Text(
+                    'Stashi Wallet is open-source and distributed under the MIT License.'
+                        .tr,
                     style: AppTypography.body.copyWith(
                       color: AppColors.textPrimary,
-                      height: 1.65,
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.md),
+              PCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: SelectionArea(
+                    child: SelectableText(
+                      _mitLicense
+                          .trim()
+                          .split('\n\n')
+                          .map((paragraph) => paragraph.replaceAll('\n', ' '))
+                          .join('\n\n'),
+                      style: AppTypography.body.copyWith(
+                        color: AppColors.textPrimary,
+                        height: 1.65,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

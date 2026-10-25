@@ -18,6 +18,7 @@ import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/ffi/generated/api.dart' as api;
 import 'providers/preferences_providers.dart';
@@ -256,47 +257,49 @@ class _VerifyBuildScreenState extends ConsumerState<VerifyBuildScreen> {
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 1180,
       title: 'Verify My Build'.tr,
       appBar: PAppBar(
         title: 'Verify My Build'.tr,
         subtitle: 'Release verification and build metadata'.tr,
         showBackButton: true,
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: PSpacing.screenPadding(
-                MediaQuery.of(context).size.width,
-                vertical: PSpacing.xl,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(),
-                  SizedBox(height: PSpacing.xl),
-                  _buildSummaryCards(),
-                  if (_error != null) ...[
-                    SizedBox(height: PSpacing.lg),
-                    Container(
-                      padding: EdgeInsets.all(PSpacing.md),
-                      decoration: BoxDecoration(
-                        color: AppColors.errorBackground,
-                        border: Border.all(color: AppColors.errorBorder),
-                        borderRadius: BorderRadius.circular(12),
+      body: PPageBody(
+        maxWidth: 1180,
+        builder: (context, padding) => _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                padding: padding.copyWith(
+                  top: PSpacing.xl,
+                  bottom: PSpacing.xl,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    SizedBox(height: PSpacing.xl),
+                    _buildSummaryCards(),
+                    if (_error != null) ...[
+                      SizedBox(height: PSpacing.lg),
+                      Container(
+                        padding: EdgeInsets.all(PSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.errorBackground,
+                          border: Border.all(color: AppColors.errorBorder),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: PTypography.bodyMedium(color: AppColors.error),
+                          textAlign: TextAlign.center,
+                        ),
                       ),
-                      child: Text(
-                        _error!,
-                        style: PTypography.bodyMedium(color: AppColors.error),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                    ],
+                    SizedBox(height: PSpacing.xl),
+                    _buildResourceLinks(),
                   ],
-                  SizedBox(height: PSpacing.xl),
-                  _buildResourceLinks(),
-                ],
+                ),
               ),
-            ),
+      ),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../design/deep_space_theme.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../legal/legal_content.dart';
@@ -16,61 +17,63 @@ class TermsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Terms and Privacy'.tr,
       appBar: PAppBar(title: 'Terms and Privacy'.tr, showBackButton: true),
-      body: SingleChildScrollView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _SectionCard(
-              title: 'Terms of Use'.tr,
-              body:
-                  '''
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SectionCard(
+                title: 'Terms of Use'.tr,
+                body:
+                    '''
 Stashi Wallet is self-custody software. You control your seed phrase, private keys, and funds.
 You are solely responsible for securing recovery material, choosing trusted devices, and confirming transaction details before sending.
 
 Use of this wallet is at your own risk. Transactions on Pirate Chain are irreversible once confirmed.
 The app is provided "as is" without warranty of uptime, fitness, or recovery guarantees.
 '''
-                      .tr,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            _SectionCard(
-              title: 'Security Responsibility'.tr,
-              body:
-                  '''
+                        .tr,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionCard(
+                title: 'Security Responsibility'.tr,
+                body:
+                    '''
 Never share your seed phrase or private keys.
 If recovery material is lost, funds may be permanently unrecoverable.
 If recovery material is exposed, funds may be stolen.
 
 Before sending funds, verify the destination address and amount carefully.
 '''
-                      .tr,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            _SectionCard(
-              title: 'Privacy Policy'.tr,
-              body: localizedPrivacyPolicyText(),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            _SectionCard(
-              title: 'Compliance Notice'.tr,
-              body:
-                  '''
+                        .tr,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionCard(
+                title: 'Privacy Policy'.tr,
+                body: localizedPrivacyPolicyText(),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionCard(
+                title: 'Compliance Notice'.tr,
+                body:
+                    '''
 You are responsible for complying with local laws and regulations when using this software.
 '''
-                      .tr,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Last updated: February 15, 2026'.tr,
-              style: AppTypography.caption.copyWith(
-                color: AppColors.textSecondary,
+                        .tr,
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                'Last updated: February 15, 2026'.tr,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
