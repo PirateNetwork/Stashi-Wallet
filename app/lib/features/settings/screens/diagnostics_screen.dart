@@ -773,64 +773,78 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: logs.isEmpty ? null : () => _copyRedactedLogs(logs),
-                icon: PIcon(Icons.copy, size: 18),
-                label: Text('Copy Redacted Logs'.tr),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
-                  side: BorderSide(color: AppColors.borderSubtle),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final copy = OutlinedButton.icon(
+              onPressed: logs.isEmpty ? null : () => _copyRedactedLogs(logs),
+              icon: PIcon(Icons.copy, size: 18),
+              label: Text('Copy Redacted Logs'.tr),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.textSecondary,
+                side: BorderSide(color: AppColors.borderSubtle),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _isRebuilding
-                  ? Container(
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.warning.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.warning,
-                          ),
-                        ),
-                      ),
-                    )
-                  : OutlinedButton.icon(
-                      onPressed: hasCheckpoint ? _rebuildFromCheckpoint : null,
-                      icon: PIcon(Icons.replay, size: 18),
-                      label: Text('Rescan'.tr),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: hasCheckpoint
-                            ? AppColors.warning
-                            : AppColors.textMuted,
-                        side: BorderSide(
-                          color: hasCheckpoint
-                              ? AppColors.warning.withValues(alpha: 0.5)
-                              : AppColors.borderSubtle,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+            );
+            final rescan = _isRebuilding
+                ? Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.warning,
                         ),
                       ),
                     ),
-            ),
-          ],
+                  )
+                : OutlinedButton.icon(
+                    onPressed: hasCheckpoint ? _rebuildFromCheckpoint : null,
+                    icon: PIcon(Icons.replay, size: 18),
+                    label: Text('Rescan'.tr),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: hasCheckpoint
+                          ? AppColors.warning
+                          : AppColors.textMuted,
+                      side: BorderSide(
+                        color: hasCheckpoint
+                            ? AppColors.warning.withValues(alpha: 0.5)
+                            : AppColors.borderSubtle,
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  );
+            final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            if (constraints.maxWidth < 480 * textScale) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  copy,
+                  const SizedBox(height: AppSpacing.sm),
+                  rescan,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: copy),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: rescan),
+              ],
+            );
+          },
         ),
       ),
     );
