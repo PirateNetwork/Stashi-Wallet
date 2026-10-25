@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
@@ -63,6 +64,12 @@ void _expectVerticalHierarchy(WidgetTester tester) {
 }
 
 void main() {
+  setUpAll(() async {
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
+  });
+
   testWidgets('standalone older history shows the date rather than midnight', (
     tester,
   ) async {
@@ -132,6 +139,140 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final scale in [1.6, 2.0]) {
+    testWidgets(
+      'enlarged compact history gives money the full width at scale $scale',
+      (tester) async {
+        var taps = 0;
+        const exactAmount = '+1.23456789 ARRR';
+        // Home's 320px surface has outer and card gutters. Test the actual
+        // remaining row width, rather than an unrealistically edge-to-edge row.
+        await tester.pumpWidget(
+          _testApp(
+            width: 236,
+            textScale: scale,
+            compactHistory: true,
+            amountText: exactAmount,
+            onTap: () => taps++,
+          ),
+        );
+        _expectVerticalHierarchy(tester);
+        final row = tester.getRect(find.byType(TransactionRowV2));
+        final moneySurface = tester.getRect(
+          find.byKey(TransactionRowV2.amountSurfaceKey),
+        );
+        final heading = tester.getRect(
+          find.byKey(TransactionRowV2.directionKey),
+        );
+        final icon = tester.getRect(
+          find.byKey(TransactionRowV2.directionIconKey),
+        );
+        expect(moneySurface.width, closeTo(row.width - 8, 0.01));
+        expect(moneySurface.left, closeTo(row.left + 4, 0.01));
+        expect(moneySurface.left, lessThan(heading.left));
+        expect(icon.center.dy, closeTo(heading.center.dy, 0.01));
+        final metadata = tester.getRect(
+          find.byKey(TransactionRowV2.metadataKey),
+        );
+        expect(metadata.left, moneySurface.left);
+
+        final amount = tester.renderObject<RenderParagraph>(
+          find.byKey(TransactionRowV2.amountKey),
+        );
+        final amountStyle = tester
+            .widget<Text>(find.byKey(TransactionRowV2.amountKey))
+            .style!;
+        final paintedFontSize =
+            amount.textScaler.scale(amountStyle.fontSize!) *
+            amount.getTransformTo(null).getMaxScaleOnAxis();
+        final direction = tester.renderObject<RenderParagraph>(
+          find.byKey(TransactionRowV2.directionKey),
+        );
+        final directionStyle = tester
+            .widget<Text>(find.byKey(TransactionRowV2.directionKey))
+            .style!;
+        final directionFontSize = direction.textScaler.scale(
+          directionStyle.fontSize!,
+        );
+        expect(paintedFontSize, greaterThanOrEqualTo(directionFontSize));
+        expect(paintedFontSize, greaterThanOrEqualTo(22));
+        final glyphs = amount
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: 0,
+                extentOffset: exactAmount.length,
+              ),
+            )
+            .map((box) => box.toRect())
+            .reduce((a, b) => a.expandToInclude(b));
+        final paintedBounds = MatrixUtils.transformRect(
+          amount.getTransformTo(null),
+          glyphs,
+        );
+        expect(paintedBounds.left, greaterThanOrEqualTo(moneySurface.left));
+        expect(
+          paintedBounds.right,
+          lessThanOrEqualTo(moneySurface.right + .01),
+        );
+        expect(amount.didExceedMaxLines, isFalse);
+        expect(find.text(exactAmount), findsOneWidget);
+        expect(direction.getTransformTo(null).getMaxScaleOnAxis(), 1);
+        final summary = tester.widget<Semantics>(
+          find.byKey(TransactionRowV2.semanticsKey),
+        );
+        expect(summary.properties.label, contains(exactAmount));
+        await tester.tapAt(moneySurface.center);
+        expect(taps, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('enlarged transaction layout keeps every long amount digit', (
+    tester,
+  ) async {
+    const exactAmount = '+123456789.12345678 ARRR';
+    await tester.pumpWidget(
+      _testApp(
+        width: 236,
+        textScale: 2,
+        compactHistory: true,
+        amountText: exactAmount,
+        addressLabel: 'Primary shielded savings account',
+        isExpired: true,
+      ),
+    );
+    _expectVerticalHierarchy(tester);
+    final amount = tester.renderObject<RenderParagraph>(
+      find.byKey(TransactionRowV2.amountKey),
+    );
+    expect(amount.text.toPlainText(), exactAmount);
+    expect(amount.didExceedMaxLines, isFalse);
+    final glyphs = amount
+        .getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: exactAmount.length),
+        )
+        .map((box) => box.toRect())
+        .reduce((a, b) => a.expandToInclude(b));
+    final paintedBounds = MatrixUtils.transformRect(
+      amount.getTransformTo(null),
+      glyphs,
+    );
+    final surface = tester.getRect(
+      find.byKey(TransactionRowV2.amountSurfaceKey),
+    );
+    expect(paintedBounds.left, greaterThanOrEqualTo(surface.left));
+    expect(paintedBounds.right, lessThanOrEqualTo(surface.right + .01));
+    final summary = tester.widget<Semantics>(
+      find.byKey(TransactionRowV2.semanticsKey),
+    );
+    expect(summary.properties.label, contains(exactAmount));
+    expect(summary.properties.label, contains('Expired'));
+    expect(summary.properties.label, contains('Has memo'));
+    expect(find.text('Expired'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('stacks long amounts below transaction identity on phones', (
     tester,

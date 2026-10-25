@@ -41,6 +41,8 @@ class TransactionRowV2 extends StatelessWidget {
   static const Key semanticsKey = Key('transaction-row-semantics');
   static const Key directionKey = Key('transaction-row-direction');
   static const Key amountKey = Key('transaction-row-amount');
+  static const Key amountSurfaceKey = Key('transaction-row-amount-surface');
+  static const Key directionIconKey = Key('transaction-row-direction-icon');
   static const Key metadataKey = Key('transaction-row-metadata');
 
   static const double _compactContentBreakpoint = 460;
@@ -141,8 +143,15 @@ class TransactionRowV2 extends StatelessWidget {
                   key: directionKey,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: PTypography.bodyMedium(color: AppColors.textPrimary)
-                      .copyWith(fontWeight: FontWeight.w500),
+                  style:
+                      (largeText
+                              ? PTypography.caption
+                              : PTypography.bodyMedium)(
+                            color: largeText
+                                ? AppColors.textSecondary
+                                : AppColors.textPrimary,
+                          )
+                          .copyWith(fontWeight: FontWeight.w500),
                 );
                 final value = Text(
                   visibleAmount,
@@ -155,6 +164,59 @@ class TransactionRowV2 extends StatelessWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                 );
+                if (largeText) {
+                  // The direction icon belongs to the identity, not a permanent
+                  // side rail that takes width away from enlarged exact values.
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          PIcon(
+                            key: directionIconKey,
+                            isReceived ? Icons.south_west : Icons.north_east,
+                            size: 18,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: heading),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      FittedBox(
+                        key: amountSurfaceKey,
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: value,
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        key: metadataKey,
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            timestampLabel,
+                            style: PTypography.caption(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          if (memo?.isNotEmpty ?? false)
+                            const _CompactMemoIndicator(),
+                          Text(
+                            statusText,
+                            style: PTypography.caption(
+                              color: isConfirmed
+                                  ? AppColors.textSecondary
+                                  : statusColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }
                 return Row(
                   children: [
                     Container(
@@ -175,81 +237,50 @@ class TransactionRowV2 extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (largeText) ...[
-                            heading,
-                            const SizedBox(height: 4),
-                            FittedBox(fit: BoxFit.scaleDown, child: value),
-                          ] else
-                            Row(
-                              children: [
-                                Expanded(flex: 2, child: heading),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 3,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: AlignmentDirectional.centerEnd,
-                                    child: value,
-                                  ),
+                          Row(
+                            children: [
+                              Expanded(flex: 2, child: heading),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 3,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: value,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ),
                           const SizedBox(height: 6),
-                          if (largeText)
-                            Wrap(
-                              key: metadataKey,
-                              spacing: 12,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
+                          Row(
+                            key: metadataKey,
+                            children: [
+                              Expanded(
+                                child: Text(
                                   timestampLabel,
                                   style: PTypography.caption(
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
-                                if (memo?.isNotEmpty ?? false)
-                                  const _CompactMemoIndicator(),
-                                Text(
+                              ),
+                              if (memo?.isNotEmpty ?? false) ...[
+                                const _CompactMemoIndicator(),
+                                const SizedBox(width: 8),
+                              ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
                                   statusText,
+                                  textAlign: TextAlign.end,
                                   style: PTypography.caption(
                                     color: isConfirmed
                                         ? AppColors.textSecondary
                                         : statusColor,
                                   ),
                                 ),
-                              ],
-                            )
-                          else
-                            Row(
-                              key: metadataKey,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    timestampLabel,
-                                    style: PTypography.caption(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                if (memo?.isNotEmpty ?? false) ...[
-                                  const _CompactMemoIndicator(),
-                                  const SizedBox(width: 8),
-                                ],
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    statusText,
-                                    textAlign: TextAlign.end,
-                                    style: PTypography.caption(
-                                      color: isConfirmed
-                                          ? AppColors.textSecondary
-                                          : statusColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
