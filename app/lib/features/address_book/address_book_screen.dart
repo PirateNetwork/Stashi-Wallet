@@ -24,6 +24,7 @@ import '../../ui/molecules/p_bottom_sheet.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/organisms/qr_scanner_screen.dart';
 import 'models/address_entry.dart';
@@ -274,9 +275,6 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
         state.searchQuery.isNotEmpty ||
         state.filterColor != null ||
         state.showFavoritesOnly;
-    final gutter = AppSpacing.responsiveGutter(
-      MediaQuery.of(context).size.width,
-    );
     final desktopToolbar = MediaQuery.sizeOf(context).width >= 760;
     final search = PInput(
       controller: _searchController,
@@ -297,7 +295,6 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
     );
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Address Book'.tr,
       appBar: PAppBar(
         title: 'Address Book'.tr,
@@ -313,146 +310,159 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
             ),
         ],
       ),
-      body: Column(
-        children: [
-          if (widget.onSelectAddress == null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, AppSpacing.md, gutter, 0),
-              child: Align(
-                alignment: desktopToolbar
-                    ? AlignmentDirectional.centerStart
-                    : Alignment.center,
-                child: const WalletSwitcherButton(),
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) {
+          final gutter = padding.left;
+          return Column(
+            children: [
+              if (widget.onSelectAddress == null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    gutter,
+                    AppSpacing.md,
+                    gutter,
+                    0,
+                  ),
+                  child: Align(
+                    alignment: desktopToolbar
+                        ? AlignmentDirectional.centerStart
+                        : Alignment.center,
+                    child: const WalletSwitcherButton(),
+                  ),
+                ),
+              // Keep desktop list actions together, within the content column.
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter,
+                  AppSpacing.md,
+                  gutter,
+                  AppSpacing.md,
+                ),
+                child: !desktopToolbar
+                    ? search
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final filter = PButton(
+                            onPressed: _showFilterSheet,
+                            icon: _buildFilterIcon(hasFilters),
+                            text: 'Filter'.tr,
+                            variant: PButtonVariant.outline,
+                          );
+                          if (constraints.maxWidth < 640 ||
+                              MediaQuery.textScalerOf(context).scale(1) > 1.2) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                search,
+                                const SizedBox(height: AppSpacing.sm),
+                                Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: AppSpacing.sm,
+                                  runSpacing: AppSpacing.sm,
+                                  children: [filter, addAddress],
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: search),
+                              const SizedBox(width: AppSpacing.sm),
+                              filter,
+                              const SizedBox(width: AppSpacing.sm),
+                              addAddress,
+                            ],
+                          );
+                        },
+                      ),
               ),
-            ),
-          // Keep desktop list actions together, within the content column.
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              gutter,
-              AppSpacing.md,
-              gutter,
-              AppSpacing.md,
-            ),
-            child: !desktopToolbar
-                ? search
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final filter = PButton(
-                        onPressed: _showFilterSheet,
-                        icon: _buildFilterIcon(hasFilters),
-                        text: 'Filter'.tr,
-                        variant: PButtonVariant.outline,
-                      );
-                      if (constraints.maxWidth < 640 ||
-                          MediaQuery.textScalerOf(context).scale(1) > 1.2) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            search,
-                            const SizedBox(height: AppSpacing.sm),
-                            Wrap(
-                              alignment: WrapAlignment.end,
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.sm,
-                              children: [filter, addAddress],
-                            ),
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: search),
-                          const SizedBox(width: AppSpacing.sm),
-                          filter,
-                          const SizedBox(width: AppSpacing.sm),
-                          addAddress,
-                        ],
+
+              // Loading state
+              if (state.isLoading)
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              // Error state
+              else if (state.error != null)
+                Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        PIcon(
+                          Icons.error_outline,
+                          size: 64,
+                          color: AppColors.error,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          state.error!,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        PButton(
+                          text: 'Retry'.tr,
+                          onPressed: () {
+                            ref
+                                .read(addressBookProvider(walletId).notifier)
+                                .refresh();
+                          },
+                          variant: PButtonVariant.outline,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              // Empty state
+              else if (filteredEntries.isEmpty)
+                Expanded(
+                  child: EmptyAddressBookState(
+                    hasSearch: hasFilters,
+                    onClearFilters: () {
+                      ref
+                          .read(addressBookProvider(walletId).notifier)
+                          .clearFilters();
+                      _searchController.clear();
+                    },
+                  ),
+                )
+              // Address list
+              else
+                Expanded(
+                  child: ListView.separated(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      0,
+                      gutter,
+                      desktopToolbar ? AppSpacing.lg : 96,
+                    ),
+                    itemCount: filteredEntries.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.xs),
+                    itemBuilder: (context, index) {
+                      final entry = filteredEntries[index];
+                      return AddressCard(
+                        key: ValueKey(entry.id),
+                        entry: entry,
+                        onTap: () => widget.onSelectAddress != null
+                            ? widget.onSelectAddress!(entry)
+                            : _showDetailsSheet(entry),
+                        onFavoriteToggle: () {
+                          ref
+                              .read(addressBookProvider(walletId).notifier)
+                              .toggleFavorite(entry.id);
+                        },
                       );
                     },
                   ),
-          ),
-
-          // Loading state
-          if (state.isLoading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          // Error state
-          else if (state.error != null)
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    PIcon(
-                      Icons.error_outline,
-                      size: 64,
-                      color: AppColors.error,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      state.error!,
-                      style: AppTypography.body.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    PButton(
-                      text: 'Retry'.tr,
-                      onPressed: () {
-                        ref
-                            .read(addressBookProvider(walletId).notifier)
-                            .refresh();
-                      },
-                      variant: PButtonVariant.outline,
-                    ),
-                  ],
                 ),
-              ),
-            )
-          // Empty state
-          else if (filteredEntries.isEmpty)
-            Expanded(
-              child: EmptyAddressBookState(
-                hasSearch: hasFilters,
-                onClearFilters: () {
-                  ref
-                      .read(addressBookProvider(walletId).notifier)
-                      .clearFilters();
-                  _searchController.clear();
-                },
-              ),
-            )
-          // Address list
-          else
-            Expanded(
-              child: ListView.separated(
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  0,
-                  gutter,
-                  desktopToolbar ? AppSpacing.lg : 96,
-                ),
-                itemCount: filteredEntries.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: AppSpacing.xs),
-                itemBuilder: (context, index) {
-                  final entry = filteredEntries[index];
-                  return AddressCard(
-                    key: ValueKey(entry.id),
-                    entry: entry,
-                    onTap: () => widget.onSelectAddress != null
-                        ? widget.onSelectAddress!(entry)
-                        : _showDetailsSheet(entry),
-                    onFavoriteToggle: () {
-                      ref
-                          .read(addressBookProvider(walletId).notifier)
-                          .toggleFavorite(entry.id);
-                    },
-                  );
-                },
-              ),
-            ),
-        ],
+            ],
+          );
+        },
       ),
       floatingActionButton: desktopToolbar ? null : addAddress,
     );

@@ -16,10 +16,12 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../ui/atoms/p_icon.dart';
+import '../../core/errors/wallet_error_messages.dart';
 import '../../design/deep_space_theme.dart';
 import '../../ui/atoms/p_gradient_button.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import 'models/address_entry.dart';
 import 'providers/address_book_provider.dart';
@@ -104,17 +106,23 @@ class _AddressBookDetailScreenState
           .deleteEntry(_entry.id);
       if (mounted && success) {
         Navigator.of(context).pop(true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ref.read(addressBookProvider(_entry.walletId)).error ??
+                  'Could not delete the contact. Please try again.'.tr,
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final sectionPadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-    );
     return PScaffold(
-      bodyMaxWidth: 760,
       title: _entry.label,
       appBar: PAppBar(
         title: _entry.label,
@@ -132,31 +140,34 @@ class _AddressBookDetailScreenState
           ),
         ],
       ),
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: sectionPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildColorIndicator(),
-                  const SizedBox(height: AppSpacing.xl),
-                  _buildAddressCard(),
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildQRSection(),
-                  const SizedBox(height: AppSpacing.lg),
-                  if (_entry.notes != null && _entry.notes!.isNotEmpty)
-                    _buildNotesSection(),
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildMetadataSection(),
-                  const SizedBox(height: AppSpacing.xl),
-                  _buildActionButtons(),
-                ],
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, sectionPadding) => CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: sectionPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildColorIndicator(),
+                    const SizedBox(height: AppSpacing.xl),
+                    _buildAddressCard(),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildQRSection(),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (_entry.notes != null && _entry.notes!.isNotEmpty)
+                      _buildNotesSection(),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildMetadataSection(),
+                    const SizedBox(height: AppSpacing.xl),
+                    _buildActionButtons(),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -558,7 +569,14 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
       }
     } catch (e) {
       if (mounted) {
-        _showError(e.toString());
+        _showError(
+          walletOperationErrorMessage(
+            e,
+            fallback:
+                'Could not save the contact. Check the details and try again.'
+                    .tr,
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -577,7 +595,6 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
   @override
   Widget build(BuildContext context) {
     return PScaffold(
-      bodyMaxWidth: 760,
       appBar: PAppBar(
         title: _isEditing ? 'Edit Address'.tr : 'Add Address'.tr,
         subtitle: 'Edit label, notes, and color'.tr,
@@ -598,88 +615,91 @@ class _AddressBookEditScreenState extends ConsumerState<AddressBookEditScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            // Label field
-            _buildTextField(
-              controller: _labelController,
-              label: 'Label'.tr,
-              hint: 'e.g., Alice, Cold Storage'.tr,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Please enter a label'.tr;
-                }
-                if (value.length > kMaxLabelLength) {
-                  return 'Label must be $kMaxLabelLength characters or less';
-                }
-                return null;
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.lg),
-
-            // Address field
-            _buildTextField(
-              controller: _addressController,
-              label: 'Shielded address'.tr,
-              hint: 'zs1... / pirate1...',
-              maxLines: 3,
-              monospace: true,
-              enabled: !_isEditing,
-              validator: (value) {
-                return contactAddressFormatError(value ?? '');
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.lg),
-
-            // Notes field
-            _buildTextField(
-              controller: _notesController,
-              label: 'Notes (optional)'.tr,
-              hint: 'Add notes for this address'.tr,
-              maxLines: 4,
-              validator: (value) {
-                if (value != null && value.length > kMaxNotesLength) {
-                  return 'Notes must be $kMaxNotesLength characters or less';
-                }
-                return null;
-              },
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Color tag selector
-            _buildColorSelector(),
-
-            const SizedBox(height: AppSpacing.xxl),
-
-            // Paste from clipboard button
-            if (!_isEditing)
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final data = await Clipboard.getData(Clipboard.kTextPlain);
-                  if (data?.text != null) {
-                    _addressController.text = data!.text!;
+        child: PPageBody(
+          maxWidth: 760,
+          builder: (context, padding) => ListView(
+            padding: padding,
+            children: [
+              // Label field
+              _buildTextField(
+                controller: _labelController,
+                label: 'Label'.tr,
+                hint: 'e.g., Alice, Cold Storage'.tr,
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Please enter a label'.tr;
                   }
+                  if (value.length > kMaxLabelLength) {
+                    return 'Label must be $kMaxLabelLength characters or less';
+                  }
+                  return null;
                 },
-                icon: PIcon(Icons.paste, color: AppColors.textSecondary),
-                label: Text(
-                  'Paste from clipboard'.tr,
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  side: BorderSide(color: AppColors.borderSubtle),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
               ),
-          ],
+
+              const SizedBox(height: AppSpacing.lg),
+
+              // Address field
+              _buildTextField(
+                controller: _addressController,
+                label: 'Shielded address'.tr,
+                hint: 'zs1... / pirate1...',
+                maxLines: 3,
+                monospace: true,
+                enabled: !_isEditing,
+                validator: (value) {
+                  return contactAddressFormatError(value ?? '');
+                },
+              ),
+
+              const SizedBox(height: AppSpacing.lg),
+
+              // Notes field
+              _buildTextField(
+                controller: _notesController,
+                label: 'Notes (optional)'.tr,
+                hint: 'Add notes for this address'.tr,
+                maxLines: 4,
+                validator: (value) {
+                  if (value != null && value.length > kMaxNotesLength) {
+                    return 'Notes must be $kMaxNotesLength characters or less';
+                  }
+                  return null;
+                },
+              ),
+
+              const SizedBox(height: AppSpacing.xl),
+
+              // Color tag selector
+              _buildColorSelector(),
+
+              const SizedBox(height: AppSpacing.xxl),
+
+              // Paste from clipboard button
+              if (!_isEditing)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final data = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (data?.text != null) {
+                      _addressController.text = data!.text!;
+                    }
+                  },
+                  icon: PIcon(Icons.paste, color: AppColors.textSecondary),
+                  label: Text(
+                    'Paste from clipboard'.tr,
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    side: BorderSide(color: AppColors.borderSubtle),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

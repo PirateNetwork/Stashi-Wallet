@@ -20,6 +20,7 @@ import '../../ui/atoms/p_gradient_button.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/providers/wallet_providers.dart';
 import 'address_book_detail_screen.dart';
@@ -139,7 +140,6 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
     final filteredEntries = _applyFilter(state.entries);
 
     return PScaffold(
-      bodyMaxWidth: 760,
       appBar: PAppBar(
         title: 'Address Book'.tr,
         showBackButton: true,
@@ -153,15 +153,24 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
       ),
       body: Column(
         children: [
-          const Padding(
-            padding: EdgeInsets.all(AppSpacing.md),
-            child: WalletSwitcherButton(),
-          ),
-          // Search and Filter Bar
-          _buildSearchBar(),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpacing.md),
+                    child: WalletSwitcherButton(),
+                  ),
+                  // Search and Filter Bar
+                  _buildSearchBar(),
 
-          // Color Filter Chips
-          _buildColorFilters(),
+                  // Color Filter Chips
+                  _buildColorFilters(),
+                ],
+              ),
+            ),
+          ),
 
           // List
           Expanded(child: _buildContent(state, filteredEntries, walletId)),
@@ -263,20 +272,23 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
       onRefresh: () => _refreshEntries(walletId),
       color: AppColors.gradientAStart,
       backgroundColor: AppColors.surfaceElevated,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        itemCount: filteredEntries.length,
-        itemBuilder: (context, index) {
-          final entry = filteredEntries[index];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _AddressBookEntryCard(
-              entry: entry,
-              onTap: () => _navigateToDetail(walletId, entry),
-              onDelete: () => _deleteEntry(entry),
-            ),
-          );
-        },
+      child: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => ListView.builder(
+          padding: padding.copyWith(top: AppSpacing.md, bottom: AppSpacing.md),
+          itemCount: filteredEntries.length,
+          itemBuilder: (context, index) {
+            final entry = filteredEntries[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _AddressBookEntryCard(
+                entry: entry,
+                onTap: () => _navigateToDetail(walletId, entry),
+                onDelete: () => _deleteEntry(entry),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
