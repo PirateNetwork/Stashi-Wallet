@@ -179,7 +179,6 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         }
       },
       child: PScaffold(
-        bodyMaxWidth: 760,
         title: 'Backup Seed Phrase'.tr,
         appBar: PAppBar(
           title: 'Backup Seed Phrase'.tr,
@@ -228,7 +227,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final gutter = PirateSpacing.responsiveGutter(constraints.maxWidth);
+        final gutter = (constraints.maxWidth / 25).clamp(16.0, 32.0);
         const verticalPadding = PirateSpacing.xl;
         final minHeight = (constraints.maxHeight - (verticalPadding * 2)).clamp(
           0.0,

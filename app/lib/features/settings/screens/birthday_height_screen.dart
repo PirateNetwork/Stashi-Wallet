@@ -20,6 +20,7 @@ import '../../../ui/atoms/p_input.dart';
 import '../../../ui/atoms/p_text_button.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -259,271 +260,267 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
     final blocksToScan = (selectedHeight != null && tip != null)
         ? (tip - selectedHeight).clamp(0, tip)
         : null;
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Birthday Height'.tr,
       appBar: PAppBar(
         title: 'Birthday Height'.tr,
         subtitle: 'Set the earliest block to scan'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PCard(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final heightLabel = Row(
-                    children: [
-                      PIcon(Icons.public, color: AppColors.accentPrimary),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          _loadingHeight
-                              ? 'Fetching latest block height...'.tr
-                              : tip == null
-                              ? 'Latest block height unavailable'.tr
-                              : 'Network tip: {height}'.trArgs({
-                                  'height': _formatHeight(tip),
-                                }),
-                          style: AppTypography.body.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                  final refresh = PTextButton(
-                    label: _loadingHeight ? 'Loading'.tr : 'Refresh'.tr,
-                    onPressed: _loadingHeight ? null : _loadLatestHeight,
-                    variant: PTextButtonVariant.subtle,
-                  );
-                  if (constraints.maxWidth < 440 ||
-                      MediaQuery.textScalerOf(context).scale(16) > 20) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        heightLabel,
-                        const SizedBox(height: AppSpacing.sm),
-                        refresh,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: heightLabel),
-                      refresh,
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (_heightError != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                _heightError!,
-                style: AppTypography.caption.copyWith(color: AppColors.error),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            _ModeCard(
-              mode: BirthdayHeightInputMode.exactHeight,
-              selected: _inputMode,
-              title: 'Exact block height'.tr,
-              subtitle: 'Use the precise block height if you know it'.tr,
-              icon: Icons.pin_outlined,
-              onTap: () => setState(
-                () => _inputMode = BirthdayHeightInputMode.exactHeight,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _ModeCard(
-              mode: BirthdayHeightInputMode.approxDate,
-              selected: _inputMode,
-              title: 'Approximate date'.tr,
-              subtitle: 'Month and year before your first transaction'.tr,
-              icon: Icons.calendar_today,
-              onTap: () => setState(
-                () => _inputMode = BirthdayHeightInputMode.approxDate,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (_inputMode == BirthdayHeightInputMode.exactHeight) ...[
-              PInput(
-                controller: _exactHeightController,
-                label: 'Block height'.tr,
-                hint: 'Enter the exact block height'.tr,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              ),
-            ] else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownMenuFormField<int>(
-                      key: ValueKey(_selectedMonth),
-                      initialSelection: _selectedMonth,
-                      label: Text('Month'.tr),
-                      inputDecorationTheme: PInputDecorations.elevatedDropdown(
-                        context,
-                      ),
-                      dropdownMenuEntries: List.generate(
-                        _monthLabels.length,
-                        (index) => DropdownMenuEntry(
-                          value: index + 1,
-                          label: _monthLabels[index],
-                        ),
-                      ),
-                      onSelected: (value) {
-                        if (value == null) return;
-                        setState(() => _selectedMonth = value);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: DropdownMenuFormField<int>(
-                      key: ValueKey(_selectedYear),
-                      initialSelection: _selectedYear,
-                      label: Text('Year'.tr),
-                      inputDecorationTheme: PInputDecorations.elevatedDropdown(
-                        context,
-                      ),
-                      dropdownMenuEntries: _yearOptions
-                          .map(
-                            (year) => DropdownMenuEntry(
-                              value: year,
-                              label: year.toString(),
-                            ),
-                          )
-                          .toList(),
-                      onSelected: (value) {
-                        if (value == null) return;
-                        setState(() => _selectedYear = value);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(
+            bottom: padding.bottom + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PCard(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final isNarrow = constraints.maxWidth < 360;
-                    final startBlock = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    final heightLabel = Row(
                       children: [
-                        Text(
-                          'Start block'.tr,
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        Text(
-                          selectedHeight == null
-                              ? '--'
-                              : _formatHeight(selectedHeight),
-                          style: AppTypography.h3.copyWith(
-                            color: AppColors.accentPrimary,
+                        PIcon(Icons.public, color: AppColors.accentPrimary),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            _loadingHeight
+                                ? 'Fetching latest block height...'.tr
+                                : tip == null
+                                ? 'Latest block height unavailable'.tr
+                                : 'Network tip: {height}'.trArgs({
+                                    'height': _formatHeight(tip),
+                                  }),
+                            style: AppTypography.body.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
                           ),
                         ),
                       ],
                     );
-                    final blocksScan = Column(
-                      crossAxisAlignment: isNarrow
-                          ? CrossAxisAlignment.start
-                          : CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'Blocks to scan'.tr,
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        Text(
-                          blocksToScan == null
-                              ? '--'
-                              : '~${_formatHeight(blocksToScan)}',
-                          style: AppTypography.bodyBold.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
+                    final refresh = PTextButton(
+                      label: _loadingHeight ? 'Loading'.tr : 'Refresh'.tr,
+                      onPressed: _loadingHeight ? null : _loadLatestHeight,
+                      variant: PTextButtonVariant.subtle,
                     );
-                    if (isNarrow) {
+                    if (constraints.maxWidth < 440 ||
+                        MediaQuery.textScalerOf(context).scale(16) > 20) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          startBlock,
-                          const SizedBox(height: AppSpacing.md),
-                          blocksScan,
+                          heightLabel,
+                          const SizedBox(height: AppSpacing.sm),
+                          refresh,
                         ],
                       );
                     }
                     return Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [startBlock, blocksScan],
+                      children: [
+                        Expanded(child: heightLabel),
+                        refresh,
+                      ],
                     );
                   },
                 ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.3),
-                  ),
+              if (_heightError != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  _heightError!,
+                  style: AppTypography.caption.copyWith(color: AppColors.error),
                 ),
-                child: Row(
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              _ModeCard(
+                mode: BirthdayHeightInputMode.exactHeight,
+                selected: _inputMode,
+                title: 'Exact block height'.tr,
+                subtitle: 'Use the precise block height if you know it'.tr,
+                icon: Icons.pin_outlined,
+                onTap: () => setState(
+                  () => _inputMode = BirthdayHeightInputMode.exactHeight,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _ModeCard(
+                mode: BirthdayHeightInputMode.approxDate,
+                selected: _inputMode,
+                title: 'Approximate date'.tr,
+                subtitle: 'Month and year before your first transaction'.tr,
+                icon: Icons.calendar_today,
+                onTap: () => setState(
+                  () => _inputMode = BirthdayHeightInputMode.approxDate,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              if (_inputMode == BirthdayHeightInputMode.exactHeight) ...[
+                PInput(
+                  controller: _exactHeightController,
+                  label: 'Block height'.tr,
+                  hint: 'Enter the exact block height'.tr,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                ),
+              ] else ...[
+                Row(
                   children: [
-                    PIcon(
-                      Icons.error_outline,
-                      color: AppColors.error,
-                      size: 18,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
-                      child: Text(
-                        _error!,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.error,
+                      child: DropdownMenuFormField<int>(
+                        key: ValueKey(_selectedMonth),
+                        initialSelection: _selectedMonth,
+                        label: Text('Month'.tr),
+                        inputDecorationTheme:
+                            PInputDecorations.elevatedDropdown(context),
+                        dropdownMenuEntries: List.generate(
+                          _monthLabels.length,
+                          (index) => DropdownMenuEntry(
+                            value: index + 1,
+                            label: _monthLabels[index],
+                          ),
                         ),
+                        onSelected: (value) {
+                          if (value == null) return;
+                          setState(() => _selectedMonth = value);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: DropdownMenuFormField<int>(
+                        key: ValueKey(_selectedYear),
+                        initialSelection: _selectedYear,
+                        label: Text('Year'.tr),
+                        inputDecorationTheme:
+                            PInputDecorations.elevatedDropdown(context),
+                        dropdownMenuEntries: _yearOptions
+                            .map(
+                              (year) => DropdownMenuEntry(
+                                value: year,
+                                label: year.toString(),
+                              ),
+                            )
+                            .toList(),
+                        onSelected: (value) {
+                          if (value == null) return;
+                          setState(() => _selectedYear = value);
+                        },
                       ),
                     ),
                   ],
                 ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              PCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isNarrow = constraints.maxWidth < 360;
+                      final startBlock = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Start block'.tr,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            selectedHeight == null
+                                ? '--'
+                                : _formatHeight(selectedHeight),
+                            style: AppTypography.h3.copyWith(
+                              color: AppColors.accentPrimary,
+                            ),
+                          ),
+                        ],
+                      );
+                      final blocksScan = Column(
+                        crossAxisAlignment: isNarrow
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Blocks to scan'.tr,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            blocksToScan == null
+                                ? '--'
+                                : '~${_formatHeight(blocksToScan)}',
+                            style: AppTypography.bodyBold.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      );
+                      if (isNarrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            startBlock,
+                            const SizedBox(height: AppSpacing.md),
+                            blocksScan,
+                          ],
+                        );
+                      }
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [startBlock, blocksScan],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      PIcon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              PButton(
+                text: _isStartingRescan
+                    ? 'Rescanning...'.tr
+                    : _isSaving
+                    ? 'Saving...'.tr
+                    : 'Save birthday height'.tr,
+                onPressed: _isSaving ? null : _saveBirthdayHeight,
+                variant: PButtonVariant.primary,
+                size: PButtonSize.large,
+                isLoading: _isSaving,
               ),
             ],
-            const SizedBox(height: AppSpacing.xl),
-            PButton(
-              text: _isStartingRescan
-                  ? 'Rescanning...'.tr
-                  : _isSaving
-                  ? 'Saving...'.tr
-                  : 'Save birthday height'.tr,
-              onPressed: _isSaving ? null : _saveBirthdayHeight,
-              variant: PButtonVariant.primary,
-              size: PButtonSize.large,
-              isLoading: _isSaving,
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -13,6 +13,7 @@ import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
@@ -89,7 +90,6 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
     }
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Duress Passphrase'.tr,
       appBar: PAppBar(
         title: 'Duress Passphrase'.tr,
@@ -105,219 +105,224 @@ class _PanicPinScreenState extends ConsumerState<PanicPinScreen> {
   }
 
   Widget _buildSetupView() {
-    return SingleChildScrollView(
-      padding: PSpacing.screenPadding(
-        MediaQuery.of(context).size.width,
-        vertical: PSpacing.xl,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PIcon(Icons.emergency, size: 80, color: AppColors.warning),
-          const SizedBox(height: PSpacing.xl),
-          Text(
-            'Set duress passphrase'.tr,
-            style: PTypography.heading2(color: AppColors.textPrimary),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: PSpacing.md),
-          Text(
-            'If forced to unlock your wallet, enter the duress passphrase to open an empty wallet.'
-                .tr,
-            style: PTypography.bodyMedium(color: AppColors.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: PSpacing.xxl),
-          _buildInfoCard(),
-          const SizedBox(height: PSpacing.lg),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'Use a custom duress passphrase'.tr,
-              style: PTypography.bodyLarge(color: AppColors.textPrimary),
-            ),
-            subtitle: Text(
-              'If off, your duress passphrase is your passphrase reversed.'.tr,
-              style: PTypography.bodySmall(color: AppColors.textSecondary),
-            ),
-            value: _useCustom,
-            onChanged: (value) {
-              setState(() {
-                _useCustom = value;
-                _error = null;
-                if (!value) {
-                  _customController.clear();
-                  _confirmController.clear();
-                }
-              });
-            },
-          ),
-          if (_useCustom) ...[
-            const SizedBox(height: PSpacing.md),
-            PInput(
-              controller: _customController,
-              label: 'Custom duress passphrase'.tr,
-              hint: 'Enter a duress passphrase'.tr,
-              obscureText: _obscureCustom,
-              autocorrect: false,
-              enableSuggestions: false,
-              suffixIcon: IconButton(
-                icon: PIcon(
-                  _obscureCustom
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  color: AppColors.textSecondary,
-                ),
-                onPressed: () {
-                  setState(() => _obscureCustom = !_obscureCustom);
-                },
-              ),
-            ),
-            const SizedBox(height: PSpacing.md),
-            PInput(
-              controller: _confirmController,
-              label: 'Confirm duress passphrase'.tr,
-              hint: 'Re-enter to confirm'.tr,
-              obscureText: _obscureConfirm,
-              autocorrect: false,
-              enableSuggestions: false,
-              errorText:
-                  _confirmController.text.isNotEmpty &&
-                      _confirmController.text != _customController.text
-                  ? 'Passphrases do not match'.tr
-                  : null,
-              suffixIcon: IconButton(
-                icon: PIcon(
-                  _obscureConfirm
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  color: AppColors.textSecondary,
-                ),
-                onPressed: () {
-                  setState(() => _obscureConfirm = !_obscureConfirm);
-                },
-              ),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: PSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(PSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.errorBackground,
-                border: Border.all(color: AppColors.errorBorder),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                _error!,
-                style: PTypography.bodyMedium(color: AppColors.error),
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => SingleChildScrollView(
+        padding: padding.copyWith(top: PSpacing.xl, bottom: PSpacing.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PIcon(Icons.emergency, size: 80, color: AppColors.warning),
+            const SizedBox(height: PSpacing.xl),
+            LayoutBuilder(
+              builder: (context, constraints) => Text(
+                'Set duress passphrase'.tr,
+                style: PTypography.heading2(color: AppColors.textPrimary)
+                    .copyWith(fontSize: constraints.maxWidth < 360 ? 24 : 32),
                 textAlign: TextAlign.center,
               ),
             ),
-          ],
-          const SizedBox(height: PSpacing.xl),
-          PButton(
-            onPressed: _isSaving ? null : _saveDuressPassphrase,
-            text: _isSaving ? 'Saving...'.tr : 'Enable duress passphrase'.tr,
-            fullWidth: true,
-            isLoading: _isSaving,
-          ),
-          if (_hasExisting) ...[
             const SizedBox(height: PSpacing.md),
-            PTextButton(
-              label: 'Cancel'.tr,
-              variant: PTextButtonVariant.subtle,
-              fullWidth: true,
-              onPressed: () {
+            Text(
+              'If forced to unlock your wallet, enter the duress passphrase to open an empty wallet.'
+                  .tr,
+              style: PTypography.bodyMedium(color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: PSpacing.xxl),
+            _buildInfoCard(),
+            const SizedBox(height: PSpacing.lg),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Use a custom duress passphrase'.tr,
+                style: PTypography.bodyLarge(color: AppColors.textPrimary),
+              ),
+              subtitle: Text(
+                'If off, your duress passphrase is your passphrase reversed.'
+                    .tr,
+                style: PTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+              value: _useCustom,
+              onChanged: (value) {
                 setState(() {
-                  _showSetup = false;
+                  _useCustom = value;
                   _error = null;
+                  if (!value) {
+                    _customController.clear();
+                    _confirmController.clear();
+                  }
                 });
               },
             ),
+            if (_useCustom) ...[
+              const SizedBox(height: PSpacing.md),
+              PInput(
+                controller: _customController,
+                label: 'Custom duress passphrase'.tr,
+                hint: 'Enter a duress passphrase'.tr,
+                obscureText: _obscureCustom,
+                sensitive: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                suffixIcon: IconButton(
+                  icon: PIcon(
+                    _obscureCustom
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    color: AppColors.textSecondary,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscureCustom = !_obscureCustom);
+                  },
+                ),
+              ),
+              const SizedBox(height: PSpacing.md),
+              PInput(
+                controller: _confirmController,
+                label: 'Confirm duress passphrase'.tr,
+                hint: 'Re-enter to confirm'.tr,
+                obscureText: _obscureConfirm,
+                sensitive: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                errorText:
+                    _confirmController.text.isNotEmpty &&
+                        _confirmController.text != _customController.text
+                    ? 'Passphrases do not match'.tr
+                    : null,
+                suffixIcon: IconButton(
+                  icon: PIcon(
+                    _obscureConfirm
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    color: AppColors.textSecondary,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscureConfirm = !_obscureConfirm);
+                  },
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: PSpacing.lg),
+              Container(
+                padding: const EdgeInsets.all(PSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.errorBackground,
+                  border: Border.all(color: AppColors.errorBorder),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _error!,
+                  style: PTypography.bodyMedium(color: AppColors.error),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
+            const SizedBox(height: PSpacing.xl),
+            PButton(
+              onPressed: _isSaving ? null : _saveDuressPassphrase,
+              text: _isSaving ? 'Saving...'.tr : 'Enable duress passphrase'.tr,
+              fullWidth: true,
+              isLoading: _isSaving,
+            ),
+            if (_hasExisting) ...[
+              const SizedBox(height: PSpacing.md),
+              PTextButton(
+                label: 'Cancel'.tr,
+                variant: PTextButtonVariant.subtle,
+                fullWidth: true,
+                onPressed: () {
+                  setState(() {
+                    _showSetup = false;
+                    _error = null;
+                  });
+                },
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildManageView() {
-    final padding = PSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-      vertical: PSpacing.xl,
-    );
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: padding,
-          sliver: SliverFillRemaining(
-            hasScrollBody: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(PSpacing.lg),
-                  decoration: BoxDecoration(
-                    color: AppColors.successBackground,
-                    border: Border.all(color: AppColors.successBorder),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      PIcon(
-                        Icons.check_circle,
-                        color: AppColors.success,
-                        size: 32,
-                      ),
-                      const SizedBox(width: PSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Duress passphrase configured'.tr,
-                              style: PTypography.bodyLarge(
-                                color: AppColors.textPrimary,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: PSpacing.xs),
-                            Text(
-                              'Entering it opens a decoy wallet.'.tr,
-                              style: PTypography.bodyMedium(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
+    return PPageBody(
+      maxWidth: 760,
+      builder: (context, padding) => CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: padding.copyWith(top: PSpacing.xl, bottom: PSpacing.xl),
+            sliver: SliverFillRemaining(
+              hasScrollBody: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(PSpacing.lg),
+                    decoration: BoxDecoration(
+                      color: AppColors.successBackground,
+                      border: Border.all(color: AppColors.successBorder),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        PIcon(
+                          Icons.check_circle,
+                          color: AppColors.success,
+                          size: 32,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: PSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Duress passphrase configured'.tr,
+                                style: PTypography.bodyLarge(
+                                  color: AppColors.textPrimary,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: PSpacing.xs),
+                              Text(
+                                'Entering it opens a decoy wallet.'.tr,
+                                style: PTypography.bodyMedium(
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: PSpacing.xl),
-                _buildInfoCard(),
-                const Spacer(),
-                PButton(
-                  onPressed: () {
-                    setState(() {
-                      _showSetup = true;
-                      _error = null;
-                    });
-                  },
-                  text: 'Update duress passphrase'.tr,
-                  fullWidth: true,
-                ),
-                const SizedBox(height: PSpacing.md),
-                PButton(
-                  onPressed: _removeDuressPassphrase,
-                  icon: const PIcon(Icons.delete_outline),
-                  variant: PButtonVariant.danger,
-                  text: 'Remove duress passphrase'.tr,
-                ),
-              ],
+                  const SizedBox(height: PSpacing.xl),
+                  _buildInfoCard(),
+                  const Spacer(),
+                  PButton(
+                    onPressed: () {
+                      setState(() {
+                        _showSetup = true;
+                        _error = null;
+                      });
+                    },
+                    text: 'Update duress passphrase'.tr,
+                    fullWidth: true,
+                  ),
+                  const SizedBox(height: PSpacing.md),
+                  PButton(
+                    onPressed: _removeDuressPassphrase,
+                    icon: const PIcon(Icons.delete_outline),
+                    variant: PButtonVariant.danger,
+                    text: 'Remove duress passphrase'.tr,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

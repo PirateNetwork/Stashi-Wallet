@@ -17,6 +17,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../features/settings/providers/preferences_providers.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -261,117 +262,119 @@ class _BiometricsScreenState extends ConsumerState<BiometricsScreen> {
         : typeLabels.join(', ');
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Biometrics'.tr,
       appBar: PAppBar(
         title: 'Biometrics'.tr,
         subtitle: 'Use your device biometrics to unlock'.tr,
         showBackButton: true,
       ),
-      body: SingleChildScrollView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PCard(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Row(
-                  children: [
-                    PIcon(Icons.fingerprint, color: AppColors.accentPrimary),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isAvailable ? 'Available'.tr : 'Unavailable'.tr,
-                            style: AppTypography.bodyBold.copyWith(
-                              color: AppColors.textPrimary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    children: [
+                      PIcon(Icons.fingerprint, color: AppColors.accentPrimary),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _isAvailable ? 'Available'.tr : 'Unavailable'.tr,
+                              style: AppTypography.bodyBold.copyWith(
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.xxs),
-                          Text(
-                            _isAvailable
-                                ? 'Access your wallet faster'.tr
-                                : typeSummary,
-                            style: AppTypography.caption.copyWith(
-                              color: AppColors.textSecondary,
+                            const SizedBox(height: AppSpacing.xxs),
+                            Text(
+                              _isAvailable
+                                  ? 'Access your wallet faster'.tr
+                                  : typeSummary,
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
+                      resolvedBiometricsEnabled.when(
+                        data: (resolvedEnabled) => Switch.adaptive(
+                          value: resolvedEnabled,
+                          onChanged: !_isAvailable || _isLoading
+                              ? null
+                              : _toggleBiometrics,
+                          activeTrackColor: AppColors.accentPrimary.withValues(
+                            alpha: 0.4,
                           ),
-                        ],
-                      ),
-                    ),
-                    resolvedBiometricsEnabled.when(
-                      data: (resolvedEnabled) => Switch.adaptive(
-                        value: resolvedEnabled,
-                        onChanged: !_isAvailable || _isLoading
-                            ? null
-                            : _toggleBiometrics,
-                        activeTrackColor: AppColors.accentPrimary.withValues(
-                          alpha: 0.4,
+                          activeThumbColor: AppColors.accentPrimary,
                         ),
-                        activeThumbColor: AppColors.accentPrimary,
-                      ),
-                      loading: () => const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      error: (_, _) => Switch.adaptive(
-                        value: biometricsEnabled,
-                        onChanged: !_isAvailable || _isLoading
-                            ? null
-                            : _toggleBiometrics,
-                        activeTrackColor: AppColors.accentPrimary.withValues(
-                          alpha: 0.4,
+                        loading: () => const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                        activeThumbColor: AppColors.accentPrimary,
+                        error: (_, _) => Switch.adaptive(
+                          value: biometricsEnabled,
+                          onChanged: !_isAvailable || _isLoading
+                              ? null
+                              : _toggleBiometrics,
+                          activeTrackColor: AppColors.accentPrimary.withValues(
+                            alpha: 0.4,
+                          ),
+                          activeThumbColor: AppColors.accentPrimary,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.3),
+                    ],
                   ),
                 ),
-                child: Row(
-                  children: [
-                    PIcon(
-                      Icons.error_outline,
-                      color: AppColors.error,
-                      size: 18,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: AppTypography.body.copyWith(
-                          color: AppColors.error,
+                  ),
+                  child: Row(
+                    children: [
+                      PIcon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: AppTypography.body.copyWith(
+                            color: AppColors.error,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                'Biometric data never leaves your device.'.tr,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
                 ),
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Biometric data never leaves your device.'.tr,
-              style: AppTypography.caption.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
