@@ -11,6 +11,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../features/settings/providers/preferences_providers.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -22,27 +23,29 @@ class SwapInterfaceScreen extends ConsumerWidget {
     final selected = ref.watch(swapInterfacePreferenceProvider);
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Swap interface'.tr,
       appBar: PAppBar(
         title: 'Swap interface'.tr,
         subtitle: 'Choose how trading looks in the Swap screen'.tr,
         showBackButton: true,
       ),
-      body: ListView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        children: SwapInterfacePreference.values.map((preference) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _SwapInterfaceOption(
-              preference: preference,
-              selected: selected,
-              onTap: () => ref
-                  .read(swapInterfacePreferenceProvider.notifier)
-                  .setPreference(preference),
-            ),
-          );
-        }).toList(),
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => ListView(
+          padding: padding,
+          children: SwapInterfacePreference.values.map((preference) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _SwapInterfaceOption(
+                preference: preference,
+                selected: selected,
+                onTap: () => ref
+                    .read(swapInterfacePreferenceProvider.notifier)
+                    .setPreference(preference),
+              ),
+            );
+          }).toList(),
+        ),
       ),
     );
   }

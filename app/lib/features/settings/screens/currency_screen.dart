@@ -11,6 +11,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../features/settings/providers/preferences_providers.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -22,32 +23,34 @@ class CurrencyScreen extends ConsumerWidget {
     final selected = ref.watch(currencyPreferenceProvider);
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Currency'.tr,
       appBar: PAppBar(
         title: 'Currency'.tr,
         subtitle: 'Choose the default display currency'.tr,
         showBackButton: true,
       ),
-      body: ListView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        children: [
-          PCard(
-            padding: const EdgeInsets.all(AppSpacing.xs),
-            child: Column(
-              children: [
-                for (final preference in CurrencyPreference.values)
-                  _CurrencyOption(
-                    preference: preference,
-                    selected: selected,
-                    onTap: () => ref
-                        .read(currencyPreferenceProvider.notifier)
-                        .setCurrency(preference),
-                  ),
-              ],
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => ListView(
+          padding: padding,
+          children: [
+            PCard(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: Column(
+                children: [
+                  for (final preference in CurrencyPreference.values)
+                    _CurrencyOption(
+                      preference: preference,
+                      selected: selected,
+                      onTap: () => ref
+                          .read(currencyPreferenceProvider.notifier)
+                          .setCurrency(preference),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
