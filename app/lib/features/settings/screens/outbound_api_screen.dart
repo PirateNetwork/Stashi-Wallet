@@ -8,6 +8,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/molecules/p_help.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../providers/preferences_providers.dart';
 
@@ -28,110 +29,112 @@ class OutboundApiScreen extends ConsumerWidget {
         platform == TargetPlatform.linux;
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'External connections'.tr,
       appBar: PAppBar(
         title: 'External connections'.tr,
         subtitle: 'Control non-lightserver internet requests'.tr,
         showBackButton: true,
       ),
-      body: ListView(
-        padding: AppSpacing.screenPadding(MediaQuery.of(context).size.width),
-        children: [
-          PCard(
-            padding: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Allow external services'.tr,
-                          style: AppTypography.bodyBold,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          'Allow prices, updates and swap services. Your wallet can still connect to its node when this is off.'
-                              .tr,
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.textSecondary,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => ListView(
+          padding: padding,
+          children: [
+            PCard(
+              padding: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Allow external services'.tr,
+                            style: AppTypography.bodyBold,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Allow prices, updates and swap services. Your wallet can still connect to its node when this is off.'
+                                .tr,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Switch.adaptive(
-                    value: masterEnabled,
-                    onChanged: (value) {
-                      ref
-                          .read(externalApiMasterProvider.notifier)
-                          .setEnabled(enabled: value);
-                    },
-                  ),
-                ],
+                    const SizedBox(width: AppSpacing.md),
+                    Switch.adaptive(
+                      value: masterEnabled,
+                      onChanged: (value) {
+                        ref
+                            .read(externalApiMasterProvider.notifier)
+                            .setEnabled(enabled: value);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ApiToggleCard(
-            title: 'Live Price Feeds'.tr,
-            subtitle: 'ARRR prices and fiat conversion use CoinGecko first, with CoinPaprika and CoinMarketCap as backups.'
-                .tr,
-            enabled: priceEnabled,
-            available: masterEnabled,
-            onChanged: (value) {
-              ref
-                  .read(externalPriceApiProvider.notifier)
-                  .setEnabled(enabled: value);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ApiToggleCard(
-            title: 'Verify Build GitHub Checks'.tr,
-            subtitle: 'When enabled, Verify Build fetches releases and checksum files from GitHub over your selected transport.'
-                .tr,
-            enabled: githubEnabled,
-            available: masterEnabled,
-            onChanged: (value) {
-              ref
-                  .read(externalGithubApiProvider.notifier)
-                  .setEnabled(enabled: value);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ApiToggleCard(
-            title: 'Komodo Swaps'.tr,
-            subtitle: 'Enables the local KDF swap engine, order books, swap quotes, and funding-balance checks when the selected wallet networking mode supports swaps.'
-                .tr,
-            enabled: komodoSwapEnabled,
-            available: masterEnabled,
-            onChanged: (value) {
-              ref
-                  .read(externalKomodoSwapApiProvider.notifier)
-                  .setEnabled(enabled: value);
-            },
-          ),
-          if (isDesktop) ...[
             const SizedBox(height: AppSpacing.md),
             _ApiToggleCard(
-              title: 'Desktop Update Checks'.tr,
-              subtitle: 'When enabled, periodically checks GitHub for desktop updates over your selected transport.'
+              title: 'Live Price Feeds'.tr,
+              subtitle: 'ARRR prices and fiat conversion use CoinGecko first, with CoinPaprika and CoinMarketCap as backups.'
                   .tr,
-              enabled: desktopUpdateEnabled,
-              available: masterEnabled && githubEnabled,
+              enabled: priceEnabled,
+              available: masterEnabled,
               onChanged: (value) {
                 ref
-                    .read(externalDesktopUpdateApiProvider.notifier)
+                    .read(externalPriceApiProvider.notifier)
                     .setEnabled(enabled: value);
               },
             ),
+            const SizedBox(height: AppSpacing.md),
+            _ApiToggleCard(
+              title: 'Verify Build GitHub Checks'.tr,
+              subtitle: 'When enabled, Verify Build fetches releases and checksum files from GitHub over your selected transport.'
+                  .tr,
+              enabled: githubEnabled,
+              available: masterEnabled,
+              onChanged: (value) {
+                ref
+                    .read(externalGithubApiProvider.notifier)
+                    .setEnabled(enabled: value);
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _ApiToggleCard(
+              title: 'Komodo Swaps'.tr,
+              subtitle: 'Enables the local KDF swap engine, order books, swap quotes, and funding-balance checks when the selected wallet networking mode supports swaps.'
+                  .tr,
+              enabled: komodoSwapEnabled,
+              available: masterEnabled,
+              onChanged: (value) {
+                ref
+                    .read(externalKomodoSwapApiProvider.notifier)
+                    .setEnabled(enabled: value);
+              },
+            ),
+            if (isDesktop) ...[
+              const SizedBox(height: AppSpacing.md),
+              _ApiToggleCard(
+                title: 'Desktop Update Checks'.tr,
+                subtitle: 'When enabled, periodically checks GitHub for desktop updates over your selected transport.'
+                    .tr,
+                enabled: desktopUpdateEnabled,
+                available: masterEnabled && githubEnabled,
+                onChanged: (value) {
+                  ref
+                      .read(externalDesktopUpdateApiProvider.notifier)
+                      .setEnabled(enabled: value);
+                },
+              ),
+            ],
+            const SizedBox(height: AppSpacing.md),
           ],
-          const SizedBox(height: AppSpacing.md),
-        ],
+        ),
       ),
     );
   }

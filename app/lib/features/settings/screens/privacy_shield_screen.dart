@@ -19,6 +19,7 @@ import '../../../ui/molecules/p_card.dart';
 import '../../../ui/molecules/p_help.dart';
 import '../../../ui/molecules/connection_status_indicator.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/providers/wallet_providers.dart';
@@ -74,12 +75,6 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
   Widget build(BuildContext context) {
     final isMobile = PirateSpacing.isHandset(MediaQuery.sizeOf(context));
     final transportConfig = ref.watch(transportConfigProvider);
-    final basePadding = PirateSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-    );
-    final padding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
     final transportMode = transportConfig.mode;
     final socks5Config = transportConfig.socks5Config;
     final torBridgeConfig = transportConfig.torBridge;
@@ -102,90 +97,94 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
     }
 
     return PScaffold(
-      bodyMaxWidth: 920,
       title: 'Network Privacy'.tr,
       appBar: PAppBar(
         title: 'Network Privacy'.tr,
         subtitle: 'Network & tunneling'.tr,
         actions: [ConnectionStatusIndicator(full: !isMobile)],
       ),
-      body: SingleChildScrollView(
-        padding: padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Warning if using Direct mode
-            if (transportMode == 'direct')
-              _buildWarningCard(
-                'Privacy Warning'.tr,
-                'Direct mode exposes your IP address to the selected server.'
+      body: PPageBody(
+        maxWidth: 920,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(
+            bottom: padding.bottom + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Warning if using Direct mode
+              if (transportMode == 'direct')
+                _buildWarningCard(
+                  'Privacy Warning'.tr,
+                  'Direct mode exposes your IP address to the selected server.'
+                      .tr,
+                  Icons.warning,
+                  AppColors.error,
+                ),
+
+              const SizedBox(height: 16),
+
+              // Transport Mode
+              PHelpLabel(
+                label: 'Transport Mode'.tr,
+                help: 'Choose how this wallet connects to its node. Tor hides your IP address from the node; Direct connects without a proxy.'
                     .tr,
-                Icons.warning,
-                AppColors.error,
+              ),
+              const SizedBox(height: 8),
+              _buildTransportModeSelector(context, ref, transportMode),
+
+              const SizedBox(height: 24),
+
+              // SOCKS5 Settings (if mode is SOCKS5)
+              if (transportMode == 'socks5') ...[
+                _buildSectionTitle('SOCKS5 Proxy Configuration'.tr),
+                const SizedBox(height: PirateSpacing.sm),
+                _buildSocks5Settings(context, ref, socks5Config),
+                const SizedBox(height: PirateSpacing.lg),
+              ],
+
+              // Tor Settings (if mode is Tor)
+              if (transportMode == 'tor') ...[
+                _buildSectionTitle('Tor Settings'.tr),
+                const SizedBox(height: PirateSpacing.sm),
+                _buildTorSettings(context, ref),
+                const SizedBox(height: PirateSpacing.lg),
+              ],
+
+              // I2P Settings (desktop only)
+              if (transportMode == 'i2p' && _isDesktop) ...[
+                _buildSectionTitle('I2P Endpoint'.tr),
+                const SizedBox(height: PirateSpacing.sm),
+                _buildI2pEndpointSettings(context, ref),
+                const SizedBox(height: PirateSpacing.lg),
+              ],
+
+              const SizedBox(height: PirateSpacing.xl),
+
+              // Test Connection Button
+              SizedBox(
+                width: double.infinity,
+                child: PButton(
+                  text: _isTestingConnection
+                      ? 'Testing...'.tr
+                      : 'Test Node Connection'.tr,
+                  onPressed: _isTestingConnection || _isChangingTransport
+                      ? null
+                      : () => _testNodeConnection(context, ref),
+                  variant: PButtonVariant.outline,
+                ),
               ),
 
-            const SizedBox(height: 16),
-
-            // Transport Mode
-            PHelpLabel(
-              label: 'Transport Mode'.tr,
-              help: 'Choose how this wallet connects to its node. Tor hides your IP address from the node; Direct connects without a proxy.'
-                  .tr,
-            ),
-            const SizedBox(height: 8),
-            _buildTransportModeSelector(context, ref, transportMode),
-
-            const SizedBox(height: 24),
-
-            // SOCKS5 Settings (if mode is SOCKS5)
-            if (transportMode == 'socks5') ...[
-              _buildSectionTitle('SOCKS5 Proxy Configuration'.tr),
               const SizedBox(height: PirateSpacing.sm),
-              _buildSocks5Settings(context, ref, socks5Config),
-              const SizedBox(height: PirateSpacing.lg),
-            ],
 
-            // Tor Settings (if mode is Tor)
-            if (transportMode == 'tor') ...[
-              _buildSectionTitle('Tor Settings'.tr),
-              const SizedBox(height: PirateSpacing.sm),
-              _buildTorSettings(context, ref),
-              const SizedBox(height: PirateSpacing.lg),
-            ],
-
-            // I2P Settings (desktop only)
-            if (transportMode == 'i2p' && _isDesktop) ...[
-              _buildSectionTitle('I2P Endpoint'.tr),
-              const SizedBox(height: PirateSpacing.sm),
-              _buildI2pEndpointSettings(context, ref),
-              const SizedBox(height: PirateSpacing.lg),
-            ],
-
-            const SizedBox(height: PirateSpacing.xl),
-
-            // Test Connection Button
-            SizedBox(
-              width: double.infinity,
-              child: PButton(
-                text: _isTestingConnection
-                    ? 'Testing...'.tr
-                    : 'Test Node Connection'.tr,
-                onPressed: _isTestingConnection || _isChangingTransport
-                    ? null
-                    : () => _testNodeConnection(context, ref),
-                variant: PButtonVariant.outline,
+              Text(
+                'Tests connection to lightwalletd using current transport and TLS settings'
+                    .tr,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                textAlign: TextAlign.center,
               ),
-            ),
-
-            const SizedBox(height: PirateSpacing.sm),
-
-            Text(
-              'Tests connection to lightwalletd using current transport and TLS settings'
-                  .tr,
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

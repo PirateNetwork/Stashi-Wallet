@@ -24,6 +24,7 @@ import '../../../ui/molecules/p_help.dart';
 import '../../../ui/molecules/connection_status_indicator.dart';
 import '../../../ui/molecules/p_snack.dart';
 import '../../../ui/organisms/p_app_bar.dart';
+import '../../../ui/organisms/p_page_body.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 
@@ -411,18 +412,11 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
       transportMode,
     );
     final isMobile = AppSpacing.isHandset(MediaQuery.sizeOf(context));
-    final basePadding = AppSpacing.screenPadding(
-      MediaQuery.of(context).size.width,
-    );
-    final contentPadding = basePadding.copyWith(
-      bottom: basePadding.bottom + MediaQuery.of(context).viewInsets.bottom,
-    );
 
     return PScaffold(
-      bodyMaxWidth: 760,
-      title: 'Node Configuration'.tr,
+      title: 'Node'.tr,
       appBar: PAppBar(
-        title: 'Node Configuration'.tr,
+        title: 'Node'.tr,
         subtitle: 'Choose your lightwalletd endpoint'.tr,
         actions: [
           ConnectionStatusIndicator(full: !isMobile),
@@ -440,225 +434,232 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
             ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: contentPadding,
-        child: Form(
-          key: _formKey,
-          child: FormField<void>(
-            onReset: _resetToDefault,
-            builder: (_) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Current status card
-                endpointConfigAsync.when(
-                  data: (config) =>
-                      _buildStatusCard(config, endpointHealth, transportMode),
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => _buildErrorCard(e.toString()),
-                ),
-
-                const SizedBox(height: AppSpacing.xl),
-
-                // Suggested network endpoints
-                Text(
-                  'SUGGESTED ENDPOINTS'.tr,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.2,
+      body: PPageBody(
+        maxWidth: 760,
+        builder: (context, padding) => SingleChildScrollView(
+          padding: padding.copyWith(
+            bottom: padding.bottom + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Form(
+            key: _formKey,
+            child: FormField<void>(
+              onReset: _resetToDefault,
+              builder: (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Current status card
+                  endpointConfigAsync.when(
+                    data: (config) =>
+                        _buildStatusCard(config, endpointHealth, transportMode),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => _buildErrorCard(e.toString()),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _buildPresetGrid(suggestedEndpoints, transportMode),
 
-                const SizedBox(height: AppSpacing.xl),
+                  const SizedBox(height: AppSpacing.xl),
 
-                // Endpoint input section
-                Text(
-                  'LIGHTWALLETD ENDPOINT'.tr,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.2,
+                  // Suggested network endpoints
+                  Text(
+                    'SUGGESTED ENDPOINTS'.tr,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.md),
+                  _buildPresetGrid(suggestedEndpoints, transportMode),
 
-                PCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      PInput(
-                        controller: _endpointController,
-                        label: 'Endpoint (host:port)'.tr,
-                        hint: 'lightd1.pirate.black:443',
-                        keyboardType: TextInputType.url,
-                        validator: _validateEndpoint,
-                        onChanged: _onEndpointChanged,
-                        prefixIcon: const PIcon(Icons.dns_outlined),
-                      ),
+                  const SizedBox(height: AppSpacing.xl),
 
-                      const SizedBox(height: AppSpacing.lg),
+                  // Endpoint input section
+                  Text(
+                    'LIGHTWALLETD ENDPOINT'.tr,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
 
-                      // TLS toggle
-                      SwitchListTile(
-                        title: PHelpLabel(
-                          label: 'Use TLS'.tr,
-                          help: 'TLS encrypts the connection to your node. It does not hide your IP address.'
-                              .tr,
+                  PCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PInput(
+                          controller: _endpointController,
+                          label: 'Endpoint (host:port)'.tr,
+                          hint: 'lightd1.pirate.black:443',
+                          keyboardType: TextInputType.url,
+                          validator: _validateEndpoint,
+                          onChanged: _onEndpointChanged,
+                          prefixIcon: const PIcon(Icons.dns_outlined),
                         ),
-                        subtitle: Text(
-                          _useTls
-                              ? 'Encrypted connection (recommended)'.tr
-                              : 'Unencrypted connection (not recommended)'.tr,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: _useTls
-                                ? AppColors.success
-                                : AppColors.warning,
+
+                        const SizedBox(height: AppSpacing.lg),
+
+                        // TLS toggle
+                        SwitchListTile(
+                          title: PHelpLabel(
+                            label: 'Use TLS'.tr,
+                            help: 'TLS encrypts the connection to your node. It does not hide your IP address.'
+                                .tr,
                           ),
+                          subtitle: Text(
+                            _useTls
+                                ? 'Encrypted connection (recommended)'.tr
+                                : 'Unencrypted connection (not recommended)'.tr,
+                            style: AppTypography.bodySmall.copyWith(
+                              color: _useTls
+                                  ? AppColors.success
+                                  : AppColors.warning,
+                            ),
+                          ),
+                          value: _useTls,
+                          onChanged: (value) {
+                            setState(() {
+                              _useTls = value;
+                              _automaticFailover = false;
+                              _hasChanges = _selectionHasChanges();
+                            });
+                          },
+                          activeTrackColor: AppColors.accentPrimary.withValues(
+                            alpha: 0.4,
+                          ),
+                          activeThumbColor: AppColors.accentPrimary,
+                          contentPadding: EdgeInsets.zero,
                         ),
-                        value: _useTls,
-                        onChanged: (value) {
-                          setState(() {
-                            _useTls = value;
-                            _automaticFailover = false;
-                            _hasChanges = _selectionHasChanges();
-                          });
-                        },
-                        activeTrackColor: AppColors.accentPrimary.withValues(
-                          alpha: 0.4,
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: AppSpacing.xl),
+
+                  // TLS pin section
+                  Text(
+                    'TLS CERTIFICATE PIN (OPTIONAL)'.tr,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+
+                  PCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PInput(
+                          key: const ValueKey('tls-pin-input'),
+                          controller: _tlsPinController,
+                          label: 'SPKI Pin (base64)'.tr,
+                          helperText:
+                              'Leave empty to skip certificate pinning'.tr,
+                          validator: _validateTlsPin,
+                          onChanged: _onTlsPinChanged,
+                          prefixIcon: const PIcon(Icons.lock_outline),
+                          keyboardType: TextInputType.visiblePassword,
+                          textInputAction: TextInputAction.done,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          monospace: true,
                         ),
-                        activeThumbColor: AppColors.accentPrimary,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ],
-                  ),
-                ),
 
-                const SizedBox(height: AppSpacing.xl),
+                        const SizedBox(height: AppSpacing.md),
 
-                // TLS pin section
-                Text(
-                  'TLS CERTIFICATE PIN (OPTIONAL)'.tr,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
+                        PButton(
+                          text: _isFetchingSpkiPin
+                              ? 'Fetching...'.tr
+                              : 'Fetch SPKI'.tr,
+                          onPressed:
+                              _useTls && !_isFetchingSpkiPin && !_isLoading
+                              ? _fetchSpkiPin
+                              : null,
+                          variant: PButtonVariant.outline,
+                          fullWidth: true,
+                        ),
 
-                PCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      PInput(
-                        key: const ValueKey('tls-pin-input'),
-                        controller: _tlsPinController,
-                        label: 'SPKI Pin (base64)'.tr,
-                        helperText:
-                            'Leave empty to skip certificate pinning'.tr,
-                        validator: _validateTlsPin,
-                        onChanged: _onTlsPinChanged,
-                        prefixIcon: const PIcon(Icons.lock_outline),
-                        keyboardType: TextInputType.visiblePassword,
-                        textInputAction: TextInputAction.done,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        monospace: true,
-                      ),
+                        if (_spkiPinMessage != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            _spkiPinMessage!,
+                            style: AppTypography.bodySmall.copyWith(
+                              color: _spkiPinMessageIsError
+                                  ? AppColors.error
+                                  : AppColors.success,
+                            ),
+                          ),
+                        ],
 
-                      const SizedBox(height: AppSpacing.md),
+                        const SizedBox(height: AppSpacing.md),
 
-                      PButton(
-                        text: _isFetchingSpkiPin
-                            ? 'Fetching...'.tr
-                            : 'Fetch SPKI'.tr,
-                        onPressed: _useTls && !_isFetchingSpkiPin && !_isLoading
-                            ? _fetchSpkiPin
-                            : null,
-                        variant: PButtonVariant.outline,
-                        fullWidth: true,
-                      ),
-
-                      if (_spkiPinMessage != null) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          _spkiPinMessage!,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: _spkiPinMessageIsError
-                                ? AppColors.error
-                                : AppColors.success,
+                        Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.warning.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.warning.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              PIcon(
+                                Icons.info_outline,
+                                color: AppColors.warning,
+                                size: 20,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  "TLS pinning adds extra security by verifying the server's certificate. "
+                                          'Use Fetch SPKI to grab the pin from the current endpoint.'
+                                      .tr,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-
-                      const SizedBox(height: AppSpacing.md),
-
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.warning.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: AppColors.warning.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            PIcon(
-                              Icons.info_outline,
-                              color: AppColors.warning,
-                              size: 20,
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                "TLS pinning adds extra security by verifying the server's certificate. "
-                                        'Use Fetch SPKI to grab the pin from the current endpoint.'
-                                    .tr,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.warning,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: AppSpacing.xxl),
+                  const SizedBox(height: AppSpacing.xxl),
 
-                // Save button
-                SizedBox(
-                  width: double.infinity,
-                  child: PButton(
-                    onPressed: _hasChanges && !_isLoading && !_isFetchingSpkiPin
-                        ? _saveEndpoint
-                        : null,
-                    isLoading: _isLoading,
-                    child: Text('Save Changes'.tr),
+                  // Save button
+                  SizedBox(
+                    width: double.infinity,
+                    child: PButton(
+                      onPressed:
+                          _hasChanges && !_isLoading && !_isFetchingSpkiPin
+                          ? _saveEndpoint
+                          : null,
+                      isLoading: _isLoading,
+                      child: Text('Save Changes'.tr),
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: AppSpacing.lg),
+                  const SizedBox(height: AppSpacing.lg),
 
-                // Help text
-                Text(
-                  'Changes will take effect immediately. The wallet will reconnect to the new endpoint.'
-                      .tr,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  // Help text
+                  Text(
+                    'Changes will take effect immediately. The wallet will reconnect to the new endpoint.'
+                        .tr,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
 
-                const SizedBox(height: AppSpacing.xxl),
-              ],
+                  const SizedBox(height: AppSpacing.xxl),
+                ],
+              ),
             ),
           ),
         ),
