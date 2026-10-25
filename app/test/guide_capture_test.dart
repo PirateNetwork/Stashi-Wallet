@@ -113,8 +113,13 @@ class _GuideOnboardingController extends OnboardingController {
 }
 
 class _GuideReceiveViewModel extends ReceiveViewModel {
+  _GuideReceiveViewModel({this.error});
+
+  final String? error;
+
   @override
   ReceiveState build() => ReceiveState(
+    error: error,
     currentAddress: 'zs1stashi9x4y0ku3z7g5m2r8e6p0q4w7t9n3c5v8b2x6a0s4d7f9h3j5k8l2p6q0w4e7r9t',
     addressHistory: [
       AddressInfo(
@@ -239,8 +244,10 @@ Widget _walletApp(
   Widget child, {
   bool unlocked = false,
   bool includeReceiveState = false,
+  String? receiveError,
   bool includeAppVersion = false,
   bool light = false,
+  bool highContrast = false,
   double textScale = 1,
   Balance? balance,
   SyncStatus? syncStatus,
@@ -310,15 +317,24 @@ Widget _walletApp(
             const LightdEndpointConfig(url: 'https://lightd1.pirate.black:443'),
       ),
       if (includeReceiveState)
-        receiveViewModelProvider.overrideWith(_GuideReceiveViewModel.new),
+        receiveViewModelProvider.overrideWith(
+          () => _GuideReceiveViewModel(error: receiveError),
+        ),
       if (includeAppVersion)
         appVersionProvider.overrideWith((ref) async => 'v1.2.6'),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: light ? PTheme.light() : PTheme.dark(),
+      theme: light
+          ? PTheme.light(highContrast: highContrast)
+          : PTheme.dark(highContrast: highContrast),
       builder: (context, child) {
-        AppColors.syncWithTheme(Theme.of(context).brightness);
+        final palette = AppColors.of(context);
+        AppColors.syncWithTheme(
+          Theme.of(context).brightness,
+          light: light ? palette : null,
+          dark: light ? null : palette,
+        );
         return MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(textScale)),
@@ -361,6 +377,7 @@ Future<void> _capture(
   required Size size,
   required String filename,
   required Widget widget,
+  double devicePixelRatio = 1,
   TargetPlatform platform = TargetPlatform.android,
   Future<void> Function(WidgetTester tester)? interact,
   bool captureOverlay = false,
@@ -369,8 +386,8 @@ Future<void> _capture(
 }) async {
   debugDefaultTargetPlatformOverride = platform;
   PScaffold.debugShowDesktopTitleBar = platform == TargetPlatform.windows;
-  tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size * devicePixelRatio;
+  tester.view.devicePixelRatio = devicePixelRatio;
   await tester.pumpWidget(widget);
   // Real asset decoding runs outside fake time. Without this, a fast capture
   // can omit the brand mark even though production displays it correctly.
@@ -655,6 +672,8 @@ void main() {
   _registerQualityCaptures();
   _registerUtilityCaptures();
   _registerPaymentQualityCaptures();
+  _registerFinishingCaptures();
+  _registerViewportCaptures();
   testWidgets('send review stays reachable above keyboard', (tester) async {
     addTearDown(tester.view.reset);
     RustLib.initMock(api: _ReviewApi());
@@ -1429,6 +1448,253 @@ void main() {
   });
 }
 
+// Render the real shell, rather than an isolated page, so navigation chrome and
+// its consumed width participate in every responsive-layout regression check.
+// Sizes are logical pixels; separate pixel-ratio cases exercise display scaling
+// without accidentally shrinking the logical window under test.
+final _viewportTransactions = [
+  ..._guideTransactions,
+  for (var index = 0; index < 8; index++)
+    TxInfo(
+      txid: 'viewport-only-transaction-$index',
+      height: 4100000 - index,
+      timestamp: DateTime(2026, 8, 25 - index).millisecondsSinceEpoch ~/ 1000,
+      amount: index.isEven ? 123456789 : -94293752,
+      fee: index.isEven ? BigInt.zero : BigInt.from(10000),
+      memo: index.isEven ? 'Visual review fixture' : null,
+      confirmed: true,
+      expired: false,
+    ),
+];
+
+class _ViewportActivityHistory extends ActivityHistoryNotifier {
+  @override
+  Future<ActivityHistoryState> build() async => ActivityHistoryState(
+    transactions: List.unmodifiable(_viewportTransactions),
+    nextCursor: null,
+  );
+}
+
+void _registerViewportCaptures() {
+  const variants = [
+    (
+      name: 'windows-minimum',
+      platform: TargetPlatform.windows,
+      size: Size(960, 600),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'windows-restored',
+      platform: TargetPlatform.windows,
+      size: Size(1165, 707),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'windows-maximised',
+      platform: TargetPlatform.windows,
+      size: Size(1706, 1019),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'windows-wide',
+      platform: TargetPlatform.windows,
+      size: Size(2560, 1440),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-tablet-portrait',
+      platform: TargetPlatform.android,
+      size: Size(800, 1280),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-tablet-landscape',
+      platform: TargetPlatform.android,
+      size: Size(1280, 800),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'ios-tablet-portrait',
+      platform: TargetPlatform.iOS,
+      size: Size(800, 1280),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'ios-tablet-landscape',
+      platform: TargetPlatform.iOS,
+      size: Size(1280, 800),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-small',
+      platform: TargetPlatform.android,
+      size: Size(320, 568),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-portrait',
+      platform: TargetPlatform.android,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-landscape',
+      platform: TargetPlatform.android,
+      size: Size(844, 390),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-narrow-160',
+      platform: TargetPlatform.android,
+      size: Size(320, 844),
+      scale: 1.6,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-narrow-200',
+      platform: TargetPlatform.android,
+      size: Size(320, 844),
+      scale: 2.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-portrait-200',
+      platform: TargetPlatform.android,
+      size: Size(390, 844),
+      scale: 2.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-small-200',
+      platform: TargetPlatform.android,
+      size: Size(320, 568),
+      scale: 2.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'android-landscape-200',
+      platform: TargetPlatform.android,
+      size: Size(844, 390),
+      scale: 2.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'ios-retina-200',
+      platform: TargetPlatform.iOS,
+      size: Size(390, 844),
+      scale: 2.0,
+      ratio: 2.0,
+    ),
+    (
+      name: 'linux-handset',
+      platform: TargetPlatform.linux,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 1.0,
+    ),
+    (
+      name: 'windows-125',
+      platform: TargetPlatform.windows,
+      size: Size(1165, 707),
+      scale: 1.0,
+      ratio: 1.25,
+    ),
+    (
+      name: 'windows-150',
+      platform: TargetPlatform.windows,
+      size: Size(1706, 1019),
+      scale: 1.0,
+      ratio: 1.5,
+    ),
+    (
+      name: 'ios-retina',
+      platform: TargetPlatform.iOS,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 2.0,
+    ),
+  ];
+  const pages = [
+    (name: 'home', location: '/home', child: HomeScreen(useScaffold: false)),
+    (name: 'wallets', location: '/pay', child: PayScreen(useScaffold: false)),
+    (
+      name: 'activity',
+      location: '/activity',
+      child: ActivityScreen(useScaffold: false),
+    ),
+    (
+      name: 'settings',
+      location: '/settings',
+      child: SettingsScreen(useScaffold: false),
+    ),
+  ];
+  for (final page in pages) {
+    testWidgets('viewport matrix ${page.name}', (tester) async {
+      RustLib.initMock(api: _ReviewApi());
+      addTearDown(RustLib.dispose);
+      for (final variant in variants) {
+        for (final light in [false, true]) {
+          await _capture(
+            tester,
+            size: variant.size,
+            platform: variant.platform,
+            devicePixelRatio: variant.ratio,
+            filename:
+                'viewport-${page.name}-${variant.name}-${light ? 'light' : 'dark'}.png',
+            widget: _walletApp(
+              ProviderScope(
+                overrides: [
+                  debugLoggingProvider.overrideWith(_ReviewDebugLogging.new),
+                  transactionsProvider.overrideWith(
+                    (ref) async => _viewportTransactions,
+                  ),
+                  activityHistoryProvider.overrideWith(
+                    _ViewportActivityHistory.new,
+                  ),
+                ],
+                child: AppShell(location: page.location, child: page.child),
+              ),
+              light: light,
+              textScale: variant.scale,
+              includeAppVersion: true,
+            ),
+            verify: (tester) {
+              final shell = tester.getRect(find.byType(AppShell));
+              expect(shell.left, greaterThanOrEqualTo(0));
+              expect(shell.right, lessThanOrEqualTo(variant.size.width));
+              expect(shell.top, greaterThanOrEqualTo(0));
+              expect(shell.bottom, lessThanOrEqualTo(variant.size.height));
+              final desktop =
+                  variant.platform != TargetPlatform.android &&
+                  variant.platform != TargetPlatform.iOS &&
+                  variant.size.shortestSide >= 600;
+              expect(
+                find.byKey(const ValueKey('desktop-navigation-rail')),
+                desktop ? findsOneWidget : findsNothing,
+              );
+              expect(
+                find.byKey(const Key('mobile-navigation-bar')),
+                desktop ? findsNothing : findsOneWidget,
+              );
+            },
+          );
+        }
+      }
+    });
+  }
+}
+
 Future<NodeTestResult> _guideNodeTester({
   required String url,
   String? tlsPin,
@@ -2000,6 +2266,45 @@ class _PaymentVisualApi extends _ReviewApi {
   int broadcasts = 0;
   bool rejectDisclosure = false;
 
+  PendingTx _advancedPreview(String target) => PendingTx(
+    id: 'visual-advanced-preview',
+    outputs: [Output(addr: target, amount: BigInt.from(123456789), memo: null)],
+    totalAmount: BigInt.from(123456789),
+    fee: BigInt.from(10000),
+    change: BigInt.zero,
+    inputTotal: BigInt.from(123466789),
+    numInputs: 2,
+    expiryHeight: 4111891,
+    createdAt: 1788134400,
+  );
+
+  @override
+  Future<PendingTx> crateApiBuildSweepTx({
+    required String walletId,
+    required String targetAddress,
+    BigInt? feeOpt,
+    frb.Int64List? keyIdsFilter,
+    frb.Int64List? addressIdsFilter,
+  }) async => _advancedPreview(targetAddress);
+
+  @override
+  Future<PendingTx> crateApiBuildConsolidationTx({
+    required String walletId,
+    required int keyId,
+    required String targetAddress,
+    BigInt? feeOpt,
+  }) async => _advancedPreview(targetAddress);
+
+  @override
+  Future<SignedTx> crateApiSignTxForKey({
+    required String walletId,
+    required PendingTx pending,
+    required int keyId,
+  }) async {
+    signatures++;
+    throw StateError('Visual review must never sign');
+  }
+
   @override
   Future<PendingTx> crateApiBuildTx({
     required String walletId,
@@ -2181,22 +2486,19 @@ void _registerPaymentQualityCaptures() {
               expect(find.text('Hide QR'), findsOneWidget);
             } else if (stage.startsWith('proof-')) {
               await tester.enterText(
-                _paymentVisualField('Paste disclosure'),
+                _paymentVisualField('Paste a payment proof'),
                 'pirate-sapling-payment-disclosure1qreviewfixture',
               );
               FocusManager.instance.primaryFocus?.unfocus();
               await tester.pumpAndSettle();
-              await tester.ensureVisible(find.text('Verify disclosure'));
+              await tester.ensureVisible(find.text('Verify proof'));
               await tester.pumpAndSettle();
-              expect(
-                find.text('Verify disclosure').hitTestable(),
-                findsOneWidget,
-              );
-              await tester.tap(find.text('Verify disclosure'));
+              expect(find.text('Verify proof').hitTestable(), findsOneWidget);
+              await tester.tap(find.text('Verify proof'));
               await tester.pumpAndSettle();
               final title = stage == 'proof-error'
                   ? 'Verification failed'
-                  : 'Disclosure verified';
+                  : 'Payment proof verified';
               await tester.ensureVisible(find.text(title));
               await tester.pumpAndSettle();
               expect(find.text(title), findsOneWidget);
@@ -2216,7 +2518,10 @@ void _registerPaymentQualityCaptures() {
                     find.text(title),
                   );
                   final word = paragraph.getBoxesForSelection(
-                    const TextSelection(baseOffset: 0, extentOffset: 10),
+                    TextSelection(
+                      baseOffset: 0,
+                      extentOffset: title.indexOf(' '),
+                    ),
                   );
                   expect(word.map((box) => box.top).toSet(), hasLength(1));
                 }
@@ -2310,6 +2615,239 @@ void _registerPaymentQualityCaptures() {
             expect(api.broadcasts, 0);
           },
         );
+      }
+    });
+  }
+}
+
+// Additional finishing-pass renders exercise Apple layouts, scaled desktop
+// surfaces and increased contrast. Native permissions/hardware remain outside
+// this mocked, read-only visual harness.
+void _registerFinishingCaptures() {
+  const variants = [
+    (
+      name: 'android',
+      platform: TargetPlatform.android,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'ios',
+      platform: TargetPlatform.iOS,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'macos',
+      platform: TargetPlatform.macOS,
+      size: Size(1280, 900),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'windows',
+      platform: TargetPlatform.windows,
+      size: Size(1280, 900),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'linux',
+      platform: TargetPlatform.linux,
+      size: Size(1024, 768),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'narrow-160',
+      platform: TargetPlatform.android,
+      size: Size(320, 844),
+      scale: 1.6,
+      ratio: 1.0,
+      contrast: false,
+    ),
+    (
+      name: 'windows-150',
+      platform: TargetPlatform.windows,
+      size: Size(1024, 768),
+      scale: 1.0,
+      ratio: 1.5,
+      contrast: false,
+    ),
+    (
+      name: 'high-contrast',
+      platform: TargetPlatform.android,
+      size: Size(390, 844),
+      scale: 1.0,
+      ratio: 1.0,
+      contrast: true,
+    ),
+  ];
+  for (final page in [
+    'recovery',
+    'recovery-exact',
+    'recovery-date',
+    'passphrase-ready',
+    'proof-explained',
+    'review',
+    'review-details',
+    'sweep-preview',
+    'consolidation-preview',
+    'receive-operation-error',
+  ]) {
+    testWidgets('finishing capture $page', (tester) async {
+      final api = _PaymentVisualApi();
+      RustLib.initMock(api: api);
+      addTearDown(RustLib.dispose);
+      for (final variant in variants) {
+        for (final light in [false, true]) {
+          final Widget screen = switch (page) {
+            'recovery' || 'recovery-exact' || 'recovery-date' => ProviderScope(
+              overrides: [
+                onboardingControllerProvider.overrideWith(
+                  () => _GuideOnboardingController(
+                    const OnboardingState(
+                      mode: OnboardingMode.import,
+                      mnemonic: _guideMnemonic,
+                      mnemonicLanguage: MnemonicLanguage.english,
+                      passphrase: 'local-only-test-passphrase',
+                    ),
+                  ),
+                ),
+              ],
+              child: const BirthdayPickerScreen(),
+            ),
+            'passphrase-ready' => const PassphraseSetupScreen(),
+            'proof-explained' => const PaymentDisclosureVerifierScreen(),
+            'sweep-preview' => const SweepKeyScreen(keyId: 1),
+            'consolidation-preview' => const ConsolidateKeyScreen(keyId: 1),
+            'receive-operation-error' => const ReceiveScreen(),
+            _ => const SendScreen(),
+          };
+          await _capture(
+            tester,
+            size: variant.size,
+            platform: variant.platform,
+            devicePixelRatio: variant.ratio,
+            filename:
+                'finish-$page-${variant.name}-${light ? 'light' : 'dark'}.png',
+            widget: _walletApp(
+              screen,
+              light: light,
+              highContrast: variant.contrast,
+              textScale: variant.scale,
+              unlocked: true,
+              includeReceiveState: page == 'receive-operation-error',
+              receiveError: page == 'receive-operation-error'
+                  ? 'Could not create a new address. Your previous addresses still work. Please try again.'
+                  : null,
+            ),
+            interact: (tester) async {
+              if (page == 'recovery-exact' || page == 'recovery-date') {
+                final choice = find.byKey(
+                  Key(
+                    page == 'recovery-exact'
+                        ? 'birthday-exact-height'
+                        : 'birthday-approximate-date',
+                  ),
+                );
+                await tester.ensureVisible(choice);
+                await tester.tap(choice);
+                await tester.pumpAndSettle();
+                if (page == 'recovery-exact') {
+                  final input = find.descendant(
+                    of: find.byKey(const Key('birthday-height-input')),
+                    matching: find.byType(TextField),
+                  );
+                  await tester.ensureVisible(input);
+                  await tester.enterText(input, '1');
+                }
+                FocusManager.instance.primaryFocus?.unfocus();
+              } else if (page == 'passphrase-ready') {
+                final inputs = find.byType(TextField);
+                await tester.enterText(inputs.at(0), 'Local-fixture-927!');
+                await tester.enterText(inputs.at(1), 'Local-fixture-927!');
+                FocusManager.instance.primaryFocus?.unfocus();
+              } else if (page == 'proof-explained') {
+                await tester.scrollUntilVisible(
+                  find.text('How this works'),
+                  250,
+                  scrollable: find
+                      .byWidgetPredicate(
+                        (widget) =>
+                            widget is Scrollable &&
+                            widget.axisDirection == AxisDirection.down,
+                      )
+                      .first,
+                );
+                await tester.pumpAndSettle();
+                await tester.tap(find.text('How this works'));
+                await tester.pumpAndSettle();
+                expect(
+                  tester
+                      .widget<AnimatedRotation>(
+                        find.byKey(const Key('proof-explanation-chevron')),
+                      )
+                      .turns,
+                  0.5,
+                );
+              } else if (page == 'sweep-preview' ||
+                  page == 'consolidation-preview') {
+                if (page == 'sweep-preview') {
+                  await tester.enterText(
+                    _paymentVisualField('Target address'),
+                    _paymentVisualAddress,
+                  );
+                  FocusManager.instance.primaryFocus?.unfocus();
+                }
+                final preview = find.text(
+                  page == 'sweep-preview'
+                      ? 'Preview sweep'
+                      : 'Preview consolidation',
+                );
+                await tester.ensureVisible(preview);
+                await tester.tap(preview);
+                await tester.pumpAndSettle();
+                expect(find.text('Preview'), findsOneWidget);
+                expect(find.text('Total leaving wallet'), findsOneWidget);
+              } else if (page.startsWith('review')) {
+                await _fillPaymentVisual(tester);
+                await tester.ensureVisible(find.text('Review transaction'));
+                await tester.tap(find.text('Review transaction'));
+                await tester.pumpAndSettle();
+                expect(find.text(_paymentVisualMemo), findsOneWidget);
+                expect(find.text('Unlock to send'), findsOneWidget);
+                if (page == 'review-details') {
+                  await tester.ensureVisible(find.text('Technical details'));
+                  await tester.tap(find.text('Technical details'));
+                  await tester.pumpAndSettle();
+                  expect(find.text('Expiry block'), findsOneWidget);
+                }
+              }
+              // Review the top of each page; _capture also walks its full
+              // scroll extent. Never confuse a scrolled still with clipping.
+              for (final scroll in tester.stateList<ScrollableState>(
+                find.byType(Scrollable),
+              )) {
+                if (scroll.position.hasContentDimensions &&
+                    scroll.position.maxScrollExtent > 0 &&
+                    scroll.axisDirection == AxisDirection.down) {
+                  scroll.position.jumpTo(scroll.position.minScrollExtent);
+                }
+              }
+              await tester.pumpAndSettle();
+              expect(api.signatures, 0);
+              expect(api.broadcasts, 0);
+            },
+          );
+        }
       }
     });
   }
