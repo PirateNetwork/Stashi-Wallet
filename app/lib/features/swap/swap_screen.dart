@@ -18,6 +18,7 @@ import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/watch_only_banner.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/organisms/primary_action_dock.dart';
 import 'swap_viewmodel.dart';
@@ -107,7 +108,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         : _averageArrrUsdPriceLabel(quote, relUsdPrice);
 
     return PScaffold(
-      bodyMaxWidth: 920,
       title: 'Swap'.tr,
       appBar: PAppBar(
         title: 'Swap'.tr,
@@ -186,24 +186,33 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           : Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: PSpacing.screenPadding(screenWidth).left,
-                      vertical: PSpacing.xl,
-                    ),
-                    child: _buildBody(
-                      state: state,
-                      vm: vm,
-                      isAdvanced: isAdvanced,
-                      walletBalance: walletBalance,
-                      rateLabel: rateLabel,
-                      feeLabel: feeLabel,
-                      relUsdPrice: relUsdPrice,
-                      averageArrrUsdPriceLabel: averageArrrUsdPriceLabel,
+                  child: PPageBody(
+                    maxWidth: 920,
+                    builder: (context, padding) => SingleChildScrollView(
+                      padding: padding.copyWith(
+                        top: PSpacing.xl,
+                        bottom: PSpacing.xl,
+                      ),
+                      child: _buildBody(
+                        state: state,
+                        vm: vm,
+                        isAdvanced: isAdvanced,
+                        walletBalance: walletBalance,
+                        rateLabel: rateLabel,
+                        feeLabel: feeLabel,
+                        relUsdPrice: relUsdPrice,
+                        averageArrrUsdPriceLabel: averageArrrUsdPriceLabel,
+                      ),
                     ),
                   ),
                 ),
-                if (_showDock(state)) _buildDock(state, vm, isAdvanced),
+                if (_showDock(state))
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 920),
+                      child: _buildDock(state, vm, isAdvanced),
+                    ),
+                  ),
               ],
             ),
     );

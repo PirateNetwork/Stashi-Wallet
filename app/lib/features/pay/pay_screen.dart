@@ -8,6 +8,7 @@ import '../../design/tokens/colors.dart';
 import '../../design/tokens/typography.dart';
 import '../../ui/atoms/p_icon.dart';
 import '../../ui/molecules/wallet_switcher.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/state/balance_visibility_provider.dart';
 
@@ -18,72 +19,71 @@ class PayScreen extends ConsumerWidget {
   final bool useScaffold;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final content = Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 940),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'Wallets'.tr,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: PTypography.heading1(
-                          color: AppColors.of(context).textPrimary,
-                        ),
+    final content = PPageBody(
+      maxWidth: 940,
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+      builder: (context, padding) => ListView(
+        padding: padding,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Wallets'.tr,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: PTypography.heading1(
+                        color: AppColors.of(context).textPrimary,
                       ),
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: ref.watch(balancesHiddenProvider)
-                      ? 'Show balance'.tr
-                      : 'Hide balance'.tr,
-                  onPressed: () =>
-                      ref.read(balancesHiddenProvider.notifier).toggle(),
-                  icon: PIcon(
-                    ref.watch(balancesHiddenProvider)
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    color: AppColors.of(context).textSecondary,
-                    size: 20,
-                  ),
+              ),
+              IconButton(
+                tooltip: ref.watch(balancesHiddenProvider)
+                    ? 'Show balance'.tr
+                    : 'Hide balance'.tr,
+                onPressed: () =>
+                    ref.read(balancesHiddenProvider.notifier).toggle(),
+                icon: PIcon(
+                  ref.watch(balancesHiddenProvider)
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  color: AppColors.of(context).textSecondary,
+                  size: 20,
                 ),
-              ],
-            ),
-            const SizedBox(height: 28),
-            const WalletManagementList(inventory: true),
-            const SizedBox(height: 36),
-            Text(
-              'Payment tools'.tr,
-              style: PTypography.labelSmall(
-                color: AppColors.of(context).textSecondary,
-              ).copyWith(letterSpacing: 1),
-            ),
-            const SizedBox(height: 12),
-            PaymentToolRow(
-              title: 'Verify payment'.tr,
-              detail: 'Check a shared payment proof'.tr,
-              icon: Icons.fact_check_outlined,
-              onTap: () => context.push('/payment-disclosure'),
-            ),
-            PaymentToolRow(
-              title: 'Swap'.tr,
-              detail: kAtomicSwapsEnabled
-                  ? 'Swap ARRR'.tr
-                  : 'Unavailable in this release'.tr,
-              icon: Icons.swap_horiz,
-              onTap: kAtomicSwapsEnabled ? () => context.push('/swap') : null,
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          const WalletManagementList(inventory: true),
+          const SizedBox(height: 36),
+          Text(
+            'Payment tools'.tr,
+            style: PTypography.labelSmall(
+              color: AppColors.of(context).textSecondary,
+            ).copyWith(letterSpacing: 1),
+          ),
+          const SizedBox(height: 12),
+          PaymentToolRow(
+            title: 'Verify payment'.tr,
+            detail: 'Check a shared payment proof'.tr,
+            icon: Icons.fact_check_outlined,
+            onTap: () => context.push('/payment-disclosure'),
+          ),
+          PaymentToolRow(
+            title: 'Swap'.tr,
+            detail: kAtomicSwapsEnabled
+                ? 'Swap ARRR'.tr
+                : 'Unavailable in this release'.tr,
+            icon: Icons.swap_horiz,
+            onTap: kAtomicSwapsEnabled ? () => context.push('/swap') : null,
+          ),
+        ],
       ),
     );
     return useScaffold

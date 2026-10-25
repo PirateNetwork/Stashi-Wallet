@@ -27,6 +27,7 @@ import '../../ui/molecules/p_list_tile.dart';
 import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
+import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/logging/debug_log_controller.dart';
 import '../../core/logging/debug_log_writer.dart';
@@ -58,368 +59,378 @@ class SettingsScreen extends ConsumerWidget {
     ref.watch(localePreferenceProvider);
     final size = MediaQuery.of(context).size;
     final isMobile = AppSpacing.isHandset(size);
-    final isDesktop = isDesktopPlatform;
-    final content = ListView(
+    final isDesktop = isDesktopPlatform && !isMobile;
+    final content = PPageBody(
+      maxWidth: 760,
       padding: EdgeInsets.zero,
-      children: [
-        _SettingsSection(
-          title: 'Appearance'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final themeMode = ref.watch(appThemeModeProvider);
-                final theme = ref.watch(walletThemeProvider);
-                return PListTile(
-                  leading: const PIcon(Icons.dark_mode_outlined),
-                  title: 'Theme'.tr,
-                  subtitle: '${theme.name} · ${themeMode.label}',
-                  onTap: () => context.push('/settings/theme'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final currency = ref.watch(currencyPreferenceProvider);
-                return PListTile(
-                  leading: const PIcon(Icons.currency_bitcoin),
-                  title: 'Currency'.tr,
-                  subtitle: currency.code,
-                  onTap: () => context.push('/settings/currency'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final locale = ref.watch(localePreferenceProvider);
-                final subtitle = locale.label;
-                return PListTile(
-                  leading: const PIcon(Icons.language_outlined),
-                  title: 'Language'.tr,
-                  subtitle: subtitle,
-                  onTap: () => context.push('/settings/language'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final language = ref.watch(
-                  seedPhraseLanguagePreferenceProvider,
-                );
-                return PListTile(
-                  leading: const PIcon(Icons.key_outlined),
-                  title: 'Seed phrase language'.tr,
-                  subtitle: language.nativeLabel,
-                  onTap: () => context.push('/settings/seed-language'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-          ],
-        ),
+      builder: (context, padding) => ListView(
+        padding: padding,
+        children: [
+          _SettingsSection(
+            title: 'Appearance'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final themeMode = ref.watch(appThemeModeProvider);
+                  final theme = ref.watch(walletThemeProvider);
+                  return PListTile(
+                    leading: const PIcon(Icons.dark_mode_outlined),
+                    title: 'Theme'.tr,
+                    subtitle: '${theme.name} · ${themeMode.label}',
+                    onTap: () => context.push('/settings/theme'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final currency = ref.watch(currencyPreferenceProvider);
+                  return PListTile(
+                    leading: const PIcon(Icons.currency_bitcoin),
+                    title: 'Currency'.tr,
+                    subtitle: currency.code,
+                    onTap: () => context.push('/settings/currency'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final locale = ref.watch(localePreferenceProvider);
+                  final subtitle = locale.label;
+                  return PListTile(
+                    leading: const PIcon(Icons.language_outlined),
+                    title: 'Language'.tr,
+                    subtitle: subtitle,
+                    onTap: () => context.push('/settings/language'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final language = ref.watch(
+                    seedPhraseLanguagePreferenceProvider,
+                  );
+                  return PListTile(
+                    leading: const PIcon(Icons.key_outlined),
+                    title: 'Seed phrase language'.tr,
+                    subtitle: language.nativeLabel,
+                    onTap: () => context.push('/settings/seed-language'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+            ],
+          ),
 
-        _SettingsSection(
-          title: 'Security'.tr,
-          topPadding: isMobile ? AppSpacing.lg : AppSpacing.xl,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final enabled = ref.watch(biometricsEnabledProvider);
-                final resolved = ref.watch(resolvedBiometricsEnabledProvider);
-                final availability = ref.watch(biometricAvailabilityProvider);
-                final subtitle = resolved.when(
-                  data: (resolvedEnabled) => availability.when(
-                    data: (available) {
-                      if (!available) return 'Unavailable';
-                      return resolvedEnabled ? 'On' : 'Off';
-                    },
+          _SettingsSection(
+            title: 'Security'.tr,
+            topPadding: isMobile ? AppSpacing.lg : AppSpacing.xl,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final enabled = ref.watch(biometricsEnabledProvider);
+                  final resolved = ref.watch(resolvedBiometricsEnabledProvider);
+                  final availability = ref.watch(biometricAvailabilityProvider);
+                  final subtitle = resolved.when(
+                    data: (resolvedEnabled) => availability.when(
+                      data: (available) {
+                        if (!available) return 'Unavailable';
+                        return resolvedEnabled ? 'On' : 'Off';
+                      },
+                      loading: () => 'Checking...'.tr,
+                      error: (_, _) => enabled ? 'On'.tr : 'Off'.tr,
+                    ),
                     loading: () => 'Checking...'.tr,
                     error: (_, _) => enabled ? 'On'.tr : 'Off'.tr,
-                  ),
-                  loading: () => 'Checking...'.tr,
-                  error: (_, _) => enabled ? 'On'.tr : 'Off'.tr,
-                );
-                return PListTile(
-                  leading: const PIcon(Icons.fingerprint),
-                  title: 'Biometrics'.tr,
-                  subtitle: subtitle,
-                  onTap: () => context.push('/settings/biometrics'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            PListTile(
-              leading: const PIcon(Icons.lock_reset_outlined),
-              title: 'Change passphrase'.tr,
-              subtitle: 'Update your app unlock passphrase'.tr,
-              onTap: () => context.push('/settings/passphrase'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-            const ScreenCaptureTile(),
-            PListTile(
-              leading: PIcon(Icons.emergency, color: AppColors.warning),
-              title: 'Duress passphrase'.tr,
-              subtitle: 'Decoy wallet access'.tr,
-              onTap: () => context.push('/settings/panic-pin'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-          ],
-        ),
-
-        _SettingsSection(
-          title: 'Backups'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final wallet = ref.watch(activeWalletMetaProvider);
-                return PListTile(
-                  leading: PIcon(Icons.key_outlined, color: AppColors.warning),
-                  title: 'Backup seed phrase'.tr,
-                  subtitle: wallet == null
-                      ? 'No active wallet'.tr
-                      : 'View your recovery phrase'.tr,
-                  onTap: wallet == null
-                      ? null
-                      : () => context.push(
-                          '/settings/export-seed'
-                          '?walletId=${wallet.id}'
-                          '&walletName=${Uri.encodeComponent(wallet.name)}',
-                        ),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-          ],
-        ),
-
-        _SettingsSection(
-          title: 'Privacy and Network'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final endpointAsync = ref.watch(lightdEndpointConfigProvider);
-                final subtitle = endpointAsync.when(
-                  data: (config) => config.displayString,
-                  loading: () => 'Loading...'.tr,
-                  error: (_, _) => FfiBridge.defaultLightdUrl,
-                );
-                return PListTile(
-                  leading: const PIcon(Icons.dns_outlined),
-                  title: 'Node'.tr,
-                  subtitle: subtitle,
-                  onTap: () => context.push('/settings/node-picker'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final config = ref.watch(transportConfigProvider);
-                final subtitle = switch (config.mode) {
-                  'tor' => 'Current: Tor'.tr,
-                  'direct' => 'Current: Direct'.tr,
-                  'socks5' => 'Current: SOCKS5'.tr,
-                  'i2p' => 'Current: I2P'.tr,
-                  _ => 'Current: {mode}'.trArgs({'mode': config.mode}),
-                };
-                return PListTile(
-                  leading: const PIcon(Icons.shield_outlined),
-                  title: 'Transport'.tr,
-                  subtitle: subtitle,
-                  onTap: () => context.push('/settings/privacy-shield'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            PListTile(
-              leading: const PIcon(Icons.wifi_tethering_off_outlined),
-              title: 'External connections'.tr,
-              subtitle: 'Prices, updates and swap services'.tr,
-              onTap: () => context.push('/settings/outbound-apis'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-          ],
-        ),
-
-        _SettingsSection(
-          title: 'Wallet'.tr,
-          children: [
-            PListTile(
-              leading: const PIcon(Icons.contacts_outlined),
-              title: 'Address Book'.tr,
-              onTap: () => context.push('/settings/address-book'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-            PListTile(
-              leading: const PIcon(Icons.vpn_key_outlined),
-              title: 'Keys & addresses'.tr,
-              subtitle: 'Manage imported keys and addresses'.tr,
-              onTap: () => context.push('/settings/keys'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final walletId = ref.watch(activeWalletProvider);
-                final enabledAsync = ref.watch(
-                  autoConsolidationEnabledProvider,
-                );
-                Widget buildTile({
-                  required bool enabled,
-                  required bool loading,
-                }) {
-                  final status = enabled ? 'On'.tr : 'Off'.tr;
-                  final subtitle = walletId == null
-                      ? 'No active wallet'.tr
-                      : loading
-                      ? 'Loading...'.tr
-                      : '{status} - Combine unlabeled notes during sends'
-                            .trArgs({'status': status});
+                  );
                   return PListTile(
-                    leading: const PIcon(Icons.merge_type_outlined),
-                    title: 'Auto consolidation'.tr,
+                    leading: const PIcon(Icons.fingerprint),
+                    title: 'Biometrics'.tr,
                     subtitle: subtitle,
+                    onTap: () => context.push('/settings/biometrics'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              PListTile(
+                leading: const PIcon(Icons.lock_reset_outlined),
+                title: 'Change passphrase'.tr,
+                subtitle: 'Update your app unlock passphrase'.tr,
+                onTap: () => context.push('/settings/passphrase'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+              const ScreenCaptureTile(),
+              PListTile(
+                leading: PIcon(Icons.emergency, color: AppColors.warning),
+                title: 'Duress passphrase'.tr,
+                subtitle: 'Decoy wallet access'.tr,
+                onTap: () => context.push('/settings/panic-pin'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+            ],
+          ),
+
+          _SettingsSection(
+            title: 'Backups'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final wallet = ref.watch(activeWalletMetaProvider);
+                  return PListTile(
+                    leading: PIcon(
+                      Icons.key_outlined,
+                      color: AppColors.warning,
+                    ),
+                    title: 'Backup seed phrase'.tr,
+                    subtitle: wallet == null
+                        ? 'No active wallet'.tr
+                        : 'View your recovery phrase'.tr,
+                    onTap: wallet == null
+                        ? null
+                        : () => context.push(
+                            '/settings/export-seed'
+                            '?walletId=${wallet.id}'
+                            '&walletName=${Uri.encodeComponent(wallet.name)}',
+                          ),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+            ],
+          ),
+
+          _SettingsSection(
+            title: 'Privacy and Network'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final endpointAsync = ref.watch(lightdEndpointConfigProvider);
+                  final subtitle = endpointAsync.when(
+                    data: (config) => config.displayString,
+                    loading: () => 'Loading...'.tr,
+                    error: (_, _) => FfiBridge.defaultLightdUrl,
+                  );
+                  return PListTile(
+                    leading: const PIcon(Icons.dns_outlined),
+                    title: 'Node'.tr,
+                    subtitle: subtitle,
+                    onTap: () => context.push('/settings/node-picker'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final config = ref.watch(transportConfigProvider);
+                  final subtitle = switch (config.mode) {
+                    'tor' => 'Current: Tor'.tr,
+                    'direct' => 'Current: Direct'.tr,
+                    'socks5' => 'Current: SOCKS5'.tr,
+                    'i2p' => 'Current: I2P'.tr,
+                    _ => 'Current: {mode}'.trArgs({'mode': config.mode}),
+                  };
+                  return PListTile(
+                    leading: const PIcon(Icons.shield_outlined),
+                    title: 'Transport'.tr,
+                    subtitle: subtitle,
+                    onTap: () => context.push('/settings/privacy-shield'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              PListTile(
+                leading: const PIcon(Icons.wifi_tethering_off_outlined),
+                title: 'External connections'.tr,
+                subtitle: 'Prices, updates and swap services'.tr,
+                onTap: () => context.push('/settings/outbound-apis'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+            ],
+          ),
+
+          _SettingsSection(
+            title: 'Wallet'.tr,
+            children: [
+              PListTile(
+                leading: const PIcon(Icons.contacts_outlined),
+                title: 'Address Book'.tr,
+                onTap: () => context.push('/settings/address-book'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+              PListTile(
+                leading: const PIcon(Icons.vpn_key_outlined),
+                title: 'Keys & addresses'.tr,
+                subtitle: 'Manage imported keys and addresses'.tr,
+                onTap: () => context.push('/settings/keys'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final walletId = ref.watch(activeWalletProvider);
+                  final enabledAsync = ref.watch(
+                    autoConsolidationEnabledProvider,
+                  );
+                  Widget buildTile({
+                    required bool enabled,
+                    required bool loading,
+                  }) {
+                    final status = enabled ? 'On'.tr : 'Off'.tr;
+                    final subtitle = walletId == null
+                        ? 'No active wallet'.tr
+                        : loading
+                        ? 'Loading...'.tr
+                        : '{status} - Combine unlabeled notes during sends'
+                              .trArgs({'status': status});
+                    return PListTile(
+                      leading: const PIcon(Icons.merge_type_outlined),
+                      title: 'Auto consolidation'.tr,
+                      subtitle: subtitle,
+                      trailing: Switch(
+                        value: enabled,
+                        onChanged: walletId == null || loading
+                            ? null
+                            : (value) async {
+                                await FfiBridge.setAutoConsolidationEnabled(
+                                  walletId,
+                                  value,
+                                );
+                                ref.invalidate(
+                                  autoConsolidationEnabledProvider,
+                                );
+                              },
+                      ),
+                    );
+                  }
+
+                  return enabledAsync.when(
+                    data: (enabled) =>
+                        buildTile(enabled: enabled, loading: false),
+                    loading: () => buildTile(enabled: false, loading: true),
+                    error: (_, _) => buildTile(enabled: false, loading: false),
+                  );
+                },
+              ),
+            ],
+          ),
+
+          _SettingsSection(
+            title: 'Trading'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final mode = ref.watch(swapInterfacePreferenceProvider);
+                  return PListTile(
+                    leading: const PIcon(Icons.swap_horiz),
+                    title: 'Swap interface'.tr,
+                    subtitle: mode.label,
+                    onTap: () => context.push('/settings/swap-interface'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+            ],
+          ),
+
+          _SettingsSection(
+            title: 'Advanced'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final meta = ref.watch(activeWalletMetaProvider);
+                  final subtitle = meta == null
+                      ? 'Not set'.tr
+                      : 'Block {height}'.trArgs({
+                          'height': _formatHeight(meta.birthdayHeight),
+                        });
+                  return PListTile(
+                    leading: const PIcon(Icons.cake_outlined),
+                    title: 'Birthday height'.tr,
+                    subtitle: subtitle,
+                    onTap: () => context.push('/settings/birthday-height'),
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  return PListTile(
+                    leading: const PIcon(Icons.refresh_outlined),
+                    title: 'Rescan blockchain'.tr,
+                    subtitle: 'Rebuild wallet state'.tr,
+                    onTap: () {
+                      _showRescanDialog(context, ref);
+                    },
+                    trailing: const PIcon(Icons.chevron_right),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final enabled = ref.watch(debugLoggingProvider);
+                  return PListTile(
+                    leading: const PIcon(Icons.bug_report_outlined),
+                    title: 'Debug logging'.tr,
+                    subtitle: enabled ? 'On'.tr : 'Off'.tr,
+                    onTap: () => enabled
+                        ? _showDebugLogActions(context, ref)
+                        : _setDebugLogging(context, ref, true),
                     trailing: Switch(
                       value: enabled,
-                      onChanged: walletId == null || loading
-                          ? null
-                          : (value) async {
-                              await FfiBridge.setAutoConsolidationEnabled(
-                                walletId,
-                                value,
-                              );
-                              ref.invalidate(autoConsolidationEnabledProvider);
-                            },
+                      onChanged: (value) =>
+                          _setDebugLogging(context, ref, value),
                     ),
                   );
-                }
+                },
+              ),
+            ],
+          ),
 
-                return enabledAsync.when(
-                  data: (enabled) =>
-                      buildTile(enabled: enabled, loading: false),
-                  loading: () => buildTile(enabled: false, loading: true),
-                  error: (_, _) => buildTile(enabled: false, loading: false),
-                );
-              },
-            ),
-          ],
-        ),
+          _SettingsSection(
+            title: 'About'.tr,
+            children: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final versionAsync = ref.watch(appVersionProvider);
+                  final subtitle = versionAsync.when(
+                    data: (value) => value == 'Unknown' ? 'Unknown'.tr : value,
+                    loading: () => 'Loading...'.tr,
+                    error: (_, _) => 'Unknown'.tr,
+                  );
+                  return PListTile(
+                    leading: const PIcon(Icons.info_outlined),
+                    title: 'Version'.tr,
+                    subtitle: subtitle,
+                    trailing: null,
+                  );
+                },
+              ),
+              PListTile(
+                leading: const PIcon(Icons.verified_user),
+                title: 'Verify build'.tr,
+                subtitle: 'Reproducible build check'.tr,
+                onTap: () => context.push('/settings/verify-build'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+              PListTile(
+                leading: const PIcon(Icons.article_outlined),
+                title: 'Terms and privacy'.tr,
+                onTap: () => context.push('/settings/terms'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+              PListTile(
+                leading: const PIcon(Icons.code_outlined),
+                title: 'Open source licenses'.tr,
+                onTap: () => context.push('/settings/licenses'),
+                trailing: const PIcon(Icons.chevron_right),
+              ),
+            ],
+          ),
 
-        _SettingsSection(
-          title: 'Trading'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final mode = ref.watch(swapInterfacePreferenceProvider);
-                return PListTile(
-                  leading: const PIcon(Icons.swap_horiz),
-                  title: 'Swap interface'.tr,
-                  subtitle: mode.label,
-                  onTap: () => context.push('/settings/swap-interface'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-          ],
-        ),
-
-        _SettingsSection(
-          title: 'Advanced'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final meta = ref.watch(activeWalletMetaProvider);
-                final subtitle = meta == null
-                    ? 'Not set'.tr
-                    : 'Block {height}'.trArgs({
-                        'height': _formatHeight(meta.birthdayHeight),
-                      });
-                return PListTile(
-                  leading: const PIcon(Icons.cake_outlined),
-                  title: 'Birthday height'.tr,
-                  subtitle: subtitle,
-                  onTap: () => context.push('/settings/birthday-height'),
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                return PListTile(
-                  leading: const PIcon(Icons.refresh_outlined),
-                  title: 'Rescan blockchain'.tr,
-                  subtitle: 'Rebuild wallet state'.tr,
-                  onTap: () {
-                    _showRescanDialog(context, ref);
-                  },
-                  trailing: const PIcon(Icons.chevron_right),
-                );
-              },
-            ),
-            Consumer(
-              builder: (context, ref, _) {
-                final enabled = ref.watch(debugLoggingProvider);
-                return PListTile(
-                  leading: const PIcon(Icons.bug_report_outlined),
-                  title: 'Debug logging'.tr,
-                  subtitle: enabled ? 'On'.tr : 'Off'.tr,
-                  onTap: () => enabled
-                      ? _showDebugLogActions(context, ref)
-                      : _setDebugLogging(context, ref, true),
-                  trailing: Switch(
-                    value: enabled,
-                    onChanged: (value) => _setDebugLogging(context, ref, value),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-
-        _SettingsSection(
-          title: 'About'.tr,
-          children: [
-            Consumer(
-              builder: (context, ref, _) {
-                final versionAsync = ref.watch(appVersionProvider);
-                final subtitle = versionAsync.when(
-                  data: (value) => value == 'Unknown' ? 'Unknown'.tr : value,
-                  loading: () => 'Loading...'.tr,
-                  error: (_, _) => 'Unknown'.tr,
-                );
-                return PListTile(
-                  leading: const PIcon(Icons.info_outlined),
-                  title: 'Version'.tr,
-                  subtitle: subtitle,
-                  trailing: null,
-                );
-              },
-            ),
-            PListTile(
-              leading: const PIcon(Icons.verified_user),
-              title: 'Verify build'.tr,
-              subtitle: 'Reproducible build check'.tr,
-              onTap: () => context.push('/settings/verify-build'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-            PListTile(
-              leading: const PIcon(Icons.article_outlined),
-              title: 'Terms and privacy'.tr,
-              onTap: () => context.push('/settings/terms'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-            PListTile(
-              leading: const PIcon(Icons.code_outlined),
-              title: 'Open source licenses'.tr,
-              onTap: () => context.push('/settings/licenses'),
-              trailing: const PIcon(Icons.chevron_right),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: AppSpacing.xxl),
-      ],
+          const SizedBox(height: AppSpacing.xxl),
+        ],
+      ),
     );
 
     final appBarActions = [
@@ -432,16 +443,9 @@ class SettingsScreen extends ConsumerWidget {
 
     if (!useScaffold) {
       if (isDesktop) {
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: content,
-          ),
-        );
+        return content;
       }
       return PScaffold(
-        bodyMaxWidth: 760,
         title: 'Settings'.tr,
         useSafeArea: false,
         appBar: PAppBar(
@@ -454,7 +458,6 @@ class SettingsScreen extends ConsumerWidget {
     }
 
     return PScaffold(
-      bodyMaxWidth: 760,
       title: 'Settings'.tr,
       appBar: isDesktop
           ? null
