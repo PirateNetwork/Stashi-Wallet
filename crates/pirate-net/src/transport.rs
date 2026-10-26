@@ -23,7 +23,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock as AsyncRwLock};
 use tokio_socks::tcp::Socks5Stream;
 use tokio_util::sync::CancellationToken;
 use tonic::transport::{Channel, Endpoint};
@@ -131,6 +131,7 @@ pub struct TransportManager {
     dns_resolver: Arc<RwLock<DnsResolver>>,
     update_lock: Arc<Mutex<()>>,
     connections: RwLock<ConnectionState>,
+    broadcast_lock: Arc<AsyncRwLock<()>>,
 }
 
 struct ConnectionState {
@@ -231,6 +232,7 @@ impl TransportManager {
                 token: CancellationToken::new(),
                 retired: false,
             }),
+            broadcast_lock: Arc::new(AsyncRwLock::new(())),
         })
     }
 
@@ -785,10 +787,20 @@ impl TransportManager {
         }
     }
 
-    /// Rotate Tor exit circuits by isolating future streams.
+    /// Keep a manual circuit switch from interrupting an accepted broadcast
+    /// before its response arrives. Callers retain the same signed transaction
+    /// when a request fails for any other reason.
+    pub async fn acquire_broadcast_guard(&self) -> Result<OwnedRwLockReadGuard<()>> {
+        let guard = Arc::clone(&self.broadcast_lock).read_owned().await;
+        self.connection_token()?;
+        Ok(guard)
+    }
+
+    /// Rotate Tor circuits and retire old channels after active broadcasts finish.
     pub async fn rotate_tor_exit(&self) -> Result<()> {
         // Coordinate circuit isolation and epoch replacement with config
         // publication, so rotation cannot resurrect a retired connection epoch.
+        let _broadcast_guard = self.broadcast_lock.write().await;
         let _update_guard = self.update_lock.lock().await;
         self.connection_token()?;
         let mode = read_state(&self.config).mode;
@@ -812,25 +824,6 @@ impl TransportManager {
             "mode=Tor",
         );
 
-        let mut before_ip: Option<String> = None;
-        match tor.clone().fetch_exit_ip().await {
-            Ok(ip) => {
-                before_ip = Some(ip.clone());
-                log_debug_event(
-                    "transport.rs:TransportManager::rotate_tor_exit",
-                    "tor_exit_ip_before",
-                    &format!("ip={} source=checkip.amazonaws.com", ip),
-                );
-            }
-            Err(e) => {
-                log_debug_event(
-                    "transport.rs:TransportManager::rotate_tor_exit",
-                    "tor_exit_ip_error",
-                    &format!("phase=before error={}", e),
-                );
-            }
-        }
-
         tor.clone().rotate_exit().await;
 
         // HTTP/2 connections outlive individual RPCs. Retire those connections
@@ -842,24 +835,6 @@ impl TransportManager {
             }
             connections.token.cancel();
             connections.token = CancellationToken::new();
-        }
-
-        match tor.clone().fetch_exit_ip().await {
-            Ok(ip) => {
-                let changed = before_ip.as_ref() != Some(&ip);
-                log_debug_event(
-                    "transport.rs:TransportManager::rotate_tor_exit",
-                    "tor_exit_ip_after",
-                    &format!("ip={} changed={} source=checkip.amazonaws.com", ip, changed),
-                );
-            }
-            Err(e) => {
-                log_debug_event(
-                    "transport.rs:TransportManager::rotate_tor_exit",
-                    "tor_exit_ip_error",
-                    &format!("phase=after error={}", e),
-                );
-            }
         }
 
         Ok(())
@@ -1378,6 +1353,63 @@ mod tests {
             .await
             .unwrap(),
         )
+    }
+
+    #[cfg(feature = "embedded-tor")]
+    #[tokio::test]
+    async fn manual_tor_rotation_waits_for_all_broadcast_responses() {
+        // No Tor bootstrap or external network is needed to change stream
+        // isolation. Model two broadcasts whose acknowledgements are pending.
+        let manager = direct_manager().await;
+        manager.config.write().unwrap().mode = TransportMode::Tor;
+        *manager.tor_client.write().unwrap() = Some(TorClient::new(TorConfig::default()).unwrap());
+        let original_config = read_state(&manager.config);
+        let original_connections = manager.connection_token().unwrap();
+        let first = manager.acquire_broadcast_guard().await.unwrap();
+        let second = manager.acquire_broadcast_guard().await.unwrap();
+        let rotation = manager.rotate_tor_exit();
+        tokio::pin!(rotation);
+
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut rotation)
+                .await
+                .is_err()
+        );
+        assert!(!original_connections.is_cancelled());
+        drop(first);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut rotation)
+                .await
+                .is_err()
+        );
+        assert!(!original_connections.is_cancelled());
+        drop(second);
+
+        tokio::time::timeout(Duration::from_secs(1), rotation)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(original_connections.is_cancelled());
+        assert!(!manager.connection_token().unwrap().is_cancelled());
+        assert!(manager.matches_config(&original_config));
+        assert_eq!(manager.tor_status().await, Some(TorStatus::NotStarted));
+    }
+
+    #[tokio::test]
+    async fn queued_broadcast_cannot_acquire_a_retired_transport() {
+        let manager = direct_manager().await;
+        let rotation = Arc::clone(&manager.broadcast_lock).write_owned().await;
+        let broadcast = manager.acquire_broadcast_guard();
+        tokio::pin!(broadcast);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut broadcast)
+                .await
+                .is_err()
+        );
+
+        manager.invalidate_connections();
+        drop(rotation);
+        assert!(broadcast.await.is_err());
     }
 
     #[tokio::test]

@@ -94,11 +94,6 @@ impl TorClient {
     /// An omitted implementation has no circuits to rotate.
     pub async fn rotate_exit(&self) {}
 
-    /// Reject an exit address request without opening a connection.
-    pub async fn fetch_exit_ip(self) -> Result<String> {
-        Err(Error::EmbeddedTorUnavailable)
-    }
-
     /// An omitted implementation has no resources to shut down.
     pub async fn shutdown(self) {}
 }
@@ -132,10 +127,6 @@ mod tests {
                 .clone()
                 .connect_stream_owned("localhost".into(), 1)
                 .await,
-            Err(Error::EmbeddedTorUnavailable)
-        ));
-        assert!(matches!(
-            client.clone().fetch_exit_ip().await,
             Err(Error::EmbeddedTorUnavailable)
         ));
         client.clone().update_config(TorConfig::default()).await;

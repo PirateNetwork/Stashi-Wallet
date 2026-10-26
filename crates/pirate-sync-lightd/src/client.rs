@@ -3826,6 +3826,20 @@ impl LightClient {
         info!("Broadcasting transaction ({} bytes)", raw_tx.len());
 
         self.with_retry(|| async {
+            // Exit rotation must not retire this connection between node
+            // acceptance and its acknowledgement. Scope the lease to this RPC
+            // attempt so a pending rotation can run before any later retry.
+            GLOBAL_TRANSPORT.ensure_generation(self.transport_generation)?;
+            let manager = GLOBAL_TRANSPORT
+                .clone()
+                .get_matching(build_transport_config(&self.config)?)
+                .await
+                .ok_or(Error::Cancelled)?;
+            let _broadcast_guard = manager
+                .acquire_broadcast_guard()
+                .await
+                .map_err(map_net_error)?;
+            self.ensure_selected_transport()?;
             let mut client = self.get_client().await?;
 
             let request = tonic::Request::new(RawTransaction {
@@ -4669,6 +4683,13 @@ pub struct TransactionStatus {
 }
 
 #[cfg(test)]
+static TRANSPORT_STATE_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+
+#[cfg(test)]
+#[path = "client_broadcast_tests.rs"]
+mod broadcast_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -4696,8 +4717,6 @@ mod tests {
             assert!(!broadcast_reports_known_transaction(message), "{message}");
         }
     }
-
-    static TRANSPORT_STATE_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
     #[tokio::test]
     async fn inactive_tor_bridge_preferences_do_not_change_direct_transport_identity() {
