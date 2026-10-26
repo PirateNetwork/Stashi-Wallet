@@ -48,6 +48,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
   final _storage = appSecureStorage;
   static const String _i2pWarningKey = 'i2p_first_use_ack';
   bool _isTestingConnection = false;
+  bool _isRotatingTorExit = false;
   bool _isChangingTransport = false;
   int _connectionTestGeneration = 0;
   bool _torBridgeFieldsInitialized = false;
@@ -168,7 +169,10 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                   text: _isTestingConnection
                       ? 'Testing...'.tr
                       : 'Test Node Connection'.tr,
-                  onPressed: _isTestingConnection || _isChangingTransport
+                  onPressed:
+                      _isTestingConnection ||
+                          _isRotatingTorExit ||
+                          _isChangingTransport
                       ? null
                       : () => _testNodeConnection(context, ref),
                   variant: PButtonVariant.outline,
@@ -367,7 +371,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
       if (!proceed) return;
     }
     setState(() {
-      if (_isTestingConnection) {
+      if (_isTestingConnection || _isRotatingTorExit) {
         _connectionTestGeneration += 1;
         _isTestingConnection = false;
       }
@@ -636,10 +640,31 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
             ),
           ),
           const SizedBox(height: PirateSpacing.md),
-          PTextButton(
-            text: 'Switch exit node'.tr,
-            compact: true,
-            onPressed: torStatus.isReady ? _switchTorExit : null,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: PTextButton(
+                  text: 'Switch exit node'.tr,
+                  compact: true,
+                  onPressed:
+                      torStatus.isReady &&
+                          !_isRotatingTorExit &&
+                          !_isTestingConnection &&
+                          !_isChangingTransport
+                      ? _switchTorExit
+                      : null,
+                ),
+              ),
+              if (_isRotatingTorExit) ...[
+                const SizedBox(width: PirateSpacing.sm),
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ],
+            ],
           ),
           if (isBootstrapping) ...[
             const SizedBox(height: PirateSpacing.md),
@@ -726,14 +751,42 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
   }
 
   Future<void> _switchTorExit() async {
+    if (_isRotatingTorExit || _isTestingConnection || _isChangingTransport) {
+      return;
+    }
+    final testedMode = ref.read(transportConfigProvider).mode.toLowerCase();
+    if (testedMode != 'tor') return;
+    final testedWallet = ref.read(activeWalletProvider);
+    final generation = ++_connectionTestGeneration;
+    setState(() => _isRotatingTorExit = true);
     try {
-      await FfiBridge.rotateTorExit();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Switched Tor exit node. Reconnecting...'.tr)),
+      final endpointConfig = await ref.read(
+        lightdEndpointConfigProvider.future,
       );
+      if (!mounted ||
+          generation != _connectionTestGeneration ||
+          ref.read(activeWalletProvider) != testedWallet ||
+          ref.read(transportConfigProvider).mode.toLowerCase() != testedMode) {
+        return;
+      }
+      await FfiBridge.rotateTorExit();
+      if (!mounted ||
+          generation != _connectionTestGeneration ||
+          ref.read(activeWalletProvider) != testedWallet ||
+          ref.read(transportConfigProvider).mode.toLowerCase() != testedMode) {
+        return;
+      }
+      if (!_endpointSelectionMatches(endpointConfig)) return;
+      // Rotating a circuit does not prove that the selected server is reachable.
+      // Reuse the guarded manual test to refresh health and report its outcome.
+      await _testNodeConnection(context, ref);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted ||
+          generation != _connectionTestGeneration ||
+          ref.read(activeWalletProvider) != testedWallet ||
+          ref.read(transportConfigProvider).mode.toLowerCase() != testedMode) {
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -742,7 +795,18 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
           backgroundColor: AppColors.errorBackground,
         ),
       );
+    } finally {
+      if (mounted) setState(() => _isRotatingTorExit = false);
     }
+  }
+
+  bool _endpointSelectionMatches(LightdEndpointConfig testedConfig) {
+    final selected = ref.read(lightdEndpointConfigProvider);
+    if (selected.isLoading || selected.hasError) return false;
+    final current = selected.asData?.value;
+    return current?.url == testedConfig.url &&
+        current?.tlsPin == testedConfig.tlsPin &&
+        current?.automaticFailover == testedConfig.automaticFailover;
   }
 
   Widget _buildTorAdvancedControls(BuildContext context, WidgetRef ref) {
@@ -944,6 +1008,18 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
     final generation = ++_connectionTestGeneration;
     final testedMode = ref.read(transportConfigProvider).mode.toLowerCase();
     final testedWallet = ref.read(activeWalletProvider);
+    LightdEndpointConfig? testedConfig;
+    bool isCurrentTest() {
+      if (!context.mounted ||
+          generation != _connectionTestGeneration ||
+          ref.read(activeWalletProvider) != testedWallet ||
+          ref.read(transportConfigProvider).mode.toLowerCase() != testedMode) {
+        return false;
+      }
+      final config = testedConfig;
+      return config == null || _endpointSelectionMatches(config);
+    }
+
     setState(() {
       _isTestingConnection = true;
     });
@@ -953,6 +1029,8 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
       final endpointConfig = await ref.read(
         lightdEndpointConfigProvider.future,
       );
+      testedConfig = endpointConfig;
+      if (!context.mounted || !isCurrentTest()) return;
       final tested = await testEndpointSelection(
         config: endpointConfig,
         probe: ref.read(lightdEndpointProbeProvider),
@@ -960,22 +1038,7 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         transportMode: testedMode,
       );
       final result = tested.result;
-      if (!context.mounted) return;
-      final currentConfig = ref
-          .read(lightdEndpointConfigProvider)
-          .asData
-          ?.value;
-
-      if (!context.mounted ||
-          generation != _connectionTestGeneration ||
-          ref.read(activeWalletProvider) != testedWallet ||
-          currentConfig?.url != endpointConfig.url ||
-          currentConfig?.tlsPin != endpointConfig.tlsPin ||
-          currentConfig?.automaticFailover !=
-              endpointConfig.automaticFailover ||
-          ref.read(transportConfigProvider).mode.toLowerCase() != testedMode) {
-        return;
-      }
+      if (!context.mounted || !isCurrentTest()) return;
 
       ref
           .read(endpointHealthProvider.notifier)
@@ -988,10 +1051,10 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
         _showFailureDialog(context, result, tested.url);
       }
     } on TimeoutException {
-      if (!context.mounted || generation != _connectionTestGeneration) return;
+      if (!context.mounted || !isCurrentTest()) return;
       _showErrorDialog(context, _connectionTimeoutMessage(testedMode));
     } catch (e) {
-      if (!context.mounted || generation != _connectionTestGeneration) return;
+      if (!context.mounted || !isCurrentTest()) return;
       final error = e.toString();
       _showErrorDialog(
         context,
