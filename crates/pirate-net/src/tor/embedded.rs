@@ -5,19 +5,14 @@ use arti_client::config::pt::TransportConfigBuilder;
 use arti_client::config::TorClientConfigBuilder;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use arti_client::config::{BridgeConfigBuilder, CfgPath};
-use arti_client::{BootstrapBehavior, StreamPrefs, TorClient as ArtiClient};
+use arti_client::{BootstrapBehavior, ErrorKind, HasKind, StreamPrefs, TorClient as ArtiClient};
 use futures_util::StreamExt;
-use http_body_util::{BodyExt, Empty};
-use hyper::body::Bytes;
-use hyper::client::conn::http1;
-use hyper::header;
-use hyper::Request;
-use hyper_util::rt::TokioIo;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::{oneshot, Mutex};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tor_rtcompat::{PreferredRuntime, ToplevelBlockOn};
 use tracing::{info, warn};
@@ -294,7 +289,86 @@ pub struct TorClient {
     config: Arc<Mutex<TorConfig>>,
     state: Arc<Mutex<TorClientState>>,
     bootstrap_lock: Arc<Mutex<()>>,
-    stream_prefs: Arc<Mutex<StreamPrefs>>,
+    streams: Arc<Mutex<TorStreamState>>,
+}
+
+const STREAM_RECOVERY_FAILURES: u8 = 2;
+const STREAM_RECOVERY_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// Circuit isolation affects future streams only. Existing streams, including
+/// a transaction broadcast whose outcome is not yet known, stay connected.
+struct TorStreamState {
+    prefs: StreamPrefs,
+    epoch: u64,
+    failures: u8,
+    last_recovery: Option<Instant>,
+}
+
+impl TorStreamState {
+    fn new() -> Self {
+        Self {
+            prefs: StreamPrefs::new(),
+            epoch: 0,
+            failures: 0,
+            last_recovery: None,
+        }
+    }
+
+    fn rotate(&mut self, now: Instant) {
+        self.prefs.new_isolation_group();
+        self.invalidate_results();
+        self.last_recovery = Some(now);
+    }
+
+    fn invalidate_results(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.failures = 0;
+    }
+
+    fn record_success(&mut self, epoch: u64) {
+        if epoch == self.epoch {
+            self.failures = 0;
+        }
+    }
+
+    fn record_failure(&mut self, epoch: u64, recoverable: bool, now: Instant) -> bool {
+        if epoch != self.epoch {
+            return false;
+        }
+        if !recoverable {
+            self.failures = 0;
+            return false;
+        }
+        self.failures = self.failures.saturating_add(1);
+        if self.failures < STREAM_RECOVERY_FAILURES
+            || self
+                .last_recovery
+                .is_some_and(|last| now.saturating_duration_since(last) < STREAM_RECOVERY_COOLDOWN)
+        {
+            return false;
+        }
+        self.rotate(now);
+        true
+    }
+}
+
+fn stream_failure_can_recover(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::TorAccessFailed
+            | ErrorKind::LocalNetworkError
+            | ErrorKind::RemoteNetworkTimeout
+            | ErrorKind::TorNetworkTimeout
+            | ErrorKind::CircuitCollapse
+            | ErrorKind::RemoteStreamClosed
+            | ErrorKind::RemoteStreamReset
+            | ErrorKind::RemoteStreamError
+            | ErrorKind::RemoteConnectionRefused
+            | ErrorKind::ExitPolicyRejected
+            | ErrorKind::ExitTimeout
+            | ErrorKind::RemoteNetworkFailed
+            | ErrorKind::RemoteHostNotFound
+    )
 }
 
 struct TorClientState {
@@ -455,7 +529,7 @@ impl TorClient {
             config: Arc::new(Mutex::new(config)),
             state: Arc::new(Mutex::new(TorClientState::new())),
             bootstrap_lock: Arc::new(Mutex::new(())),
-            stream_prefs: Arc::new(Mutex::new(StreamPrefs::new())),
+            streams: Arc::new(Mutex::new(TorStreamState::new())),
         })
     }
 
@@ -465,6 +539,7 @@ impl TorClient {
         let mut state = self.state.lock().await;
         *config_guard = config;
         state.reset(false);
+        self.streams.lock().await.invalidate_results();
         log_debug_event(
             "tor.rs:TorClient::update_config",
             "tor_update_config",
@@ -553,23 +628,9 @@ impl TorClient {
 
     /// Connect to a target host/port using Tor
     pub async fn connect_stream(&self, host: &str, port: u16) -> Result<arti_client::DataStream> {
-        let connect_timeout = self.config.lock().await.connect_timeout;
-        self.clone().bootstrap().await?;
-        let (client, generation) = self.clone().initialized_client().await?;
-        let prefs = { self.stream_prefs.lock().await.clone() };
-        let target = format!("{}:{}", host, port);
-        let stream =
-            tokio::time::timeout(connect_timeout, client.connect_with_prefs(target, &prefs))
-                .await
-                .map_err(|_| {
-                    Error::Tor(format!(
-                        "Tor connect timed out to {}:{} (port may be blocked by Tor exits)",
-                        host, port
-                    ))
-                })?
-                .map_err(|e| Error::Tor(format!("Tor connect failed: {}", e)))?;
-        self.state.lock().await.check_generation(generation)?;
-        Ok(stream)
+        self.clone()
+            .connect_stream_owned(host.to_string(), port)
+            .await
     }
 
     /// Connect to a target using only owned state so the operation can run in
@@ -579,35 +640,67 @@ impl TorClient {
         host: String,
         port: u16,
     ) -> Result<arti_client::DataStream> {
-        let config = Arc::clone(&self.config).lock_owned().await.clone();
+        let connect_timeout = Arc::clone(&self.config).lock_owned().await.connect_timeout;
         self.clone().bootstrap().await?;
         let (client, generation) = self.clone().initialized_client().await?;
-        let prefs = Arc::clone(&self.stream_prefs).lock_owned().await.clone();
+        let (prefs, epoch) = {
+            let streams = Arc::clone(&self.streams).lock_owned().await;
+            (streams.prefs.clone(), streams.epoch)
+        };
         let target = format!("{}:{}", host, port);
-        let stream = tokio::time::timeout(
-            config.connect_timeout,
-            client.connect_with_prefs(target, &prefs),
-        )
-        .await
-        .map_err(|_| {
-            Error::Tor(format!(
-                "Tor connect timed out to {}:{} (port may be blocked by Tor exits)",
-                host, port
-            ))
-        })?
-        .map_err(|e| Error::Tor(format!("Tor connect failed: {}", e)))?;
-        Arc::clone(&self.state)
-            .lock_owned()
-            .await
-            .check_generation(generation)?;
-        Ok(stream)
+        // Classify Arti's typed stream error before TLS or any application RPC.
+        // Certificate, pin and chain-validation failures never reach this policy.
+        let result =
+            tokio::time::timeout(connect_timeout, client.connect_with_prefs(target, &prefs)).await;
+        let (result, recoverable) = match result {
+            Ok(Ok(stream)) => (Ok(stream), false),
+            Ok(Err(error)) => {
+                let recoverable = stream_failure_can_recover(error.kind());
+                (
+                    Err(Error::Tor(format!("Tor connect failed: {}", error))),
+                    recoverable,
+                )
+            }
+            Err(_) => (
+                Err(Error::Tor(format!(
+                    "Tor connect timed out to {}:{} (port may be blocked by Tor exits)",
+                    host, port
+                ))),
+                true,
+            ),
+        };
+        self.record_stream_result(generation, epoch, result.is_ok(), recoverable)
+            .await?;
+        result
+    }
+
+    async fn record_stream_result(
+        &self,
+        generation: u64,
+        epoch: u64,
+        succeeded: bool,
+        recoverable: bool,
+    ) -> Result<()> {
+        // Hold the generation guard until accounting completes, so shutdown or
+        // reconfiguration cannot let an old stream rotate the new client.
+        let state = self.state.lock().await;
+        state.check_generation(generation)?;
+        let mut streams = self.streams.lock().await;
+        if succeeded {
+            streams.record_success(epoch);
+        } else if streams.record_failure(epoch, recoverable, Instant::now()) {
+            log_debug_event(
+                "tor.rs:TorClient::record_stream_result",
+                "tor_stream_recovery",
+                "isolation=new reason=repeated_connection_failure",
+            );
+        }
+        Ok(())
     }
 
     /// Rotate exit circuits by isolating future streams.
     pub async fn rotate_exit(&self) {
-        let mut prefs = StreamPrefs::new();
-        prefs.new_isolation_group();
-        *self.stream_prefs.lock().await = prefs;
+        self.streams.lock().await.rotate(Instant::now());
         log_debug_event(
             "tor.rs:TorClient::rotate_exit",
             "tor_exit_rotate",
@@ -615,61 +708,12 @@ impl TorClient {
         );
     }
 
-    /// Fetch current Tor exit IP address using an HTTP check over Tor.
-    pub async fn fetch_exit_ip(self) -> Result<String> {
-        let host = "checkip.amazonaws.com";
-        let timeout = Duration::from_secs(20);
-        let stream = self.clone().connect_stream(host, 80).await?;
-        let io = TokioIo::new(stream);
-        let (mut sender, conn) = tokio::time::timeout(timeout, http1::handshake(io))
-            .await
-            .map_err(|_| Error::Tor("Tor exit IP handshake timed out".to_string()))?
-            .map_err(|e| Error::Tor(format!("Tor exit IP handshake failed: {}", e)))?;
-
-        tokio::spawn(async move {
-            if let Err(err) = conn.await {
-                warn!("Tor exit IP connection error: {}", err);
-            }
-        });
-
-        let request = Request::builder()
-            .method("GET")
-            .uri(format!("http://{}/", host))
-            .header(header::HOST, host)
-            .header(header::USER_AGENT, "PirateWallet-TorExitCheck/1.0")
-            .body(Empty::<Bytes>::new())
-            .map_err(|e| Error::Tor(format!("Tor exit IP request build failed: {}", e)))?;
-
-        let response = tokio::time::timeout(timeout, sender.send_request(request))
-            .await
-            .map_err(|_| Error::Tor("Tor exit IP request timed out".to_string()))?
-            .map_err(|e| Error::Tor(format!("Tor exit IP request failed: {}", e)))?;
-
-        let status = response.status();
-        let body = tokio::time::timeout(timeout, response.into_body().collect())
-            .await
-            .map_err(|_| Error::Tor("Tor exit IP response timed out".to_string()))?
-            .map_err(|e| Error::Tor(format!("Tor exit IP response failed: {}", e)))?
-            .to_bytes();
-        let body = String::from_utf8_lossy(&body).trim().to_string();
-
-        if !status.is_success() {
-            return Err(Error::Tor(format!(
-                "Tor exit IP request failed: status={} body={}",
-                status, body
-            )));
-        }
-        if body.is_empty() {
-            return Err(Error::Tor("Tor exit IP response empty".to_string()));
-        }
-
-        Ok(body)
-    }
-
     /// Shutdown Tor client
     pub async fn shutdown(self) {
         info!("Shutting down Tor client...");
-        self.state.lock().await.reset(true);
+        let mut state = self.state.lock().await;
+        state.reset(true);
+        self.streams.lock().await.invalidate_results();
         log_debug_event(
             "tor.rs:TorClient::shutdown",
             "tor_shutdown",
@@ -863,7 +907,7 @@ impl Clone for TorClient {
             config: Arc::clone(&self.config),
             state: Arc::clone(&self.state),
             bootstrap_lock: Arc::clone(&self.bootstrap_lock),
-            stream_prefs: Arc::clone(&self.stream_prefs),
+            streams: Arc::clone(&self.streams),
         }
     }
 }
@@ -991,6 +1035,96 @@ impl Default for TorClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_recovery_requires_repeated_transient_failures() {
+        let mut streams = TorStreamState::new();
+        let now = Instant::now();
+        assert!(!streams.record_failure(0, true, now));
+        streams.record_success(0);
+        assert!(!streams.record_failure(0, true, now));
+        assert!(!streams.record_failure(0, false, now));
+        assert!(!streams.record_failure(0, true, now));
+        assert!(streams.record_failure(0, true, now));
+        assert_eq!(streams.epoch, 1);
+        assert_eq!(streams.failures, 0);
+    }
+
+    #[test]
+    fn stream_recovery_observes_cooldown_and_ignores_old_results() {
+        let mut streams = TorStreamState::new();
+        let now = Instant::now();
+        streams.rotate(now);
+        assert!(!streams.record_failure(1, true, now));
+        streams.record_success(0);
+        assert_eq!(streams.failures, 1);
+        assert!(!streams.record_failure(0, true, now + STREAM_RECOVERY_COOLDOWN));
+        assert!(!streams.record_failure(1, true, now + Duration::from_secs(59)));
+        assert_eq!(streams.epoch, 1);
+        assert!(streams.record_failure(1, true, now + STREAM_RECOVERY_COOLDOWN));
+        assert_eq!(streams.epoch, 2);
+        assert!(!streams.record_failure(1, true, now + STREAM_RECOVERY_COOLDOWN * 2));
+    }
+
+    #[test]
+    fn stream_recovery_only_accepts_typed_connectivity_failures() {
+        for kind in [
+            ErrorKind::RemoteNetworkTimeout,
+            ErrorKind::RemoteConnectionRefused,
+            ErrorKind::ExitPolicyRejected,
+            ErrorKind::CircuitCollapse,
+        ] {
+            assert!(stream_failure_can_recover(kind), "{kind:?}");
+        }
+        for kind in [
+            ErrorKind::RelayIdMismatch,
+            ErrorKind::TorProtocolViolation,
+            ErrorKind::InvalidConfig,
+            ErrorKind::FsPermissions,
+            ErrorKind::DirectoryExpired,
+            ErrorKind::ArtiShuttingDown,
+            ErrorKind::BootstrapRequired,
+        ] {
+            assert!(!stream_failure_can_recover(kind), "{kind:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_stream_failures_share_one_recovery_and_preserve_ready() {
+        let client = TorClient::new(TorConfig::default()).expect("wrapper");
+        client.state.lock().await.status = TorStatus::Ready;
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let client = client.clone();
+            tasks.push(tokio::spawn(async move {
+                client.record_stream_result(0, 0, false, true).await
+            }));
+        }
+        for task in tasks {
+            task.await.expect("stream task").expect("active generation");
+        }
+        assert_eq!(client.streams.lock().await.epoch, 1);
+        assert_eq!(client.status().await, TorStatus::Ready);
+    }
+
+    #[tokio::test]
+    async fn superseded_stream_result_cannot_rotate_new_generation() {
+        let client = TorClient::new(TorConfig::default()).expect("wrapper");
+        client
+            .record_stream_result(0, 0, false, true)
+            .await
+            .expect("first failure");
+        client.clone().update_config(TorConfig::default()).await;
+        assert!(client
+            .record_stream_result(0, 0, false, true)
+            .await
+            .is_err());
+        let streams = client.streams.lock().await;
+        assert_eq!(streams.epoch, 1);
+        assert_eq!(streams.failures, 0);
+        drop(streams);
+        assert_eq!(client.status().await, TorStatus::NotStarted);
+    }
 
     #[test]
     fn caught_bootstrap_panics_do_not_expose_payloads_in_status_or_logs() {
