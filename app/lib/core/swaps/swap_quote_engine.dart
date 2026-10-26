@@ -16,22 +16,17 @@ class SwapQuoteEngine {
   const SwapQuoteEngine();
 
   static final Decimal defaultSlippageCap = Decimal.parse('0.03');
-  static final Decimal defaultLimitPremium = Decimal.parse('0.03');
 
   SwapPlan planBuyArrrWithLtc({
     required Decimal ltcAmount,
     required List<SwapOrderbookLevel> asks,
     Decimal? slippageCap,
-    Decimal? limitPremium,
-    Decimal? appFeeRate,
   }) {
     return planBuyArrr(
       relAmount: ltcAmount,
       asks: asks,
       pair: SwapPair.arrrLtc,
       slippageCap: slippageCap,
-      limitPremium: limitPremium,
-      appFeeRate: appFeeRate,
     );
   }
 
@@ -40,11 +35,10 @@ class SwapQuoteEngine {
     required List<SwapOrderbookLevel> asks,
     required SwapPair pair,
     Decimal? slippageCap,
-    Decimal? limitPremium,
-    Decimal? appFeeRate,
   }) {
     final effectiveSlippageCap = slippageCap ?? defaultSlippageCap;
-    final effectiveLimitPremium = limitPremium ?? defaultLimitPremium;
+
+    _validateQuoteInput(relAmount, effectiveSlippageCap);
 
     if (relAmount.compareTo(Decimal.zero) <= 0) {
       throw SwapQuoteUnavailableException(
@@ -80,11 +74,13 @@ class SwapQuoteEngine {
       if (ask.priceLtcPerArrr.compareTo(maxMarketPrice) > 0) break;
       if (remainingLtc.compareTo(Decimal.zero) <= 0) break;
 
-      final levelCost = ask.ltcAmount;
-      final takeLtc = _minDecimal(remainingLtc, levelCost);
-      final takeArrr = takeLtc == levelCost
-          ? ask.arrrAmount
-          : _divide(takeLtc, ask.priceLtcPerArrr, scale: 8);
+      final levelCost = ask.ltcAmount.ceil(scale: 8);
+      final budget = _minDecimal(remainingLtc, levelCost);
+      final takeArrr = budget == levelCost
+          ? ask.arrrAmount.floor(scale: 8)
+          : _divide(budget, ask.priceLtcPerArrr, scale: 16).floor(scale: 8);
+      final takeLtc = (takeArrr * ask.priceLtcPerArrr).ceil(scale: 8);
+      if (takeArrr <= Decimal.zero || takeLtc > remainingLtc) continue;
 
       fills.add(
         SwapMarketFill(
@@ -98,10 +94,6 @@ class SwapQuoteEngine {
       marketLtc += takeLtc;
       marketArrr += takeArrr;
     }
-
-    final appFeeArrr = marketArrr.compareTo(Decimal.zero) > 0
-        ? _scale(marketArrr * (appFeeRate ?? appTakerFeeRate), scale: 8)
-        : Decimal.zero;
 
     final averagePrice = marketArrr.compareTo(Decimal.zero) > 0
         ? _divide(marketLtc, marketArrr, scale: 12)
@@ -117,13 +109,11 @@ class SwapQuoteEngine {
       marketLtcAmount: marketLtc,
       remainderLtcAmount: remainingLtc,
       remainderArrrAmount: Decimal.zero,
-      limitPriceLtcPerArrr: remainingLtc.compareTo(Decimal.zero) > 0
-          ? referencePrice * (Decimal.one + effectiveLimitPremium)
-          : null,
       slippageCap: effectiveSlippageCap,
       realizedSlippage: realizedSlippage,
       fills: fills,
-      appFeeArrrAmount: appFeeArrr,
+      appFeeArrrAmount: Decimal.zero,
+      pair: pair,
     );
   }
 
@@ -131,16 +121,12 @@ class SwapQuoteEngine {
     required Decimal arrrAmount,
     required List<SwapOrderbookLevel> bids,
     Decimal? slippageCap,
-    Decimal? limitPremium,
-    Decimal? appFeeRate,
   }) {
     return planSellArrr(
       arrrAmount: arrrAmount,
       bids: bids,
       pair: SwapPair.arrrLtc,
       slippageCap: slippageCap,
-      limitPremium: limitPremium,
-      appFeeRate: appFeeRate,
     );
   }
 
@@ -149,12 +135,10 @@ class SwapQuoteEngine {
     required List<SwapOrderbookLevel> bids,
     required SwapPair pair,
     Decimal? slippageCap,
-    Decimal? limitPremium,
-    Decimal? appFeeRate,
   }) {
     final effectiveSlippageCap = slippageCap ?? defaultSlippageCap;
-    final effectiveLimitPremium = limitPremium ?? defaultLimitPremium;
-    final effectiveAppFeeRate = appFeeRate ?? appTakerFeeRate;
+
+    _validateQuoteInput(arrrAmount, effectiveSlippageCap);
 
     if (arrrAmount.compareTo(Decimal.zero) <= 0) {
       throw SwapQuoteUnavailableException('ARRR amount must be positive.'.tr);
@@ -179,34 +163,21 @@ class SwapQuoteEngine {
     final referencePrice = sortedBids.first.priceLtcPerArrr;
     final minMarketPrice =
         referencePrice * (Decimal.one - effectiveSlippageCap);
-    final feeMultiplier = Decimal.one - totalTakerFeeRate;
-    if (feeMultiplier <= Decimal.zero) {
-      throw SwapQuoteUnavailableException('Invalid ARRR swap fee.'.tr);
-    }
-
-    var remainingGrossArrr = arrrAmount;
-    var marketGrossArrr = Decimal.zero;
+    var remainingArrr = arrrAmount;
     var marketLtc = Decimal.zero;
     var marketArrr = Decimal.zero;
     final fills = <SwapMarketFill>[];
 
     for (final bid in sortedBids) {
       if (bid.priceLtcPerArrr.compareTo(minMarketPrice) < 0) break;
-      if (remainingGrossArrr.compareTo(Decimal.zero) <= 0) break;
+      if (remainingArrr.compareTo(Decimal.zero) <= 0) break;
 
-      final grossNeededForLevel = _divide(
+      final takeArrr = _minDecimal(
+        remainingArrr,
         bid.arrrAmount,
-        feeMultiplier,
-        scale: 12,
-      );
-      final takeGrossArrr = _minDecimal(
-        remainingGrossArrr,
-        grossNeededForLevel,
-      );
-      final takeArrr = takeGrossArrr == grossNeededForLevel
-          ? bid.arrrAmount
-          : _scale(takeGrossArrr * feeMultiplier, scale: 8);
-      final takeLtc = takeArrr * bid.priceLtcPerArrr;
+      ).floor(scale: 8);
+      final takeLtc = (takeArrr * bid.priceLtcPerArrr).floor(scale: 8);
+      if (takeArrr <= Decimal.zero || takeLtc <= Decimal.zero) continue;
       fills.add(
         SwapMarketFill(
           priceLtcPerArrr: bid.priceLtcPerArrr,
@@ -215,8 +186,7 @@ class SwapQuoteEngine {
           orderId: bid.orderId,
         ),
       );
-      remainingGrossArrr -= takeGrossArrr;
-      marketGrossArrr += takeGrossArrr;
+      remainingArrr -= takeArrr;
       marketArrr += takeArrr;
       marketLtc += takeLtc;
     }
@@ -234,16 +204,12 @@ class SwapQuoteEngine {
       marketArrrAmount: marketArrr,
       marketLtcAmount: marketLtc,
       remainderLtcAmount: Decimal.zero,
-      remainderArrrAmount: _scale(remainingGrossArrr, scale: 8),
-      limitPriceLtcPerArrr: remainingGrossArrr.compareTo(Decimal.zero) > 0
-          ? referencePrice * (Decimal.one - effectiveLimitPremium)
-          : null,
+      remainderArrrAmount: remainingArrr.floor(scale: 8),
       slippageCap: effectiveSlippageCap,
       realizedSlippage: realizedSlippage,
       fills: fills,
-      appFeeArrrAmount: marketGrossArrr.compareTo(Decimal.zero) > 0
-          ? _scale(marketGrossArrr * effectiveAppFeeRate, scale: 8)
-          : Decimal.zero,
+      appFeeArrrAmount: Decimal.zero,
+      pair: pair,
     );
   }
 
@@ -253,7 +219,14 @@ class SwapQuoteEngine {
     return (a / b).toDecimal(scaleOnInfinitePrecision: scale);
   }
 
-  Decimal _scale(Decimal value, {required int scale}) {
-    return Decimal.parse(value.toStringAsFixed(scale));
+  void _validateQuoteInput(Decimal amount, Decimal slippageCap) {
+    if (amount != amount.truncate(scale: 8)) {
+      throw const SwapQuoteUnavailableException(
+        'Trade amounts support up to eight decimal places.',
+      );
+    }
+    if (slippageCap < Decimal.zero || slippageCap > Decimal.one) {
+      throw const SwapQuoteUnavailableException('Invalid price tolerance.');
+    }
   }
 }

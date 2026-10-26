@@ -1,9 +1,13 @@
 import 'package:decimal/decimal.dart';
 
+Decimal _nonnegativeReceive(Decimal amount) =>
+    amount > Decimal.zero ? amount : Decimal.zero;
+
 const swapDepositWindow = Duration(minutes: 45);
 const appTakerFeeRecipientArrrAddress =
     'zs14sk0j58tl0pp3geamszpyc376em6uuvrezhsr2zuxmnefryx6nptjwl7rydtr9rdn73e6da36gv';
-final appTakerFeeRate = Decimal.parse('0.0037');
+const appTakerFeeRecipientLtcAddress = 'LckspuMTMDyT7sRnNefKEtiT3rXoy4RLY3';
+const appTakerFeeRecipientVarrrAddress = 'RVtR8n9EkXYV6bvXMjY3ArfyiTVEhnhysD';
 final totalTakerFeeRate = Decimal.parse('0.005');
 
 Decimal _scaleSwapDecimal(Decimal value, {int scale = 8}) {
@@ -22,6 +26,14 @@ enum SwapAsset {
   const SwapAsset(this.ticker);
 
   final String ticker;
+
+  int get decimals => 8;
+
+  String get appFeeRecipient => switch (this) {
+    SwapAsset.arrr => appTakerFeeRecipientArrrAddress,
+    SwapAsset.ltc => appTakerFeeRecipientLtcAddress,
+    SwapAsset.varrr => appTakerFeeRecipientVarrrAddress,
+  };
 
   static SwapAsset parse(String value) {
     final normalized = value.toUpperCase();
@@ -79,6 +91,10 @@ enum SwapIntentStatus {
   completed,
   cancelled,
   failed,
+  settling,
+  refundPending,
+  refunded,
+  recoveryRequired,
 }
 
 enum SwapProgressStage {
@@ -103,17 +119,189 @@ Decimal decimalFromJson(Object? value) {
 
 String decimalToJson(Decimal value) => value.toString();
 
+enum SwapFeeKind { protocol, app, network, withdrawal }
+
+/// One amount in one asset. Amounts in different assets must never be summed.
+class SwapFeeAmount {
+  const SwapFeeAmount({
+    required this.asset,
+    required this.amount,
+    this.kind = SwapFeeKind.network,
+    this.paidFromTradingVolume = false,
+    this.source = '',
+  });
+
+  factory SwapFeeAmount.fromJson(Map<String, dynamic> json) => SwapFeeAmount(
+    asset: SwapAsset.parse(json['asset'] as String),
+    amount: decimalFromJson(json['amount']),
+    kind: SwapFeeKind.values.byName(json['kind'] as String),
+    paidFromTradingVolume: json['paidFromTradingVolume'] == true,
+    source: json['source'] as String? ?? '',
+  );
+
+  final SwapAsset asset;
+  final Decimal amount;
+  final SwapFeeKind kind;
+  final bool paidFromTradingVolume;
+  final String source;
+
+  Map<String, dynamic> toJson() => {
+    'asset': asset.ticker,
+    'amount': amount.toString(),
+    'kind': kind.name,
+    'paidFromTradingVolume': paidFromTradingVolume,
+    'source': source,
+  };
+}
+
+/// Accepted service-fee terms and separately denominated blockchain reserves.
+/// The service fee is charged in the taker's pay asset, never the received ARRR.
+class SwapFeeAssessment {
+  SwapFeeAssessment({
+    required this.payAsset,
+    required this.executedPayAmount,
+    required this.protocolFee,
+    required this.appFee,
+    required this.totalServiceFee,
+    required List<SwapFeeAmount> networkFees,
+    this.isMaker = false,
+    this.policyVersion = 2,
+    String? appFeeRecipient,
+  }) : networkFees = List.unmodifiable(networkFees),
+       appFeeRecipient = appFeeRecipient ?? payAsset.appFeeRecipient;
+
+  factory SwapFeeAssessment.fromJson(Map<String, dynamic> json) =>
+      SwapFeeAssessment(
+        payAsset: SwapAsset.parse(json['payAsset'] as String),
+        executedPayAmount: decimalFromJson(json['executedPayAmount']),
+        protocolFee: SwapFeeAmount.fromJson(
+          Map<String, dynamic>.from(json['protocolFee'] as Map),
+        ),
+        appFee: SwapFeeAmount.fromJson(
+          Map<String, dynamic>.from(json['appFee'] as Map),
+        ),
+        totalServiceFee: SwapFeeAmount.fromJson(
+          Map<String, dynamic>.from(json['totalServiceFee'] as Map),
+        ),
+        networkFees: (json['networkFees'] as List)
+            .map(
+              (value) => SwapFeeAmount.fromJson(
+                Map<String, dynamic>.from(value as Map),
+              ),
+            )
+            .toList(),
+        isMaker: json['isMaker'] == true,
+        policyVersion: json['policyVersion'] as int? ?? 0,
+        appFeeRecipient: json['appFeeRecipient'] as String,
+      );
+
+  final int policyVersion;
+  final bool isMaker;
+  final SwapAsset payAsset;
+  final Decimal executedPayAmount;
+  final SwapFeeAmount protocolFee;
+  final SwapFeeAmount appFee;
+  final SwapFeeAmount totalServiceFee;
+  final List<SwapFeeAmount> networkFees;
+  final String appFeeRecipient;
+
+  Decimal networkFeeFor(SwapAsset asset, {bool? paidFromTradingVolume}) =>
+      networkFees
+          .where(
+            (fee) =>
+                fee.asset == asset &&
+                (paidFromTradingVolume == null ||
+                    fee.paidFromTradingVolume == paidFromTradingVolume),
+          )
+          .fold(Decimal.zero, (sum, fee) => sum + fee.amount);
+
+  Decimal get requiredPayAmount =>
+      executedPayAmount +
+      appFee.amount +
+      (protocolFee.paidFromTradingVolume ? Decimal.zero : protocolFee.amount) +
+      networkFeeFor(payAsset, paidFromTradingVolume: false);
+
+  Decimal receiveDeduction(SwapAsset asset) =>
+      networkFeeFor(asset, paidFromTradingVolume: true);
+
+  /// Extra funding required in an asset other than the pay asset.
+  Decimal additionalBalanceRequired(SwapAsset asset) => asset == payAsset
+      ? Decimal.zero
+      : networkFeeFor(asset, paidFromTradingVolume: false);
+
+  bool get isCurrentPolicy {
+    final expectedTotal = isMaker
+        ? Decimal.zero
+        : (executedPayAmount * totalTakerFeeRate).floor(
+            scale: payAsset.decimals,
+          );
+    return policyVersion == 2 &&
+        appFeeRecipient == payAsset.appFeeRecipient &&
+        executedPayAmount > Decimal.zero &&
+        executedPayAmount ==
+            executedPayAmount.truncate(scale: payAsset.decimals) &&
+        protocolFee.asset == payAsset &&
+        appFee.asset == payAsset &&
+        totalServiceFee.asset == payAsset &&
+        protocolFee.kind == SwapFeeKind.protocol &&
+        appFee.kind == SwapFeeKind.app &&
+        !protocolFee.paidFromTradingVolume &&
+        !appFee.paidFromTradingVolume &&
+        protocolFee.amount >= Decimal.zero &&
+        appFee.amount >= Decimal.zero &&
+        protocolFee.amount ==
+            protocolFee.amount.truncate(scale: payAsset.decimals) &&
+        appFee.amount == appFee.amount.truncate(scale: payAsset.decimals) &&
+        totalServiceFee.amount == expectedTotal &&
+        (isMaker || expectedTotal > Decimal.zero) &&
+        protocolFee.amount + appFee.amount == expectedTotal &&
+        (!isMaker || protocolFee.amount == Decimal.zero) &&
+        networkFees.every(
+          (fee) =>
+              (fee.kind == SwapFeeKind.network ||
+                  fee.kind == SwapFeeKind.withdrawal) &&
+              fee.amount >= Decimal.zero &&
+              fee.amount == fee.amount.truncate(scale: fee.asset.decimals),
+        );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'policyVersion': policyVersion,
+    'isMaker': isMaker,
+    'payAsset': payAsset.ticker,
+    'executedPayAmount': executedPayAmount.toString(),
+    'protocolFee': protocolFee.toJson(),
+    'appFee': appFee.toJson(),
+    'totalServiceFee': totalServiceFee.toJson(),
+    'networkFees': networkFees.map((fee) => fee.toJson()).toList(),
+    'appFeeRecipient': appFeeRecipient,
+  };
+}
+
 class SwapFeeBreakdown {
   SwapFeeBreakdown({
     Decimal? kdfFee,
     Decimal? baseNetworkFee,
     Decimal? relNetworkFee,
     Decimal? withdrawalFee,
+    this.assessment,
     this.raw = const <String, dynamic>{},
   }) : kdfFee = kdfFee ?? Decimal.zero,
        baseNetworkFee = baseNetworkFee ?? Decimal.zero,
        relNetworkFee = relNetworkFee ?? Decimal.zero,
        withdrawalFee = withdrawalFee ?? Decimal.zero;
+
+  factory SwapFeeBreakdown.fromAssessment(
+    SwapFeeAssessment assessment, {
+    required SwapPair pair,
+    Map<String, dynamic> raw = const {},
+  }) => SwapFeeBreakdown(
+    kdfFee: assessment.protocolFee.amount,
+    baseNetworkFee: assessment.networkFeeFor(pair.baseAsset),
+    relNetworkFee: assessment.networkFeeFor(pair.relAsset),
+    assessment: assessment,
+    raw: raw,
+  );
 
   factory SwapFeeBreakdown.fromJson(Map<String, dynamic> json) {
     return SwapFeeBreakdown(
@@ -121,6 +309,11 @@ class SwapFeeBreakdown {
       baseNetworkFee: decimalFromJson(json['baseNetworkFee']),
       relNetworkFee: decimalFromJson(json['relNetworkFee']),
       withdrawalFee: decimalFromJson(json['withdrawalFee']),
+      assessment: json['assessment'] == null
+          ? null
+          : SwapFeeAssessment.fromJson(
+              Map<String, dynamic>.from(json['assessment'] as Map),
+            ),
       raw: Map<String, dynamic>.from(json['raw'] as Map? ?? const {}),
     );
   }
@@ -129,16 +322,27 @@ class SwapFeeBreakdown {
   final Decimal baseNetworkFee;
   final Decimal relNetworkFee;
   final Decimal withdrawalFee;
+  final SwapFeeAssessment? assessment;
   final Map<String, dynamic> raw;
 
-  Decimal get total => kdfFee + baseNetworkFee + relNetworkFee + withdrawalFee;
-  Decimal get networkTotal => baseNetworkFee + relNetworkFee + withdrawalFee;
+  /// Asset-denominated totals replace the former mixed-currency sum.
+  Decimal totalFor(SwapAsset asset) {
+    final terms = assessment;
+    if (terms == null) {
+      throw StateError(
+        'Legacy fee totals have no reliable asset denomination.',
+      );
+    }
+    return terms.networkFeeFor(asset) +
+        (terms.payAsset == asset ? terms.totalServiceFee.amount : Decimal.zero);
+  }
 
   Map<String, dynamic> toJson() => {
     'kdfFee': decimalToJson(kdfFee),
     'baseNetworkFee': decimalToJson(baseNetworkFee),
     'relNetworkFee': decimalToJson(relNetworkFee),
     'withdrawalFee': decimalToJson(withdrawalFee),
+    if (assessment != null) 'assessment': assessment!.toJson(),
     'raw': raw,
   };
 }
@@ -223,6 +427,9 @@ class SwapPlan {
     required this.fills,
     required this.appFeeArrrAmount,
     this.limitPriceLtcPerArrr,
+    this.feeAssessment,
+    this.accountingVersion = 2,
+    this.pair = SwapPair.arrrLtc,
   });
 
   factory SwapPlan.fromJson(Map<String, dynamic> json) {
@@ -241,6 +448,13 @@ class SwapPlan {
       slippageCap: decimalFromJson(json['slippageCap']),
       realizedSlippage: decimalFromJson(json['realizedSlippage']),
       appFeeArrrAmount: decimalFromJson(json['appFeeArrrAmount']),
+      accountingVersion: json['accountingVersion'] as int? ?? 1,
+      feeAssessment: json['feeAssessment'] == null
+          ? null
+          : SwapFeeAssessment.fromJson(
+              Map<String, dynamic>.from(json['feeAssessment'] as Map),
+            ),
+      pair: SwapPair.parse(json['pair']),
       fills: (json['fills'] as List? ?? const [])
           .map(
             (value) => SwapMarketFill.fromJson(
@@ -262,6 +476,61 @@ class SwapPlan {
   final Decimal realizedSlippage;
   final List<SwapMarketFill> fills;
   final Decimal appFeeArrrAmount;
+  final int accountingVersion;
+  final SwapFeeAssessment? feeAssessment;
+  final SwapPair pair;
+
+  bool get hasCurrentFeeAssessment {
+    final terms = feeAssessment;
+    if (accountingVersion != 2 || terms == null || !terms.isCurrentPolicy) {
+      return false;
+    }
+    final expectedAsset = side == SwapSide.buyArrr
+        ? pair.relAsset
+        : SwapAsset.arrr;
+    final principal = terms.isMaker
+        ? (side == SwapSide.buyArrr ? remainderLtcAmount : remainderArrrAmount)
+        : marketPayAmount;
+    return terms.payAsset == expectedAsset &&
+        terms.executedPayAmount == principal &&
+        terms.networkFees.every(
+          (fee) => fee.asset == pair.baseAsset || fee.asset == pair.relAsset,
+        );
+  }
+
+  SwapPlan withFeeAssessment(SwapFeeAssessment assessment) {
+    final expectedAsset = side == SwapSide.buyArrr
+        ? pair.relAsset
+        : SwapAsset.arrr;
+    final principal = assessment.isMaker
+        ? (side == SwapSide.buyArrr ? remainderLtcAmount : remainderArrrAmount)
+        : marketPayAmount;
+    if (!assessment.isCurrentPolicy ||
+        assessment.payAsset != expectedAsset ||
+        assessment.executedPayAmount != principal ||
+        assessment.networkFees.any(
+          (fee) => fee.asset != pair.baseAsset && fee.asset != pair.relAsset,
+        )) {
+      throw ArgumentError('Fee terms do not match this swap plan.');
+    }
+    return SwapPlan(
+      side: side,
+      referencePriceLtcPerArrr: referencePriceLtcPerArrr,
+      marketArrrAmount: marketArrrAmount,
+      marketLtcAmount: marketLtcAmount,
+      remainderLtcAmount: remainderLtcAmount,
+      remainderArrrAmount: remainderArrrAmount,
+      limitPriceLtcPerArrr: limitPriceLtcPerArrr,
+      slippageCap: slippageCap,
+      realizedSlippage: realizedSlippage,
+      fills: fills,
+      appFeeArrrAmount: assessment.payAsset == SwapAsset.arrr
+          ? assessment.appFee.amount
+          : Decimal.zero,
+      feeAssessment: assessment,
+      pair: pair,
+    );
+  }
 
   Decimal get referencePriceRelPerArrr => referencePriceLtcPerArrr;
   Decimal get marketRelAmount => marketLtcAmount;
@@ -279,20 +548,38 @@ class SwapPlan {
 
   Decimal get takerFeeArrrBasis => switch (side) {
     SwapSide.buyArrr => marketArrrAmount,
-    SwapSide.sellArrr => _sellMarketGrossArrrAmount,
+    SwapSide.sellArrr =>
+      accountingVersion == 1 ? _sellMarketGrossArrrAmount : marketArrrAmount,
   };
 
   Decimal get totalTakerFeeArrrAmount {
+    if (accountingVersion == 2) {
+      return feeAssessment?.payAsset == SwapAsset.arrr
+          ? feeAssessment!.totalServiceFee.amount
+          : Decimal.zero;
+    }
     if (takerFeeArrrBasis <= Decimal.zero) return Decimal.zero;
     return _scaleSwapDecimal(takerFeeArrrBasis * totalTakerFeeRate);
   }
 
   Decimal get estimatedKdfTakerFeeArrrAmount {
+    if (accountingVersion == 2) {
+      return feeAssessment?.protocolFee.asset == SwapAsset.arrr
+          ? feeAssessment!.protocolFee.amount
+          : Decimal.zero;
+    }
     final amount = totalTakerFeeArrrAmount - appFeeArrrAmount;
     return amount > Decimal.zero ? _scaleSwapDecimal(amount) : Decimal.zero;
   }
 
   Decimal get marketArrrAmountAfterTakerFees {
+    if (accountingVersion == 2) {
+      if (side == SwapSide.sellArrr) return marketArrrAmount;
+      final amount =
+          marketArrrAmount -
+          (feeAssessment?.receiveDeduction(SwapAsset.arrr) ?? Decimal.zero);
+      return amount > Decimal.zero ? amount : Decimal.zero;
+    }
     if (side == SwapSide.sellArrr) return marketArrrAmount;
     final net = marketArrrAmount - totalTakerFeeArrrAmount;
     return net > Decimal.zero ? net : Decimal.zero;
@@ -302,10 +589,19 @@ class SwapPlan {
 
   Decimal get marketArrrAmountForEffectivePrice => switch (side) {
     SwapSide.buyArrr => marketArrrAmountAfterTakerFees,
-    SwapSide.sellArrr => _sellMarketGrossArrrAmount,
+    SwapSide.sellArrr =>
+      accountingVersion == 1 ? _sellMarketGrossArrrAmount : marketArrrAmount,
   };
 
   Decimal? get effectiveMarketPriceRelPerArrr {
+    if (accountingVersion == 2 && feeAssessment != null) {
+      final pay = feeAssessment!.requiredPayAmount;
+      final receive = expectedReceiveAmount;
+      if (pay <= Decimal.zero || receive <= Decimal.zero) return null;
+      return side == SwapSide.buyArrr
+          ? _divideSwapDecimal(pay, receive, scale: 12)
+          : _divideSwapDecimal(receive, pay, scale: 12);
+    }
     final arrrAmount = marketArrrAmountForEffectivePrice;
     if (marketRelAmount <= Decimal.zero || arrrAmount <= Decimal.zero) {
       return null;
@@ -313,19 +609,47 @@ class SwapPlan {
     return _divideSwapDecimal(marketRelAmount, arrrAmount, scale: 12);
   }
 
-  Decimal get requestedPayAmount => switch (side) {
-    SwapSide.buyArrr => marketLtcAmount + remainderLtcAmount,
-    SwapSide.sellArrr => _scaleSwapDecimal(
-      _sellMarketGrossArrrAmount + remainderArrrAmount,
-    ),
-  };
+  Decimal get requestedPayAmount => accountingVersion == 2
+      ? feeAssessment?.requiredPayAmount ??
+            (marketPayAmount +
+                (side == SwapSide.buyArrr
+                    ? remainderLtcAmount
+                    : remainderArrrAmount))
+      : switch (side) {
+          SwapSide.buyArrr => marketLtcAmount + remainderLtcAmount,
+          SwapSide.sellArrr => _scaleSwapDecimal(
+            _sellMarketGrossArrrAmount + remainderArrrAmount,
+          ),
+        };
+
+  Decimal get marketPayAmount =>
+      side == SwapSide.buyArrr ? marketLtcAmount : marketArrrAmount;
 
   Decimal get expectedReceiveAmount => switch (side) {
-    SwapSide.buyArrr => marketArrrAmountAfterTakerFees + remainderArrrAmount,
-    SwapSide.sellArrr => marketLtcAmount + remainderLtcAmount,
+    SwapSide.buyArrr =>
+      accountingVersion == 2
+          ? _nonnegativeReceive(
+              marketArrrAmount +
+                  remainderArrrAmount -
+                  (feeAssessment?.receiveDeduction(SwapAsset.arrr) ??
+                      Decimal.zero),
+            )
+          : marketArrrAmountAfterTakerFees + remainderArrrAmount,
+    SwapSide.sellArrr =>
+      marketLtcAmount +
+          (accountingVersion == 2 &&
+                  !hasMarketFill &&
+                  limitPriceLtcPerArrr != null
+              ? (remainderArrrAmount * limitPriceLtcPerArrr!).floor(scale: 8)
+              : remainderLtcAmount) -
+          (accountingVersion == 2
+              ? feeAssessment?.receiveDeduction(pair.relAsset) ?? Decimal.zero
+              : Decimal.zero),
   };
 
-  bool get hasAppFee => appFeeArrrAmount > Decimal.zero;
+  bool get hasAppFee => accountingVersion == 2
+      ? (feeAssessment?.appFee.amount ?? Decimal.zero) > Decimal.zero
+      : appFeeArrrAmount > Decimal.zero;
   bool get hasMarketFill => marketArrrAmount > Decimal.zero;
   bool get hasLimitRemainder =>
       remainderLtcAmount > Decimal.zero || remainderArrrAmount > Decimal.zero;
@@ -342,6 +666,9 @@ class SwapPlan {
     'slippageCap': decimalToJson(slippageCap),
     'realizedSlippage': decimalToJson(realizedSlippage),
     'appFeeArrrAmount': decimalToJson(appFeeArrrAmount),
+    'accountingVersion': accountingVersion,
+    'pair': pair.name,
+    if (feeAssessment != null) 'feeAssessment': feeAssessment!.toJson(),
     'fills': fills.map((fill) => fill.toJson()).toList(),
   };
 }
@@ -358,7 +685,32 @@ class SwapQuote {
     required this.createdAt,
     this.pair = SwapPair.arrrLtc,
     this.preimage,
+    this.id = '',
+    this.validFor = const Duration(seconds: 60),
+    this.minimumReceiveOverride,
   });
+
+  factory SwapQuote.fromJson(Map<String, dynamic> json) => SwapQuote(
+    walletId: json['walletId'] as String,
+    side: SwapSide.values.byName(json['side'] as String),
+    pair: SwapPair.parse(json['pair']),
+    baseAsset: SwapAsset.parse(json['baseAsset'] as String),
+    relAsset: SwapAsset.parse(json['relAsset'] as String),
+    requestedLtcAmount: decimalFromJson(json['requestedLtcAmount']),
+    plan: SwapPlan.fromJson(Map<String, dynamic>.from(json['plan'] as Map)),
+    fees: SwapFeeBreakdown.fromJson(
+      Map<String, dynamic>.from(json['fees'] as Map),
+    ),
+    createdAt: DateTime.parse(json['createdAt'] as String),
+    preimage: json['preimage'] == null
+        ? null
+        : Map<String, dynamic>.from(json['preimage'] as Map),
+    id: json['id'] as String? ?? '',
+    validFor: Duration(milliseconds: json['validForMs'] as int? ?? 60000),
+    minimumReceiveOverride: json['minimumReceiveAmount'] == null
+        ? null
+        : decimalFromJson(json['minimumReceiveAmount']),
+  );
 
   final String walletId;
   final SwapSide side;
@@ -370,6 +722,14 @@ class SwapQuote {
   final SwapFeeBreakdown fees;
   final DateTime createdAt;
   final Map<String, dynamic>? preimage;
+  final String id;
+  final Duration validFor;
+  final Decimal? minimumReceiveOverride;
+
+  DateTime get expiresAt => createdAt.toUtc().add(validFor);
+  bool isExpired(DateTime now) => !now.toUtc().isBefore(expiresAt);
+  Decimal get minimumReceiveAmount =>
+      minimumReceiveOverride ?? plan.expectedReceiveAmount;
 
   Map<String, dynamic> toJson() => {
     'walletId': walletId,
@@ -382,6 +742,9 @@ class SwapQuote {
     'fees': fees.toJson(),
     'createdAt': createdAt.toIso8601String(),
     if (preimage != null) 'preimage': preimage,
+    'id': id,
+    'validForMs': validFor.inMilliseconds,
+    'minimumReceiveAmount': minimumReceiveAmount.toString(),
   };
 }
 
@@ -401,6 +764,12 @@ class SwapIntent {
     this.marketSwapUuid,
     this.limitOrderUuid,
     this.lastError,
+    this.executionVersion = 2,
+    this.acceptedQuote,
+    this.journal = const {},
+    this.childSwapUuids = const [],
+    this.actualPayAmount,
+    this.actualReceiveAmount,
   });
 
   factory SwapIntent.fromJson(Map<String, dynamic> json) {
@@ -419,6 +788,22 @@ class SwapIntent {
       marketSwapUuid: json['marketSwapUuid'] as String?,
       limitOrderUuid: json['limitOrderUuid'] as String?,
       lastError: json['lastError'] as String?,
+      executionVersion: json['executionVersion'] as int? ?? 1,
+      acceptedQuote: json['acceptedQuote'] == null
+          ? null
+          : SwapQuote.fromJson(
+              Map<String, dynamic>.from(json['acceptedQuote'] as Map),
+            ),
+      journal: Map<String, dynamic>.from(json['journal'] as Map? ?? const {}),
+      childSwapUuids: List<String>.from(
+        json['childSwapUuids'] as List? ?? const [],
+      ),
+      actualPayAmount: json['actualPayAmount'] == null
+          ? null
+          : decimalFromJson(json['actualPayAmount']),
+      actualReceiveAmount: json['actualReceiveAmount'] == null
+          ? null
+          : decimalFromJson(json['actualReceiveAmount']),
     );
   }
 
@@ -436,6 +821,12 @@ class SwapIntent {
   final String? marketSwapUuid;
   final String? limitOrderUuid;
   final String? lastError;
+  final int executionVersion;
+  final SwapQuote? acceptedQuote;
+  final Map<String, dynamic> journal;
+  final List<String> childSwapUuids;
+  final Decimal? actualPayAmount;
+  final Decimal? actualReceiveAmount;
 
   DateTime? get depositExpiresAt {
     if (status != SwapIntentStatus.waitingForDeposit) return null;
@@ -465,6 +856,13 @@ class SwapIntent {
     String? marketSwapUuid,
     String? limitOrderUuid,
     String? lastError,
+    int? executionVersion,
+    SwapQuote? acceptedQuote,
+    Map<String, dynamic>? journal,
+    List<String>? childSwapUuids,
+    Decimal? actualPayAmount,
+    Decimal? actualReceiveAmount,
+    SwapPlan? plan,
   }) {
     return SwapIntent(
       id: id,
@@ -473,7 +871,7 @@ class SwapIntent {
       status: status ?? this.status,
       createdAt: createdAt,
       updatedAt: updatedAt ?? DateTime.now().toUtc(),
-      plan: plan,
+      plan: plan ?? this.plan,
       pair: pair ?? this.pair,
       ltcDepositAddress: ltcDepositAddress ?? this.ltcDepositAddress,
       destinationLtcAddress:
@@ -482,6 +880,12 @@ class SwapIntent {
       marketSwapUuid: marketSwapUuid ?? this.marketSwapUuid,
       limitOrderUuid: limitOrderUuid ?? this.limitOrderUuid,
       lastError: lastError,
+      executionVersion: executionVersion ?? this.executionVersion,
+      acceptedQuote: acceptedQuote ?? this.acceptedQuote,
+      journal: journal ?? this.journal,
+      childSwapUuids: childSwapUuids ?? this.childSwapUuids,
+      actualPayAmount: actualPayAmount ?? this.actualPayAmount,
+      actualReceiveAmount: actualReceiveAmount ?? this.actualReceiveAmount,
     );
   }
 
@@ -501,6 +905,13 @@ class SwapIntent {
     if (marketSwapUuid != null) 'marketSwapUuid': marketSwapUuid,
     if (limitOrderUuid != null) 'limitOrderUuid': limitOrderUuid,
     if (lastError != null) 'lastError': lastError,
+    'executionVersion': executionVersion,
+    if (acceptedQuote != null) 'acceptedQuote': acceptedQuote!.toJson(),
+    'journal': journal,
+    'childSwapUuids': childSwapUuids,
+    if (actualPayAmount != null) 'actualPayAmount': actualPayAmount.toString(),
+    if (actualReceiveAmount != null)
+      'actualReceiveAmount': actualReceiveAmount.toString(),
   };
 }
 
