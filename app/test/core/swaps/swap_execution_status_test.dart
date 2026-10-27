@@ -1,0 +1,353 @@
+import 'package:decimal/decimal.dart';
+import 'package:pirate_wallet/core/swaps/swap_execution_status.dart';
+import 'package:test/test.dart';
+
+Map<String, dynamic> _legacy(List<String> events, {String role = 'Taker'}) => {
+  'result': {
+    'type': role,
+    'data': {
+      'uuid': 'swap-1',
+      'my_order_uuid': 'order-1',
+      'events': [
+        {
+          'timestamp': 1,
+          'event': {
+            'type': 'Started',
+            'data': {
+              'taker_coin': 'LTC',
+              'taker_amount': '0.25',
+              'maker_coin': 'ARRR',
+              'maker_amount': '100',
+              'secret': 'must-not-be-retained',
+            },
+          },
+        },
+        for (final name in events)
+          {
+            'timestamp': 2,
+            'event': {'type': name},
+          },
+      ],
+    },
+  },
+};
+
+void main() {
+  group('legacy saved swap contract', () {
+    test('finished requires positive successful spend evidence', () {
+      final status = KdfSwapExecution.fromResponse(
+        _legacy([
+          'Negotiated',
+          'TakerPaymentSent',
+          'MakerPaymentSpent',
+          'Finished',
+        ]),
+        uuid: 'swap-1',
+      );
+      expect(status.isSuccessful, isTrue);
+      expect(status.myCoin, 'LTC');
+      expect(status.myAmount, Decimal.parse('0.25'));
+      expect(status.otherCoin, 'ARRR');
+      expect(status.otherAmount, Decimal.fromInt(100));
+      expect(status.orderUuid, 'order-1');
+      expect(status.protocolFee, isNull);
+    });
+
+    test('Finished alone and unrecognised event never authorise payout', () {
+      expect(
+        KdfSwapExecution.fromResponse(
+          _legacy(['Finished']),
+          uuid: 's',
+        ).isSuccessful,
+        isFalse,
+      );
+      expect(
+        KdfSwapExecution.fromResponse(
+          _legacy(['MakerPaymentSpent', 'UnknownRecoveryState', 'Finished']),
+          uuid: 's',
+        ).isSuccessful,
+        isFalse,
+      );
+    });
+
+    test('refund and failure are never successful completion', () {
+      final refunded = KdfSwapExecution.fromResponse(
+        _legacy([
+          'TakerPaymentSent',
+          'MakerPaymentSpendFailed',
+          'TakerPaymentRefunded',
+          'Finished',
+        ]),
+        uuid: 's',
+      );
+      expect(refunded.phase, KdfSwapPhase.refunded);
+      expect(refunded.isSuccessful, isFalse);
+      expect(refunded.isTerminal, isTrue);
+      final failed = KdfSwapExecution.fromResponse(
+        _legacy(['StartFailed', 'Finished']),
+        uuid: 's',
+      );
+      expect(failed.phase, KdfSwapPhase.failed);
+    });
+
+    test(
+      'Finished after a funded failure retains HTLC recovery responsibility',
+      () {
+        final failed = KdfSwapExecution.fromResponse(
+          _legacy(['TakerPaymentSent', 'TakerPaymentRefundFailed', 'Finished']),
+          uuid: 's',
+        );
+        expect(failed.phase, KdfSwapPhase.refundPending);
+        expect(failed.recoverable, isTrue);
+        expect(failed.isTerminal, isFalse);
+        final refund = KdfSwapExecution.fromResponse(
+          _legacy(['TakerPaymentSent', 'TakerPaymentRefunded', 'Finished']),
+          uuid: 's',
+        );
+        expect(refund.phase, KdfSwapPhase.refunded);
+        expect(refund.recoverable, isFalse);
+      },
+    );
+
+    test(
+      'unfinished refund and explicit recovery remain recoverable states',
+      () {
+        final response = _legacy(['TakerPaymentSent']);
+        (response['result'] as Map)['recoverable'] = true;
+        final status = KdfSwapExecution.fromResponse(response, uuid: 's');
+        expect(status.phase, KdfSwapPhase.refundPending);
+        expect(status.isTerminal, isFalse);
+        expect(status.recoverable, isTrue);
+      },
+    );
+
+    test('maker success uses taker payment spending, not its own payment', () {
+      expect(
+        KdfSwapExecution.fromResponse(
+          _legacy(['MakerPaymentSent', 'Finished'], role: 'Maker'),
+          uuid: 's',
+        ).isSuccessful,
+        isFalse,
+      );
+      expect(
+        KdfSwapExecution.fromResponse(
+          _legacy(['TakerPaymentSpent', 'Finished'], role: 'Maker'),
+          uuid: 's',
+        ).isSuccessful,
+        isTrue,
+      );
+    });
+  });
+
+  group('mmrpc2 swap contract', () {
+    Map<String, dynamic> status(Object last) => {
+      'result': {
+        'swap_type': 'TakerV2',
+        'swap_data': {
+          'uuid': 'swap-v2',
+          'my_coin': 'LTC',
+          'other_coin': 'ARRR',
+          'taker_volume': {'decimal': '0.25'},
+          'maker_volume': {'decimal': '100'},
+          'dex_fee': {'decimal': '0.00032175'},
+          'is_finished': true,
+          'events': [
+            {
+              'Initialized': {'taker_payment_fee': '0.00001'},
+            },
+            last,
+          ],
+        },
+      },
+    };
+
+    test('externally tagged events and explicit Completed are parsed', () {
+      final parsed = KdfSwapExecution.fromResponse(
+        status('Completed'),
+        uuid: 's',
+      );
+      expect(parsed.isSuccessful, isTrue);
+      expect(parsed.myAmount, Decimal.parse('0.25'));
+      expect(parsed.protocolFee, Decimal.parse('0.00032175'));
+    });
+
+    test('is_finished does not turn abort/refund into success', () {
+      final aborted = KdfSwapExecution.fromResponse(
+        status({
+          'Aborted': {'reason': 'Timeout'},
+        }),
+        uuid: 's',
+      );
+      expect(aborted.phase, KdfSwapPhase.failed);
+      final refunded = KdfSwapExecution.fromResponse(
+        status({
+          'TakerFundingRefunded': {'reason': 'Timeout'},
+        }),
+        uuid: 's',
+      );
+      expect(refunded.phase, KdfSwapPhase.refunded);
+    });
+
+    test('unknown response/status-only data fails closed', () {
+      expect(
+        KdfSwapExecution.fromResponse({
+          'result': {'status': 'success'},
+        }, uuid: 's').isSuccessful,
+        isFalse,
+      );
+      expect(
+        KdfSwapExecution.fromResponse({
+          'result': {
+            'swap_type': 'FutureV3',
+            'swap_data': {
+              'events': ['Completed'],
+            },
+          },
+        }, uuid: 's').isSuccessful,
+        isFalse,
+      );
+    });
+  });
+
+  test('only typed no-swap errors may be treated as waiting for match', () {
+    expect(
+      isKdfSwapNotFound({'error_type': 'NoSwapWithUuid', 'error_data': 's'}),
+      isTrue,
+    );
+    expect(
+      isKdfSwapNotFound({
+        'error': {'message': '{"error_type":"NoSwapWithUuid"}'},
+      }),
+      isTrue,
+    );
+    expect(
+      isKdfSwapNotFound('NoSwapWithUuid mentioned in an arbitrary error'),
+      isFalse,
+    );
+    expect(isKdfSwapNotFound({'error_type': 'DbError'}), isFalse);
+  });
+
+  group('order lifecycle contract', () {
+    test(
+      'maker partial fills expose child swap IDs and available quantity',
+      () {
+        final parsed = KdfOrderSnapshot.fromResponse({
+          'type': 'Maker',
+          'order': {
+            'uuid': 'o',
+            'base': 'ARRR',
+            'rel': 'LTC',
+            'price': '0.0025',
+            'max_base_vol': '100',
+            'available_amount': '40',
+            'cancellable': false,
+            'started_swaps': ['s-1'],
+            'matches': {
+              's-2': {
+                'request': {'uuid': 's-2'},
+                'connected': <String, dynamic>{},
+              },
+            },
+          },
+        }, uuid: 'o');
+        expect(parsed.phase, KdfOrderPhase.matching);
+        expect(parsed.startedSwaps, ['s-1', 's-2']);
+        expect(parsed.remainingVolume, Decimal.fromInt(40));
+        expect(parsed.cancellable, isFalse);
+      },
+    );
+
+    test('historical filled/cancelled orders remain distinct', () {
+      for (final entry in {
+        'Fulfilled': KdfOrderPhase.filled,
+        'Cancelled': KdfOrderPhase.cancelled,
+        'InsufficientBalance': KdfOrderPhase.cancelled,
+      }.entries) {
+        final parsed = KdfOrderSnapshot.fromResponse({
+          'type': 'Maker',
+          'order': {'uuid': 'o'},
+          'cancellation_reason': entry.key,
+        }, uuid: 'o');
+        expect(parsed.phase, entry.value);
+        expect(parsed.cancellable, isFalse);
+      }
+    });
+  });
+
+  group('signed withdrawal contract', () {
+    final hash = 'ab' * 32;
+    Map<String, dynamic> response() => {
+      'result': {
+        'coin': 'ARRR',
+        'to': ['destination'],
+        'total_amount': '150',
+        'tx_hex': '01020304',
+        'tx_hash': hash,
+        'my_balance_change': '-2.5001',
+        'fee_details': {'coin': 'ARRR', 'amount': '0.0001'},
+      },
+    };
+    test(
+      'retains approved output amount rather than full spent-note value',
+      () {
+        final prepared = PreparedKdfWithdrawal.fromResponse(
+          response(),
+          coin: 'ARRR',
+          address: 'destination',
+          requestedAmount: Decimal.parse('2.5'),
+        );
+        expect(prepared.amount, Decimal.parse('2.5'));
+        expect(prepared.txHash, hash);
+        expect(
+          PreparedKdfWithdrawal.fromJson(prepared.toJson()).txHex,
+          '01020304',
+        );
+        expect(prepared.toString(), isNot(contains('01020304')));
+        expect(prepared.toString(), isNot(contains('destination')));
+      },
+    );
+    test('max amount requires unambiguous net debit and miner fee', () {
+      final prepared = PreparedKdfWithdrawal.fromResponse(
+        response(),
+        coin: 'ARRR',
+        address: 'destination',
+      );
+      expect(prepared.amount, Decimal.parse('2.5'));
+      final missing = response();
+      (missing['result'] as Map).remove('my_balance_change');
+      expect(
+        () => PreparedKdfWithdrawal.fromResponse(
+          missing,
+          coin: 'ARRR',
+          address: 'destination',
+        ),
+        throwsFormatException,
+      );
+    });
+    test('rejects missing bytes, wrong coin/destination or unready result', () {
+      for (final field in ['tx_hex', 'tx_hash', 'coin', 'to']) {
+        final invalid = response();
+        (invalid['result'] as Map).remove(field);
+        expect(
+          () => PreparedKdfWithdrawal.fromResponse(
+            invalid,
+            coin: 'ARRR',
+            address: 'destination',
+            requestedAmount: Decimal.one,
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => PreparedKdfWithdrawal.fromResponse(
+          {
+            'result': {'status': 'InProgress'},
+          },
+          coin: 'ARRR',
+          address: 'destination',
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+}

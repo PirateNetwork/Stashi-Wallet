@@ -1,0 +1,515 @@
+import 'dart:convert';
+
+import 'package:decimal/decimal.dart';
+
+enum KdfSwapPhase {
+  matching,
+  negotiating,
+  funding,
+  settling,
+  succeeded,
+  refundPending,
+  refunded,
+  failed,
+  unknown,
+}
+
+/// A projection of public execution facts. Never retain the complete swap RPC:
+/// legacy Started events can contain temporary signing keys and HTLC secrets.
+class KdfSwapExecution {
+  const KdfSwapExecution({
+    required this.uuid,
+    required this.phase,
+    this.role,
+    this.events = const [],
+    this.myCoin,
+    this.myAmount,
+    this.otherCoin,
+    this.otherAmount,
+    this.protocolFee,
+    this.netReceivedAmount,
+    this.receiveTxHash,
+    this.protocolFeeTxHash,
+    this.receiveNetworkFee,
+    this.receiveConfirmed = false,
+    this.recoverable = false,
+    this.refundAvailableAt,
+    this.orderUuid,
+  });
+
+  final String uuid;
+  final KdfSwapPhase phase;
+  final String? role;
+  final List<String> events;
+  final String? myCoin;
+  final Decimal? myAmount;
+  final String? otherCoin;
+  final Decimal? otherAmount;
+  final Decimal? protocolFee;
+
+  /// Actual credit from the redemption transaction in local wallet history.
+  /// Matched trading volumes alone do not prove how much arrived after mining.
+  final Decimal? netReceivedAmount;
+  final String? receiveTxHash;
+  final String? protocolFeeTxHash;
+  final Decimal? receiveNetworkFee;
+  final bool receiveConfirmed;
+  final bool recoverable;
+  final DateTime? refundAvailableAt;
+  final String? orderUuid;
+
+  bool get isSuccessful => phase == KdfSwapPhase.succeeded;
+  bool get isTerminal =>
+      isSuccessful ||
+      phase == KdfSwapPhase.refunded ||
+      phase == KdfSwapPhase.failed;
+
+  KdfSwapExecution withSettlement({
+    Decimal? netReceivedAmount,
+    Decimal? protocolFee,
+    Decimal? receiveNetworkFee,
+    String? receiveTxHash,
+    bool? receiveConfirmed,
+  }) => KdfSwapExecution(
+    uuid: uuid,
+    phase: phase,
+    role: role,
+    events: events,
+    myCoin: myCoin,
+    myAmount: myAmount,
+    otherCoin: otherCoin,
+    otherAmount: otherAmount,
+    protocolFee: protocolFee ?? this.protocolFee,
+    netReceivedAmount: netReceivedAmount ?? this.netReceivedAmount,
+    receiveTxHash: receiveTxHash ?? this.receiveTxHash,
+    protocolFeeTxHash: protocolFeeTxHash,
+    receiveNetworkFee: receiveNetworkFee ?? this.receiveNetworkFee,
+    receiveConfirmed: receiveConfirmed ?? this.receiveConfirmed,
+    recoverable: recoverable,
+    refundAvailableAt: refundAvailableAt,
+    orderUuid: orderUuid,
+  );
+
+  factory KdfSwapExecution.fromResponse(
+    Map<String, dynamic> response, {
+    required String uuid,
+  }) {
+    final result = _map(response['result'] ?? response);
+    final data = _map(result['swap_data'] ?? result['data'] ?? result);
+    final type = (result['swap_type'] ?? result['type'] ?? '').toString();
+    final role = type.toLowerCase().startsWith('maker')
+        ? 'maker'
+        : type.toLowerCase().startsWith('taker')
+        ? 'taker'
+        : null;
+    final v2 = type.endsWith('V2');
+    final records = <({String name, Map<String, dynamic> data})>[];
+    for (final entry in data['events'] as List? ?? const []) {
+      final record = _map(entry);
+      final event = record.containsKey('event') ? record['event'] : entry;
+      if (event is String) {
+        records.add((name: event, data: const {}));
+      } else if (event is Map) {
+        final json = _map(event);
+        if (json['type'] is String) {
+          records.add((name: json['type'] as String, data: _map(json['data'])));
+        } else if (json.length == 1) {
+          records.add((name: json.keys.single, data: _map(json.values.single)));
+        }
+      }
+    }
+    final names = records.map((record) => record.name).toList(growable: false);
+    final started = records
+        .where((event) => event.name == 'Started')
+        .firstOrNull;
+    final startData = started?.data ?? const <String, dynamic>{};
+    final info = _map(result['my_info']);
+    final isMaker = role == 'maker';
+    final myCoin = _nonempty(
+      data['my_coin'] ??
+          info['my_coin'] ??
+          startData[isMaker ? 'maker_coin' : 'taker_coin'] ??
+          data[isMaker ? 'maker_coin' : 'taker_coin'],
+    );
+    final otherCoin = _nonempty(
+      data['other_coin'] ??
+          info['other_coin'] ??
+          startData[isMaker ? 'taker_coin' : 'maker_coin'] ??
+          data[isMaker ? 'taker_coin' : 'maker_coin'],
+    );
+    final myAmount = kdfDecimal(
+      data[isMaker ? 'maker_volume' : 'taker_volume'] ??
+          info['my_amount'] ??
+          startData[isMaker ? 'maker_amount' : 'taker_amount'] ??
+          data[isMaker ? 'maker_amount' : 'taker_amount'],
+    );
+    final otherAmount = kdfDecimal(
+      data[isMaker ? 'taker_volume' : 'maker_volume'] ??
+          info['other_amount'] ??
+          startData[isMaker ? 'taker_amount' : 'maker_amount'] ??
+          data[isMaker ? 'taker_amount' : 'maker_amount'],
+    );
+    final refunded = names.any(
+      (name) => const {
+        'MakerPaymentRefunded',
+        'TakerPaymentRefunded',
+        'TakerFundingRefunded',
+        'TakerPaymentRefundedByWatcher',
+      }.contains(name),
+    );
+    final refundRequired = names.any((name) => name.contains('Refund'));
+    final errors = names.any(
+      (name) => name.endsWith('Failed') || name == 'Aborted',
+    );
+    final fundedFailure =
+        errors &&
+        names.any(
+          (name) => const {
+            'MakerPaymentSent',
+            'TakerPaymentSent',
+            'TakerFundingSent',
+            'MakerPaymentSentFundingSpendGenerated',
+          }.contains(name),
+        );
+    const knownV1SuccessEvents = {
+      'Started',
+      'Negotiated',
+      'TakerFeeSent',
+      'TakerFeeValidated',
+      'MakerPaymentInstructionsReceived',
+      'TakerPaymentInstructionsReceived',
+      'MakerPaymentReceived',
+      'MakerPaymentWaitConfirmStarted',
+      'MakerPaymentValidatedAndConfirmed',
+      'MakerPaymentSent',
+      'TakerPaymentReceived',
+      'TakerPaymentWaitConfirmStarted',
+      'TakerPaymentValidatedAndConfirmed',
+      'TakerPaymentSent',
+      'WatcherMessageSent',
+      'TakerPaymentSpent',
+      'MakerPaymentSpent',
+      'MakerPaymentSpendConfirmed',
+      'MakerPaymentSpentByWatcher',
+      'TakerPaymentSpendConfirmStarted',
+      'TakerPaymentSpendConfirmed',
+      'Finished',
+    };
+    final hasUnknownV1Event =
+        !v2 && names.any((name) => !knownV1SuccessEvents.contains(name));
+    final finished = names.contains('Finished');
+    final successEvidence = isMaker
+        ? names.contains('TakerPaymentSpent')
+        : names.contains('MakerPaymentSpent') ||
+              names.contains('MakerPaymentSpentByWatcher');
+    // Finished is emitted after both happy and error/refund paths in V1.
+    // Unknown/new event schemas can never turn into a successful payout.
+    final phase = refunded
+        ? KdfSwapPhase.refunded
+        : refundRequired || fundedFailure || (result['recoverable'] == true)
+        ? KdfSwapPhase.refundPending
+        : errors
+        ? (finished || names.contains('Aborted')
+              ? KdfSwapPhase.failed
+              : KdfSwapPhase.refundPending)
+        : role != null &&
+              !hasUnknownV1Event &&
+              ((v2 && names.lastOrNull == 'Completed') ||
+                  (!v2 && finished && successEvidence))
+        ? KdfSwapPhase.succeeded
+        : names.any(
+            (name) => name.contains('Payment') || name.contains('Funding'),
+          )
+        ? KdfSwapPhase.settling
+        : names.any(
+            (name) =>
+                name == 'Negotiated' ||
+                name == 'Started' ||
+                name == 'Initialized',
+          )
+        ? KdfSwapPhase.negotiating
+        : KdfSwapPhase.unknown;
+    final wait = records
+        .where((event) => event.name.endsWith('WaitRefundStarted'))
+        .lastOrNull;
+    final waitUntil = int.tryParse('${wait?.data['wait_until'] ?? ''}');
+    final receiveEvent = records
+        .where(
+          (event) => isMaker
+              ? event.name == 'TakerPaymentSpent'
+              : event.name == 'MakerPaymentSpent' ||
+                    event.name == 'MakerPaymentSpentByWatcher',
+        )
+        .lastOrNull;
+    final feeEvent = records
+        .where((event) => event.name == 'TakerFeeSent')
+        .lastOrNull;
+    return KdfSwapExecution(
+      uuid: _nonempty(data['uuid']) ?? uuid,
+      phase: phase,
+      role: role,
+      events: List.unmodifiable(names),
+      myCoin: myCoin,
+      myAmount: myAmount,
+      otherCoin: otherCoin,
+      otherAmount: otherAmount,
+      protocolFee: v2 && role == 'taker' ? kdfDecimal(data['dex_fee']) : null,
+      receiveTxHash: _txHash(receiveEvent?.data['tx_hash']),
+      protocolFeeTxHash: role == 'taker'
+          ? _txHash(feeEvent?.data['tx_hash'])
+          : null,
+      // A Finished error after publishing an HTLC does not prove funds are
+      // free again. Recovery might require an explicit engine action after
+      // its timelock, so keep it nonterminal until a refund/redemption exists.
+      recoverable:
+          !refunded && (fundedFailure || result['recoverable'] == true),
+      refundAvailableAt: waitUntil == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(waitUntil * 1000, isUtc: true),
+      orderUuid: _nonempty(data['my_order_uuid']),
+    );
+  }
+}
+
+enum KdfOrderPhase { active, matching, filled, cancelled, expired, unknown }
+
+class KdfOrderSnapshot {
+  const KdfOrderSnapshot({
+    required this.uuid,
+    required this.phase,
+    this.role,
+    this.base,
+    this.rel,
+    this.price,
+    this.originalVolume,
+    this.remainingVolume,
+    this.startedSwaps = const [],
+    this.cancellable = false,
+  });
+
+  final String uuid;
+  final KdfOrderPhase phase;
+  final String? role;
+  final String? base;
+  final String? rel;
+  final Decimal? price;
+  final Decimal? originalVolume;
+  final Decimal? remainingVolume;
+  final List<String> startedSwaps;
+  final bool cancellable;
+
+  factory KdfOrderSnapshot.fromResponse(
+    Map<String, dynamic> response, {
+    required String uuid,
+  }) {
+    final result = _map(response['result'] ?? response);
+    final order = _map(result['order'] ?? result);
+    final request = _map(order['request']);
+    final role = _nonempty(result['type'])?.toLowerCase();
+    final reason = result['cancellation_reason']?.toString().toLowerCase();
+    final matches = _map(order['matches']);
+    final swaps = <String>{
+      ...((order['started_swaps'] as List?) ?? const []).whereType<String>(),
+    };
+    if (role == 'maker') {
+      for (final value in matches.values) {
+        final match = _map(value);
+        if (match['connected'] != null) {
+          final id = _nonempty(_map(match['request'])['uuid']);
+          if (id != null) swaps.add(id);
+        }
+      }
+    } else if (role == 'taker' &&
+        matches.values.any((value) => _map(value)['connected'] != null)) {
+      // Legacy taker matching retains its order UUID when the swap is created.
+      swaps.add(uuid);
+    }
+    final phase = switch (reason) {
+      'fulfilled' => KdfOrderPhase.filled,
+      'cancelled' || 'insufficientbalance' => KdfOrderPhase.cancelled,
+      'expired' || 'timedout' => KdfOrderPhase.expired,
+      'tomaker' => KdfOrderPhase.active,
+      null || '' =>
+        result.containsKey('order')
+            ? (matches.isNotEmpty
+                  ? KdfOrderPhase.matching
+                  : KdfOrderPhase.active)
+            : KdfOrderPhase.unknown,
+      _ => KdfOrderPhase.unknown,
+    };
+    return KdfOrderSnapshot(
+      uuid: _nonempty(order['uuid'] ?? request['uuid']) ?? uuid,
+      phase: phase,
+      role: role,
+      base: _nonempty(order['base'] ?? request['base']),
+      rel: _nonempty(order['rel'] ?? request['rel']),
+      price: kdfDecimal(order['price']),
+      originalVolume: kdfDecimal(
+        order['max_base_vol'] ?? request['base_amount'],
+      ),
+      remainingVolume: kdfDecimal(order['available_amount']),
+      startedSwaps: List.unmodifiable(swaps),
+      cancellable:
+          order['cancellable'] == true && (reason == null || reason.isEmpty),
+    );
+  }
+}
+
+/// Signed transaction material must only be stored in the encrypted swap journal.
+/// toString deliberately excludes the signed bytes and destination.
+class PreparedKdfWithdrawal {
+  const PreparedKdfWithdrawal({
+    required this.coin,
+    required this.address,
+    required this.amount,
+    required this.txHex,
+    required this.txHash,
+    this.txJson,
+    this.networkFee,
+  });
+
+  final String coin;
+  final String address;
+  final Decimal amount;
+  final String txHex;
+  final String txHash;
+  final Map<String, dynamic>? txJson;
+  final Decimal? networkFee;
+
+  factory PreparedKdfWithdrawal.fromResponse(
+    Map<String, dynamic> response, {
+    required String coin,
+    required String address,
+    Decimal? requestedAmount,
+  }) {
+    final result = _map(response['result'] ?? response);
+    if (result['status'] != null && result['status'] != 'Ok') {
+      throw const FormatException(
+        'Withdrawal has not produced a signed transaction.',
+      );
+    }
+    final detail = _map(result['details'] ?? result);
+    final hex = _nonempty(detail['tx_hex']);
+    final hash = _nonempty(detail['tx_hash']);
+    if (hex == null ||
+        hex.length.isOdd ||
+        !RegExp(r'^[a-fA-F0-9]+$').hasMatch(hex) ||
+        hash == null ||
+        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
+      throw const FormatException(
+        'Withdrawal is missing valid signed bytes or transaction hash.',
+      );
+    }
+    if (_nonempty(detail['coin'])?.toUpperCase() != coin.toUpperCase()) {
+      throw const FormatException(
+        'Withdrawal coin does not match the approved request.',
+      );
+    }
+    final destinations = detail['to'];
+    if (destinations is! List || !destinations.contains(address)) {
+      throw const FormatException(
+        'Withdrawal destination does not match the approved request.',
+      );
+    }
+    // total_amount can be the entire value of spent shielded notes, including
+    // change. It is not the recipient output amount. Exact withdrawals retain
+    // the approved request; max withdrawals need an unambiguous external debit.
+    final change = kdfDecimal(detail['my_balance_change']);
+    final feeDetail = _map(detail['fee_details']);
+    final fee = kdfDecimal(feeDetail['amount']);
+    if (fee != null &&
+        (fee < Decimal.zero ||
+            (feeDetail['coin'] != null &&
+                feeDetail['coin']?.toString().toUpperCase() !=
+                    coin.toUpperCase()))) {
+      throw const FormatException('Withdrawal fee denomination is invalid.');
+    }
+    final debit = change == null
+        ? null
+        : (change < Decimal.zero ? -change : change);
+    final amount =
+        requestedAmount ?? (debit != null && fee != null ? debit - fee : null);
+    if (amount == null || amount <= Decimal.zero) {
+      throw const FormatException(
+        'Withdrawal recipient amount could not be established.',
+      );
+    }
+    return PreparedKdfWithdrawal(
+      coin: coin,
+      address: address,
+      amount: amount,
+      txHex: hex.toLowerCase(),
+      txHash: hash.toLowerCase(),
+      txJson: detail['tx_json'] is Map ? _map(detail['tx_json']) : null,
+      networkFee: fee,
+    );
+  }
+
+  factory PreparedKdfWithdrawal.fromJson(Map<String, dynamic> json) =>
+      PreparedKdfWithdrawal.fromResponse(
+        {
+          'result': {
+            'coin': json['coin'],
+            'to': [json['address']],
+            'total_amount': json['amount'],
+            'tx_hex': json['txHex'],
+            'tx_hash': json['txHash'],
+            'tx_json': json['txJson'],
+            'fee_details': {'coin': json['coin'], 'amount': json['networkFee']},
+          },
+        },
+        coin: json['coin'] as String,
+        address: json['address'] as String,
+        requestedAmount: kdfDecimal(json['amount']),
+      );
+
+  Map<String, dynamic> toJson() => {
+    'coin': coin,
+    'address': address,
+    'amount': amount.toString(),
+    'txHex': txHex,
+    'txHash': txHash,
+    if (txJson != null) 'txJson': txJson,
+    if (networkFee != null) 'networkFee': networkFee.toString(),
+  };
+
+  @override
+  String toString() => 'PreparedKdfWithdrawal($coin, $txHash)';
+}
+
+enum KdfWithdrawalObservation { unknown, broadcast, confirmed }
+
+/// Only recognises the typed no-swap error. Other RPC failures remain errors.
+bool isKdfSwapNotFound(Object? value) {
+  if (value is Map) {
+    if (value['error_type'] == 'NoSwapWithUuid') return true;
+    return value.values.any(isKdfSwapNotFound);
+  }
+  if (value is String) {
+    try {
+      return isKdfSwapNotFound(jsonDecode(value));
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+Decimal? kdfDecimal(Object? value) {
+  if (value is Map) return kdfDecimal(value['decimal'] ?? value['amount']);
+  if (value == null || value is double) return null;
+  try {
+    return Decimal.parse(value.toString());
+  } catch (_) {
+    return null;
+  }
+}
+
+Map<String, dynamic> _map(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const <String, dynamic>{};
+String? _nonempty(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value : null;
+String? _txHash(Object? value) =>
+    value is String && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(value)
+    ? value.toLowerCase()
+    : null;
