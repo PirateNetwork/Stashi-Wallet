@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:decimal/decimal.dart';
+import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -48,7 +52,7 @@ void main() {
     });
 
     test(
-      'supersedes an in-flight startup when network policy changes',
+      'refuses Tor startup without silently falling back to direct',
       () async {
         var policy = const KdfSwapNetworkPolicy.direct();
         final starter = _StartupRecorder();
@@ -61,16 +65,13 @@ void main() {
         final first = engine.ensureStarted('wallet-a');
         await Future<void>.delayed(Duration.zero);
         policy = const KdfSwapNetworkPolicy.tor();
-        final second = engine.ensureStarted('wallet-a');
-        await Future<void>.delayed(Duration.zero);
+        await expectLater(
+          engine.ensureStarted('wallet-a'),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
 
-        expect(starter.starts, hasLength(2));
+        expect(starter.starts, hasLength(1));
         expect(starter.starts[0].policyName, 'direct');
-        expect(starter.starts[1].policyName, 'tor');
-        expect(starter.starts[1].generation, 2);
-
-        starter.complete(1);
-        await second;
         starter.complete(0);
         await first;
       },
@@ -78,6 +79,16 @@ void main() {
   });
 
   group('KDF swap error helpers', () {
+    test(
+      'rendered errors never include raw RPC credentials or signed bytes',
+      () {
+        final error = KdfSwapEngineException('Withdrawal needs review.', {
+          'userpass': 'private-rpc-password',
+          'tx_hex': 'private-signed-transaction',
+        });
+        expect(error.toString(), 'Withdrawal needs review.');
+      },
+    );
     test('detects structured insufficient balance errors', () {
       final error = KdfSwapEngineException('trade_preimage failed', {
         'error_type': 'NotSufficientBalance',
@@ -98,6 +109,641 @@ void main() {
       expect(isKdfInsufficientBalanceError(error, coin: 'LTC'), isTrue);
     });
   });
+
+  test(
+    'SDK activation must explicitly succeed and emitted errors fail closed',
+    () async {
+      await ensureKdfAssetActivated(
+        Stream.fromIterable([kdf_types.ActivationProgress.success()]),
+        ticker: 'LTC',
+      );
+      for (final steps in <List<kdf_types.ActivationProgress>>[
+        [],
+        [const kdf_types.ActivationProgress(status: 'Connecting')],
+        [kdf_types.ActivationProgress.error(message: 'Connection failed')],
+        [
+          kdf_types.ActivationProgress.success(),
+          kdf_types.ActivationProgress.error(message: 'Index failed'),
+        ],
+      ]) {
+        await expectLater(
+          ensureKdfAssetActivated(Stream.fromIterable(steps), ticker: 'LTC'),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
+      }
+    },
+  );
+
+  test(
+    'wallet lease blocks other startup until the funded operation releases it',
+    () async {
+      final starter = _StartupRecorder();
+      final release = Completer<void>();
+      final engine = KdfSwapEngine(startupForTesting: starter.start);
+      addTearDown(engine.dispose);
+      final operation = engine.withWallet('wallet-a', () => release.future);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        engine.ensureStarted('wallet-b'),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+      expect(starter.starts, hasLength(1));
+      starter.complete(0);
+      await Future<void>.delayed(Duration.zero);
+      release.complete();
+      await operation;
+      final next = engine.ensureStarted('wallet-b');
+      expect(starter.starts, hasLength(2));
+      starter.complete(1);
+      await next;
+    },
+  );
+
+  test(
+    'persistent wallet retain survives polling gaps and releases idempotently',
+    () async {
+      final starter = _StartupRecorder();
+      final engine = KdfSwapEngine(startupForTesting: starter.start);
+      addTearDown(engine.dispose);
+      final first = engine.retainWallet('wallet-a');
+      starter.complete(0);
+      final releaseFirst = await first;
+      final second = engine.retainWallet('wallet-a');
+      starter.complete(1);
+      final releaseSecond = await second;
+      releaseFirst();
+      releaseFirst();
+      await expectLater(
+        engine.ensureStarted('wallet-b'),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+      releaseSecond();
+      final other = engine.ensureStarted('wallet-b');
+      starter.complete(2);
+      await other;
+    },
+  );
+
+  group('signed withdrawal RPC contract', () {
+    final hash = 'ab' * 32;
+    test(
+      'preparing never broadcasts; explicit broadcast verifies returned hash',
+      () async {
+        final calls = <Map<String, dynamic>>[];
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            calls.add(request);
+            return request['method'] == 'withdraw'
+                ? {
+                    'result': {
+                      'coin': 'LTC',
+                      'to': ['destination'],
+                      'tx_hex': '01020304',
+                      'tx_hash': hash,
+                      'total_amount': '5',
+                    },
+                  }
+                : {'tx_hash': hash};
+          },
+        );
+        final signed = await engine.prepareWithdrawal(
+          asset: SwapAsset.ltc,
+          address: 'destination',
+          amount: Decimal.one,
+        );
+        expect(calls.map((call) => call['method']), ['withdraw']);
+        expect(signed.amount, Decimal.one);
+        expect(await engine.broadcastWithdrawal(signed), hash);
+        expect(calls.last['method'], 'send_raw_transaction');
+        expect(calls.last['mmrpc'], isNull);
+        expect(calls.last['tx_hex'], signed.txHex);
+        expect(calls.last['coin'], 'LTC');
+      },
+    );
+
+    test(
+      'unverified acknowledgement throws instead of reporting delivery',
+      () async {
+        final engine = KdfSwapEngine(
+          rpcForTesting: (_) async => {
+            'result': {'tx_hash': 'cd' * 32},
+          },
+        );
+        final signed = PreparedKdfWithdrawal(
+          coin: 'LTC',
+          address: 'destination',
+          amount: Decimal.one,
+          txHex: '01020304',
+          txHash: hash,
+        );
+        await expectLater(
+          engine.broadcastWithdrawal(signed),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
+      },
+    );
+
+    test(
+      'lookup needs exact bytes and coherent mined history for confirmation',
+      () async {
+        var minedHeight = 90;
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async =>
+              request['method'] == 'get_raw_transaction'
+              ? {
+                  'result': {'tx_hex': '01020304'},
+                }
+              : {
+                  'result': {
+                    'current_block': 100,
+                    'transactions': [
+                      {
+                        'coin': 'LTC',
+                        'tx_hash': hash,
+                        'block_height': minedHeight,
+                        'confirmations': 11,
+                      },
+                    ],
+                  },
+                },
+        );
+        final signed = PreparedKdfWithdrawal(
+          coin: 'LTC',
+          address: 'destination',
+          amount: Decimal.one,
+          txHex: '01020304',
+          txHash: hash,
+        );
+        expect(
+          await engine.withdrawalStatus(signed),
+          KdfWithdrawalObservation.confirmed,
+        );
+        minedHeight = 0;
+        expect(
+          await engine.withdrawalStatus(signed),
+          KdfWithdrawalObservation.broadcast,
+        );
+        minedHeight = 101;
+        expect(
+          await engine.withdrawalStatus(signed),
+          KdfWithdrawalObservation.broadcast,
+        );
+      },
+    );
+
+    test(
+      'missing or different bytes never prove that a transaction was not sent',
+      () async {
+        final signed = PreparedKdfWithdrawal(
+          coin: 'LTC',
+          address: 'destination',
+          amount: Decimal.one,
+          txHex: '01020304',
+          txHash: hash,
+        );
+        for (final response in <Map<String, dynamic>>[
+          {'error_type': 'RpcError', 'error_data': 'not indexed'},
+          {
+            'result': {'tx_hex': '05060708'},
+          },
+        ]) {
+          final engine = KdfSwapEngine(rpcForTesting: (_) async => response);
+          expect(
+            await engine.withdrawalStatus(signed),
+            KdfWithdrawalObservation.unknown,
+          );
+        }
+      },
+    );
+  });
+
+  test('only a typed no-swap result becomes matching', () async {
+    final engine = KdfSwapEngine(
+      rpcForTesting: (_) async => {
+        'error_type': 'NoSwapWithUuid',
+        'error_data': 'order',
+      },
+    );
+    expect((await engine.inspectSwap('order')).phase, KdfSwapPhase.matching);
+    final broken = KdfSwapEngine(
+      rpcForTesting: (_) async => {
+        'error_type': 'DbError',
+        'error_data': 'unavailable',
+      },
+    );
+    await expectLater(
+      broken.inspectSwap('order'),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+  });
+
+  test(
+    'only explicit valid address results authorise the reviewed destination',
+    () async {
+      final calls = <Map<String, dynamic>>[];
+      final valid = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          calls.add(request);
+          return {
+            'result': {'is_valid': true},
+          };
+        },
+      );
+      await valid.validateAddress(SwapAsset.varrr, 'reviewed-address');
+      expect(calls.single['coin'], 'vARRR');
+      expect(calls.single['address'], 'reviewed-address');
+      expect(calls.single['method'], 'validateaddress');
+      for (final response in <Map<String, dynamic>>[
+        {
+          'result': {'is_valid': false, 'reason': 'sensitive-address'},
+        },
+        {
+          'result': {'is_valid': 'true'},
+        },
+      {'result': <String, dynamic>{}},
+        {'error': 'sensitive-address invalid'},
+      ]) {
+        final invalid = KdfSwapEngine(rpcForTesting: (_) async => response);
+        try {
+          await invalid.validateAddress(SwapAsset.varrr, 'reviewed-address');
+          fail(
+            'An invalid or incomplete result must not authorise the address.',
+          );
+        } on KdfSwapEngineException catch (error) {
+          expect(error.cause, isNull);
+          expect(error.toString(), isNot(contains('sensitive-address')));
+          expect(error.toString(), isNot(contains('reviewed-address')));
+        }
+      }
+    },
+  );
+
+  test(
+    'market entries submit explicit fill-or-kill orders at accepted ratio',
+    () async {
+      final calls = <Map<String, dynamic>>[];
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          calls.add(request);
+          return {
+            'result': {'uuid': 'order'},
+          };
+        },
+      );
+      final plan = const SwapQuoteEngine().planBuyArrrWithLtc(
+        ltcAmount: Decimal.parse('0.25'),
+        asks: [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.0025'),
+            arrrAmount: Decimal.fromInt(100),
+          ),
+        ],
+      );
+      await engine.startMarketBuyPair(plan, pair: SwapPair.arrrLtc);
+      await engine.startMarketSell(
+        arrrAmount: Decimal.fromInt(100),
+        expectedLtcAmount: Decimal.parse('0.25'),
+      );
+      expect(calls.map((call) => call['method']), ['buy', 'sell']);
+      for (final call in calls) {
+        expect(call['order_type'], {'type': 'FillOrKill'});
+        expect(call['price'], '0.0025');
+        expect(call['volume'], '100');
+      }
+    },
+  );
+
+  group('actual fill settlement history', () {
+    final receiveHash = 'ca' * 32;
+    final feeHash = 'fe' * 32;
+    Map<String, dynamic> completed() => {
+      'result': {
+        'type': 'Taker',
+        'data': {
+          'events': [
+            {
+              'event': {
+                'type': 'Started',
+                'data': {
+                  'maker_coin': 'ARRR',
+                  'maker_amount': '100',
+                  'taker_coin': 'LTC',
+                  'taker_amount': '0.25',
+                },
+              },
+            },
+            {
+              'event': {
+                'type': 'TakerFeeSent',
+                'data': {'tx_hash': feeHash},
+              },
+            },
+            {
+              'event': {
+                'type': 'MakerPaymentSpent',
+                'data': {'tx_hash': receiveHash},
+              },
+            },
+            {
+              'event': {'type': 'Finished'},
+            },
+          ],
+        },
+      },
+    };
+    Map<String, dynamic> credit() => {
+      'coin': 'ARRR',
+      'tx_hash': receiveHash,
+      'spent_by_me': '0',
+      'received_by_me': '99.9999',
+      'my_balance_change': '99.9999',
+      // The shielded history currently reports a placeholder zero. The actual
+      // deduction must come from the verified gross amount minus net credit.
+      'transaction_fee': '0',
+      'block_height': 90,
+      'confirmations': 11,
+    };
+    Map<String, dynamic> feePayment() => {
+      'coin': 'LTC',
+      'tx_hash': feeHash,
+      'spent_by_me': '1',
+      'received_by_me': '0.999655',
+      'my_balance_change': '-0.000345',
+      'fee_details': {'amount': '0.00002'},
+      'block_height': 90,
+      'confirmations': 11,
+    };
+
+    test(
+      'uses redemption net credit and actual protocol payment per fill',
+      () async {
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            if (request['method'] == 'my_swap_status') return completed();
+            return {
+              'result': {
+                'current_block': 100,
+                'transactions': [
+                  if (request['method'] == 'z_coin_tx_history')
+                    credit()
+                  else
+                    feePayment(),
+                ],
+              },
+            };
+          },
+        );
+        final result = await engine.inspectSwap('s');
+        expect(result.isSuccessful, isTrue);
+        expect(result.netReceivedAmount, Decimal.parse('99.9999'));
+        expect(result.receiveNetworkFee, Decimal.parse('0.0001'));
+        expect(result.protocolFee, Decimal.parse('0.000325'));
+        expect(result.receiveTxHash, receiveHash);
+        expect(result.protocolFeeTxHash, feeHash);
+        expect(result.receiveConfirmed, isTrue);
+      },
+    );
+
+    test(
+      'unmined or inconsistent receipt confirmations do not authorise fees',
+      () async {
+        for (final receipt in [
+          {...credit(), 'block_height': 0, 'confirmations': 0},
+          {...credit(), 'confirmations': 999},
+          {...credit()}..remove('block_height'),
+        ]) {
+          final engine = KdfSwapEngine(
+            rpcForTesting: (request) async {
+              if (request['method'] == 'my_swap_status') return completed();
+              return {
+                'result': {
+                  'current_block': 100,
+                  'transactions': [
+                    if (request['method'] == 'z_coin_tx_history')
+                      receipt
+                    else
+                      {...feePayment(), 'block_height': 0, 'confirmations': 0},
+                  ],
+                },
+              };
+            },
+          );
+          final result = await engine.inspectSwap('s');
+          expect(result.netReceivedAmount, Decimal.parse('99.9999'));
+          expect(result.receiveConfirmed, isFalse);
+          expect(result.protocolFee, isNull);
+        }
+      },
+    );
+
+    test(
+      'missing, inconsistent or wrong-coin history never becomes actual fees',
+      () async {
+        for (final invalidCredit in <Map<String, dynamic>>[
+          {...credit(), 'coin': 'LTC'},
+          {...credit(), 'spent_by_me': '1'},
+          {...credit(), 'my_balance_change': '101', 'received_by_me': '101'},
+          {...credit(), 'tx_hash': '00' * 32},
+          {...credit()}..remove('received_by_me'),
+        ]) {
+          final engine = KdfSwapEngine(
+            rpcForTesting: (request) async {
+              if (request['method'] == 'my_swap_status') return completed();
+              return {
+                'result': {
+                  'transactions': [
+                    invalidCredit,
+                    {...feePayment()}..remove('fee_details'),
+                  ],
+                },
+              };
+            },
+          );
+          final result = await engine.inspectSwap('s');
+          expect(result.isSuccessful, isTrue);
+          expect(result.netReceivedAmount, isNull);
+          expect(result.receiveNetworkFee, isNull);
+          expect(result.protocolFee, isNull);
+        }
+      },
+    );
+
+    test(
+      'unsupported history leaves settlement unknown without losing completion',
+      () async {
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async =>
+              request['method'] == 'my_swap_status'
+              ? completed()
+              : {'error_type': 'NoSuchMethod'},
+        );
+        final result = await engine.inspectSwap('s');
+        expect(result.isSuccessful, isTrue);
+        expect(result.netReceivedAmount, isNull);
+        expect(result.protocolFee, isNull);
+      },
+    );
+
+    test(
+      'searches older receipts with typed shielded and UTXO cursors',
+      () async {
+        final cursors = <String, Object?>{};
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            if (request['method'] == 'my_swap_status') return completed();
+            final params = request['params'] as Map;
+            final coin = params['coin'] as String;
+            final paging = params['paging_options'] as Map?;
+            if (paging != null) cursors[coin] = paging['FromId'];
+            return {
+              'result': {
+                'current_block': 100,
+                'transactions': [
+                  if (paging == null)
+                    {
+                      'coin': coin,
+                      'tx_hash': '00' * 32,
+                      'internal_id': coin == 'ARRR' ? 456 : 'aabb',
+                    }
+                  else if (coin == 'ARRR')
+                    credit()
+                  else
+                    feePayment(),
+                ],
+              },
+            };
+          },
+        );
+        final result = await engine.inspectSwap('s');
+        expect(result.netReceivedAmount, Decimal.parse('99.9999'));
+        expect(result.protocolFee, Decimal.parse('0.000325'));
+        expect(cursors, {'ARRR': 456, 'LTC': 'aabb'});
+      },
+    );
+
+    test(
+      'bounded history and repeated cursors remain explicitly unknown',
+      () async {
+        for (final repeatsCursor in [false, true]) {
+          var shieldedPages = 0;
+          final engine = KdfSwapEngine(
+            rpcForTesting: (request) async {
+              if (request['method'] == 'my_swap_status') return completed();
+              final params = request['params'] as Map;
+              if (params['coin'] == 'LTC') {
+                return {
+                  'result': {
+                    'transactions': [feePayment()],
+                  },
+                };
+              }
+              shieldedPages += 1;
+              return {
+                'result': {
+                  'transactions': [
+                    {
+                      'coin': 'ARRR',
+                      'tx_hash': '00' * 32,
+                      'internal_id': repeatsCursor ? 1 : shieldedPages,
+                    },
+                  ],
+                },
+              };
+            },
+          );
+          final result = await engine.inspectSwap('s');
+          expect(result.isSuccessful, isTrue);
+          expect(result.netReceivedAmount, isNull);
+          expect(shieldedPages, repeatsCursor ? 2 : 20);
+        }
+      },
+    );
+
+    test('V2 matches exact redemption bytes rather than guessing a transaction hash', () async {
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          if (request['method'] == 'my_swap_status') {
+            return {
+              'result': {
+                'swap_type': 'TakerV2',
+                'swap_data': {
+                  'my_coin': 'ARRR',
+                  'other_coin': 'LTC',
+                  'maker_volume': {'decimal': '0.25'},
+                  'taker_volume': {'decimal': '100'},
+                  'dex_fee': {'decimal': '0.13'},
+                  'events': [
+                    {
+                      'MakerPaymentSpent': {'maker_payment_spend': '01020304'},
+                    },
+                    'Completed',
+                  ],
+                },
+              },
+            };
+          }
+          return {
+            'result': {
+              'transactions': [
+                {
+                  'coin': 'LTC',
+                  'tx_hash': receiveHash,
+                  'tx_hex': '01020304',
+                  'spent_by_me': '0',
+                  'received_by_me': '0.24998',
+                  'my_balance_change': '0.24998',
+                },
+              ],
+            },
+          };
+        },
+      );
+      final result = await engine.inspectSwap('s');
+      expect(result.netReceivedAmount, Decimal.parse('0.24998'));
+      expect(result.receiveNetworkFee, Decimal.parse('0.00002'));
+      expect(result.protocolFee, Decimal.parse('0.13'));
+    });
+  });
+
+  test('SOCKS requests fail before any network transport call', () async {
+    var called = false;
+    final engine = KdfSwapEngine(
+      networkPolicyReader: () => const KdfSwapNetworkPolicy.socks5(),
+      rpcForTesting: (_) async {
+        called = true;
+        return {};
+      },
+    );
+    await expectLater(
+      engine.inspectSwap('order'),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+    expect(called, isFalse);
+  });
+
+  test(
+    'withdrawal miner reserve keeps its denomination and rejects unknown fees',
+    () async {
+      final good = KdfSwapEngine(
+        rpcForTesting: (_) async => {
+          'result': {'coin': 'LTC', 'amount': '0.00002'},
+        },
+      );
+      expect(
+        await good.estimateWithdrawalFee(SwapAsset.ltc),
+        Decimal.parse('0.00002'),
+      );
+      final wrongAsset = KdfSwapEngine(
+        rpcForTesting: (_) async => {
+          'result': {'coin': 'ARRR', 'amount': '0.00002'},
+        },
+      );
+      await expectLater(
+        wrongAsset.estimateWithdrawalFee(SwapAsset.ltc),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+    },
+  );
 }
 
 class _StartupRecorder {

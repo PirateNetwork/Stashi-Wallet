@@ -38,7 +38,7 @@ void main() {
     final params = Map<String, dynamic>.from(payload['params'] as Map);
     expect(params['base_coin_amount'], '10');
     expect(params['rel_coin_amount'], '0.1');
-    expect(params['method'], 'buy');
+    expect(params['method'], {'buy': <String, dynamic>{}});
     expectNoGleec(payload);
   });
 
@@ -63,6 +63,28 @@ void main() {
     expectNoGleec(payload);
   });
 
+  test(
+    'immediate trades explicitly expire instead of becoming maker orders',
+    () {
+      for (final side in KdfTradeMethod.values) {
+        final payload = KdfSwapPayloads.immediateTrade(
+          rpcPass: 'secret',
+          base: 'ARRR',
+          rel: 'LTC',
+          method: side,
+          volume: '100',
+          price: '0.0025',
+        );
+        expect(payload['method'], side.name);
+        expect(payload['mmrpc'], isNull);
+        expect(payload['params'], isNull);
+        expect(payload['volume'], '100');
+        expect(payload['price'], '0.0025');
+        expect(payload['order_type'], {'type': 'FillOrKill'});
+      }
+    },
+  );
+
   test('limit order payload can represent maker order placement', () {
     final payload = KdfSwapPayloads.setOrder(
       rpcPass: 'secret',
@@ -73,11 +95,13 @@ void main() {
     );
 
     expect(payload['method'], 'setprice');
-    final params = Map<String, dynamic>.from(payload['params'] as Map);
-    expect(params['base'], 'LTC');
-    expect(params['rel'], 'ARRR');
-    expect(params['price'], '97.08737864');
-    expect(params['volume'], '1.5');
+    expect(payload['mmrpc'], isNull);
+    expect(payload['params'], isNull);
+    expect(payload['base'], 'LTC');
+    expect(payload['rel'], 'ARRR');
+    expect(payload['price'], '97.08737864');
+    expect(payload['volume'], '1.5');
+    expect(payload['cancel_previous'], isFalse);
     expectNoGleec(payload);
   });
 
@@ -94,15 +118,29 @@ void main() {
     );
 
     expect(cancel['method'], 'cancel_order');
-    final cancelParams = Map<String, dynamic>.from(cancel['params'] as Map);
     final withdrawParams = Map<String, dynamic>.from(withdraw['params'] as Map);
-    expect(cancelParams['uuid'], 'order-uuid');
+    expect(cancel['uuid'], 'order-uuid');
+    expect(cancel['mmrpc'], isNull);
     expect(withdraw['method'], 'withdraw');
     expect(withdrawParams['coin'], 'ARRR');
     expect(withdrawParams['to'], 'zs-address');
     expect(withdrawParams['amount'], '2.5');
     expectNoGleec(cancel);
     expectNoGleec(withdraw);
+  });
+
+  test('address validation uses the coin-specific legacy request', () {
+    final payload = KdfSwapPayloads.validateAddress(
+      rpcPass: 'secret',
+      coin: 'vARRR',
+      address: 'reviewed-address',
+    );
+    expect(payload, {
+      'method': 'validateaddress',
+      'userpass': 'secret',
+      'coin': 'vARRR',
+      'address': 'reviewed-address',
+    });
   });
 
   test('withdraw payload supports max funding refunds', () {

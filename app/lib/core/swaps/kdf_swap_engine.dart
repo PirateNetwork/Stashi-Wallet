@@ -12,7 +12,10 @@ import '../ffi/ffi_bridge.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_swap_payloads.dart';
+import 'swap_execution_status.dart';
 import 'swap_models.dart';
+
+export 'swap_execution_status.dart';
 
 class KdfSwapEngineException implements Exception {
   const KdfSwapEngineException(this.message, [this.cause]);
@@ -21,7 +24,7 @@ class KdfSwapEngineException implements Exception {
   final Object? cause;
 
   @override
-  String toString() => cause == null ? message : '$message: $cause';
+  String toString() => message;
 }
 
 typedef KdfSwapNetworkPolicyReader = KdfSwapNetworkPolicy Function();
@@ -30,6 +33,39 @@ typedef KdfSwapStartupForTesting = Future<void> Function(
   KdfSwapNetworkPolicy policy,
   int generation,
 );
+typedef KdfSwapRpcForTesting = Future<Map<String, dynamic>> Function(
+  Map<String, dynamic> request,
+);
+
+/// SDK activation failures are emitted as progress values, not necessarily
+/// thrown. Draining this stream without checking them can report a ready coin
+/// after its activation has actually failed.
+Future<void> ensureKdfAssetActivated(
+  Stream<kdf_types.ActivationProgress> progress, {
+  required String ticker,
+}) async {
+  var completed = false;
+  try {
+    await for (final step in progress) {
+      if (step.isError) {
+        throw KdfSwapEngineException(
+          '$ticker swap activation failed.',
+          step.errorMessage,
+        );
+      }
+      completed = completed || step.isSuccess;
+    }
+  } on KdfSwapEngineException {
+    rethrow;
+  } catch (error) {
+    throw KdfSwapEngineException('$ticker swap activation failed.', error);
+  }
+  if (!completed) {
+    throw KdfSwapEngineException(
+      '$ticker swap activation ended before it was ready.',
+    );
+  }
+}
 
 enum _KdfSeedMatch { canonical, legacyLocalized, mismatch }
 
@@ -43,10 +79,19 @@ class KdfSwapNetworkPolicy {
   const KdfSwapNetworkPolicy.direct()
     : this._(name: 'direct', isSupported: true);
 
-  const KdfSwapNetworkPolicy.tor() : this._(name: 'tor', isSupported: true);
+  const KdfSwapNetworkPolicy.tor()
+    : this._(
+        name: 'tor',
+        isSupported: false,
+        blockedMessage: 'Swaps are unavailable with Tor until the swap engine can enforce Tor routing. Your privacy setting has not changed.',
+      );
 
   const KdfSwapNetworkPolicy.socks5()
-    : this._(name: 'socks5', isSupported: true);
+    : this._(
+        name: 'socks5',
+        isSupported: false,
+        blockedMessage: 'Swaps are unavailable with SOCKS5 until the swap engine can enforce proxy routing. Your privacy setting has not changed.',
+      );
 
   const KdfSwapNetworkPolicy.blocked(this.name, this.blockedMessage)
     : isSupported = false;
@@ -67,7 +112,9 @@ class KdfSwapNetworkPolicy {
 bool isKdfInsufficientBalanceError(Object error, {String? coin}) {
   final normalizedCoin = coin?.toUpperCase();
   final candidate = error is KdfSwapEngineException ? error.cause : error;
-  final text = error.toString();
+  // Keep raw SDK/RPC errors available for classification without rendering
+  // request credentials, signed transaction bytes or swap secrets in the UI.
+  final text = candidate?.toString() ?? error.toString();
 
   if (_hasInsufficientBalance(candidate, normalizedCoin)) return true;
   if (!text.contains('NotSufficientBalance')) return false;
@@ -100,6 +147,7 @@ class KdfSwapEngine {
     FlutterSecureStorage? storage,
     this._networkPolicyReader,
     this._startupForTesting,
+    this._rpcForTesting,
   }) : _storage = storage ?? appSecureStorage;
 
   static const supportedBase = 'ARRR';
@@ -110,6 +158,7 @@ class KdfSwapEngine {
   final FlutterSecureStorage _storage;
   final KdfSwapNetworkPolicyReader? _networkPolicyReader;
   final KdfSwapStartupForTesting? _startupForTesting;
+  final KdfSwapRpcForTesting? _rpcForTesting;
   KomodoDefiSdk? _sdk;
   String? _walletId;
   String? _rpcPassword;
@@ -118,10 +167,17 @@ class KdfSwapEngine {
   String? _startupWalletId;
   KdfSwapNetworkPolicy? _startupNetworkPolicy;
   int _lifecycleGeneration = 0;
+  String? _leasedWalletId;
+  int _walletLeaseCount = 0;
 
   bool get isRunning => _sdk != null && _walletId != null;
 
   Future<void> ensureStarted(String walletId) async {
+    if (_leasedWalletId != null && _leasedWalletId != walletId) {
+      throw const KdfSwapEngineException(
+        'Another wallet has an active swap operation. Wait for it to pause before switching the swap engine.',
+      );
+    }
     final policy = _currentNetworkPolicy()..assertSupported();
     if (_sdk != null &&
         _walletId == walletId &&
@@ -156,12 +212,70 @@ class KdfSwapEngine {
     await activatePair(SwapPair.arrrLtc);
   }
 
+  /// Reserve the single-wallet engine before the first await. A background
+  /// warmup must never switch wallets underneath an operation involving funds.
+  Future<T> withWallet<T>(String walletId, Future<T> Function() action) async {
+    final release = await retainWallet(walletId);
+    try {
+      return await action();
+    } finally {
+      release();
+    }
+  }
+
+  /// Keep the embedded engine alive for an open order or funded HTLC between
+  /// polling calls. The owner releases this only after its durable operations
+  /// have settled. App lock/privacy shutdown can still explicitly stop KDF.
+  Future<void Function()> retainWallet(String walletId) async {
+    if (_leasedWalletId != null && _leasedWalletId != walletId) {
+      throw const KdfSwapEngineException(
+        'The swap engine is busy with another wallet.',
+      );
+    }
+    _leasedWalletId = walletId;
+    _walletLeaseCount += 1;
+    var released = false;
+    void release() {
+      if (released) return;
+      released = true;
+      _walletLeaseCount -= 1;
+      if (_walletLeaseCount == 0) _leasedWalletId = null;
+    }
+
+    try {
+      await ensureStarted(walletId);
+      return release;
+    } catch (_) {
+      release();
+      rethrow;
+    }
+  }
+
   Future<void> activatePair(SwapPair pair) async {
+    _currentNetworkPolicy().assertSupported();
     final sdk = _requireSdk();
-    await _configureArrrParamsIfAvailable(sdk);
+    final generation = _lifecycleGeneration;
+    await _configureArrrActivation(sdk);
     for (final ticker in [pair.relTicker, pair.baseTicker]) {
+      _currentNetworkPolicy().assertSupported();
+      if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
+        throw const KdfSwapEngineException(
+          'The swap engine changed during asset activation.',
+        );
+      }
       final asset = _findAsset(sdk, ticker);
-      await sdk.assets.activateAsset(asset).drain<void>();
+      await ensureKdfAssetActivated(
+        sdk.assets.activateAsset(asset).map((progress) {
+          _currentNetworkPolicy().assertSupported();
+          if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
+            throw const KdfSwapEngineException(
+              'The swap engine changed during asset activation.',
+            );
+          }
+          return progress;
+        }),
+        ticker: ticker,
+      );
     }
   }
 
@@ -173,10 +287,47 @@ class KdfSwapEngine {
     return _getDepositAddress(asset.ticker);
   }
 
+  /// Validate the exact reviewed destination with the activated coin before
+  /// creating a durable trade. A transport failure is not a valid address.
+  Future<void> validateAddress(SwapAsset asset, String address) async {
+    try {
+      if (address.isEmpty || address.trim() != address) {
+        throw const FormatException('Invalid destination.');
+      }
+      final response = await _rpc(
+        KdfSwapPayloads.validateAddress(
+          rpcPass: _requireRpcPass(),
+          coin: asset.ticker,
+          address: address,
+        ),
+      );
+      final result = response['result'];
+      if (result is! Map || result['is_valid'] != true) {
+        throw const FormatException('Invalid destination.');
+      }
+    } catch (_) {
+      // Backend reasons can contain the original address/RPC request. Only
+      // fixed copy crosses this validation boundary.
+      throw KdfSwapEngineException(
+        'The ${asset.ticker} receiving address could not be validated. Check it before starting the swap.',
+      );
+    }
+  }
+
   Future<String> _getDepositAddress(String ticker) async {
+    _currentNetworkPolicy().assertSupported();
     final sdk = _requireSdk();
+    final generation = _lifecycleGeneration;
     final asset = _findAsset(sdk, ticker);
-    final pubkeys = await sdk.pubkeys.getPubkeys(asset);
+    final pubkeys = await sdk.pubkeys.getPubkeys(asset).catchError((
+      Object error,
+    ) {
+      throw KdfSwapEngineException(
+        'Failed to read the $ticker swap address.',
+        error,
+      );
+    });
+    _assertWalletEpoch(sdk, generation);
     final activeKeys = pubkeys.keys.where((key) => key.isActiveForSwap);
     final activeKey = activeKeys.isNotEmpty
         ? activeKeys.first
@@ -236,20 +387,87 @@ class KdfSwapEngine {
     SwapPlan plan, {
     required SwapPair pair,
   }) {
+    return tradePreimageForPlan(plan, pair: pair);
+  }
+
+  Future<Map<String, dynamic>> tradePreimageForPlan(
+    SwapPlan plan, {
+    required SwapPair pair,
+  }) {
+    if (plan.marketArrrAmount <= Decimal.zero ||
+        plan.marketRelAmount <= Decimal.zero) {
+      throw const KdfSwapEngineException(
+        'Cannot estimate fees for an empty trade.',
+      );
+    }
+    final price = _divide(
+      plan.marketRelAmount,
+      plan.marketArrrAmount,
+      scale: 16,
+    );
     return _rpc(
       KdfSwapPayloads.tradePreimage(
         rpcPass: _requireRpcPass(),
         base: pair.baseTicker,
         rel: pair.relTicker,
-        swapMethod: 'buy',
+        swapMethod: plan.side == SwapSide.buyArrr ? 'buy' : 'sell',
         volume: plan.marketArrrAmount.toString(),
-        price: plan.referencePriceLtcPerArrr.toString(),
+        price: price.toString(),
       ),
     );
   }
 
   Future<String> startMarketBuy(SwapPlan plan) async {
     return startMarketBuyPair(plan, pair: SwapPair.arrrLtc);
+  }
+
+  Future<Map<String, dynamic>> tradePreimageForLimit({
+    required SwapSide side,
+    required SwapPair pair,
+    required Decimal amount,
+    required Decimal priceRelPerArrr,
+  }) {
+    if (amount <= Decimal.zero || priceRelPerArrr <= Decimal.zero) {
+      throw const KdfSwapEngineException(
+        'Limit order amount and price must be positive.',
+      );
+    }
+    final isBuy = side == SwapSide.buyArrr;
+    return _rpc(
+      KdfSwapPayloads.tradePreimage(
+        rpcPass: _requireRpcPass(),
+        base: isBuy ? pair.relTicker : pair.baseTicker,
+        rel: isBuy ? pair.baseTicker : pair.relTicker,
+        swapMethod: 'setprice',
+        volume: amount.toString(),
+        price:
+            (isBuy
+                    ? _divide(Decimal.one, priceRelPerArrr, scale: 16)
+                    : priceRelPerArrr)
+                .toString(),
+      ),
+    );
+  }
+
+  /// A reserve estimate; signed withdrawal fee details are authoritative.
+  Future<Decimal> estimateWithdrawalFee(SwapAsset asset) async {
+    final response = await _rpc({
+      'method': 'get_trade_fee',
+      'userpass': _requireRpcPass(),
+      'coin': asset.ticker,
+    });
+    final result = response['result'];
+    final amount = result is Map ? kdfDecimal(result['amount']) : null;
+    if (result is! Map ||
+        result['coin']?.toString().toUpperCase() !=
+            asset.ticker.toUpperCase() ||
+        amount == null ||
+        amount < Decimal.zero) {
+      throw const KdfSwapEngineException(
+        'The engine did not return a usable withdrawal fee estimate.',
+      );
+    }
+    return amount;
   }
 
   Future<String> startMarketBuyPair(
@@ -262,13 +480,17 @@ class KdfSwapEngine {
       );
     }
     final response = await _rpc(
-      KdfSwapPayloads.startSwap(
+      KdfSwapPayloads.immediateTrade(
         rpcPass: _requireRpcPass(),
         base: pair.baseTicker,
         rel: pair.relTicker,
-        baseAmount: plan.marketArrrAmount.toString(),
-        relAmount: plan.marketLtcAmount.toString(),
-        method: 'buy',
+        volume: plan.marketArrrAmount.toString(),
+        price: _divide(
+          plan.marketRelAmount,
+          plan.marketArrrAmount,
+          scale: 16,
+        ).toString(),
+        method: KdfTradeMethod.buy,
       ),
     );
     return _uuidFromResponse(response, 'swap');
@@ -290,7 +512,7 @@ class KdfSwapEngine {
       );
     }
 
-    final priceArrrPerLtc = _divide(Decimal.one, limitPrice, scale: 8);
+    final priceArrrPerLtc = _divide(Decimal.one, limitPrice, scale: 16);
     final response = await _rpc(
       KdfSwapPayloads.setOrder(
         rpcPass: _requireRpcPass(),
@@ -308,14 +530,17 @@ class KdfSwapEngine {
     required Decimal expectedLtcAmount,
     SwapPair pair = SwapPair.arrrLtc,
   }) async {
+    if (arrrAmount <= Decimal.zero || expectedLtcAmount <= Decimal.zero) {
+      throw const KdfSwapEngineException('Market amounts must be positive.');
+    }
     final response = await _rpc(
-      KdfSwapPayloads.startSwap(
+      KdfSwapPayloads.immediateTrade(
         rpcPass: _requireRpcPass(),
         base: pair.baseTicker,
         rel: pair.relTicker,
-        baseAmount: arrrAmount.toString(),
-        relAmount: expectedLtcAmount.toString(),
-        method: 'sell',
+        volume: arrrAmount.toString(),
+        price: _divide(expectedLtcAmount, arrrAmount, scale: 16).toString(),
+        method: KdfTradeMethod.sell,
       ),
     );
     return _uuidFromResponse(response, 'swap');
@@ -351,7 +576,7 @@ class KdfSwapEngine {
     SwapPair pair = SwapPair.arrrLtc,
   }) async {
     await cancelOrder(existingUuid);
-    final priceArrrPerLtc = _divide(Decimal.one, newPriceLtcPerArrr, scale: 8);
+    final priceArrrPerLtc = _divide(Decimal.one, newPriceLtcPerArrr, scale: 16);
     final response = await _rpc(
       KdfSwapPayloads.setOrder(
         rpcPass: _requireRpcPass(),
@@ -389,6 +614,353 @@ class KdfSwapEngine {
     );
   }
 
+  Future<KdfSwapExecution> inspectSwap(String uuid) async {
+    try {
+      final response = await swapStatus(uuid);
+      final execution = KdfSwapExecution.fromResponse(response, uuid: uuid);
+      if (execution.uuid != uuid) {
+        throw const KdfSwapEngineException(
+          'The swap status did not match the requested execution.',
+        );
+      }
+      if (!execution.isSuccessful) return execution;
+      return await _settlementFromHistory(execution, response);
+    } on KdfSwapEngineException catch (error) {
+      if (isKdfSwapNotFound(error.cause)) {
+        return KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.matching);
+      }
+      rethrow;
+    }
+  }
+
+  Future<KdfSwapExecution> _settlementFromHistory(
+    KdfSwapExecution execution,
+    Map<String, dynamic> response,
+  ) async {
+    Decimal? netReceived;
+    Decimal? receiveFee;
+    String? receiveHash;
+    var receiveConfirmed = false;
+    final receiveCoin = execution.otherCoin;
+    final grossReceived = execution.otherAmount;
+    if (receiveCoin != null && grossReceived != null) {
+      final redemptionHex = _redemptionHex(response, execution.role);
+      final matching = await _findHistoryTransactions(receiveCoin, (
+        transaction,
+      ) {
+        if (transaction['coin'] != receiveCoin) return false;
+        final hash = transaction['tx_hash']?.toString().toLowerCase();
+        return execution.receiveTxHash != null
+            ? hash == execution.receiveTxHash
+            : redemptionHex != null &&
+                  transaction['tx_hex']?.toString().toLowerCase() ==
+                      redemptionHex;
+      });
+      if (matching.length == 1) {
+        final transaction = matching.single.transaction;
+        final credit = _verifiedBalanceChange(transaction);
+        final hash = transaction['tx_hash'];
+        if (credit != null &&
+            credit > Decimal.zero &&
+            credit <= grossReceived &&
+            hash is String &&
+            RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
+          netReceived = credit;
+          receiveFee = grossReceived - credit;
+          receiveHash = hash.toLowerCase();
+          receiveConfirmed = _historyIsConfirmed(
+            transaction,
+            matching.single.currentHeight,
+          );
+        }
+      }
+    }
+
+    Decimal? protocolFee;
+    final payCoin = execution.myCoin;
+    if (execution.role == 'taker' &&
+        execution.protocolFee == null &&
+        execution.protocolFeeTxHash != null &&
+        payCoin != null) {
+      final matching = await _findHistoryTransactions(
+        payCoin,
+        (transaction) =>
+            transaction['coin'] == payCoin &&
+            transaction['tx_hash']?.toString().toLowerCase() ==
+                execution.protocolFeeTxHash,
+      );
+      if (matching.length == 1) {
+        final transaction = matching.single.transaction;
+        final debit = _verifiedBalanceChange(transaction);
+        final details = transaction['fee_details'];
+        final fee = details is Map ? kdfDecimal(details['amount']) : null;
+        final feeCoin = details is Map ? details['coin'] : null;
+        if (debit != null &&
+            _historyIsConfirmed(transaction, matching.single.currentHeight) &&
+            debit < Decimal.zero &&
+            fee != null &&
+            fee >= Decimal.zero &&
+            (feeCoin == null || feeCoin == payCoin) &&
+            -debit >= fee) {
+          protocolFee = -debit - fee;
+        }
+      }
+    }
+    return execution.withSettlement(
+      netReceivedAmount: netReceived,
+      receiveNetworkFee: receiveFee,
+      receiveTxHash: receiveHash,
+      protocolFee: protocolFee,
+      receiveConfirmed: receiveConfirmed,
+    );
+  }
+
+  Future<Map<String, dynamic>> _transactionHistory(
+    String coin, {
+    Object? fromId,
+  }) => _rpc({
+    'method': coin.toUpperCase() == supportedBase
+        ? 'z_coin_tx_history'
+        : 'my_tx_history',
+    'mmrpc': '2.0',
+    'userpass': _requireRpcPass(),
+    'params': {
+      'coin': coin,
+      'limit': 100,
+      if (fromId != null) 'paging_options': {'FromId': fromId},
+    },
+  });
+
+  /// Search local indexed history using the RPC's typed cursor. Missing or
+  /// exhausted indexes, repeated cursors and the bounded search limit are all
+  /// inconclusive; none authorises substituting quoted amounts or a new tx.
+  Future<List<({Map<String, dynamic> transaction, int? currentHeight})>>
+  _findHistoryTransactions(
+    String coin,
+    bool Function(Map<String, dynamic> transaction) matches,
+  ) async {
+    Object? cursor;
+    final visited = <Object>{};
+    try {
+      for (var pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+        final result = (await _transactionHistory(
+          coin,
+          fromId: cursor,
+        ))['result'];
+        if (result is! Map || result['transactions'] is! List) return const [];
+        final transactions = (result['transactions'] as List)
+            .whereType<Map<dynamic, dynamic>>()
+            .map(Map<String, dynamic>.from)
+            .toList(growable: false);
+        if (transactions.isEmpty) return const [];
+        final found = transactions.where(matches).toList(growable: false);
+        if (found.isNotEmpty) {
+          final height = int.tryParse('${result['current_block']}');
+          return [
+            for (final transaction in found)
+              (transaction: transaction, currentHeight: height),
+          ];
+        }
+        final total = int.tryParse('${result['total']}');
+        final skipped = int.tryParse('${result['skipped']}');
+        if (total != null &&
+            skipped != null &&
+            skipped + transactions.length >= total) {
+          return const [];
+        }
+        final next = transactions.last['internal_id'];
+        final validCursor = coin.toUpperCase() == supportedBase
+            ? next is int
+            : next is String &&
+                  next.length.isEven &&
+                  RegExp(r'^[a-fA-F0-9]+$').hasMatch(next);
+        if (!validCursor || !visited.add(next as Object)) return const [];
+        cursor = next;
+      }
+    } catch (_) {
+      // History is optional on older engines, and may still be indexing.
+    }
+    return const [];
+  }
+
+  static Decimal? _verifiedBalanceChange(Map<String, dynamic> transaction) {
+    final spent = kdfDecimal(transaction['spent_by_me']);
+    final received = kdfDecimal(transaction['received_by_me']);
+    final change = kdfDecimal(transaction['my_balance_change']);
+    if (spent == null ||
+        received == null ||
+        change == null ||
+        spent < Decimal.zero ||
+        received < Decimal.zero ||
+        received - spent != change) {
+      return null;
+    }
+    return change;
+  }
+
+  static bool _historyIsConfirmed(
+    Map<String, dynamic> transaction,
+    int? currentHeight,
+  ) {
+    final height = int.tryParse('${transaction['block_height']}');
+    final confirmations = int.tryParse('${transaction['confirmations']}');
+    return currentHeight != null &&
+        height != null &&
+        height > 0 &&
+        currentHeight >= height &&
+        confirmations != null &&
+        confirmations == currentHeight - height + 1;
+  }
+
+  /// V2 events carry bytes rather than a chain-independent transaction hash.
+  /// Match only an exact history transaction; never guess a hash algorithm for
+  /// Zcash-family transactions. Keep signed bytes out of the public projection.
+  static String? _redemptionHex(Map<String, dynamic> response, String? role) {
+    final result = response['result'];
+    if (result is! Map) return null;
+    final data = result['swap_data'] ?? result['data'];
+    if (data is! Map || data['events'] is! List) return null;
+    final eventName = role == 'maker'
+        ? 'TakerPaymentSpent'
+        : 'MakerPaymentSpent';
+    final field = role == 'maker'
+        ? 'taker_payment_spend'
+        : 'maker_payment_spend';
+    for (final record in (data['events'] as List).reversed) {
+      final event = record is Map ? record['event'] ?? record : record;
+      if (event is! Map) continue;
+      final details = event[eventName];
+      final hex = details is Map ? details[field] : null;
+      if (hex is String &&
+          hex.length.isEven &&
+          RegExp(r'^[a-fA-F0-9]+$').hasMatch(hex)) {
+        return hex.toLowerCase();
+      }
+    }
+    return null;
+  }
+
+  Future<KdfOrderSnapshot> inspectOrder(String uuid) async {
+    final response = await _rpc(
+      KdfSwapPayloads.orderStatus(rpcPass: _requireRpcPass(), uuid: uuid),
+    );
+    return KdfOrderSnapshot.fromResponse(response, uuid: uuid);
+  }
+
+  Future<List<KdfOrderSnapshot>> inspectOrders() async {
+    final response = await myOrders();
+    final result = Map<String, dynamic>.from(
+      response['result'] as Map? ?? const {},
+    );
+    final orders = <KdfOrderSnapshot>[];
+    for (final entry in {
+      'maker_orders': 'Maker',
+      'taker_orders': 'Taker',
+    }.entries) {
+      final group = result[entry.key];
+      if (group is! Map) continue;
+      for (final order in group.entries) {
+        if (order.value is! Map) continue;
+        orders.add(
+          KdfOrderSnapshot.fromResponse({
+            'type': entry.value,
+            'order': order.value,
+          }, uuid: order.key.toString()),
+        );
+      }
+    }
+    return orders;
+  }
+
+  /// Creates signed bytes only. Persist this record before broadcasting; a
+  /// timeout must reconcile/rebroadcast these same bytes, never build a new tx.
+  Future<PreparedKdfWithdrawal> prepareWithdrawal({
+    required SwapAsset asset,
+    required String address,
+    Decimal? amount,
+    bool max = false,
+  }) async {
+    final response = await _rpc(
+      KdfSwapPayloads.withdraw(
+        rpcPass: _requireRpcPass(),
+        coin: asset.ticker,
+        to: address,
+        amount: amount,
+        max: max,
+      ),
+    );
+    return PreparedKdfWithdrawal.fromResponse(
+      response,
+      coin: asset.ticker,
+      address: address,
+      requestedAmount: amount,
+    );
+  }
+
+  Future<String> broadcastWithdrawal(PreparedKdfWithdrawal prepared) async {
+    final response = await _rpc(
+      KdfSwapPayloads.broadcast(
+        rpcPass: _requireRpcPass(),
+        coin: prepared.coin,
+        txHex: prepared.txHex,
+        txJson: prepared.txJson,
+      ),
+    );
+    final result = response['result'];
+    final hash = (result is Map ? result['tx_hash'] : response['tx_hash'])
+        ?.toString();
+    if (hash?.toLowerCase() != prepared.txHash.toLowerCase()) {
+      // Do not claim the transfer failed: the node may have accepted it. The
+      // persisted transaction must be reconciled before any replacement.
+      throw const KdfSwapEngineException(
+        'Broadcast acknowledgement could not be verified. Check the saved transaction before retrying.',
+      );
+    }
+    return prepared.txHash;
+  }
+
+  Future<KdfWithdrawalObservation> withdrawalStatus(
+    PreparedKdfWithdrawal prepared,
+  ) async {
+    try {
+      final response = await _rpc(
+        KdfSwapPayloads.rawTransaction(
+          rpcPass: _requireRpcPass(),
+          coin: prepared.coin,
+          txHash: prepared.txHash,
+        ),
+      );
+      final result = response['result'];
+      final hex = result is Map ? result['tx_hex'] : null;
+      if (hex is! String || hex.toLowerCase() != prepared.txHex.toLowerCase()) {
+        return KdfWithdrawalObservation.unknown;
+      }
+      try {
+        final records = await _findHistoryTransactions(
+          prepared.coin,
+          (transaction) =>
+              transaction['coin'] == prepared.coin &&
+              transaction['tx_hash']?.toString().toLowerCase() ==
+                  prepared.txHash.toLowerCase(),
+        );
+        if (records.length == 1) {
+          final transaction = records.single.transaction;
+          if (_historyIsConfirmed(transaction, records.single.currentHeight)) {
+            return KdfWithdrawalObservation.confirmed;
+          }
+        }
+      } catch (_) {
+        // Older engines/coins may not expose indexed history. An observed
+        // broadcast is not a confirmed delivery in that case.
+      }
+      return KdfWithdrawalObservation.broadcast;
+    } catch (_) {
+      // Absence in one backend, indexing lag, and a transport failure are all
+      // inconclusive. None proves the transaction was never broadcast.
+      return KdfWithdrawalObservation.unknown;
+    }
+  }
+
   Future<Map<String, dynamic>> myOrders() {
     return _rpc(KdfSwapPayloads.myOrders(rpcPass: _requireRpcPass()));
   }
@@ -402,10 +974,13 @@ class KdfSwapEngine {
   Future<Decimal> relBalance(SwapPair pair) => coinBalance(pair.relAsset);
 
   Future<Decimal> _coinBalance(String coin) async {
+    _currentNetworkPolicy().assertSupported();
     final sdk = _requireSdk();
+    final generation = _lifecycleGeneration;
     final asset = _findAsset(sdk, coin);
     try {
       final balance = await sdk.balances.getBalance(asset.id);
+      _assertWalletEpoch(sdk, generation);
       return balance.spendable;
     } catch (error) {
       throw KdfSwapEngineException('Failed to read $coin KDF balance', error);
@@ -655,11 +1230,21 @@ class KdfSwapEngine {
     return _KdfSeedMatch.mismatch;
   }
 
-  Future<void> _configureArrrParamsIfAvailable(KomodoDefiSdk sdk) async {
+  Future<void> _configureArrrActivation(KomodoDefiSdk sdk) async {
     final arrr = _findAsset(sdk, supportedBase);
+    // A restored seed can hold old Sapling funds. The engine's recent-window
+    // default is never an acceptable implicit birthday for this wallet.
+    await sdk.activationConfigService.setOneShotSyncParams(
+      arrr.id,
+      ZhtlcSyncParams.earliest(),
+    );
     final paramsPath =
         await ZcashParamsDownloaderFactory.getDefaultParamsPath();
-    if (paramsPath == null || paramsPath.trim().isEmpty) return;
+    if (paramsPath == null || paramsPath.trim().isEmpty) {
+      throw const KdfSwapEngineException(
+        'Sapling proving parameters must be available before activating swaps.',
+      );
+    }
     await sdk.activationConfigService.saveZhtlcConfig(
       arrr.id,
       ZhtlcUserConfig(zcashParamsPath: paramsPath),
@@ -679,14 +1264,45 @@ class KdfSwapEngine {
   Future<Map<String, dynamic>> _rpc(Map<String, dynamic> payload) async {
     _currentNetworkPolicy().assertSupported();
     _assertNoGleecEndpoint(payload);
-    final response = await _requireSdk().client.executeRpc(payload);
+    final generation = _lifecycleGeneration;
+    final walletId = _walletId;
+    final Map<String, dynamic> response;
+    try {
+      response = Map<String, dynamic>.from(
+        await (_rpcForTesting?.call(payload) ??
+            _requireSdk().client.executeRpc(payload)),
+      );
+    } catch (error) {
+      throw KdfSwapEngineException(
+        '${payload['method'] ?? 'KDF RPC'} did not complete. Reconcile the saved operation before retrying.',
+        error,
+      );
+    }
+    _currentNetworkPolicy().assertSupported();
+    if (generation != _lifecycleGeneration || walletId != _walletId) {
+      throw const KdfSwapEngineException(
+        'The swap engine changed while the request was running. Reconcile the saved operation before retrying.',
+      );
+    }
     final responseMap = Map<String, dynamic>.from(response);
-    final error = responseMap['error'] ?? responseMap['error_data'];
+    final error =
+        responseMap['error'] ??
+        responseMap['error_data'] ??
+        responseMap['error_type'];
     if (error != null) {
       final method = payload['method']?.toString() ?? 'KDF RPC';
       throw KdfSwapEngineException('$method failed', responseMap);
     }
     return responseMap;
+  }
+
+  void _assertWalletEpoch(KomodoDefiSdk sdk, int generation) {
+    _currentNetworkPolicy().assertSupported();
+    if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
+      throw const KdfSwapEngineException(
+        'The swap engine changed while the request was running. Reconcile the saved operation before retrying.',
+      );
+    }
   }
 
   kdf_types.Asset _findAsset(KomodoDefiSdk sdk, String ticker) {
@@ -708,6 +1324,7 @@ class KdfSwapEngine {
   }
 
   String _requireRpcPass() {
+    if (_rpcForTesting != null) return 'test-only-rpc';
     final pass = _rpcPassword;
     if (pass == null || pass.isEmpty) {
       throw const KdfSwapEngineException(

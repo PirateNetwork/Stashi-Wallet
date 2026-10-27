@@ -1,5 +1,12 @@
 import 'package:decimal/decimal.dart';
 
+enum KdfTradeMethod {
+  buy,
+  sell;
+
+  Map<String, Map<String, dynamic>> toJson() => {name: <String, dynamic>{}};
+}
+
 class KdfSwapPayloads {
   const KdfSwapPayloads._();
 
@@ -52,7 +59,7 @@ class KdfSwapPayloads {
       'rel': rel,
       'base_coin_amount': baseAmount,
       'rel_coin_amount': relAmount,
-      'method': method,
+      'method': KdfTradeMethod.values.byName(method).toJson(),
     },
   };
 
@@ -65,31 +72,72 @@ class KdfSwapPayloads {
     String? minVolume,
   }) => {
     'method': 'setprice',
-    'mmrpc': '2.0',
     'userpass': rpcPass,
-    'params': {
-      'base': base,
-      'rel': rel,
-      'price': price,
-      'volume': volume,
-      'min_volume': ?minVolume,
-    },
+    'base': base,
+    'rel': rel,
+    'price': price,
+    'volume': volume,
+    'min_volume': ?minVolume,
+    // Each durable intent owns its own order; a new order must not silently
+    // cancel another intent's maker orders for the same trading pair.
+    'cancel_previous': false,
+  };
+
+  /// start_swap currently drops order_type when delegating to buy/sell.
+  /// Use their supported legacy contract to prevent a Simple swap from
+  /// silently becoming an open maker order after its matching timeout.
+  static Map<String, dynamic> immediateTrade({
+    required String rpcPass,
+    required String base,
+    required String rel,
+    required KdfTradeMethod method,
+    required String volume,
+    required String price,
+  }) => {
+    'method': method.name,
+    'userpass': rpcPass,
+    'base': base,
+    'rel': rel,
+    'volume': volume,
+    'price': price,
+    'order_type': {'type': 'FillOrKill'},
   };
 
   static Map<String, dynamic> cancelOrder({
     required String rpcPass,
     required String uuid,
-  }) => {
-    'method': 'cancel_order',
-    'mmrpc': '2.0',
-    'userpass': rpcPass,
-    'params': {'uuid': uuid},
-  };
+  }) => {'method': 'cancel_order', 'userpass': rpcPass, 'uuid': uuid};
 
   static Map<String, dynamic> myOrders({required String rpcPass}) => {
     'method': 'my_orders',
+    'userpass': rpcPass,
+  };
+
+  static Map<String, dynamic> validateAddress({
+    required String rpcPass,
+    required String coin,
+    required String address,
+  }) => {
+    'method': 'validateaddress',
+    'userpass': rpcPass,
+    'coin': coin,
+    'address': address,
+  };
+
+  static Map<String, dynamic> orderStatus({
+    required String rpcPass,
+    required String uuid,
+  }) => {'method': 'order_status', 'userpass': rpcPass, 'uuid': uuid};
+
+  static Map<String, dynamic> recentSwaps({
+    required String rpcPass,
+    int limit = 100,
+    String? fromUuid,
+  }) => {
+    'method': 'my_recent_swaps',
     'mmrpc': '2.0',
     'userpass': rpcPass,
+    'params': {'limit': limit, 'from_uuid': ?fromUuid},
   };
 
   static Map<String, dynamic> swapStatus({
@@ -109,7 +157,11 @@ class KdfSwapPayloads {
     Decimal? amount,
     bool max = false,
   }) {
-    assert(max || amount != null, 'Provide an amount or set max=true.');
+    if (max == (amount != null) || (amount != null && amount <= Decimal.zero)) {
+      throw ArgumentError(
+        'Provide a positive amount or max=true, exclusively.',
+      );
+    }
     return {
       'method': 'withdraw',
       'mmrpc': '2.0',
@@ -121,4 +173,30 @@ class KdfSwapPayloads {
       },
     };
   }
+
+  // These methods are legacy RPCs in both the pinned SDK and Reloaded. Their
+  // arguments belong at the top level, without an mmrpc 2.0 envelope.
+  static Map<String, dynamic> broadcast({
+    required String rpcPass,
+    required String coin,
+    required String txHex,
+    Map<String, dynamic>? txJson,
+  }) => {
+    'method': 'send_raw_transaction',
+    'userpass': rpcPass,
+    'coin': coin,
+    'tx_hex': txHex,
+    'tx_json': ?txJson,
+  };
+
+  static Map<String, dynamic> rawTransaction({
+    required String rpcPass,
+    required String coin,
+    required String txHash,
+  }) => {
+    'method': 'get_raw_transaction',
+    'mmrpc': '2.0',
+    'userpass': rpcPass,
+    'params': {'coin': coin, 'tx_hash': txHash},
+  };
 }
