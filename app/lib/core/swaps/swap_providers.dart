@@ -66,7 +66,14 @@ final atomicSwapServiceProvider = Provider<AtomicSwapService>((ref) {
 });
 
 final swapOrchestratorProvider = Provider<SwapOrchestrator>((ref) {
-  return SwapOrchestrator(service: ref.watch(atomicSwapServiceProvider));
+  ref
+    ..watch(appUnlockedProvider)
+    ..watch(decoyModeProvider);
+  final orchestrator = SwapOrchestrator(
+    service: ref.watch(atomicSwapServiceProvider),
+  );
+  ref.onDispose(orchestrator.dispose);
+  return orchestrator;
 });
 
 final kdfSwapWarmupServiceProvider = Provider<KdfSwapWarmupService>((ref) {

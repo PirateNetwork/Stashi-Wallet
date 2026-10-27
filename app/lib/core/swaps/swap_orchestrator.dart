@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:decimal/decimal.dart';
 
@@ -6,344 +8,339 @@ import '../ffi/ffi_bridge.dart';
 import '../ffi/generated/models.dart';
 import '../i18n/arb_text_localizer.dart';
 import 'atomic_swap_service.dart';
+import 'kdf_swap_engine.dart';
 import 'swap_amount_utils.dart';
 import 'swap_models.dart';
 
 typedef SwapSignCallback = Future<SignedTx> Function(PendingTx pending);
 typedef SwapProgressCallback = void Function(SwapProgress progress);
+typedef SwapBuildFunding = Future<PendingTx> Function(
+  String walletId,
+  List<Output> outputs,
+);
 
 class SwapOrchestratorException implements Exception {
   const SwapOrchestratorException(this.message);
-
   final String message;
-
   @override
   String toString() => message;
 }
 
+/// Wallet-bound jobs outlive the screen; all irreversible actions have a
+/// durable intent and a signed transaction receipt before being broadcast.
 class SwapOrchestrator {
-  SwapOrchestrator({required this._service});
-
+  SwapOrchestrator({
+    required this._service,
+    SwapBuildFunding? buildFunding,
+    Future<String> Function(SignedTx)? broadcastFunding,
+    Future<bool> Function(String, String)? fundingSeen,
+    Future<bool> Function(String, String)? fundingConfirmed,
+  }) : _buildFunding =
+           buildFunding ??
+           ((walletId, outputs) =>
+               FfiBridge.buildTx(walletId: walletId, outputs: outputs)),
+       _broadcastFunding = broadcastFunding ?? FfiBridge.broadcastTx,
+       _fundingConfirmed =
+           fundingConfirmed ??
+           ((walletId, hash) async =>
+               (await FfiBridge.listTransactions(walletId))
+                   .any((tx) => tx.txid == hash && tx.confirmed)),
+       _fundingSeen =
+           fundingSeen ??
+           ((walletId, hash) async =>
+               (await FfiBridge.listTransactions(walletId))
+                   .any((tx) => tx.txid == hash));
   final AtomicSwapService _service;
-
+  final SwapBuildFunding _buildFunding;
+  final Future<String> Function(SignedTx) _broadcastFunding;
+  final Future<bool> Function(String, String) _fundingSeen;
+  final Future<bool> Function(String, String) _fundingConfirmed;
   static const depositPollInterval = Duration(seconds: 5);
   static const depositTimeout = swapDepositWindow;
   static const swapPollInterval = Duration(seconds: 4);
   static const swapPollTimeout = Duration(hours: 2);
+  final Map<String, Future<void Function()>> _walletPins = {};
+  final Map<String, SwapIntent> _monitored = {};
+  Timer? _monitorTimer;
+  bool _disposed = false;
+
+  bool _needsMonitoring(SwapIntent intent) =>
+      !{
+        SwapIntentStatus.completed,
+        SwapIntentStatus.cancelled,
+        SwapIntentStatus.failed,
+        SwapIntentStatus.refunded,
+      }.contains(intent.status) &&
+      (intent.marketSwapUuid != null ||
+          intent.limitOrderUuid != null ||
+          intent.journal['recoveryWithdrawal'] == true ||
+          intent.journal['orderDispatch'] != null);
+
+  Future<void> _retain(SwapIntent intent) async {
+    if (_disposed) {
+      throw StateError('Unlock the wallet to resume its existing swap.');
+    }
+    final pin = _walletPins.putIfAbsent(
+      intent.id,
+      () => _service.retainWallet(intent.walletId),
+    );
+    try {
+      await pin;
+      if (_disposed) {
+        _release(intent.id);
+        return;
+      }
+      _monitored[intent.id] = intent;
+      _monitorTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        for (final saved in _monitored.values.toList()) {
+          unawaited(
+            reconcile(saved)
+                .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+          );
+        }
+      });
+    } catch (_) {
+      if (identical(_walletPins[intent.id], pin)) {
+        final ignored = _walletPins.remove(intent.id);
+        assert(
+          identical(ignored, pin),
+          'Only the failed wallet lease should be removed.',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  void _release(String id) {
+    _monitored.remove(id);
+    if (_monitored.isEmpty) {
+      _monitorTimer?.cancel();
+      _monitorTimer = null;
+    }
+    final pin = _walletPins.remove(id);
+    if (pin != null) {
+      unawaited(pin.then((release) => release(), onError: (Object _) {}));
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _monitorTimer?.cancel();
+    _walletPins.keys.toList().forEach(_release);
+  }
 
   Future<SwapQuote> quoteBuy({
     required String walletId,
     required Decimal ltcAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.quoteBuyArrr(
-      walletId: walletId,
-      ltcAmount: ltcAmount,
-      slippageCap: slippageCap,
-      pair: pair,
-    );
-  }
-
+  }) => _service.quoteBuyArrr(
+    walletId: walletId,
+    ltcAmount: ltcAmount,
+    slippageCap: slippageCap,
+    pair: pair,
+  );
   Future<SwapQuote> quoteSell({
     required String walletId,
     required Decimal arrrAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.quoteSellArrr(
-      walletId: walletId,
-      arrrAmount: arrrAmount,
-      slippageCap: slippageCap,
-      pair: pair,
-    );
-  }
+  }) => _service.quoteSellArrr(
+    walletId: walletId,
+    arrrAmount: arrrAmount,
+    slippageCap: slippageCap,
+    pair: pair,
+  );
+  Future<SwapQuote> quoteLimit({
+    required String walletId,
+    required SwapSide side,
+    required SwapPair pair,
+    required Decimal amount,
+    required Decimal price,
+  }) => _service.quoteLimit(
+    walletId: walletId,
+    side: side,
+    pair: pair,
+    amount: amount,
+    price: price,
+  );
+  Future<SwapIntent> acceptQuote({
+    required SwapQuote quote,
+    String? destination,
+    String? receivingAddress,
+    required String source,
+    SwapIntent? existing,
+    Decimal? fundingFeeLimit,
+  }) => _service.prepareAcceptedQuote(
+    quote: quote,
+    destination: destination,
+    receivingAddress: receivingAddress,
+    source: source,
+    existing: existing,
+    fundingFeeLimit: fundingFeeLimit,
+  );
 
+  Future<({Decimal fundingAmount, Decimal networkFee})> previewNativeFunding(
+    SwapQuote quote,
+  ) => _service.withWallet(quote.walletId, () async {
+    final balance = await currentFundingBalance(
+      quote.walletId,
+      asset: SwapAsset.arrr,
+    );
+    final required = await _service.fundingRequirement(quote);
+    final amount = required > balance ? required - balance : Decimal.zero;
+    if (amount == Decimal.zero) {
+      return (fundingAmount: amount, networkFee: Decimal.zero);
+    }
+    final address = await _service.getArrrDepositAddress(quote.walletId);
+    final pending = await _buildFunding(quote.walletId, [
+      Output(addr: address, amount: arrrToZatoshis(amount)),
+    ]);
+    return (fundingAmount: amount, networkFee: arrrFromZatoshis(pending.fee));
+  });
+  Future<SwapQuote> refreshIntentQuote(SwapIntent intent) =>
+      _service.refreshIntentQuote(intent);
+  Future<Decimal> fundingRequirement(SwapQuote quote) =>
+      _service.fundingRequirement(quote);
+  Future<SwapIntent> reload(SwapIntent intent) => _service.reload(intent);
+
+  // Retained entry points for integrations; the UI uses acceptQuote so a
+  // previously reviewed quote can never silently be replaced here.
   Future<SwapIntent> prepareBuy({
     required String walletId,
     required Decimal ltcAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.prepareBuyArrr(
+  }) async => acceptQuote(
+    quote: await quoteBuy(
       walletId: walletId,
       ltcAmount: ltcAmount,
       slippageCap: slippageCap,
       pair: pair,
-    );
-  }
-
+    ),
+    source: 'externalDeposit',
+  );
   Future<SwapIntent> prepareSell({
     required String walletId,
     required Decimal arrrAmount,
     required String destinationLtcAddress,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.prepareSellArrr(
+  }) async => acceptQuote(
+    quote: await quoteSell(
       walletId: walletId,
       arrrAmount: arrrAmount,
-      destinationLtcAddress: destinationLtcAddress,
       slippageCap: slippageCap,
       pair: pair,
-    );
-  }
-
+    ),
+    destination: destinationLtcAddress,
+    source: 'wallet',
+  );
   Future<SwapIntent> prepareBuyLimit({
     required String walletId,
     required Decimal ltcAmount,
     required Decimal priceLtcPerArrr,
     SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.prepareBuyLimitArrr(
+  }) async => acceptQuote(
+    quote: await quoteLimit(
       walletId: walletId,
-      ltcAmount: ltcAmount,
-      priceLtcPerArrr: priceLtcPerArrr,
+      side: SwapSide.buyArrr,
       pair: pair,
-    );
+      amount: ltcAmount,
+      price: priceLtcPerArrr,
+    ),
+    source: 'externalDeposit',
+  );
+
+  Future<List<SwapIntent>> loadHistory(String walletId) =>
+      _service.loadIntentHistory(walletId);
+  Future<SwapIntent> cancelIntent(SwapIntent intent) async {
+    final result = await _service.cancelIntent(intent);
+    if (!_needsMonitoring(result)) _release(result.id);
+    return result;
   }
 
-  Future<List<SwapIntent>> resumeIncomplete(String walletId) {
+  Future<SwapIntent> failIntent(SwapIntent intent, String error) =>
+      _service.markIntentFailed(intent, error);
+  Future<List<SwapIntent>> resumeIncomplete(String walletId) async {
+    final intents = await _service.resumeIncompleteIntents(walletId);
+    for (final intent in intents) {
+      if (intent.executionVersion != 2) continue;
+      if (_needsMonitoring(intent)) await _retain(intent);
+      // Reconcile without issuing a new order or repeating a funding action.
+      if (intent.marketSwapUuid != null ||
+          intent.limitOrderUuid != null ||
+          intent.journal['recoveryWithdrawal'] == true) {
+        try {
+          await reconcile(intent);
+        } catch (_) {
+          /* preserve resumable record */
+        }
+      }
+    }
     return _service.resumeIncompleteIntents(walletId);
   }
 
-  Future<List<SwapIntent>> loadHistory(String walletId) {
-    return _service.loadIntentHistory(walletId);
-  }
-
-  Future<SwapIntent> cancelIntent(SwapIntent intent) {
-    return _service.cancelIntent(intent);
-  }
-
-  Future<SwapIntent> failIntent(SwapIntent intent, String error) {
-    return _service.markIntentFailed(intent, error);
-  }
-
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
-  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) {
-    return _service.loadOrderbook(walletId, pair: pair);
-  }
+  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) =>
+      _service.loadOrderbook(walletId, pair: pair);
+  Future<Decimal> currentFundingBalance(
+    String walletId, {
+    required SwapAsset asset,
+  }) => _service.currentFundingBalance(walletId, asset: asset);
+  Future<Decimal> currentArrrFundingBalance(String walletId) =>
+      currentFundingBalance(walletId, asset: SwapAsset.arrr);
+  Future<Decimal> currentRelDepositBalance(
+    String walletId, {
+    SwapPair pair = SwapPair.arrrLtc,
+  }) => _service.currentRelDepositBalance(walletId, pair: pair);
+  Future<Decimal> currentLtcDepositBalance(String walletId) =>
+      currentRelDepositBalance(walletId);
+  Future<String> getFundingDepositAddress(
+    String walletId, {
+    required SwapAsset asset,
+  }) => _service.getFundingDepositAddress(walletId, asset: asset);
+  Future<void> withdrawFundingAsset({
+    required String walletId,
+    required SwapAsset asset,
+    required String address,
+    required Decimal amount,
+  }) => _service.withdrawFundingAsset(
+    walletId: walletId,
+    asset: asset,
+    address: address,
+    amount: amount,
+  );
+  Future<void> withdrawAllFundingRel({
+    required String walletId,
+    required String address,
+    SwapPair pair = SwapPair.arrrLtc,
+  }) =>
+      _service.withdrawAllRel(walletId: walletId, address: address, pair: pair);
+  Future<void> withdrawAllFundingLtc({
+    required String walletId,
+    required String address,
+  }) => withdrawAllFundingRel(walletId: walletId, address: address);
+  Future<void> withdrawAllFundingArrrToWallet(String walletId) async =>
+      _service.withdrawAllArrrToWallet(
+        walletId: walletId,
+        address: await FfiBridge.currentReceiveAddress(walletId),
+      );
 
   Future<void> executeBuyFlow({
     required SwapIntent intent,
     required Decimal requiredLtc,
     SwapProgressCallback? onProgress,
     bool Function()? isCancelled,
-  }) async {
-    final pair = intent.pair;
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.waitingForDeposit,
-      'Waiting for your confirmed ${pair.relTicker} deposit...',
-    );
-
-    await _waitForRelDeposit(
-      walletId: intent.walletId,
-      requiredAmount: requiredLtc,
-      pair: pair,
-      isCancelled: isCancelled,
-      onProgress: (balance) {
-        _emit(
-          onProgress,
-          intent.id,
-          SwapProgressStage.waitingForDeposit,
-          'Detected ${formatSwapAmount(balance, fractionDigits: 8)} ${pair.relTicker} so far...',
-        );
-      },
-    );
-
-    await _completeBuyIntent(intent, onProgress: onProgress);
-  }
-
-  /// Buy-limit flow: wait for the LTC deposit, then place a maker (limit) order
-  /// at the user's price. Returns the updated intent (status
-  /// [SwapIntentStatus.limitOrderPlaced]) so the UI can surface it under open
-  /// orders.
+  }) => _execute(intent, onProgress: onProgress, isCancelled: isCancelled);
   Future<SwapIntent> executeBuyLimitFlow({
     required SwapIntent intent,
     required Decimal requiredLtc,
     SwapProgressCallback? onProgress,
     bool Function()? isCancelled,
   }) async {
-    final pair = intent.pair;
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.waitingForDeposit,
-      'Waiting for your confirmed ${pair.relTicker} deposit...',
-    );
-
-    await _waitForRelDeposit(
-      walletId: intent.walletId,
-      requiredAmount: requiredLtc,
-      pair: pair,
-      isCancelled: isCancelled,
-      onProgress: (balance) {
-        _emit(
-          onProgress,
-          intent.id,
-          SwapProgressStage.waitingForDeposit,
-          'Detected ${formatSwapAmount(balance, fractionDigits: 8)} ${pair.relTicker} so far...',
-        );
-      },
-    );
-
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.placingLimitRemainder,
-      'Placing your limit order on the book...'.tr,
-    );
-    final updated = await _service.placeBuyRemainderLimit(intent);
-    _emit(
-      onProgress,
-      updated.id,
-      SwapProgressStage.placingLimitRemainder,
-      'Limit order placed. It will fill when the market reaches your price.'.tr,
-    );
-    return updated;
-  }
-
-  /// Sell-limit flow: broadcast ARRR to the swap engine, then place a maker
-  /// order at the user's price.
-  Future<SwapIntent> executeSellLimitFlow({
-    required String walletId,
-    required Decimal arrrAmount,
-    required Decimal priceLtcPerArrr,
-    required String destinationLtcAddress,
-    required SwapSignCallback signPending,
-    SwapPair pair = SwapPair.arrrLtc,
-    SwapProgressCallback? onProgress,
-    bool Function()? isCancelled,
-  }) {
-    return placeAdvancedLimitSell(
-      walletId: walletId,
-      arrrAmount: arrrAmount,
-      priceLtcPerArrr: priceLtcPerArrr,
-      destinationLtcAddress: destinationLtcAddress,
-      signPending: signPending,
-      pair: pair,
-      onProgress: onProgress,
-      isCancelled: isCancelled,
-    );
-  }
-
-  Future<Decimal> currentLtcDepositBalance(String walletId) {
-    return _service.currentLtcDepositBalance(walletId);
-  }
-
-  Future<Decimal> currentRelDepositBalance(
-    String walletId, {
-    SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.currentRelDepositBalance(walletId, pair: pair);
-  }
-
-  Future<Decimal> currentArrrFundingBalance(String walletId) {
-    return _service.currentArrrBalance(walletId);
-  }
-
-  Future<Decimal> currentFundingBalance(
-    String walletId, {
-    required SwapAsset asset,
-  }) {
-    return _service.currentFundingBalance(walletId, asset: asset);
-  }
-
-  Future<String> getFundingDepositAddress(
-    String walletId, {
-    required SwapAsset asset,
-  }) {
-    return _service.getFundingDepositAddress(walletId, asset: asset);
-  }
-
-  Future<void> withdrawAllFundingLtc({
-    required String walletId,
-    required String address,
-  }) {
-    return _service.withdrawAllLtc(walletId: walletId, address: address);
-  }
-
-  Future<void> withdrawAllFundingRel({
-    required String walletId,
-    required String address,
-    SwapPair pair = SwapPair.arrrLtc,
-  }) {
-    return _service.withdrawAllRel(
-      walletId: walletId,
-      address: address,
-      pair: pair,
-    );
-  }
-
-  Future<void> withdrawFundingAsset({
-    required String walletId,
-    required SwapAsset asset,
-    required String address,
-    required Decimal amount,
-  }) {
-    return _service.withdrawFundingAsset(
-      walletId: walletId,
-      asset: asset,
-      address: address,
-      amount: amount,
-    );
-  }
-
-  Future<void> withdrawAllFundingArrrToWallet(String walletId) async {
-    final address = await FfiBridge.currentReceiveAddress(walletId);
-    await _service.withdrawAllArrrToWallet(
-      walletId: walletId,
-      address: address,
-    );
-  }
-
-  Future<void> continueBuyFromDeposit({
-    required SwapIntent intent,
-    required Decimal requiredLtc,
-    SwapProgressCallback? onProgress,
-  }) async {
-    final pair = intent.pair;
-    final balance = await _service.currentRelDepositBalance(
-      intent.walletId,
-      pair: pair,
-    );
-    if (balance < requiredLtc) {
-      throw SwapOrchestratorException(
-        'Deposit not detected yet. Send ${formatSwapAmount(requiredLtc)} ${pair.relTicker} to continue.',
-      );
-    }
-    await _completeBuyIntent(intent, onProgress: onProgress);
-  }
-
-  Future<void> continueStartedSwapFlow({
-    required SwapIntent intent,
-    SwapProgressCallback? onProgress,
-  }) async {
-    if (intent.status != SwapIntentStatus.marketSwapStarted &&
-        intent.status != SwapIntentStatus.limitOrderPlaced) {
-      throw SwapOrchestratorException(
-        'This swap has not started yet. Resume from the deposit screen instead.'
-            .tr,
-      );
-    }
-
-    if (intent.status == SwapIntentStatus.limitOrderPlaced) {
-      _emit(
-        onProgress,
-        intent.id,
-        SwapProgressStage.placingLimitRemainder,
-        'Limit order is open. You can cancel it from Open swap orders.'.tr,
-      );
-      return;
-    }
-
-    if (intent.side == SwapSide.buyArrr) {
-      await _completeBuyIntent(intent, onProgress: onProgress);
-    } else {
-      await _completeSellIntent(intent, onProgress: onProgress);
-    }
+    await _execute(intent, onProgress: onProgress, isCancelled: isCancelled);
+    return _service.reload(intent);
   }
 
   Future<void> executeSellFlow({
@@ -352,407 +349,579 @@ class SwapOrchestrator {
     required SwapSignCallback signPending,
     SwapProgressCallback? onProgress,
     bool Function()? isCancelled,
-  }) async {
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.startingKdf,
-      'Preparing your swap...'.tr,
-    );
+  }) => _execute(
+    intent,
+    signPending: signPending,
+    onProgress: onProgress,
+    isCancelled: isCancelled,
+  );
+  Future<void> continueBuyFromDeposit({
+    required SwapIntent intent,
+    required Decimal requiredLtc,
+    SwapProgressCallback? onProgress,
+  }) => _execute(intent, onProgress: onProgress);
+  Future<void> continueStartedSwapFlow({
+    required SwapIntent intent,
+    SwapProgressCallback? onProgress,
+  }) => _follow(intent, onProgress: onProgress);
 
-    final bridgeAddress = await _service.getArrrDepositAddress(intent.walletId);
+  Future<void> _execute(
+    SwapIntent supplied, {
+    SwapSignCallback? signPending,
+    SwapProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) => _service.jobs
+      .run(
+        supplied.walletId,
+        supplied.id,
+        () => _service.withWallet(supplied.walletId, () async {
+          if (_disposed) {
+            throw StateError('Unlock the wallet to resume its existing swap.');
+          }
+          var intent = await _service.reload(supplied);
+          if (intent.status != SwapIntentStatus.prepared &&
+              intent.status != SwapIntentStatus.waitingForDeposit &&
+              intent.marketSwapUuid == null &&
+              intent.limitOrderUuid == null) {
+            throw const SwapOrchestratorException(
+              'This existing swap must be reconciled before any new funding or order.',
+            );
+          }
+          if (intent.executionVersion != 2) {
+            throw const SwapOrchestratorException(
+              'Older swaps require recovery, not automatic re-execution.',
+            );
+          }
+          if (intent.marketSwapUuid != null || intent.limitOrderUuid != null) {
+            return;
+          }
+          if (isCancelled?.call() ?? false) return;
+          final competing = (await _service.loadIntentHistory(
+            intent.walletId,
+          )).where((other) => other.id != intent.id && _needsMonitoring(other));
+          if (competing.isNotEmpty) {
+            throw const SwapOrchestratorException(
+              'Finish or cancel the existing swap before starting another. Its settlement funds are reserved.',
+            );
+          }
+          final pay = intent.side == SwapSide.buyArrr
+              ? intent.pair.relAsset
+              : SwapAsset.arrr;
+          final current = await currentFundingBalance(
+            intent.walletId,
+            asset: pay,
+          );
+          final required = Decimal.parse(
+            intent.journal['fundingRequired']?.toString() ??
+                intent.requestedPayAmount.toString(),
+          );
+          if (current < required &&
+              intent.journal['source'] == 'wallet' &&
+              pay == SwapAsset.arrr) {
+            if (signPending == null) {
+              throw const SwapOrchestratorException(
+                'Unlock the original wallet to approve its funding transaction.',
+              );
+            }
+            await _fundArrr(intent, required - current, signPending);
+            _emit(
+              onProgress,
+              intent,
+              SwapProgressStage.waitingForDeposit,
+              'Funding sent. Waiting for confirmed ARRR before reviewing final costs.'
+                  .tr,
+            );
+            final deadline = DateTime.now().toUtc().add(depositTimeout);
+            while (await currentFundingBalance(intent.walletId, asset: pay) <
+                required) {
+              if (_disposed) return;
+              if ((isCancelled?.call() ?? false) ||
+                  DateTime.now().toUtc().isAfter(deadline)) {
+                await _service.markIntentFailed(
+                  intent,
+                  'Funding is awaiting confirmation. Resume this record or recover its balance.'
+                      .tr,
+                );
+                return;
+              }
+              await Future<void>.delayed(depositPollInterval);
+            }
+            throw SwapQuoteChanged(await _service.refreshIntentQuote(intent));
+          }
+          if (current < required) {
+            throw SwapOrchestratorException(
+              'Add ${formatSwapAmount(required - current)} ${pay.ticker} to the swap balance before continuing.',
+            );
+          }
+          intent = await _service.validateForExecution(intent);
+          if (_disposed) return;
+          if (isCancelled?.call() ?? false) return;
+          final maker =
+              !intent.plan.hasMarketFill &&
+              intent.plan.limitPriceRelPerArrr != null;
+          _emit(
+            onProgress,
+            intent,
+            SwapProgressStage.matchingMarketOrder,
+            maker
+                ? 'Placing your limit order…'.tr
+                : 'Finding a matching order…'.tr,
+          );
+          // Keep this engine and its original wallet alive between RPC polls,
+          // including when dispatch acknowledgement is lost.
+          await _retain(intent);
+          try {
+            await _service.dispatch(intent, maker: maker);
+          } finally {
+            final latest = await _service.reload(intent);
+            if (!_needsMonitoring(latest)) _release(intent.id);
+          }
+        }),
+      )
+      .then((_) async {
+        final intent = await _service.reload(supplied);
+        if (intent.marketSwapUuid != null) {
+          await _follow(intent, onProgress: onProgress);
+        } else if (intent.limitOrderUuid != null) {
+          _emit(
+            onProgress,
+            intent,
+            SwapProgressStage.placingLimitRemainder,
+            'Limit order placed. Unfilled funds remain reserved while it is open.'
+                .tr,
+          );
+        }
+      });
 
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.matchingMarketOrder,
-      'Sending ARRR to the swap engine...'.tr,
-    );
-
-    final marketArrrAmount = intent.plan.marketArrrAmount;
-    final appFeeArrrAmount = intent.plan.appFeeArrrAmount;
-    if (marketArrrAmount <= Decimal.zero) {
-      throw SwapOrchestratorException(
-        'No ARRR market amount available for this swap.'.tr,
-      );
+  Future<void> _fundArrr(
+    SwapIntent intent,
+    Decimal amount,
+    SwapSignCallback sign,
+  ) async {
+    final address = await _service.getArrrDepositAddress(intent.walletId);
+    String? pendingAction;
+    final latest = await _service.reload(intent);
+    for (final entry in latest.journal.entries.where(
+      (entry) => entry.key.startsWith('funding-'),
+    )) {
+      final record = Map<String, dynamic>.from(entry.value as Map);
+      if (!await _fundingConfirmed(
+        intent.walletId,
+        record['txHash'] as String,
+      )) {
+        pendingAction = entry.key;
+        break;
+      }
     }
-
-    final kdfFeeArrrAmount = intent.plan.estimatedKdfTakerFeeArrrAmount;
-    final bridgeFundingAmount = marketArrrAmount + kdfFeeArrrAmount;
-    final outputs = <Output>[
-      Output(addr: bridgeAddress, amount: arrrToZatoshis(bridgeFundingAmount)),
-      if (appFeeArrrAmount > Decimal.zero)
-        Output(
-          addr: appTakerFeeRecipientArrrAddress,
-          amount: arrrToZatoshis(appFeeArrrAmount),
-        ),
-    ];
-    final pending = await FfiBridge.buildTx(
-      walletId: intent.walletId,
-      outputs: outputs,
-    );
-    final signed = await signPending(pending);
-    await FfiBridge.broadcastTx(signed);
-
-    await _waitForArrrBalance(
-      walletId: intent.walletId,
-      requiredAmount: bridgeFundingAmount,
-      isCancelled: isCancelled,
-      onProgress: (balance) {
-        _emit(
-          onProgress,
-          intent.id,
-          SwapProgressStage.matchingMarketOrder,
-          'ARRR received (${formatSwapAmount(balance)} ARRR)...',
+    await _service.journal.send(
+      intent: intent,
+      action:
+          pendingAction ?? 'funding-${intent.acceptedQuote?.id ?? 'original'}',
+      prepare: () async {
+        final beforeFunding = await _service.reload(intent);
+        if (!{
+              SwapIntentStatus.prepared,
+              SwapIntentStatus.waitingForDeposit,
+            }.contains(beforeFunding.status) ||
+            beforeFunding.journal['orderDispatch'] != null) {
+          throw StateError(
+            'This swap was cancelled or changed before funding.',
+          );
+        }
+        final pending = await _buildFunding(intent.walletId, [
+          Output(addr: address, amount: arrrToZatoshis(amount)),
+        ]);
+        final approvedFee = Decimal.tryParse(
+          intent.journal['fundingFeeLimit']?.toString() ?? '',
+        );
+        if (approvedFee == null ||
+            arrrFromZatoshis(pending.fee) > approvedFee) {
+          throw const SwapOrchestratorException(
+            'Review the main-wallet funding fee before approving this transaction.',
+          );
+        }
+        final tx = await sign(pending);
+        if (_disposed) {
+          throw StateError('Unlock the wallet to resume its existing swap.');
+        }
+        return {
+          'walletId': intent.walletId,
+          'txHash': tx.txid,
+          'raw': base64Encode(tx.raw),
+          'size': tx.size.toString(),
+          'amount': amount.toString(),
+          'address': address,
+        };
+      },
+      alreadyBroadcast: (record) =>
+          _fundingSeen(intent.walletId, record['txHash'] as String),
+      broadcast: (record) async {
+        if (_disposed) {
+          throw StateError('Unlock the wallet to resume its existing swap.');
+        }
+        final beforeSend = await _service.reload(intent);
+        if (!{
+              SwapIntentStatus.prepared,
+              SwapIntentStatus.waitingForDeposit,
+            }.contains(beforeSend.status) ||
+            beforeSend.journal['orderDispatch'] != null) {
+          throw StateError(
+            'This swap was cancelled or changed before funding was sent. Its signed record was preserved.',
+          );
+        }
+        if (record['walletId'] != intent.walletId) {
+          throw StateError(
+            'Funding wallet does not match the saved transaction.',
+          );
+        }
+        return _broadcastFunding(
+          SignedTx(
+            txid: record['txHash'] as String,
+            raw: Uint8List.fromList(base64Decode(record['raw'] as String)),
+            size: BigInt.parse(record['size'] as String),
+          ),
         );
       },
     );
-
-    await _completeSellIntent(intent, onProgress: onProgress);
   }
 
-  Future<void> executeAdvancedMarketBuy({
-    required String walletId,
-    required Decimal ltcAmount,
-    required SwapSignCallback signPending,
-    Decimal? slippageCap,
-    SwapPair pair = SwapPair.arrrLtc,
-    SwapProgressCallback? onProgress,
-    bool Function()? isCancelled,
-  }) async {
-    final intent = await prepareBuy(
-      walletId: walletId,
-      ltcAmount: ltcAmount,
-      slippageCap: slippageCap,
-      pair: pair,
-    );
-    await executeBuyFlow(
-      intent: intent,
-      requiredLtc: ltcAmount,
-      onProgress: onProgress,
-      isCancelled: isCancelled,
-    );
-  }
-
-  Future<void> executeAdvancedMarketSell({
-    required String walletId,
-    required Decimal arrrAmount,
-    required String destinationLtcAddress,
-    required SwapSignCallback signPending,
-    Decimal? slippageCap,
-    SwapPair pair = SwapPair.arrrLtc,
-    SwapProgressCallback? onProgress,
-    bool Function()? isCancelled,
-  }) async {
-    final intent = await prepareSell(
-      walletId: walletId,
-      arrrAmount: arrrAmount,
-      destinationLtcAddress: destinationLtcAddress,
-      slippageCap: slippageCap,
-      pair: pair,
-    );
-    await executeSellFlow(
-      intent: intent,
-      arrrAmount: arrrAmount,
-      signPending: signPending,
-      onProgress: onProgress,
-      isCancelled: isCancelled,
-    );
-  }
-
-  Future<SwapIntent> placeAdvancedLimitSell({
-    required String walletId,
-    required Decimal arrrAmount,
-    required Decimal priceLtcPerArrr,
-    required String destinationLtcAddress,
-    required SwapSignCallback signPending,
-    SwapPair pair = SwapPair.arrrLtc,
-    SwapProgressCallback? onProgress,
-    bool Function()? isCancelled,
-  }) async {
-    _emit(
-      onProgress,
-      '',
-      SwapProgressStage.startingKdf,
-      'Preparing limit sell...'.tr,
-    );
-
-    final bridgeAddress = await _service.getArrrDepositAddress(walletId);
-
-    _emit(
-      onProgress,
-      '',
-      SwapProgressStage.matchingMarketOrder,
-      'Sending ARRR to the swap engine...'.tr,
-    );
-    final pending = await FfiBridge.buildTx(
-      walletId: walletId,
-      outputs: [
-        Output(addr: bridgeAddress, amount: arrrToZatoshis(arrrAmount)),
-      ],
-    );
-    final signed = await signPending(pending);
-    await FfiBridge.broadcastTx(signed);
-
-    await _waitForArrrBalance(
-      walletId: walletId,
-      requiredAmount: arrrAmount,
-      isCancelled: isCancelled,
-      onProgress: (balance) {
-        _emit(
-          onProgress,
-          '',
-          SwapProgressStage.matchingMarketOrder,
-          'ARRR received (${formatSwapAmount(balance)} ARRR)...',
-        );
-      },
-    );
-
-    _emit(
-      onProgress,
-      '',
-      SwapProgressStage.placingLimitRemainder,
-      'Placing your limit order on the book...'.tr,
-    );
-    final intent = await _service.placeSellLimitArrr(
-      walletId: walletId,
-      arrrAmount: arrrAmount,
-      priceLtcPerArrr: priceLtcPerArrr,
-      destinationLtcAddress: destinationLtcAddress,
-      pair: pair,
-    );
-    _emit(
-      onProgress,
-      intent.id,
-      SwapProgressStage.placingLimitRemainder,
-      'Limit order placed. It will fill when the market reaches your price.'.tr,
-    );
-    return intent;
-  }
-
-  Future<void> _completeBuyIntent(
+  Future<void> _follow(
     SwapIntent intent, {
     SwapProgressCallback? onProgress,
   }) async {
-    var current = intent;
-
-    if (current.plan.hasMarketFill) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.matchingMarketOrder,
-        'Matching and settling your atomic swap...'.tr,
-      );
-      if (current.marketSwapUuid == null) {
-        current = await _service.executeBuyMarket(current);
+    final deadline = DateTime.now().toUtc().add(swapPollTimeout);
+    while (!_disposed && DateTime.now().toUtc().isBefore(deadline)) {
+      final current = await reconcile(intent, onProgress: onProgress);
+      if ({
+        SwapIntentStatus.completed,
+        SwapIntentStatus.failed,
+        SwapIntentStatus.refunded,
+        SwapIntentStatus.refundPending,
+        SwapIntentStatus.recoveryRequired,
+        SwapIntentStatus.limitOrderPlaced,
+      }.contains(current.status)) {
+        return;
       }
-      if (current.marketSwapUuid != null) {
-        await _pollSwapUntilTerminal(
-          walletId: current.walletId,
-          swapUuid: current.marketSwapUuid!,
-        );
-      }
-    }
-
-    if (current.plan.hasLimitRemainder) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.placingLimitRemainder,
-        'Placing a limit order for the remainder...'.tr,
-      );
-      current = await _service.placeBuyRemainderLimit(current);
-    }
-
-    if (current.plan.marketArrrAmount > Decimal.zero) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.withdrawing,
-        'Withdrawing ARRR to your wallet...'.tr,
-      );
-      if (current.plan.appFeeArrrAmount > Decimal.zero) {
-        await _service.withdrawArrrToWallet(
-          walletId: current.walletId,
-          address: appTakerFeeRecipientArrrAddress,
-          amount: current.plan.appFeeArrrAmount,
-        );
-      }
-      final userArrrAmount = current.plan.marketArrrAmountAfterTakerFees;
-      if (userArrrAmount > Decimal.zero) {
-        final receiveAddress =
-            current.arrReceivingAddress ??
-            await FfiBridge.currentReceiveAddress(current.walletId);
-        await _service.withdrawArrrToWallet(
-          walletId: current.walletId,
-          address: receiveAddress,
-          amount: userArrrAmount,
-        );
-      }
-    }
-
-    if (!current.plan.hasLimitRemainder) {
-      current = await _service.markIntentCompleted(current);
-    }
-
-    _emit(
-      onProgress,
-      current.id,
-      current.plan.hasLimitRemainder
-          ? SwapProgressStage.placingLimitRemainder
-          : SwapProgressStage.complete,
-      current.plan.hasLimitRemainder
-          ? 'Market fill complete. A limit order is open for the remainder.'.tr
-          : 'Swap complete. ARRR is in your wallet.'.tr,
-    );
-  }
-
-  Future<void> _completeSellIntent(
-    SwapIntent intent, {
-    SwapProgressCallback? onProgress,
-  }) async {
-    var current = intent;
-
-    if (current.status == SwapIntentStatus.prepared ||
-        current.status == SwapIntentStatus.waitingForDeposit) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.matchingMarketOrder,
-        'Matching and settling your atomic swap...'.tr,
-      );
-      current = await _service.executeSellMarket(current);
-    }
-
-    if (current.marketSwapUuid != null) {
-      await _pollSwapUntilTerminal(
-        walletId: current.walletId,
-        swapUuid: current.marketSwapUuid!,
-      );
-    }
-
-    final payout = current.destinationRelAddress;
-    final relAmount = current.plan.marketLtcAmount;
-    if (payout != null && payout.isNotEmpty && relAmount > Decimal.zero) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.withdrawing,
-        'Withdrawing ${current.pair.relTicker} to your address...',
-      );
-      await _service.withdrawRel(
-        walletId: current.walletId,
-        address: payout,
-        amount: relAmount,
-        pair: current.pair,
-      );
-    }
-
-    if (current.plan.hasLimitRemainder) {
-      _emit(
-        onProgress,
-        current.id,
-        SwapProgressStage.placingLimitRemainder,
-        'Placing a limit order for the remainder...'.tr,
-      );
-      // Remainder limit sell would need separate handling; market path only for now.
-    }
-
-    current = await _service.markIntentCompleted(current);
-    _emit(
-      onProgress,
-      current.id,
-      SwapProgressStage.complete,
-      'Swap complete. {ticker} is on its way to your address.'.trArgs({
-        'ticker': current.pair.relTicker,
-      }),
-    );
-  }
-
-  Future<void> _waitForRelDeposit({
-    required String walletId,
-    required Decimal requiredAmount,
-    required SwapPair pair,
-    bool Function()? isCancelled,
-    void Function(Decimal balance)? onProgress,
-  }) async {
-    final deadline = DateTime.now().add(depositTimeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (isCancelled?.call() ?? false) {
-        throw SwapOrchestratorException('Swap cancelled.'.tr);
-      }
-      final balance = await _service.currentRelDepositBalance(
-        walletId,
-        pair: pair,
-      );
-      onProgress?.call(balance);
-      if (balance >= requiredAmount) return;
-      await Future<void>.delayed(depositPollInterval);
-    }
-    throw SwapOrchestratorException(
-      'Timed out waiting for your {ticker} deposit.'.trArgs({
-        'ticker': pair.relTicker,
-      }),
-    );
-  }
-
-  Future<void> _waitForArrrBalance({
-    required String walletId,
-    required Decimal requiredAmount,
-    bool Function()? isCancelled,
-    void Function(Decimal balance)? onProgress,
-  }) async {
-    final deadline = DateTime.now().add(depositTimeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (isCancelled?.call() ?? false) {
-        throw SwapOrchestratorException('Swap cancelled.'.tr);
-      }
-      final balance = await _service.currentArrrBalance(walletId);
-      onProgress?.call(balance);
-      if (balance >= requiredAmount) return;
-      await Future<void>.delayed(depositPollInterval);
-    }
-    throw SwapOrchestratorException(
-      'Timed out waiting for ARRR to reach the swap engine.'.tr,
-    );
-  }
-
-  Future<void> _pollSwapUntilTerminal({
-    required String walletId,
-    required String swapUuid,
-  }) async {
-    final deadline = DateTime.now().add(swapPollTimeout);
-    while (DateTime.now().isBefore(deadline)) {
-      final status = await _service.swapStatus(walletId, swapUuid);
-      if (_isTerminalSwapStatus(status)) return;
       await Future<void>.delayed(swapPollInterval);
     }
-    throw SwapOrchestratorException(
-      'Timed out waiting for the atomic swap to finish.'.tr,
+    if (_disposed) return;
+    await _service.markIntentFailed(
+      intent,
+      'Monitoring paused. The swap may still be settling. Resume this existing swap; do not create another.'
+          .tr,
     );
   }
 
-  bool _isTerminalSwapStatus(Map<String, dynamic> response) {
-    final result = Map<String, dynamic>.from(
-      response['result'] as Map? ?? const {},
+  Future<SwapIntent> reconcile(
+    SwapIntent supplied, {
+    SwapProgressCallback? onProgress,
+  }) async {
+    if (_disposed) {
+      throw StateError('Unlock the wallet to resume its existing swap.');
+    }
+    final initial = await _service.reload(supplied);
+    if (initial.journal['automaticSettlementAbandoned'] == true) {
+      _release(initial.id);
+      return initial;
+    }
+    if (_needsMonitoring(initial)) await _retain(initial);
+    await _service.jobs.run(
+      supplied.walletId,
+      'reconcile-${supplied.id}',
+      () => _service.withWallet(supplied.walletId, () async {
+        var intent = await _service.reload(supplied);
+        if (intent.journal['automaticSettlementAbandoned'] == true) return;
+        if (intent.executionVersion != 2 ||
+            intent.status == SwapIntentStatus.completed) {
+          return;
+        }
+        await _service.activateIntent(intent);
+        if (intent.journal['recoveryWithdrawal'] == true) {
+          final delivery = intent.journal['recoveryDelivery'];
+          if (delivery is Map &&
+              await _service.deliveryStatus(
+                    Map<String, dynamic>.from(delivery),
+                  ) ==
+                  KdfWithdrawalObservation.confirmed) {
+            await _service.update(
+              intent,
+              (latest) => latest.copyWith(status: SwapIntentStatus.completed),
+            );
+          }
+          return;
+        }
+        final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
+        if (uuid == null) return;
+        final order = await _service.inspectOrder(intent.walletId, uuid);
+        final children = {...intent.childSwapUuids, ...order.startedSwaps};
+        if (intent.journal['cancellationPending'] == true) {
+          final verifiedClosed = {
+            KdfOrderPhase.cancelled,
+            KdfOrderPhase.expired,
+            KdfOrderPhase.filled,
+          }.contains(order.phase);
+          if (!verifiedClosed ||
+              (children.isEmpty && order.phase == KdfOrderPhase.filled)) {
+            await _service.markIntentFailed(
+              intent,
+              'Cancellation is awaiting order reconciliation. Keep the saved record; a matched swap may still need to settle.'
+                  .tr,
+            );
+            return;
+          }
+          intent = await _service.update(
+            intent,
+            (latest) => latest.copyWith(
+              journal: {...latest.journal, 'cancellationPending': false},
+            ),
+          );
+        }
+        final closed =
+            intent.journal['remainderCancelled'] == true ||
+            order.phase == KdfOrderPhase.filled ||
+            order.phase == KdfOrderPhase.cancelled ||
+            order.phase == KdfOrderPhase.expired;
+        if (intent.marketSwapUuid != null && children.isEmpty && !closed) {
+          children.add(uuid);
+        }
+        intent = await _service.update(
+          intent,
+          (latest) => latest.copyWith(childSwapUuids: children.toList()),
+        );
+        final successful = <KdfSwapExecution>[];
+        var pending = false;
+        var refunded = false;
+        var failed = false;
+        var refundPending = false;
+        DateTime? refundAvailableAt;
+        for (final child in children) {
+          final fill = await _service.inspectSwap(intent.walletId, child);
+          if (fill.phase == KdfSwapPhase.refundPending) {
+            refundPending = pending = true;
+            refundAvailableAt = fill.refundAvailableAt ?? refundAvailableAt;
+          } else if (fill.phase == KdfSwapPhase.refunded) {
+            refunded = true;
+          } else if (fill.phase == KdfSwapPhase.failed) {
+            failed = true;
+          } else if (fill.isSuccessful && fill.receiveConfirmed) {
+            successful.add(fill);
+          } else {
+            pending = true;
+          }
+        }
+        // Settle an order once, after its remainder closes and all child swaps
+        // terminate. This avoids multiplying fixed delivery costs per fill.
+        // Confirmed matched proceeds remain in the user's swap balance meanwhile.
+        if (!closed || pending) {
+          await _service.update(
+            intent,
+            (latest) => latest.copyWith(
+              status: refundPending
+                  ? SwapIntentStatus.refundPending
+                  : !closed && intent.limitOrderUuid != null
+                  ? SwapIntentStatus.limitOrderPlaced
+                  : SwapIntentStatus.settling,
+              journal: {
+                ...latest.journal,
+                if (refundAvailableAt != null)
+                  'refundAvailableAt': refundAvailableAt.toIso8601String(),
+              },
+              lastError: refundPending
+                  ? 'Funds remain in a pending refund. Check recovery; no Stashi fee is collected for a refunded fill.'
+                        .tr
+                  : 'Matched proceeds remain in the swap balance until the order closes and all fills settle.'
+                        .tr,
+            ),
+          );
+          return;
+        }
+        if (successful.isEmpty) {
+          await _service.update(
+            intent,
+            (latest) => latest.copyWith(
+              status: children.isEmpty
+                  ? SwapIntentStatus.cancelled
+                  : refunded
+                  ? SwapIntentStatus.refunded
+                  : failed
+                  ? SwapIntentStatus.failed
+                  : SwapIntentStatus.recoveryRequired,
+            ),
+          );
+          return;
+        }
+        try {
+          final fee = await _service.assessFills(intent, successful);
+          final accepted = intent.acceptedQuote;
+          final approved = accepted?.plan.feeAssessment;
+          if (accepted == null ||
+              approved == null ||
+              fee.executedPayAmount > approved.executedPayAmount ||
+              fee.isMaker != (intent.limitOrderUuid != null) ||
+              fee.totalServiceFee.amount * approved.executedPayAmount >
+                  approved.totalServiceFee.amount * fee.executedPayAmount) {
+            throw StateError(
+              'Executed costs exceed the reviewed service-fee terms. Automatic collection stopped.',
+            );
+          }
+          final receive = intent.side == SwapSide.buyArrr
+              ? SwapAsset.arrr
+              : intent.pair.relAsset;
+          final address = intent.side == SwapSide.buyArrr
+              ? intent.arrReceivingAddress
+              : intent.destinationRelAddress;
+          if (address == null || address.isEmpty) {
+            throw StateError('The approved receiving address is missing.');
+          }
+          final gross = successful.fold(
+            Decimal.zero,
+            (sum, fill) => sum + fill.otherAmount!,
+          );
+          final net = (gross - fee.receiveDeduction(receive)).truncate(
+            scale: receive.decimals,
+          );
+          final payoutReserve = approved.networkFees
+              .where((entry) => entry.source == 'delivery')
+              .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
+          final feeReserve = approved.networkFees
+              .where((entry) => entry.source == 'app_fee_transfer')
+              .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
+          // Pro-rate the exchange amount for a cancelled partial order, then
+          // deduct the single fixed delivery reserve once (not per child).
+          if (net <= Decimal.zero ||
+              (net + payoutReserve) * approved.executedPayAmount <
+                  (accepted.minimumReceiveAmount + payoutReserve) *
+                      fee.executedPayAmount) {
+            throw StateError(
+              'Confirmed proceeds are below the reviewed minimum after blockchain costs. Review recovery before any service fee is collected.',
+            );
+          }
+          await _service.prepareDelivery(
+            intent,
+            action: 'payout-settlement',
+            asset: receive,
+            address: address,
+            amount: net,
+            maxNetworkFee: payoutReserve,
+          );
+          if (fee.appFee.amount > Decimal.zero) {
+            await _service.prepareDelivery(
+              intent,
+              action: 'fee-settlement',
+              asset: fee.payAsset,
+              address: fee.appFeeRecipient,
+              amount: fee.appFee.amount,
+              maxNetworkFee: feeReserve,
+            );
+          }
+          intent = await _service.reload(intent);
+          if (_disposed ||
+              intent.journal['automaticSettlementAbandoned'] == true) {
+            return;
+          }
+          // A signed payload is immutable even after a lost acknowledgement.
+          // A newly discovered child must never overwrite an already signed batch.
+          for (final delivery in [
+            ('payout-settlement', receive, address, net),
+            if (fee.appFee.amount > Decimal.zero)
+              (
+                'fee-settlement',
+                fee.payAsset,
+                fee.appFeeRecipient,
+                fee.appFee.amount,
+              ),
+          ]) {
+            final saved = PreparedKdfWithdrawal.fromJson(
+              Map<String, dynamic>.from(intent.journal[delivery.$1] as Map),
+            );
+            if (saved.coin.toUpperCase() != delivery.$2.ticker.toUpperCase() ||
+                saved.address != delivery.$3 ||
+                saved.amount != delivery.$4) {
+              throw StateError(
+                'Saved settlement terms changed. Reconcile the existing signed delivery before continuing.',
+              );
+            }
+          }
+          // Both legs were validated and persisted before either is broadcast.
+          final payout = await _service.deliver(
+            intent,
+            action: 'payout-settlement',
+            asset: receive,
+            address: address,
+            amount: net,
+            maxNetworkFee: payoutReserve,
+          );
+          Map<String, dynamic>? feeDelivery;
+          if (fee.appFee.amount > Decimal.zero) {
+            feeDelivery = await _service.deliver(
+              intent,
+              action: 'fee-settlement',
+              asset: fee.payAsset,
+              address: fee.appFeeRecipient,
+              amount: fee.appFee.amount,
+              maxNetworkFee: feeReserve,
+            );
+          }
+          final confirmed =
+              await _service.deliveryStatus(payout) ==
+                  KdfWithdrawalObservation.confirmed &&
+              (feeDelivery == null ||
+                  await _service.deliveryStatus(feeDelivery) ==
+                      KdfWithdrawalObservation.confirmed);
+          intent = await _service.update(
+            intent,
+            (latest) => latest.copyWith(
+              status: confirmed
+                  ? SwapIntentStatus.completed
+                  : SwapIntentStatus.settling,
+              actualPayAmount: fee.executedPayAmount,
+              actualReceiveAmount: net,
+              journal: {
+                ...latest.journal,
+                'fill-settlement': {
+                  'pay': fee.executedPayAmount.toString(),
+                  'receive': net.toString(),
+                  'fees': fee.toJson(),
+                  'deliveryConfirmed': confirmed,
+                  'fills': successful.map((fill) => fill.uuid).toList(),
+                  'refundedFills': refunded,
+                  'failedFills': failed,
+                },
+              },
+            ),
+          );
+          _emit(
+            onProgress,
+            intent,
+            confirmed
+                ? SwapProgressStage.complete
+                : SwapProgressStage.withdrawing,
+            confirmed
+                ? 'Swap settled and delivery confirmed.'.tr
+                : 'Delivery broadcast. Waiting for blockchain confirmation…'.tr,
+          );
+        } catch (_) {
+          // Engine/RPC errors may contain transaction data. Persist only a
+          // fixed, actionable message; signed recovery bytes stay in the journal.
+          await _service.markIntentFailed(
+            intent,
+            'Automatic settlement needs review. Confirmed proceeds and signed delivery records were preserved. Check recovery before starting another swap.'
+                .tr,
+          );
+        }
+      }),
     );
-    final status = result['status']?.toString().toLowerCase() ?? '';
-    return status.contains('finished') ||
-        status.contains('complete') ||
-        status.contains('success') ||
-        status.contains('failed') ||
-        status.contains('refunded') ||
-        status.contains('expired');
+    final result = await _service.reload(supplied);
+    if (!_needsMonitoring(result)) _release(result.id);
+    return result;
   }
 
   void _emit(
     SwapProgressCallback? callback,
-    String intentId,
+    SwapIntent intent,
     SwapProgressStage stage,
     String message,
-  ) {
-    callback?.call(
-      SwapProgress(intentId: intentId, stage: stage, message: message),
-    );
-  }
+  ) => callback?.call(
+    SwapProgress(intentId: intent.id, stage: stage, message: message),
+  );
 }

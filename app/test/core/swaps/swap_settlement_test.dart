@@ -1,0 +1,583 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:decimal/decimal.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
+import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
+
+Decimal d(String value) => Decimal.parse(value);
+
+void main() {
+  late _Engine engine;
+  late InMemorySwapIntentStore store;
+  late AtomicSwapService service;
+  late SwapOrchestrator orchestrator;
+  setUp(() {
+    engine = _Engine();
+    store = InMemorySwapIntentStore();
+    service = AtomicSwapService(
+      engine: engine,
+      intentStore: store,
+      receivingAddress: (_) async => 'approved-arrr-destination',
+    );
+    orchestrator = SwapOrchestrator(service: service);
+  });
+  tearDown(() => orchestrator.dispose());
+
+  Future<SwapIntent> started({bool maker = false}) async {
+    final quote = maker
+        ? await service.quoteLimit(
+            walletId: 'wallet',
+            side: SwapSide.buyArrr,
+            pair: SwapPair.arrrLtc,
+            amount: d('1'),
+            price: d('0.01'),
+          )
+        : await service.quoteBuyArrr(walletId: 'wallet', ltcAmount: d('1'));
+    final intent = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'swapBalance',
+    );
+    final active = intent.copyWith(
+      status: maker
+          ? SwapIntentStatus.limitOrderPlaced
+          : SwapIntentStatus.marketSwapStarted,
+      marketSwapUuid: maker ? null : 'order',
+      limitOrderUuid: maker ? 'maker' : null,
+    );
+    await store.upsert(active);
+    engine.maker = maker;
+    engine.orderPhase = maker ? KdfOrderPhase.active : KdfOrderPhase.filled;
+    return active;
+  }
+
+  test('buy fees are in LTC without a phantom ARRR service reserve', () async {
+    final quote = await service.quoteBuyArrr(
+      walletId: 'wallet',
+      ltcAmount: d('1'),
+    );
+    final fee = quote.plan.feeAssessment!;
+    expect(fee.payAsset, SwapAsset.ltc);
+    expect(fee.appFeeRecipient, appTakerFeeRecipientLtcAddress);
+    expect(fee.totalServiceFee.amount, d('0.005'));
+    expect(fee.appFee.amount + fee.protocolFee.amount, d('0.005'));
+    expect(quote.plan.expectedReceiveAmount, d('99.9998'));
+    expect(quote.plan.requestedPayAmount, d('1.0053'));
+  });
+
+  test('unfunded indicative quote cannot authorize dispatch', () async {
+    engine.unfunded = true;
+    final quote = await service.quoteBuyArrr(
+      walletId: 'wallet',
+      ltcAmount: d('1'),
+    );
+    expect(quote.plan.feeAssessment, isNull);
+    final intent = await service.prepareAcceptedQuote(quote: quote);
+    await expectLater(service.validateForExecution(intent), throwsStateError);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test(
+    'a changed funded quote requires consent and preserves the intent',
+    () async {
+      final quote = await service.quoteBuyArrr(
+        walletId: 'wallet',
+        ltcAmount: d('1'),
+      );
+      final intent = await service.prepareAcceptedQuote(
+        quote: quote,
+        source: 'swapBalance',
+      );
+      engine.price = d('0.011');
+      await expectLater(
+        service.validateForExecution(intent),
+        throwsA(isA<SwapQuoteChanged>()),
+      );
+      expect((await store.find('wallet', intent.id))!.marketSwapUuid, isNull);
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  test(
+    'funded external buy transitions from waiting into one real execution flow',
+    () async {
+      engine.confirmed = true;
+      final quote = await service.quoteBuyArrr(
+        walletId: 'wallet',
+        ltcAmount: d('1'),
+      );
+      final intent = await service.prepareAcceptedQuote(
+        quote: quote,
+        source: 'externalDeposit',
+      );
+      expect(intent.status, SwapIntentStatus.waitingForDeposit);
+      await orchestrator.executeBuyFlow(
+        intent: intent,
+        requiredLtc: intent.requestedPayAmount,
+      );
+      final settled = (await store.find('wallet', intent.id))!;
+      expect(engine.dispatches, 1);
+      expect(settled.marketSwapUuid, 'order');
+      expect(settled.status, SwapIntentStatus.completed);
+      expect(engine.broadcasts, hasLength(2));
+    },
+  );
+
+  test(
+    'indicative maker funding has no taker service fee or transfer reserve',
+    () async {
+      engine.unfunded = true;
+      final quote = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.buyArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('1'),
+        price: d('0.01'),
+      );
+      expect(quote.plan.feeAssessment, isNull);
+      expect(await service.fundingRequirement(quote), d('1.0001'));
+      final taker = await service.quoteBuyArrr(
+        walletId: 'wallet',
+        ltcAmount: d('1'),
+      );
+      expect(await service.fundingRequirement(taker), d('1.0053'));
+    },
+  );
+
+  test('cancelling while native funding is being signed preserves bytes without sending', () async {
+    final quote = await service.quoteSellArrr(
+      walletId: 'wallet',
+      arrrAmount: d('1'),
+    );
+    final intent = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'wallet',
+      destination: 'approved-ltc-destination',
+      fundingFeeLimit: d('0.0001'),
+    );
+    engine.balance = Decimal.zero;
+    final signerEntered = Completer<void>();
+    final releaseSigner = Completer<SignedTx>();
+    var fundingBroadcasts = 0;
+    final fundingRunner = SwapOrchestrator(
+      service: service,
+      buildFunding: (walletId, outputs) async {
+        final total = outputs.fold(
+          BigInt.zero,
+          (sum, output) => sum + output.amount,
+        );
+        return PendingTx(
+          id: 'funding-preview',
+          outputs: outputs,
+          totalAmount: total,
+          fee: BigInt.from(10000),
+          change: BigInt.zero,
+          inputTotal: total + BigInt.from(10000),
+          numInputs: 1,
+          expiryHeight: 5000000,
+          createdAt: 1793030400,
+        );
+      },
+      broadcastFunding: (tx) async {
+        fundingBroadcasts++;
+        return tx.txid;
+      },
+      fundingSeen: (_, _) async => false,
+      fundingConfirmed: (_, _) async => false,
+    );
+    addTearDown(fundingRunner.dispose);
+    final execution = fundingRunner.executeSellFlow(
+      intent: intent,
+      arrrAmount: d('1'),
+      signPending: (pending) {
+        signerEntered.complete();
+        return releaseSigner.future;
+      },
+    );
+    final failure = expectLater(execution, throwsStateError);
+    await signerEntered.future;
+    await service.cancelIntent(intent);
+    releaseSigner.complete(
+      SignedTx(
+        txid: 'a' * 64,
+        raw: Uint8List.fromList([1, 2, 3]),
+        size: BigInt.from(3),
+      ),
+    );
+    await failure;
+    final saved = (await store.find('wallet', intent.id))!;
+    final funding =
+        saved.journal.entries
+                .singleWhere((entry) => entry.key.startsWith('funding-'))
+                .value
+            as Map;
+    expect(saved.status, SwapIntentStatus.cancelled);
+    expect(funding['raw'], 'AQID');
+    expect(funding['broadcast'], isFalse);
+    expect(fundingBroadcasts, 0);
+    expect(engine.dispatches, 0);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test(
+    'uncertain cancellation with no known children stays in recovery',
+    () async {
+      final intent = await started(maker: true);
+      final pending = intent.copyWith(
+        status: SwapIntentStatus.settling,
+        journal: {
+          ...intent.journal,
+          'remainderCancelled': true,
+          'cancellationPending': true,
+        },
+      );
+      await store.upsert(pending);
+      engine.orderPhase = KdfOrderPhase.unknown;
+      engine.children = [];
+      final result = await orchestrator.reconcile(pending);
+      expect(result.status, SwapIntentStatus.recoveryRequired);
+      expect(result.limitOrderUuid, 'maker');
+      expect(result.journal['cancellationPending'], isTrue);
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  for (final phase in [
+    KdfSwapPhase.refunded,
+    KdfSwapPhase.refundPending,
+    KdfSwapPhase.failed,
+  ]) {
+    test('$phase never collects a Stashi fee or creates a payout', () async {
+      final intent = await started();
+      engine.phase = phase;
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, isNot(SwapIntentStatus.completed));
+      expect(engine.broadcasts, isEmpty);
+    });
+  }
+
+  test('unknown protocol receipt stops all automatic transfers', () async {
+    final intent = await started();
+    engine.protocol = null;
+    final result = await orchestrator.reconcile(intent);
+    expect(result.status, SwapIntentStatus.recoveryRequired);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test(
+    'delivery and fee await confirmation; restart never repeats either payment',
+    () async {
+      final intent = await started();
+      var result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.settling);
+      expect(engine.broadcasts, hasLength(2));
+      expect(engine.broadcasts.first.coin, 'ARRR');
+      expect(engine.broadcasts.first.address, 'approved-arrr-destination');
+      expect(engine.broadcasts.first.amount, d('99.9998'));
+      expect(engine.broadcasts.last.coin, 'LTC');
+      expect(engine.broadcasts.last.address, appTakerFeeRecipientLtcAddress);
+      expect(result.journal['fill-settlement'], isA<Map<String, dynamic>>());
+      expect(result.journal['payout-settlement'], isA<Map<String, dynamic>>());
+      expect(result.journal['fee-settlement'], isA<Map<String, dynamic>>());
+
+      orchestrator.dispose();
+      final restarted = SwapOrchestrator(
+        service: AtomicSwapService(engine: engine, intentStore: store),
+      );
+      addTearDown(restarted.dispose);
+      engine.confirmed = true;
+      result = await restarted.reconcile(result);
+      expect(result.status, SwapIntentStatus.completed);
+      expect(result.actualReceiveAmount, d('99.9998'));
+      expect(engine.broadcasts, hasLength(2));
+      expect(engine.preparations, 2);
+    },
+  );
+
+  test(
+    'two confirmed maker half fills stay in swap balance until order closes',
+    () async {
+      final intent = await started(maker: true);
+      engine.children = ['half-1', 'half-2'];
+      engine.fills = {
+        for (final id in engine.children)
+          id: engine.fill(id, principal: '0.5', gross: '50', net: '49.99995'),
+      };
+      engine.confirmed = true;
+      var result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.limitOrderPlaced);
+      expect(engine.broadcasts, isEmpty);
+      expect(engine.preparations, 0);
+
+      engine.orderPhase = KdfOrderPhase.cancelled;
+      result = await orchestrator.reconcile(result);
+      expect(result.status, SwapIntentStatus.completed);
+      expect(engine.broadcasts, hasLength(1));
+      expect(engine.broadcasts.single.coin, 'ARRR');
+      expect(engine.broadcasts.single.amount, d('99.9998'));
+      expect(result.actualPayAmount, d('1'));
+      expect((result.journal['fill-settlement'] as Map)['fills'], [
+        'half-1',
+        'half-2',
+      ]);
+    },
+  );
+
+  test('two taker half fills settle one fee and one payout', () async {
+    final intent = await started();
+    engine.children = ['half-1', 'half-2'];
+    engine.fills = {
+      for (final id in engine.children)
+        id: engine.fill(
+          id,
+          principal: '0.5',
+          gross: '50',
+          net: '49.99995',
+          protocolAmount: '0.0006435',
+        ),
+    };
+    engine.confirmed = true;
+    final result = await orchestrator.reconcile(intent);
+    expect(result.status, SwapIntentStatus.completed);
+    expect(engine.broadcasts, hasLength(2));
+    expect(engine.broadcasts.first.amount, d('99.9998'));
+    expect(engine.broadcasts.last.amount, d('0.003713'));
+    expect(result.actualPayAmount, d('1'));
+    expect(engine.preparations, 2);
+  });
+
+  test(
+    'a below-minimum confirmed fill broadcasts neither payout nor app fee',
+    () async {
+      final intent = await started();
+      engine.fills = {'fill': engine.fill('fill', gross: '99', net: '98.9999')};
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.recoveryRequired);
+      expect(engine.broadcasts, isEmpty);
+      expect(engine.preparations, 0);
+    },
+  );
+
+  test(
+    'two receiving-chain fees cannot bypass the aggregate accepted minimum',
+    () async {
+      final intent = await started();
+      engine.children = ['half-1', 'half-2'];
+      engine.fills = {
+        for (final id in engine.children)
+          id: engine.fill(
+            id,
+            principal: '0.5',
+            gross: '50',
+            net: '49.9999',
+            protocolAmount: '0.0006435',
+          ),
+      };
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.recoveryRequired);
+      expect(engine.broadcasts, isEmpty);
+      expect(engine.preparations, 0);
+    },
+  );
+
+  for (final expensiveAsset in [SwapAsset.arrr, SwapAsset.ltc]) {
+    test(
+      'actual ${expensiveAsset.ticker} delivery cost above reserve prevents both sends',
+      () async {
+        final intent = await started();
+        engine.expensiveAsset = expensiveAsset;
+        final result = await orchestrator.reconcile(intent);
+        expect(result.status, SwapIntentStatus.recoveryRequired);
+        expect(engine.broadcasts, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a cancelled closed order with no children is cancelled without transfers',
+    () async {
+      final intent = await started(maker: true);
+      engine.children = [];
+      engine.orderPhase = KdfOrderPhase.cancelled;
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.cancelled);
+      expect(engine.broadcasts, isEmpty);
+      expect(engine.preparations, 0);
+    },
+  );
+
+  test(
+    'unconfirmed redemption remains pending and cannot trigger either transfer',
+    () async {
+      final intent = await started();
+      engine.fills = {'fill': engine.fill('fill', receiveConfirmed: false)};
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.settling);
+      expect(engine.broadcasts, isEmpty);
+      expect(engine.preparations, 0);
+    },
+  );
+}
+
+class _Engine extends KdfSwapEngine {
+  bool unfunded = false;
+  bool confirmed = false;
+  bool maker = false;
+  Decimal price = d('0.01');
+  Decimal balance = d('10');
+  Decimal? protocol = d('0.001287');
+  KdfSwapPhase phase = KdfSwapPhase.succeeded;
+  KdfOrderPhase orderPhase = KdfOrderPhase.filled;
+  SwapAsset? expensiveAsset;
+  List<String> children = ['fill'];
+  Map<String, KdfSwapExecution> fills = {};
+  int preparations = 0;
+  int dispatches = 0;
+  final List<PreparedKdfWithdrawal> broadcasts = [];
+
+  @override
+  Future<T> withWallet<T>(String walletId, Future<T> Function() action) =>
+      action();
+  @override
+  Future<void Function()> retainWallet(String walletId) async => () {};
+  @override
+  Future<void> activatePair(SwapPair pair) async {}
+  @override
+  Future<void> validateAddress(SwapAsset asset, String address) async {}
+  @override
+  Future<Decimal> coinBalance(SwapAsset asset) async => balance;
+  @override
+  Future<String> startMarketBuyPair(
+    SwapPlan plan, {
+    required SwapPair pair,
+  }) async {
+    dispatches++;
+    return 'order';
+  }
+
+  @override
+  Future<KdfOrderbook> loadOrderbook(SwapPair pair) async => KdfOrderbook(
+    asks: [SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000'))],
+    bids: [SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000'))],
+  );
+  @override
+  Future<Map<String, dynamic>> tradePreimageForPlan(
+    SwapPlan plan, {
+    required SwapPair pair,
+  }) async {
+    if (unfunded) {
+      throw const KdfSwapEngineException('funding required', {
+        'error_type': 'NotSufficientBalance',
+      });
+    }
+    final buy = plan.side == SwapSide.buyArrr;
+    return {
+      'result': {
+        'taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.001287', false),
+        'base_coin_fee': _fee('ARRR', '0.0001', buy),
+        'rel_coin_fee': _fee('LTC', '0.0001', !buy),
+        'fee_to_send_taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.0001', false),
+      },
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> tradePreimageForLimit({
+    required SwapSide side,
+    required SwapPair pair,
+    required Decimal amount,
+    required Decimal priceRelPerArrr,
+  }) async {
+    if (unfunded) {
+      throw const KdfSwapEngineException('funding required', {
+        'error_type': 'NotSufficientBalance',
+      });
+    }
+    return {
+      'result': {
+        'base_coin_fee': _fee('ARRR', '0.0001', true),
+        'rel_coin_fee': _fee('LTC', '0.0001', false),
+      },
+    };
+  }
+
+  Map<String, dynamic> _fee(String coin, String amount, bool fromVolume) => {
+    'coin': coin,
+    'amount': amount,
+    'paid_from_trading_vol': fromVolume,
+  };
+  @override
+  Future<Decimal> estimateWithdrawalFee(SwapAsset asset) async => d('0.0001');
+  @override
+  Future<String> getDepositAddress(SwapAsset asset) async =>
+      'funding-${asset.ticker}';
+  @override
+  Future<KdfOrderSnapshot> inspectOrder(String uuid) async =>
+      KdfOrderSnapshot(uuid: uuid, phase: orderPhase, startedSwaps: children);
+  @override
+  Future<KdfSwapExecution> inspectSwap(String uuid) async =>
+      fills[uuid] ?? fill(uuid);
+
+  KdfSwapExecution fill(
+    String uuid, {
+    String principal = '1',
+    String gross = '100',
+    String net = '99.9999',
+    String? protocolAmount,
+    bool receiveConfirmed = true,
+  }) => KdfSwapExecution(
+    uuid: uuid,
+    phase: phase,
+    role: maker ? 'maker' : 'taker',
+    myCoin: 'LTC',
+    myAmount: d(principal),
+    otherCoin: 'ARRR',
+    otherAmount: d(gross),
+    protocolFee: maker
+        ? Decimal.zero
+        : protocolAmount == null
+        ? protocol
+        : d(protocolAmount),
+    netReceivedAmount: d(net),
+    receiveConfirmed: receiveConfirmed,
+  );
+
+  @override
+  Future<PreparedKdfWithdrawal> prepareWithdrawal({
+    required SwapAsset asset,
+    required String address,
+    Decimal? amount,
+    bool max = false,
+  }) async {
+    preparations++;
+    return PreparedKdfWithdrawal(
+      coin: asset.ticker,
+      address: address,
+      amount: amount!,
+      txHex: preparations.toRadixString(16).padLeft(2, '0'),
+      txHash: preparations.toRadixString(16).padLeft(64, '0'),
+      networkFee: d(expensiveAsset == asset ? '0.0002' : '0.0001'),
+    );
+  }
+
+  @override
+  Future<String> broadcastWithdrawal(PreparedKdfWithdrawal transaction) async {
+    broadcasts.add(transaction);
+    return transaction.txHash;
+  }
+
+  @override
+  Future<KdfWithdrawalObservation> withdrawalStatus(
+    PreparedKdfWithdrawal transaction,
+  ) async => broadcasts.any((entry) => entry.txHash == transaction.txHash)
+      ? confirmed
+            ? KdfWithdrawalObservation.confirmed
+            : KdfWithdrawalObservation.broadcast
+      : KdfWithdrawalObservation.unknown;
+}
