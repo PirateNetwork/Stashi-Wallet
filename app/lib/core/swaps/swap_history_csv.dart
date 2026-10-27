@@ -1,3 +1,5 @@
+import 'package:decimal/decimal.dart';
+
 import 'swap_models.dart';
 
 const List<String> _swapHistoryCsvHeaders = [
@@ -28,6 +30,19 @@ const List<String> _swapHistoryCsvHeaders = [
   'destination_address',
   'arrr_receiving_address',
   'last_error',
+  'fee_accounting_version',
+  'quoted_fee_asset',
+  'quoted_app_fee',
+  'quoted_protocol_fee',
+  'quoted_total_service_fee',
+  'quoted_network_fees_arrr',
+  'quoted_network_fees_ltc',
+  'quoted_network_fees_varrr',
+  'settled_fee_asset',
+  'settled_app_fee_broadcast',
+  'settled_protocol_fee',
+  'actual_pay_amount',
+  'actual_receive_amount',
 ];
 
 String buildSwapHistoryCsv(List<SwapIntent> intents) {
@@ -43,6 +58,8 @@ String buildSwapHistoryCsv(List<SwapIntent> intents) {
 List<String> _swapHistoryCsvRow(SwapIntent intent) {
   final isBuy = intent.side == SwapSide.buyArrr;
   final plan = intent.plan;
+  final quoted = plan.feeAssessment;
+  final settled = _settledFees(intent);
   return [
     intent.id,
     intent.walletId,
@@ -71,7 +88,61 @@ List<String> _swapHistoryCsvRow(SwapIntent intent) {
     intent.destinationRelAddress ?? '',
     intent.arrReceivingAddress ?? '',
     intent.lastError ?? '',
+    plan.accountingVersion.toString(),
+    quoted?.payAsset.ticker ?? '',
+    quoted?.appFee.amount.toString() ?? '',
+    quoted?.protocolFee.amount.toString() ?? '',
+    quoted?.totalServiceFee.amount.toString() ?? '',
+    quoted?.networkFeeFor(SwapAsset.arrr).toString() ?? '',
+    quoted?.networkFeeFor(SwapAsset.ltc).toString() ?? '',
+    quoted?.networkFeeFor(SwapAsset.varrr).toString() ?? '',
+    settled?.asset.ticker ?? '',
+    settled?.app.toString() ?? '',
+    settled?.protocol.toString() ?? '',
+    intent.actualPayAmount?.toString() ?? '',
+    intent.actualReceiveAmount?.toString() ?? '',
   ];
+}
+
+/// Export only accounting fields. Signed transaction bytes in the recovery
+/// journal and raw RPC responses must never become part of a CSV export.
+({SwapAsset asset, Decimal app, Decimal protocol})? _settledFees(
+  SwapIntent intent,
+) {
+  SwapAsset? asset;
+  var app = Decimal.zero;
+  var protocol = Decimal.zero;
+  var found = false;
+  try {
+    for (final entry in intent.journal.entries) {
+      if (!entry.key.startsWith('fill-')) continue;
+      if (entry.value is! Map) return null;
+      final fill = Map<String, dynamic>.from(entry.value as Map);
+      final rawFees = fill['fees'];
+      if (rawFees is! Map) return null;
+      final fee = SwapFeeAssessment.fromJson(
+        Map<String, dynamic>.from(rawFees),
+      );
+      if (!fee.isCurrentPolicy || (asset != null && fee.payAsset != asset)) {
+        return null;
+      }
+      asset = fee.payAsset;
+      protocol += fee.protocolFee.amount;
+      final child = entry.key.substring('fill-'.length);
+      final payment = intent.journal['fee-$child'];
+      if (fee.appFee.amount > Decimal.zero) {
+        if (payment is! Map || payment['broadcast'] != true) return null;
+        app += fee.appFee.amount;
+      }
+      found = true;
+    }
+  } catch (_) {
+    // An incomplete receipt is unknown, never an invented zero paid fee.
+    return null;
+  }
+  return found && asset != null
+      ? (asset: asset, app: app, protocol: protocol)
+      : null;
 }
 
 String _csvLine(List<String> values) {
@@ -79,11 +150,19 @@ String _csvLine(List<String> values) {
 }
 
 String _csvCell(String value) {
-  if (!value.contains(',') &&
-      !value.contains('"') &&
-      !value.contains('\n') &&
-      !value.contains('\r')) {
-    return value;
+  // Pair names, RPC errors and user labels are untrusted spreadsheet input.
+  // CSV quoting alone does not stop Excel/LibreOffice formula interpretation.
+  final safeValue =
+      (RegExp(r'^\s*[=+\-@]').hasMatch(value) ||
+          value.startsWith('\t') ||
+          value.startsWith('\r'))
+      ? "'$value"
+      : value;
+  if (!safeValue.contains(',') &&
+      !safeValue.contains('"') &&
+      !safeValue.contains('\n') &&
+      !safeValue.contains('\r')) {
+    return safeValue;
   }
-  return '"${value.replaceAll('"', '""')}"';
+  return '"${safeValue.replaceAll('"', '""')}"';
 }
