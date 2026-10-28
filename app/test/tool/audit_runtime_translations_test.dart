@@ -45,4 +45,28 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('protocol keys and predicate values are not user-facing error text', () {
+    expect(
+      untranslated('''
+      void example() {
+        final error = response['error_type'];
+        final reason = response['cancellation_reason'];
+        final errors = events.any((name) => name.endsWith('Failed') || name == 'Aborted');
+        Text(errors ? 'Recovery needed'.tr : 'Ready'.tr);
+      }
+    '''),
+      isEmpty,
+    );
+  });
+
+  test('predicate exemptions do not hide untranslated display branches', () {
+    final findings = untranslated('''
+      void example() {
+        Text(name.endsWith('Failed') ? 'Recovery needed' : 'Ready');
+      }
+    ''');
+    expect(findings, hasLength(2));
+    expect(findings.join('\n'), isNot(contains('Failed')));
+  });
 }

@@ -139,6 +139,31 @@ final class TranslationAuditVisitor extends RecursiveAstVisitor<void> {
     AstNode child = node;
     AstNode? current = node.parent;
     while (current != null && current is! Statement) {
+      // Protocol map keys and values used by predicates select behavior; they
+      // are not displayed even when their enclosing variable is named error
+      // or status. Translating them would change RPC parsing/control flow.
+      if (current is IndexExpression && current.index == child) return false;
+      if (current is BinaryExpression &&
+          const {
+            '==',
+            '!=',
+            '<',
+            '>',
+            '<=',
+            '>=',
+          }.contains(current.operator.lexeme)) {
+        return false;
+      }
+      if (current is MethodInvocation &&
+          const {
+            'contains',
+            'startsWith',
+            'endsWith',
+          }.contains(current.methodName.name) &&
+          (current.argumentList == child ||
+              current.argumentList.arguments.contains(child))) {
+        return false;
+      }
       // A condition selects UI text; its comparison values are not displayed.
       // Translating a sentinel such as 'Unknown' would change program logic.
       if (current is ConditionalExpression && current.condition == child) {
@@ -277,6 +302,7 @@ bool shouldTranslateUiLiteral(String path, String value) {
     '*******',
     ', ',
     '-',
+    '—',
     '0',
     '0.05234 ARRR',
     '0.00000000',
