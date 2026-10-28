@@ -26,7 +26,7 @@ class SwapInterfaceScreen extends ConsumerWidget {
       title: 'Swap interface'.tr,
       appBar: PAppBar(
         title: 'Swap interface'.tr,
-        subtitle: 'Choose how trading looks in the Swap screen'.tr,
+        subtitle: 'One wallet. Two ways to trade.'.tr,
         showBackButton: true,
       ),
       body: PPageBody(
@@ -93,13 +93,19 @@ class _SwapInterfaceOption extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      preference.label,
+                      preference == SwapInterfacePreference.simple
+                          ? 'Swap'.tr
+                          : 'Trade'.tr,
                       style: AppTypography.bodyBold.copyWith(
                         color: AppColors.textPrimary,
                       ),
                     ),
                     Text(
-                      preference.description,
+                      preference == SwapInterfacePreference.simple
+                          ? 'A focused quote, clear costs, and a guided swap.'
+                                .tr
+                          : 'Order book, market depth, market and limit orders.'
+                                .tr,
                       style: AppTypography.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
