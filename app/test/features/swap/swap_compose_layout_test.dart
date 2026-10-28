@@ -6,6 +6,7 @@ import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_funding_balance_card.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_deposit_panel.dart';
 
 Widget _app(Widget child, {double scale = 1}) => MaterialApp(
   theme: PTheme.dark(),
@@ -20,6 +21,73 @@ Widget _app(Widget child, {double scale = 1}) => MaterialApp(
 );
 
 void main() {
+  for (final scale in [1.0, 1.6, 2.0]) {
+    testWidgets('complete quote costs remain readable at scale $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SwapComposeCard(
+            pair: SwapPair.arrrLtc,
+            side: SwapSide.buyArrr,
+            payAmount: '0.12345678',
+            receiveAmount: '123.12345678',
+            isQuoting: false,
+            quoteError: null,
+            walletBalance: '250',
+            ltcPayoutAddress: '',
+            slippagePercent: 1,
+            onPayAmountChanged: (_) {},
+            onReceiveAmountChanged: (_) {},
+            onFlip: () {},
+            onLtcAddressChanged: (_) {},
+            onSlippageChanged: (_) {},
+            onMax: () {},
+            totalDebitLabel: '0.12409406 LTC',
+            minimumReceiveLabel: '120.12345678 ARRR',
+            feeLabel: '0.00061728 LTC service fee (0.5%)\n0.00002 LTC network fees\n0.0001 ARRR network fees',
+            rateLabel: '1 ARRR ≈ 0.000001 LTC',
+          ),
+          scale: scale,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0.12409406 LTC'), findsOneWidget);
+      expect(find.text('120.12345678 ARRR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+    testWidgets('deposit preserves long amount and address at scale $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SwapDepositPanel(
+            ltcAmount: '123456.12345678',
+            assetTicker: 'LTC',
+            depositAddress: 'LckspuMTMDyT7sRnNefKEtiT3rXoy4RLY3',
+            depositExpiresAt: null,
+            progressMessage: 'Waiting for confirmed deposit.',
+            isExecuting: false,
+            depositDetected: false,
+            onContinue: () {},
+            onCancel: () {},
+            onExpired: () {},
+            onRecheck: () {},
+          ),
+          scale: scale,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('123456.12345678 LTC'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final scale in [1.0, 1.6]) {
     testWidgets(
       'swap inputs retain precision and bare treatment at scale $scale',
@@ -80,7 +148,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     const description =
-        'Temporary KDF balances used for deposits, open orders, and recovery. These funds are recoverable from the same wallet seed in Komodo Wallet.';
+        'Funds reserved for deposits, open orders, and recovery stay under your keys. Manage them here, including funds left after an interrupted swap.';
     await tester.pumpWidget(
       _app(
         SwapFundingBalanceCard(
@@ -101,6 +169,8 @@ void main() {
         scale: 1.6,
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage swap funds'));
     await tester.pumpAndSettle();
     expect(
       tester.getSize(find.text(description)).width,

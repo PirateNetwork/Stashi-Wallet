@@ -28,6 +28,13 @@ void main() {
                       receiveAmount: '1234.12345678',
                       rateLabel: '1 ARRR ≈ 0.123456 LTC',
                       feeLabel: '0.00010000 ARRR network fee',
+                      destinationAddress: 'LTC-preview-destination-with-a-long-complete-address',
+                      minimumReceiveLabel: '1230.12345678 LTC',
+                      feeDetails: [
+                        'Protocol fee: 0.15888818 ARRR',
+                        'Stashi fee: 0.45839243 ARRR',
+                        'Wallet funding network fee: 0.0001 ARRR',
+                      ],
                     ),
                   ),
                 ),
@@ -39,6 +46,20 @@ void main() {
         expect(find.text('123456.12345678 ARRR'), findsOneWidget);
         expect(find.text('1234.12345678 LTC'), findsOneWidget);
         expect(find.text('0.00010000 ARRR network fee'), findsOneWidget);
+        expect(
+          find.text('LTC-preview-destination-with-a-long-complete-address'),
+          findsOneWidget,
+        );
+        expect(find.text('1230.12345678 LTC'), findsOneWidget);
+        final breakdown = find.text('Fee breakdown');
+        await tester.ensureVisible(breakdown);
+        await tester.tap(breakdown);
+        await tester.pumpAndSettle();
+        expect(find.text('Stashi fee: 0.45839243 ARRR'), findsOneWidget);
+        expect(
+          find.text('Wallet funding network fee: 0.0001 ARRR'),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );

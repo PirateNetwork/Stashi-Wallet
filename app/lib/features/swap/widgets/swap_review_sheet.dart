@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
@@ -18,6 +20,12 @@ class SwapReviewSheet extends StatelessWidget {
     required this.receiveAmount,
     required this.rateLabel,
     required this.feeLabel,
+    this.destinationAddress,
+    this.minimumReceiveLabel,
+    this.quoteExpiresAt,
+    this.isLimit = false,
+    this.requiresFunding = false,
+    this.feeDetails = const [],
     super.key,
   });
 
@@ -27,6 +35,12 @@ class SwapReviewSheet extends StatelessWidget {
   final String receiveAmount;
   final String? rateLabel;
   final String? feeLabel;
+  final String? destinationAddress;
+  final String? minimumReceiveLabel;
+  final DateTime? quoteExpiresAt;
+  final bool isLimit;
+  final bool requiresFunding;
+  final List<String> feeDetails;
 
   bool get isBuy => side == SwapSide.buyArrr;
 
@@ -52,7 +66,11 @@ class SwapReviewSheet extends StatelessWidget {
               const SizedBox(width: PSpacing.md),
               Expanded(
                 child: Text(
-                  'Review swap'.tr,
+                  isLimit
+                      ? 'Review limit order'.tr
+                      : requiresFunding
+                      ? 'Review funding'.tr
+                      : 'Review swap'.tr,
                   style: PTypography.heading5(color: AppColors.textPrimary),
                 ),
               ),
@@ -69,7 +87,7 @@ class SwapReviewSheet extends StatelessWidget {
             child: Column(
               children: [
                 _ReviewRow(
-                  label: 'You pay'.tr,
+                  label: requiresFunding ? 'Trade amount'.tr : 'Total debit'.tr,
                   value:
                       '${formatSwapAmount(_parse(payAmount))} ${isBuy ? pair.relTicker : 'ARRR'}',
                   valueColor: AppColors.textPrimary,
@@ -80,7 +98,7 @@ class SwapReviewSheet extends StatelessWidget {
                   child: Divider(color: AppColors.borderSubtle, height: 1),
                 ),
                 _ReviewRow(
-                  label: 'You receive'.tr,
+                  label: 'Estimated receive'.tr,
                   value:
                       '${formatSwapAmount(_parse(receiveAmount))} ${isBuy ? 'ARRR' : pair.relTicker}',
                   valueColor: AppColors.success,
@@ -106,10 +124,67 @@ class SwapReviewSheet extends StatelessWidget {
                     const SizedBox(height: PSpacing.sm),
                   if (feeLabel != null)
                     _ReviewRow(label: 'Estimated fees'.tr, value: feeLabel!),
+                  if (minimumReceiveLabel != null) ...[
+                    const SizedBox(height: PSpacing.md),
+                    _ReviewRow(
+                      label: 'Minimum receive'.tr,
+                      value: minimumReceiveLabel!,
+                    ),
+                  ],
+                  if (destinationAddress != null &&
+                      destinationAddress!.isNotEmpty) ...[
+                    const SizedBox(height: PSpacing.md),
+                    _ReviewRow(
+                      label: 'Receiving address'.tr,
+                      value: destinationAddress!,
+                    ),
+                  ],
+                  if (isLimit) ...[
+                    const SizedBox(height: PSpacing.md),
+                    _ReviewRow(
+                      label: 'Order'.tr,
+                      value: 'Maker limit order · no taker service fee'.tr,
+                    ),
+                    const SizedBox(height: PSpacing.md),
+                    Text(
+                      'Matched proceeds are delivered when the order closes. Cancel the unfilled remainder to settle earlier.'
+                          .tr,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ],
+          if (quoteExpiresAt != null && !requiresFunding) ...[
+            const SizedBox(height: PSpacing.md),
+            _QuoteValidity(expiresAt: quoteExpiresAt!),
+          ],
+          if (feeDetails.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                'Fee breakdown'.tr,
+                style: PTypography.bodyMedium(color: AppColors.textPrimary),
+              ),
+              children: [
+                for (final line in feeDetails)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        line,
+                        style: PTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           const SizedBox(height: PSpacing.xl),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,9 +207,11 @@ class SwapReviewSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: PSpacing.xs),
                     Text(
-                      (isBuy
-                              ? 'Next: deposit ${pair.relTicker}. Once enough confirmed balance is detected, the swap starts automatically.'
-                              : 'Next: ARRR is sent to the swap engine, then matched and settled through KDF.')
+                      (requiresFunding
+                              ? 'Next: fund your swap balance. You will confirm the final price and costs before a trade starts.'
+                              : isLimit
+                              ? 'An unfilled order can be cancelled. Matched swaps settle on-chain and may take time to recover if interrupted.'
+                              : 'Only this reviewed trade is authorised. Blockchain confirmations and counterparty response determine settlement time.')
                           .tr,
                       style: PTypography.bodySmall(
                         color: AppColors.textSecondary,
@@ -142,7 +219,15 @@ class SwapReviewSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: PSpacing.xs),
                     Text(
-                      'No fixed ETA: completion depends on blockchain confirmations, maker response, and network conditions.'
+                      'Keep Stashi online while a swap settles. Network fees already spent may not be recoverable if the swap fails.'
+                          .tr,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: PSpacing.sm),
+                    Text(
+                      'Swaps use public contracts. Swap activity and amounts do not have the same privacy as a normal shielded ARRR payment.'
                           .tr,
                       style: PTypography.bodySmall(
                         color: AppColors.textSecondary,
@@ -161,6 +246,46 @@ class SwapReviewSheet extends StatelessWidget {
   static Decimal _parse(String value) {
     if (value.trim().isEmpty) return Decimal.zero;
     return Decimal.parse(value.trim());
+  }
+}
+
+class _QuoteValidity extends StatefulWidget {
+  const _QuoteValidity({required this.expiresAt});
+  final DateTime expiresAt;
+  @override
+  State<_QuoteValidity> createState() => _QuoteValidityState();
+}
+
+class _QuoteValidityState extends State<_QuoteValidity> {
+  Timer? _timer;
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = widget.expiresAt
+        .toUtc()
+        .difference(DateTime.now().toUtc())
+        .inSeconds;
+    return Text(
+      seconds <= 0
+          ? 'Quote expired. Refresh the quote before confirming.'.tr
+          : 'Quote valid for {seconds}s'.trArgs({'seconds': '$seconds'}),
+      style: PTypography.bodySmall(
+        color: seconds <= 0 ? AppColors.warning : AppColors.textSecondary,
+      ),
+    );
   }
 }
 

@@ -21,6 +21,8 @@ class SwapProgressView extends StatelessWidget {
     this.pair = SwapPair.arrrLtc,
     this.payAmount,
     this.receiveAmount,
+    this.intentStatus,
+    this.transactionIds = const {},
     super.key,
   });
 
@@ -34,13 +36,19 @@ class SwapProgressView extends StatelessWidget {
   final SwapPair pair;
   final String? payAmount;
   final String? receiveAmount;
+  final SwapIntentStatus? intentStatus;
+  final Map<String, String> transactionIds;
 
   bool get _isBuy => side == SwapSide.buyArrr;
 
   @override
   Widget build(BuildContext context) {
+    final isRefunded = intentStatus == SwapIntentStatus.refunded;
+    final needsAttention = isError && !isRefunded;
     final isComplete =
-        stage == SwapProgressStage.complete ||
+        (stage == SwapProgressStage.complete &&
+            (intentStatus == null ||
+                intentStatus == SwapIntentStatus.completed)) ||
         (isLimitOrder && stage == SwapProgressStage.placingLimitRemainder);
     final steps = _stepsForStage(stage, isError, isComplete);
 
@@ -53,22 +61,22 @@ class SwapProgressView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(PSpacing.sm),
                 decoration: BoxDecoration(
-                  color: isError
+                  color: needsAttention
                       ? AppColors.error.withValues(alpha: 0.1)
-                      : isComplete
+                      : isComplete || isRefunded
                       ? AppColors.success.withValues(alpha: 0.1)
                       : AppColors.accentPrimary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: PIcon(
-                  isError
+                  needsAttention
                       ? Icons.error_outline
-                      : isComplete
+                      : isComplete || isRefunded
                       ? Icons.check_circle_outline
                       : Icons.sync_rounded,
-                  color: isError
+                  color: needsAttention
                       ? AppColors.error
-                      : isComplete
+                      : isComplete || isRefunded
                       ? AppColors.success
                       : AppColors.accentPrimary,
                 ),
@@ -79,17 +87,23 @@ class SwapProgressView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isError
-                          ? 'Swap failed'.tr
+                      intentStatus == SwapIntentStatus.refundPending
+                          ? 'Refund pending'.tr
+                          : intentStatus == SwapIntentStatus.refunded
+                          ? 'Swap refunded'.tr
+                          : intentStatus == SwapIntentStatus.recoveryRequired
+                          ? 'Funds need attention'.tr
+                          : isError
+                          ? 'Swap needs attention'.tr
                           : isComplete
                           ? (isLimitOrder
                                 ? 'Limit order placed'.tr
                                 : 'Swap complete'.tr)
                           : 'Swap in progress'.tr,
                       style: PTypography.heading5(
-                        color: isError
+                        color: needsAttention
                             ? AppColors.error
-                            : isComplete
+                            : isComplete || isRefunded
                             ? AppColors.success
                             : AppColors.textPrimary,
                       ),
@@ -108,95 +122,97 @@ class SwapProgressView extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: PSpacing.xl),
-          Container(
-            padding: const EdgeInsets.all(PSpacing.lg),
-            decoration: BoxDecoration(
-              color: AppColors.backgroundElevated,
-              borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Column(
-              children: List.generate(steps.length, (index) {
-                final step = steps[index];
-                final isLast = index == steps.length - 1;
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Column(
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: step.done
-                                ? AppColors.success
-                                : step.active
-                                ? AppColors.accentPrimary
-                                : AppColors.backgroundSurface,
-                            border: Border.all(
+          if (!isRefunded && stage != SwapProgressStage.failed) ...[
+            const SizedBox(height: PSpacing.xl),
+            Container(
+              padding: const EdgeInsets.all(PSpacing.lg),
+              decoration: BoxDecoration(
+                color: AppColors.backgroundElevated,
+                borderRadius: BorderRadius.circular(PSpacing.radiusLG),
+                border: Border.all(color: AppColors.borderSubtle),
+              ),
+              child: Column(
+                children: List.generate(steps.length, (index) {
+                  final step = steps[index];
+                  final isLast = index == steps.length - 1;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Column(
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
                               color: step.done
                                   ? AppColors.success
                                   : step.active
                                   ? AppColors.accentPrimary
-                                  : AppColors.borderStrong,
-                              width: 2,
-                            ),
-                          ),
-                          child: step.done
-                              ? const PIcon(
-                                  Icons.check,
-                                  size: 14,
-                                  color: Colors.white,
-                                )
-                              : step.active && !isError
-                              ? const Center(
-                                  child: SizedBox(
-                                    width: 8,
-                                    height: 8,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                        if (!isLast)
-                          Container(
-                            width: 2,
-                            height: 32,
-                            color: step.done
-                                ? AppColors.success
-                                : AppColors.borderStrong,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: PSpacing.md),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          step.label,
-                          style:
-                              PTypography.bodyMedium(
-                                color: step.active || step.done
-                                    ? AppColors.textPrimary
-                                    : AppColors.textSecondary,
-                              ).copyWith(
-                                fontWeight: step.active
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
+                                  : AppColors.backgroundSurface,
+                              border: Border.all(
+                                color: step.done
+                                    ? AppColors.success
+                                    : step.active
+                                    ? AppColors.accentPrimary
+                                    : AppColors.borderStrong,
+                                width: 2,
                               ),
+                            ),
+                            child: step.done
+                                ? const PIcon(
+                                    Icons.check,
+                                    size: 14,
+                                    color: Colors.white,
+                                  )
+                                : step.active && !isError
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 8,
+                                      height: 8,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (!isLast)
+                            Container(
+                              width: 2,
+                              height: 32,
+                              color: step.done
+                                  ? AppColors.success
+                                  : AppColors.borderStrong,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: PSpacing.md),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            step.label,
+                            style:
+                                PTypography.bodyMedium(
+                                  color: step.active || step.done
+                                      ? AppColors.textPrimary
+                                      : AppColors.textSecondary,
+                                ).copyWith(
+                                  fontWeight: step.active
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              }),
+                    ],
+                  );
+                }),
+              ),
             ),
-          ),
+          ],
           if (!isComplete && !isError) ...[
             const SizedBox(height: PSpacing.lg),
             Container(
@@ -215,7 +231,7 @@ class SwapProgressView extends StatelessWidget {
                   const SizedBox(width: PSpacing.sm),
                   Expanded(
                     child: Text(
-                      'Atomic swaps do not have a fixed ETA. Keep the app online when possible; if interrupted, reopen Swap and resume from Recent swaps.'
+                      'Settlement follows blockchain confirmations. Keep Stashi online. If interrupted, reopen this swap to check its status and recover available funds.'
                           .tr,
                       style: PTypography.bodySmall(color: AppColors.info),
                     ),
@@ -228,18 +244,67 @@ class SwapProgressView extends StatelessWidget {
             const SizedBox(height: PSpacing.lg),
             _SummaryBox(
               payLabel:
-                  '${'You paid'.tr} '
+                  '${'Trade amount'.tr} '
                   '$payAmount ${_isBuy ? pair.relTicker : 'ARRR'}',
               receiveLabel:
                   '${'You received'.tr} '
                   '$receiveAmount ${_isBuy ? 'ARRR' : pair.relTicker}',
             ),
           ],
-          if (isComplete || isError) ...[
+          if (transactionIds.isNotEmpty) ...[
+            const SizedBox(height: PSpacing.lg),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                'Transaction receipts'.tr,
+                style: PTypography.titleSmall(color: AppColors.textPrimary),
+              ),
+              children: [
+                for (final receipt in transactionIds.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          receipt.key,
+                          style: PTypography.bodySmall(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          receipt.value,
+                          style: PTypography.bodySmall(
+                            color: AppColors.textPrimary,
+                          ).copyWith(fontFamily: 'monospace'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (intentStatus == SwapIntentStatus.refundPending ||
+              intentStatus == SwapIntentStatus.refunded ||
+              intentStatus == SwapIntentStatus.recoveryRequired) ...[
+            const SizedBox(height: PSpacing.lg),
+            Text(
+              intentStatus == SwapIntentStatus.refunded
+                  ? 'The swap did not complete. Refunded funds are available in your swap balance. Network fees already spent are not returned.'
+                        .tr
+                  : 'Funds may still be locked on-chain. A timeout does not mean they are lost or that a refund has completed. Check the recovery details before starting another swap.'
+                        .tr,
+              style: PTypography.bodyMedium(color: AppColors.textSecondary),
+            ),
+          ],
+          if (isComplete ||
+              isError ||
+              intentStatus == SwapIntentStatus.refunded) ...[
             const SizedBox(height: PSpacing.xl),
-            if (isError && onRetry != null) ...[
+            if (needsAttention && onRetry != null) ...[
               PButton(
-                text: 'Try again'.tr,
+                text: 'Check recovery'.tr,
                 fullWidth: true,
                 onPressed: onRetry,
               ),

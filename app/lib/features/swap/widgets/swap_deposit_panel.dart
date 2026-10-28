@@ -136,7 +136,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                       style: PTypography.heading5(color: AppColors.textPrimary),
                     ),
                     Text(
-                      'Send at least this amount of {ticker}. Once enough confirmed balance is detected, the swap starts automatically.'
+                      'Add {ticker} to your swap balance. After confirmation, review the final price and costs before trading.'
                           .trArgs({'ticker': assetTicker}),
                       style: PTypography.bodySmall(
                         color: AppColors.textSecondary,
@@ -175,7 +175,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                       isExpired
                           ? 'Deposit window expired. Do not send more to this quote. If you already sent {ticker}, check the funding balance once it confirms.'
                                 .trArgs({'ticker': assetTicker})
-                          : '${'Deposit window'.tr}: ${_formatRemaining(remaining)} ${'remaining'.tr}',
+                          : '${'Funding session'.tr}: ${_formatRemaining(remaining)} ${'remaining'.tr}',
                       style: PTypography.bodySmall(
                         color: isExpired ? AppColors.error : AppColors.warning,
                       ),
@@ -195,8 +195,8 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
             ),
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       'Amount'.tr,
@@ -204,7 +204,9 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                         color: AppColors.textSecondary,
                       ),
                     ),
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           '${widget.ltcAmount} $assetTicker',
@@ -219,8 +221,11 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                             size: 18,
                             color: AppColors.textSecondary,
                           ),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
+                          tooltip: 'Copy amount'.tr,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
                           onPressed: () async {
                             await ClipboardManager.copyWithAutoClear(
                               widget.ltcAmount,
@@ -294,6 +299,15 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: PSpacing.sm),
+                  Text(
+                    'Only send {ticker} to this address. If you do not trade, confirmed deposits remain in your swap balance.'
+                        .trArgs({'ticker': assetTicker}),
+                    style: PTypography.bodySmall(
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
                 ],
               ],
             ),
@@ -364,7 +378,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                 : isExpired
                 ? 'Deposit window expired'.tr
                 : widget.depositDetected
-                ? 'Start swap now'.tr
+                ? 'Review funded swap'.tr
                 : 'Check for deposit'.tr,
             fullWidth: true,
             loading: widget.isExecuting,

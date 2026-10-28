@@ -73,147 +73,169 @@ class SwapFundingBalanceCard extends StatelessWidget {
         : WrapAlignment.end;
     final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final description = Text(
-      'Temporary KDF balances used for deposits, open orders, and recovery. These funds are recoverable from the same wallet seed in Komodo Wallet.'
+      'Funds reserved for deposits, open orders, and recovery stay under your keys. Manage them here, including funds left after an interrupted swap.'
           .tr,
       style: PTypography.bodySmall(color: AppColors.textSecondary),
     );
 
-    return PCard(
-      padding: const EdgeInsets.all(PSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(PSpacing.sm),
-                decoration: BoxDecoration(
-                  color: _hasFunds
-                      ? AppColors.warning.withValues(alpha: 0.12)
-                      : AppColors.info.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                ),
-                child: PIcon(
-                  _hasFunds
-                      ? Icons.account_balance_wallet_outlined
-                      : Icons.account_balance_outlined,
-                  color: _hasFunds ? AppColors.warning : AppColors.info,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: PSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Swap funding wallet'.tr,
-                      style: PTypography.titleSmall(
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    if (!spaciousText) description,
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh'.tr,
-                onPressed: isLoading ? null : onRefresh,
-                icon: isLoading
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.accentPrimary,
-                        ),
-                      )
-                    : PIcon(
-                        Icons.refresh,
-                        color: AppColors.textSecondary,
-                        size: 20,
-                      ),
-              ),
-            ],
-          ),
-          if (spaciousText) ...[
-            const SizedBox(height: PSpacing.sm),
-            description,
-          ],
-          const SizedBox(height: PSpacing.md),
-          Wrap(
-            alignment: contentAlignment,
-            runAlignment: contentAlignment,
-            spacing: PSpacing.sm,
-            runSpacing: PSpacing.sm,
-            children: _assets
-                .map(
-                  (asset) => _BalancePill(
-                    label: asset.ticker,
-                    amount: _formatBalance(_balanceFor(asset)),
-                    highlight:
-                        (_balanceFor(asset) ?? Decimal.zero) > Decimal.zero,
-                  ),
-                )
-                .toList(),
-          ),
-          if (error != null) ...[
-            const SizedBox(height: PSpacing.md),
-            _Notice(
-              icon: Icons.warning_amber_outlined,
-              text: error!,
-              color: AppColors.error,
-            ),
-          ] else if (message != null) ...[
-            const SizedBox(height: PSpacing.md),
-            _Notice(
-              icon: Icons.info_outline,
-              text: message!,
-              color: AppColors.info,
-            ),
-          ],
-          const SizedBox(height: PSpacing.md),
-          Wrap(
-            alignment: actionsAlignment,
-            runAlignment: actionsAlignment,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: PSpacing.sm,
-            runSpacing: PSpacing.sm,
-            children: [
-              PButton(
-                text: 'Deposit'.tr,
-                size: PButtonSize.small,
-                variant: PButtonVariant.outline,
-                onPressed: isActionPending
-                    ? null
-                    : () => _startDeposit(context),
-              ),
-              PButton(
-                text: 'Withdraw'.tr,
-                size: PButtonSize.small,
-                variant: PButtonVariant.outline,
-                loading: isActionPending,
-                onPressed: isActionPending
-                    ? null
-                    : () => _startWithdraw(context),
-              ),
-              PButton(
-                text: 'Sweep ARRR'.tr,
-                size: PButtonSize.small,
-                variant: PButtonVariant.outline,
-                loading: isActionPending,
-                onPressed:
-                    (arrrBalance ?? Decimal.zero) > Decimal.zero &&
-                        !isActionPending
-                    ? () => _confirmSweepArrr(context)
-                    : null,
-              ),
-            ],
-          ),
-        ],
+    return ExpansionTile(
+      tilePadding: const EdgeInsets.symmetric(horizontal: PSpacing.md),
+      childrenPadding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PSpacing.radiusLG),
       ),
+      collapsedShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PSpacing.radiusLG),
+      ),
+      title: Text(
+        'Manage swap funds'.tr,
+        style: PTypography.titleSmall(color: AppColors.textPrimary),
+      ),
+      subtitle: Text(
+        _hasFunds
+            ? 'Available balances and recovery'.tr
+            : 'Deposit, withdraw, or recover funds'.tr,
+        style: PTypography.bodySmall(color: AppColors.textSecondary),
+      ),
+      children: [
+        PCard(
+          padding: const EdgeInsets.all(PSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(PSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: _hasFunds
+                          ? AppColors.warning.withValues(alpha: 0.12)
+                          : AppColors.info.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+                    ),
+                    child: PIcon(
+                      _hasFunds
+                          ? Icons.account_balance_wallet_outlined
+                          : Icons.account_balance_outlined,
+                      color: _hasFunds ? AppColors.warning : AppColors.info,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: PSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Swap balances'.tr,
+                          style: PTypography.titleSmall(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        if (!spaciousText) description,
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh'.tr,
+                    onPressed: isLoading ? null : onRefresh,
+                    icon: isLoading
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.accentPrimary,
+                            ),
+                          )
+                        : PIcon(
+                            Icons.refresh,
+                            color: AppColors.textSecondary,
+                            size: 20,
+                          ),
+                  ),
+                ],
+              ),
+              if (spaciousText) ...[
+                const SizedBox(height: PSpacing.sm),
+                description,
+              ],
+              const SizedBox(height: PSpacing.md),
+              Wrap(
+                alignment: contentAlignment,
+                runAlignment: contentAlignment,
+                spacing: PSpacing.sm,
+                runSpacing: PSpacing.sm,
+                children: _assets
+                    .map(
+                      (asset) => _BalancePill(
+                        label: asset.ticker,
+                        amount: _formatBalance(_balanceFor(asset)),
+                        highlight:
+                            (_balanceFor(asset) ?? Decimal.zero) > Decimal.zero,
+                      ),
+                    )
+                    .toList(),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: PSpacing.md),
+                _Notice(
+                  icon: Icons.warning_amber_outlined,
+                  text: error!,
+                  color: AppColors.error,
+                ),
+              ] else if (message != null) ...[
+                const SizedBox(height: PSpacing.md),
+                _Notice(
+                  icon: Icons.info_outline,
+                  text: message!,
+                  color: AppColors.info,
+                ),
+              ],
+              const SizedBox(height: PSpacing.md),
+              Wrap(
+                alignment: actionsAlignment,
+                runAlignment: actionsAlignment,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: PSpacing.sm,
+                runSpacing: PSpacing.sm,
+                children: [
+                  PButton(
+                    text: 'Deposit'.tr,
+                    size: PButtonSize.small,
+                    variant: PButtonVariant.outline,
+                    onPressed: isActionPending
+                        ? null
+                        : () => _startDeposit(context),
+                  ),
+                  PButton(
+                    text: 'Withdraw'.tr,
+                    size: PButtonSize.small,
+                    variant: PButtonVariant.outline,
+                    loading: isActionPending,
+                    onPressed: isActionPending
+                        ? null
+                        : () => _startWithdraw(context),
+                  ),
+                  PButton(
+                    text: 'Return ARRR'.tr,
+                    size: PButtonSize.small,
+                    variant: PButtonVariant.outline,
+                    loading: isActionPending,
+                    onPressed:
+                        (arrrBalance ?? Decimal.zero) > Decimal.zero &&
+                            !isActionPending
+                        ? () => _confirmSweepArrr(context)
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

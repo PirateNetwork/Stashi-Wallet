@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:decimal/decimal.dart';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../ui/atoms/p_icon.dart';
@@ -13,14 +14,13 @@ import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_history_csv.dart';
 import '../../../core/swaps/swap_models.dart';
-import '../../../core/swaps/swap_providers.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
 
-class SwapOpenOrdersPanel extends StatelessWidget {
+class SwapOpenOrdersPanel extends StatefulWidget {
   const SwapOpenOrdersPanel({
     required this.intents,
     required this.onCancel,
@@ -33,7 +33,57 @@ class SwapOpenOrdersPanel extends StatelessWidget {
   final void Function(SwapIntent intent) onResume;
 
   @override
+  State<SwapOpenOrdersPanel> createState() => _SwapOpenOrdersPanelState();
+}
+
+class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
+  final _pending = <String>{};
+  final _errors = <String, String>{};
+
+  Future<void> _cancel(SwapIntent intent) async {
+    if (_pending.contains(intent.id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Cancel unfilled order?'.tr),
+        content: Text(
+          'Only the unfilled portion can be cancelled. Any matched swaps will continue settling. Unused funds remain in your swap balance.'
+              .tr,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Keep order'.tr),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Cancel order'.tr),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _pending.add(intent.id);
+      _errors.remove(intent.id);
+    });
+    try {
+      await widget.onCancel(intent);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _errors[intent.id] = 'The order could not be cancelled. Check its current status before trying again.'
+              .tr,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pending.remove(intent.id));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final intents = widget.intents;
     if (intents.isEmpty) return const SizedBox.shrink();
 
     return PCard(
@@ -41,48 +91,107 @@ class SwapOpenOrdersPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Open swap orders'.tr,
+            'Orders & settlement'.tr,
             style: PTypography.heading6(color: AppColors.textPrimary),
           ),
           const SizedBox(height: PSpacing.md),
           ...intents.map(
             (intent) => Padding(
               padding: const EdgeInsets.only(bottom: PSpacing.sm),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          intent.side == SwapSide.buyArrr
-                              ? 'Buy ARRR'.tr
-                              : 'Sell ARRR'.tr,
-                          style: PTypography.titleMedium(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          intent.status.name,
-                          style: PTypography.bodySmall(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  '${intent.side == SwapSide.buyArrr ? 'Buy'.tr : 'Sell'.tr} ${intent.pair.displayName}',
+                  style: PTypography.titleSmall(color: AppColors.textPrimary),
+                ),
+                subtitle: Text(
+                  _HistoryRow._statusFor(intent.status).label,
+                  style: PTypography.bodySmall(
+                    color: _HistoryRow._statusFor(intent.status).color,
                   ),
-                  if (intent.status == SwapIntentStatus.limitOrderPlaced)
-                    PButton(
-                      text: 'Cancel'.tr,
-                      variant: PButtonVariant.ghost,
-                      onPressed: () => onCancel(intent),
-                    )
-                  else if (intent.status == SwapIntentStatus.waitingForDeposit)
-                    PButton(
-                      text: 'Resume'.tr,
-                      variant: PButtonVariant.outline,
-                      onPressed: () => onResume(intent),
+                ),
+                children: [
+                  _OrderDetail(
+                    label: 'Trade amount'.tr,
+                    value:
+                        '${formatSwapAmount(intent.plan.marketPayAmount > Decimal.zero ? intent.plan.marketPayAmount : intent.requestedPayAmount)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
+                  ),
+                  if (intent.plan.limitPriceRelPerArrr != null)
+                    _OrderDetail(
+                      label: 'Limit price'.tr,
+                      value:
+                          '${intent.plan.limitPriceRelPerArrr} ${intent.pair.relTicker} / ARRR',
                     ),
+                  _OrderDetail(
+                    label: 'Created'.tr,
+                    value: _HistoryRow._timeLabel(intent.createdAt),
+                  ),
+                  if (intent.actualPayAmount != null)
+                    _OrderDetail(
+                      label: 'Confirmed filled amount'.tr,
+                      value:
+                          '${formatSwapAmount(intent.actualPayAmount!)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
+                    ),
+                  if (intent.actualReceiveAmount != null)
+                    _OrderDetail(
+                      label: 'Confirmed received amount'.tr,
+                      value:
+                          '${formatSwapAmount(intent.actualReceiveAmount!)} ${intent.side == SwapSide.buyArrr ? 'ARRR' : intent.pair.relTicker}',
+                    ),
+                  if (intent.childSwapUuids.isNotEmpty)
+                    _OrderDetail(
+                      label: 'Matched swaps'.tr,
+                      value: '${intent.childSwapUuids.length}',
+                    ),
+                  _OrderDetail(
+                    label: 'Order ID'.tr,
+                    value:
+                        intent.limitOrderUuid ??
+                        intent.marketSwapUuid ??
+                        intent.id,
+                  ),
+                  if (intent.lastError != null)
+                    Text(
+                      intent.lastError!,
+                      style: PTypography.bodySmall(color: AppColors.warning),
+                    ),
+                  if (intent.status == SwapIntentStatus.limitOrderPlaced) ...[
+                    const SizedBox(height: PSpacing.sm),
+                    Text(
+                      'Matched proceeds are delivered when the order closes. Cancel the unfilled remainder to settle earlier.'
+                          .tr,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_errors[intent.id] != null)
+                    Text(
+                      _errors[intent.id]!,
+                      style: PTypography.bodySmall(color: AppColors.error),
+                    ),
+                  const SizedBox(height: PSpacing.sm),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      PButton(
+                        text: 'View details'.tr,
+                        variant: PButtonVariant.outline,
+                        onPressed: () => widget.onResume(intent),
+                      ),
+                      if (intent.status == SwapIntentStatus.limitOrderPlaced)
+                        PButton(
+                          text: 'Cancel order'.tr,
+                          variant: PButtonVariant.ghost,
+                          loading: _pending.contains(intent.id),
+                          onPressed: _pending.contains(intent.id)
+                              ? null
+                              : () => _cancel(intent),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: PSpacing.md),
                 ],
               ),
             ),
@@ -93,9 +202,28 @@ class SwapOpenOrdersPanel extends StatelessWidget {
   }
 }
 
-Future<void> cancelSwapIntent(WidgetRef ref, SwapIntent intent) async {
-  final service = ref.read(atomicSwapServiceProvider);
-  await service.cancelLimitOrder(intent);
+class _OrderDetail extends StatelessWidget {
+  const _OrderDetail({required this.label, required this.value});
+  final String label;
+  final String value;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: PTypography.bodySmall(color: AppColors.textTertiary),
+        ),
+        const SizedBox(height: 2),
+        SelectableText(
+          value,
+          style: PTypography.bodyMedium(color: AppColors.textPrimary),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Compact list of recent swaps. Active rows can be resumed, and completed
@@ -349,13 +477,16 @@ class _SwapHistoryPanelState extends State<SwapHistoryPanel> {
       SwapIntentStatus.prepared ||
       SwapIntentStatus.waitingForDeposit ||
       SwapIntentStatus.marketSwapStarted ||
-      SwapIntentStatus.limitOrderPlaced => true,
+      SwapIntentStatus.limitOrderPlaced ||
+      SwapIntentStatus.settling ||
+      SwapIntentStatus.refundPending ||
+      SwapIntentStatus.recoveryRequired => true,
       _ => false,
     };
   }
 
   static bool _canOpen(SwapIntent intent) {
-    return _isActive(intent) || intent.status == SwapIntentStatus.completed;
+    return true;
   }
 }
 
@@ -418,9 +549,12 @@ class _HistoryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isBuy = intent.side == SwapSide.buyArrr;
     final status = _statusFor(intent.status);
-    final pay = formatSwapAmount(intent.requestedPayAmount, fractionDigits: 8);
+    final pay = formatSwapAmount(
+      intent.actualPayAmount ?? intent.requestedPayAmount,
+      fractionDigits: 8,
+    );
     final receive = formatSwapAmount(
-      intent.expectedReceiveAmount,
+      intent.actualReceiveAmount ?? intent.expectedReceiveAmount,
       fractionDigits: 8,
     );
     final relTicker = intent.pair.relTicker;
@@ -437,7 +571,7 @@ class _HistoryRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr} - ${intent.pair.displayName}',
+                  isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr,
                   style: PTypography.titleSmall(color: AppColors.textPrimary),
                 ),
                 const SizedBox(height: 2),
@@ -514,6 +648,22 @@ class _HistoryRow extends StatelessWidget {
         label: 'Cancelled'.tr,
       ),
       SwapIntentStatus.failed => (color: AppColors.error, label: 'Failed'.tr),
+      SwapIntentStatus.settling => (
+        color: AppColors.accentPrimary,
+        label: 'Settling'.tr,
+      ),
+      SwapIntentStatus.refundPending => (
+        color: AppColors.warning,
+        label: 'Refund pending'.tr,
+      ),
+      SwapIntentStatus.refunded => (
+        color: AppColors.textSecondary,
+        label: 'Refunded'.tr,
+      ),
+      SwapIntentStatus.recoveryRequired => (
+        color: AppColors.warning,
+        label: 'Needs attention'.tr,
+      ),
     };
   }
 
@@ -524,7 +674,7 @@ class _HistoryRow extends StatelessWidget {
       SwapIntentStatus.limitOrderPlaced => 'View'.tr,
       SwapIntentStatus.prepared => 'View'.tr,
       SwapIntentStatus.completed => 'View'.tr,
-      _ => null,
+      _ => 'View'.tr,
     };
   }
 
