@@ -7,6 +7,7 @@ import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
+import '../../core/swaps/atomic_swap_service.dart' show SwapQuoteChanged;
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_error_messages.dart';
 import '../../core/swaps/swap_models.dart';
@@ -20,6 +21,8 @@ enum SwapUiStep { compose, review, deposit, executing, complete, error }
 enum SwapAdvancedOrderType { market, limit }
 
 enum SwapAmountInputMode { pay, receive }
+
+enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
 /// What kind of action just finished, so the completion screen can use the
 /// right copy (an instant swap vs. a resting limit order that was placed).
@@ -40,7 +43,8 @@ class SwapViewModelState {
     this.receiveAmountText = '',
     this.amountInputMode = SwapAmountInputMode.pay,
     this.ltcPayoutAddress = '',
-    this.slippagePercent = 5.0,
+    this.slippagePercent = 1.0,
+    this.fundingSource = SwapFundingSource.externalDeposit,
     this.advancedOrderType = SwapAdvancedOrderType.market,
     this.limitPriceText = '',
     this.isQuoting = false,
@@ -68,6 +72,13 @@ class SwapViewModelState {
     this.limitPriceError,
     this.completionKind,
     this.depositDetected = false,
+    this.orderbookUpdatedAt,
+    this.orderbookError,
+    this.quoteExpiresAt,
+    this.minReceiveAmountText,
+    this.availablePayAmount,
+    this.fundingNetworkFee,
+    this.arrReceivingAddress,
   });
 
   final SwapUiStep step;
@@ -78,6 +89,14 @@ class SwapViewModelState {
   final SwapAmountInputMode amountInputMode;
   final String ltcPayoutAddress;
   final double slippagePercent;
+  final SwapFundingSource fundingSource;
+  final DateTime? orderbookUpdatedAt;
+  final String? orderbookError;
+  final DateTime? quoteExpiresAt;
+  final String? minReceiveAmountText;
+  final Decimal? availablePayAmount;
+  final Decimal? fundingNetworkFee;
+  final String? arrReceivingAddress;
   final SwapAdvancedOrderType advancedOrderType;
   final String limitPriceText;
   final bool isQuoting;
@@ -136,6 +155,14 @@ class SwapViewModelState {
     SwapAmountInputMode? amountInputMode,
     String? ltcPayoutAddress,
     double? slippagePercent,
+    SwapFundingSource? fundingSource,
+    DateTime? orderbookUpdatedAt,
+    String? orderbookError,
+    DateTime? quoteExpiresAt,
+    String? minReceiveAmountText,
+    Decimal? availablePayAmount,
+    Decimal? fundingNetworkFee,
+    String? arrReceivingAddress,
     SwapAdvancedOrderType? advancedOrderType,
     String? limitPriceText,
     bool? isQuoting,
@@ -170,6 +197,8 @@ class SwapViewModelState {
     bool clearFundingMessages = false,
     bool clearLimitPriceError = false,
     bool clearCompletionKind = false,
+    bool clearOrderbookError = false,
+    bool clearOrderbook = false,
   }) {
     return SwapViewModelState(
       step: step ?? this.step,
@@ -180,6 +209,26 @@ class SwapViewModelState {
       amountInputMode: amountInputMode ?? this.amountInputMode,
       ltcPayoutAddress: ltcPayoutAddress ?? this.ltcPayoutAddress,
       slippagePercent: slippagePercent ?? this.slippagePercent,
+      fundingSource: fundingSource ?? this.fundingSource,
+      orderbookUpdatedAt: clearOrderbook
+          ? null
+          : orderbookUpdatedAt ?? this.orderbookUpdatedAt,
+      orderbookError: clearOrderbookError
+          ? null
+          : orderbookError ?? this.orderbookError,
+      quoteExpiresAt: clearQuote ? null : quoteExpiresAt ?? this.quoteExpiresAt,
+      minReceiveAmountText: clearQuote
+          ? null
+          : minReceiveAmountText ?? this.minReceiveAmountText,
+      availablePayAmount: clearCapNotice
+          ? null
+          : availablePayAmount ?? this.availablePayAmount,
+      fundingNetworkFee: clearQuote
+          ? null
+          : fundingNetworkFee ?? this.fundingNetworkFee,
+      arrReceivingAddress: clearQuote
+          ? null
+          : arrReceivingAddress ?? this.arrReceivingAddress,
       advancedOrderType: advancedOrderType ?? this.advancedOrderType,
       limitPriceText: limitPriceText ?? this.limitPriceText,
       isQuoting: isQuoting ?? this.isQuoting,
@@ -192,8 +241,12 @@ class SwapViewModelState {
       activeIntent: clearIntent ? null : (activeIntent ?? this.activeIntent),
       progress: progress ?? this.progress,
       progressMessage: progressMessage ?? this.progressMessage,
-      orderbookAsks: orderbookAsks ?? this.orderbookAsks,
-      orderbookBids: orderbookBids ?? this.orderbookBids,
+      orderbookAsks: clearOrderbook
+          ? const []
+          : orderbookAsks ?? this.orderbookAsks,
+      orderbookBids: clearOrderbook
+          ? const []
+          : orderbookBids ?? this.orderbookBids,
       isLoadingOrderbook: isLoadingOrderbook ?? this.isLoadingOrderbook,
       fundingLtcBalance: fundingLtcBalance ?? this.fundingLtcBalance,
       fundingArrrBalance: fundingArrrBalance ?? this.fundingArrrBalance,
@@ -232,6 +285,22 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   bool _cancelRequested = false;
   String? _lastBootstrapWalletId;
   String? _bootstrapInFlightWalletId;
+  int _quoteGeneration = 0;
+  int _bookGeneration = 0;
+  int _walletGeneration = 0;
+  bool _confirming = false;
+  bool _disposed = false;
+  String? _executionWalletId;
+
+  void _invalidateQuote() {
+    _quoteGeneration++;
+    _quoteDebounce?.cancel();
+  }
+
+  bool _sameWallet(String walletId, int generation) =>
+      !_disposed &&
+      generation == _walletGeneration &&
+      ref.read(activeWalletProvider) == walletId;
 
   SwapOrchestrator get _orchestrator => ref.read(swapOrchestratorProvider);
   KdfSwapWarmupService get _warmup => ref.read(kdfSwapWarmupServiceProvider);
@@ -251,16 +320,26 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   SwapViewModelState build() {
     ref
       ..onDispose(() {
+        _disposed = true;
+        _quoteGeneration++;
+        _bookGeneration++;
         _quoteDebounce?.cancel();
         _depositPollTimer?.cancel();
         _bootstrapRetryTimer?.cancel();
       })
       ..listen<WalletId?>(activeWalletProvider, (previous, next) {
-        if (next == null || next == previous) return;
+        if (next == previous) return;
+        _walletGeneration++;
+        _invalidateQuote();
+        _bookGeneration++;
+        _stopDepositPolling();
+        // Background jobs retain their original wallet binding. This view must
+        // never show or sign another wallet's pending operation.
+        state = const SwapViewModelState();
         _lastBootstrapWalletId = null;
         _bootstrapInFlightWalletId = null;
         _bootstrapRetryTimer?.cancel();
-        unawaited(_bootstrapForWallet(next));
+        if (next != null) unawaited(_bootstrapForWallet(next));
       });
     Future.microtask(_bootstrap);
     return const SwapViewModelState();
@@ -273,6 +352,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   Future<void> _bootstrapForWallet(String walletId, {int attempt = 0}) async {
+    final generation = _walletGeneration;
     if (_lastBootstrapWalletId == walletId ||
         _bootstrapInFlightWalletId == walletId) {
       return;
@@ -283,7 +363,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     try {
       await _warmup.warm(walletId, pair: state.pair);
     } catch (_) {
-      _scheduleBootstrapRetry(walletId, attempt);
+      if (_sameWallet(walletId, generation)) {
+        _scheduleBootstrapRetry(walletId, attempt);
+      }
       return;
     } finally {
       if (_bootstrapInFlightWalletId == walletId) {
@@ -291,9 +373,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       }
     }
 
+    if (!_sameWallet(walletId, generation)) return;
     _lastBootstrapWalletId = walletId;
     try {
       final incomplete = await _orchestrator.resumeIncomplete(walletId);
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(incompleteIntents: incomplete);
       unawaited(_loadHistory(walletId));
     } catch (_) {
@@ -311,8 +395,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   Future<void> _loadHistory(String walletId) async {
+    final generation = _walletGeneration;
     try {
       final history = await _orchestrator.loadHistory(walletId);
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(history: history);
     } catch (_) {
       // History is best-effort.
@@ -320,6 +406,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void setAdvancedOverride({required bool? value}) {
+    _invalidateQuote();
     state = state.copyWith(
       useAdvancedOverride: value,
       amountInputMode: SwapAmountInputMode.pay,
@@ -332,6 +419,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   void setSide(SwapSide side) {
     if (state.side == side) return;
+    _invalidateQuote();
     state = state.copyWith(
       side: side,
       clearQuote: true,
@@ -339,11 +427,16 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       payAmountText: '',
       receiveAmountText: '',
       amountInputMode: SwapAmountInputMode.pay,
+      fundingSource: side == SwapSide.sellArrr
+          ? SwapFundingSource.wallet
+          : SwapFundingSource.externalDeposit,
     );
   }
 
   void setPair(SwapPair pair) {
     if (state.pair == pair) return;
+    _invalidateQuote();
+    _bookGeneration++;
     state = state.copyWith(
       pair: pair,
       clearQuote: true,
@@ -354,6 +447,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       receiveAmountText: '',
       limitPriceText: '',
       amountInputMode: SwapAmountInputMode.pay,
+      clearOrderbook: true,
+      isLoadingOrderbook: false,
     );
     unawaited(refreshOrderbook());
     unawaited(refreshFundingBalances());
@@ -364,22 +459,60 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     required Decimal priceRelPerArrr,
     required Decimal payAmount,
   }) {
-    if (priceRelPerArrr <= Decimal.zero || payAmount <= Decimal.zero) return;
-    final receive = side == SwapSide.buyArrr
-        ? (payAmount / priceRelPerArrr).toDecimal(scaleOnInfinitePrecision: 8)
-        : (payAmount * priceRelPerArrr);
+    if (priceRelPerArrr <= Decimal.zero ||
+        state.orderbookUpdatedAt == null ||
+        DateTime.now().toUtc().difference(state.orderbookUpdatedAt!).inSeconds >
+            30) {
+      return;
+    }
+    _invalidateQuote();
     state = state.copyWith(
-      side: side,
-      advancedOrderType: SwapAdvancedOrderType.limit,
       limitPriceText: formatSwapAmountFixed(priceRelPerArrr, fractionDigits: 8),
-      payAmountText: formatSwapAmount(payAmount, fractionDigits: 8),
-      receiveAmountText: formatSwapAmount(receive, fractionDigits: 8),
-      amountInputMode: SwapAmountInputMode.pay,
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
       clearLimitPriceError: true,
     );
+    _scheduleQuote();
+  }
+
+  void setFundingSource(SwapFundingSource source) {
+    if (state.isExecuting || _confirming) return;
+    if (state.isBuy && source == SwapFundingSource.wallet) return;
+    if (!state.isBuy && source == SwapFundingSource.externalDeposit) return;
+    _invalidateQuote();
+    state = state.copyWith(
+      fundingSource: source,
+      clearQuote: true,
+      clearErrors: true,
+    );
+    _scheduleQuote();
+  }
+
+  void applyAdvancedDepthAmount({
+    required SwapSide side,
+    required Decimal priceRelPerArrr,
+    required Decimal payAmount,
+  }) {
+    if (side != state.side) {
+      state = state.copyWith(
+        quoteError:
+            'Choose the matching Buy or Sell side before using its depth.',
+      );
+      return;
+    }
+    selectAdvancedOrderbookDepth(
+      side: side,
+      priceRelPerArrr: priceRelPerArrr,
+      payAmount: payAmount,
+    );
+    if (payAmount > Decimal.zero) updatePayAmount(formatSwapAmount(payAmount));
+  }
+
+  void useAvailableLiquidity() {
+    final available = state.availablePayAmount;
+    if (available == null || available <= Decimal.zero) return;
+    updatePayAmount(formatSwapAmount(available));
   }
 
   void selectSimpleAsset({required bool isPayRow, required SwapAsset asset}) {
@@ -403,6 +536,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       return;
     }
 
+    _invalidateQuote();
+    _bookGeneration++;
+
     state = state.copyWith(
       pair: next.pair,
       side: next.side,
@@ -414,6 +550,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       receiveAmountText: '',
       limitPriceText: '',
       amountInputMode: SwapAmountInputMode.pay,
+      fundingSource: next.side == SwapSide.sellArrr
+          ? SwapFundingSource.wallet
+          : SwapFundingSource.externalDeposit,
+      clearOrderbook: true,
+      isLoadingOrderbook: false,
     );
     unawaited(refreshOrderbook());
     unawaited(refreshFundingBalances());
@@ -443,6 +584,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void flipSide() {
+    _invalidateQuote();
     state = state.copyWith(
       side: state.isBuy ? SwapSide.sellArrr : SwapSide.buyArrr,
       clearQuote: true,
@@ -450,10 +592,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       payAmountText: '',
       receiveAmountText: '',
       amountInputMode: SwapAmountInputMode.pay,
+      fundingSource: state.isBuy
+          ? SwapFundingSource.wallet
+          : SwapFundingSource.externalDeposit,
     );
   }
 
   void updatePayAmount(String value) {
+    _invalidateQuote();
     state = state.copyWith(
       payAmountText: value,
       amountInputMode: SwapAmountInputMode.pay,
@@ -465,6 +611,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void updateReceiveAmount(String value) {
+    _invalidateQuote();
     state = state.copyWith(
       receiveAmountText: value,
       amountInputMode: SwapAmountInputMode.receive,
@@ -476,19 +623,24 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void updateLtcPayoutAddress(String value) {
+    if (_confirming || state.isExecuting) return;
     state = state.copyWith(ltcPayoutAddress: value.trim());
   }
 
   void updateSlippage(double value) {
+    if (!value.isFinite || value < 0.1 || value > 25) return;
+    _invalidateQuote();
     state = state.copyWith(
       slippagePercent: value,
       clearErrors: true,
       clearCapNotice: true,
+      clearQuote: true,
     );
     _scheduleQuote();
   }
 
   void updateLimitPrice(String value) {
+    _invalidateQuote();
     state = state.copyWith(
       limitPriceText: value,
       clearQuote: true,
@@ -498,17 +650,67 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void setAdvancedOrderType(SwapAdvancedOrderType type) {
+    _invalidateQuote();
     state = state.copyWith(advancedOrderType: type, clearQuote: true);
     _scheduleQuote();
   }
 
-  void goToReview() {
-    if (state.quote == null) return;
+  Future<void> goToReview() async {
+    if (state.quote == null ||
+        state.isQuoting ||
+        (_limit && !hasValidLimitInputs)) {
+      return;
+    }
     if (!_validateSellAddressOrReport()) return;
+    final quote = state.quote!;
+    final generation = _quoteGeneration;
+    final walletGeneration = _walletGeneration;
+    try {
+      if (state.isBuy) {
+        final address =
+            state.activeIntent?.arrReceivingAddress ??
+            await ref.read(currentAddressProvider.future);
+        if (!_sameWallet(quote.walletId, walletGeneration) ||
+            generation != _quoteGeneration) {
+          return;
+        }
+        if (address == null || address.isEmpty) {
+          throw StateError('The wallet receiving address is unavailable.');
+        }
+        state = state.copyWith(arrReceivingAddress: address);
+      }
+    } catch (error) {
+      if (_sameWallet(quote.walletId, walletGeneration) &&
+          generation == _quoteGeneration) {
+        state = state.copyWith(quoteError: friendlySwapError(error));
+      }
+      return;
+    }
+    if (state.fundingSource == SwapFundingSource.wallet) {
+      final generation = _quoteGeneration;
+      state = state.copyWith(isQuoting: true);
+      try {
+        final funding = await _orchestrator.previewNativeFunding(quote);
+        if (_disposed || generation != _quoteGeneration) return;
+        state = state.copyWith(
+          fundingNetworkFee: funding.networkFee,
+          isQuoting: false,
+        );
+      } catch (error) {
+        if (!_disposed && generation == _quoteGeneration) {
+          state = state.copyWith(
+            quoteError: friendlySwapError(error),
+            isQuoting: false,
+          );
+        }
+        return;
+      }
+    }
     state = state.copyWith(step: SwapUiStep.review, clearErrors: true);
   }
 
   void backToCompose() {
+    if (state.isExecuting || _confirming) return;
     state = state.copyWith(step: SwapUiStep.compose, clearErrors: true);
   }
 
@@ -516,23 +718,34 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null) return;
     if (state.isLoadingOrderbook) return;
+    final generation = ++_bookGeneration;
+    final walletGeneration = _walletGeneration;
+    final pair = state.pair;
     state = state.copyWith(isLoadingOrderbook: true);
     try {
-      await _warmup.warm(walletId, pair: state.pair);
-      final book = await _orchestrator.loadOrderbook(
-        walletId,
-        pair: state.pair,
-      );
+      await _warmup.warm(walletId, pair: pair);
+      final book = await _orchestrator.loadOrderbook(walletId, pair: pair);
+      if (!_sameWallet(walletId, walletGeneration) ||
+          generation != _bookGeneration ||
+          pair != state.pair) {
+        return;
+      }
       state = state.copyWith(
         orderbookAsks: book.asks,
         orderbookBids: book.bids,
         isLoadingOrderbook: false,
-        clearErrors: true,
+        orderbookUpdatedAt: DateTime.now().toUtc(),
+        clearOrderbookError: true,
       );
     } catch (error) {
+      if (!_sameWallet(walletId, walletGeneration) ||
+          generation != _bookGeneration ||
+          pair != state.pair) {
+        return;
+      }
       state = state.copyWith(
         isLoadingOrderbook: false,
-        quoteError: friendlySwapError(error),
+        orderbookError: friendlySwapError(error),
       );
     }
   }
@@ -540,6 +753,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   Future<void> refreshFundingBalances({bool clearMessages = true}) async {
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null || state.isLoadingFundingBalance) return;
+    final generation = _walletGeneration;
 
     state = state.copyWith(
       isLoadingFundingBalance: true,
@@ -559,6 +773,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         walletId,
         asset: SwapAsset.ltc,
       );
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         fundingLtcBalance: ltc,
         fundingArrrBalance: arrr,
@@ -567,6 +782,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         clearFundingMessages: true,
       );
     } catch (error) {
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isLoadingFundingBalance: false,
         fundingBalanceError: friendlySwapError(error),
@@ -575,22 +791,25 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void useFundingLtcBalance() {
-    final balance = state.fundingLtcBalance;
+    final balance = state.pair.relAsset == SwapAsset.ltc
+        ? state.fundingLtcBalance
+        : state.fundingVarrrBalance;
     if (balance == null || balance <= Decimal.zero) return;
     state = state.copyWith(
       step: SwapUiStep.compose,
       side: SwapSide.buyArrr,
-      payAmountText: formatSwapAmount(balance, fractionDigits: 8),
+      fundingSource: SwapFundingSource.swapBalance,
       amountInputMode: SwapAmountInputMode.pay,
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
     );
-    _scheduleQuote();
+    unawaited(usePayBalancePortion(100));
   }
 
   Future<String> getFundingDepositAddress(SwapAsset asset) async {
     final walletId = ref.read(activeWalletProvider);
+    final generation = _walletGeneration;
     if (walletId == null) {
       throw const SwapOrchestratorException('No wallet is currently unlocked.');
     }
@@ -604,9 +823,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         walletId,
         asset: asset,
       );
+      if (!_sameWallet(walletId, generation)) {
+        throw StateError(
+          'Return to the original wallet to view its deposit address.',
+        );
+      }
       state = state.copyWith(isFundingActionPending: false);
       return address;
     } catch (error) {
+      if (!_sameWallet(walletId, generation)) rethrow;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingBalanceError: friendlySwapError(error),
@@ -621,6 +846,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     required Decimal amount,
   }) async {
     final walletId = ref.read(activeWalletProvider);
+    final generation = _walletGeneration;
     if (walletId == null || amount <= Decimal.zero) return;
 
     state = state.copyWith(
@@ -634,6 +860,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         address: address,
         amount: amount,
       );
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingActionMessage:
@@ -641,6 +868,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
       await refreshFundingBalances(clearMessages: false);
     } catch (error) {
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingBalanceError: friendlySwapError(error),
@@ -650,7 +878,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   Future<void> withdrawFundingLtc(String address) async {
     final walletId = ref.read(activeWalletProvider);
-    final balance = state.fundingLtcBalance;
+    final generation = _walletGeneration;
+    final pair = state.pair;
+    final balance = pair.relAsset == SwapAsset.ltc
+        ? state.fundingLtcBalance
+        : state.fundingVarrrBalance;
     if (walletId == null || balance == null || balance <= Decimal.zero) return;
 
     state = state.copyWith(
@@ -661,9 +893,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       await _orchestrator.withdrawAllFundingRel(
         walletId: walletId,
         address: address,
-        pair: state.pair,
+        pair: pair,
       );
-      final ticker = state.pair.relTicker;
+      if (!_sameWallet(walletId, generation)) return;
+      final ticker = pair.relTicker;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingActionMessage:
@@ -671,6 +904,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
       await refreshFundingBalances(clearMessages: false);
     } catch (error) {
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingBalanceError: friendlySwapError(error),
@@ -680,6 +914,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   Future<void> withdrawFundingArrrToWallet() async {
     final walletId = ref.read(activeWalletProvider);
+    final generation = _walletGeneration;
     final balance = state.fundingArrrBalance;
     if (walletId == null || balance == null || balance <= Decimal.zero) return;
 
@@ -689,6 +924,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     );
     try {
       await _orchestrator.withdrawAllFundingArrrToWallet(walletId);
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingActionMessage:
@@ -696,6 +932,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
       await refreshFundingBalances(clearMessages: false);
     } catch (error) {
+      if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
         fundingBalanceError: friendlySwapError(error),
@@ -723,144 +960,206 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   Future<void> confirmSwap() async {
+    if (_confirming || state.isExecuting) return;
     final walletId = ref.read(activeWalletProvider);
-    if (walletId == null) return;
-    if (_limit) {
-      if (!hasValidLimitInputs) return;
-    } else if (state.quote == null) {
+    final quote = state.quote;
+    if (walletId == null ||
+        quote == null ||
+        quote.walletId != walletId ||
+        quote.pair != state.pair ||
+        quote.side != state.side ||
+        state.isQuoting) {
       return;
     }
     if (!_validateSellAddressOrReport()) return;
-
-    state = state.copyWith(clearErrors: true, clearCompletionKind: true);
-    _cancelRequested = false;
-
-    try {
-      if (_limit) {
-        await _confirmLimit(walletId);
-      } else if (state.isBuy) {
-        final ltcAmount = _parseDecimal(state.payAmountText);
-        final intent = await _orchestrator.prepareBuy(
-          walletId: walletId,
-          ltcAmount: ltcAmount,
-          slippageCap: _slippageCap(),
-          pair: state.pair,
-        );
+    if (quote.isExpired(DateTime.now().toUtc())) {
+      await _refreshQuote();
+      if (!_disposed) {
         state = state.copyWith(
-          activeIntent: intent,
-          step: SwapUiStep.deposit,
-          isExecuting: false,
-          depositDetected: false,
+          step: SwapUiStep.review,
+          quoteError: 'The quote expired. Review the refreshed amounts before confirming.',
         );
-        _startDepositPolling();
-      } else {
-        state = state.copyWith(isExecuting: true, step: SwapUiStep.executing);
-        final arrrAmount = _parseDecimal(state.payAmountText);
-        final intent = await _orchestrator.prepareSell(
-          walletId: walletId,
-          arrrAmount: arrrAmount,
-          destinationLtcAddress: state.ltcPayoutAddress,
-          slippageCap: _slippageCap(),
-          pair: state.pair,
-        );
-        await _orchestrator.executeSellFlow(
-          intent: intent,
-          arrrAmount: arrrAmount,
-          signPending: _signPending,
-          isCancelled: () => _cancelRequested,
-          onProgress: _onProgress,
-        );
-        state = state.copyWith(
-          step: SwapUiStep.complete,
-          isExecuting: false,
-          progress: SwapProgressStage.complete,
-          completionKind: SwapCompletionKind.swap,
-        );
-        _refreshAfterTerminal(walletId);
       }
+      return;
+    }
+    _confirming = true;
+    final generation = _walletGeneration;
+    final source = state.fundingSource;
+    final destination = state.ltcPayoutAddress;
+    final receivingAddress = state.arrReceivingAddress;
+    if (state.isBuy && (receivingAddress == null || receivingAddress.isEmpty)) {
+      _confirming = false;
+      state = state.copyWith(
+        quoteError: 'Review the wallet receiving address before confirming.',
+      );
+      return;
+    }
+    final existing = state.activeIntent;
+    state = state.copyWith(
+      isExecuting: true,
+      clearErrors: true,
+      clearCompletionKind: true,
+    );
+    _executionWalletId = walletId;
+    _cancelRequested = false;
+    try {
+      final intent = await _orchestrator.acceptQuote(
+        quote: quote,
+        destination: destination,
+        receivingAddress: receivingAddress,
+        source: source.name,
+        fundingFeeLimit: state.fundingNetworkFee,
+        existing:
+            existing != null &&
+                existing.marketSwapUuid == null &&
+                existing.limitOrderUuid == null &&
+                existing.status != SwapIntentStatus.completed
+            ? existing
+            : null,
+      );
+      if (!_sameWallet(walletId, generation)) return;
+      state = state.copyWith(activeIntent: intent);
+      if (source == SwapFundingSource.externalDeposit) {
+        final balance = await _orchestrator.currentRelDepositBalance(
+          walletId,
+          pair: intent.pair,
+        );
+        if (!_sameWallet(walletId, generation)) return;
+        if (balance < intent.requestedPayAmount ||
+            !intent.plan.hasCurrentFeeAssessment) {
+          _showDepositIntent(intent);
+          return;
+        }
+      }
+      await _runAcceptedIntent(intent, generation);
+    } on SwapQuoteChanged catch (changed) {
+      if (_sameWallet(walletId, generation)) _showChangedQuote(changed.quote);
     } catch (error) {
-      _failWith(error);
+      if (_sameWallet(walletId, generation)) _failWith(error);
+    } finally {
+      _confirming = false;
+      if (_sameWallet(walletId, generation)) {
+        state = state.copyWith(isExecuting: false);
+      }
     }
   }
 
-  Future<void> _confirmLimit(String walletId) async {
-    final amount = _parseDecimal(state.payAmountText);
-    final price = _parseDecimal(state.limitPriceText);
-    if (state.isBuy) {
-      final intent = await _orchestrator.prepareBuyLimit(
-        walletId: walletId,
-        ltcAmount: amount,
-        priceLtcPerArrr: price,
-        pair: state.pair,
-      );
-      state = state.copyWith(
-        activeIntent: intent,
-        step: SwapUiStep.deposit,
-        isExecuting: false,
-        depositDetected: false,
-      );
-      _startDepositPolling();
-    } else {
-      state = state.copyWith(isExecuting: true, step: SwapUiStep.executing);
-      await _orchestrator.executeSellLimitFlow(
-        walletId: walletId,
-        arrrAmount: amount,
-        priceLtcPerArrr: price,
-        destinationLtcAddress: state.ltcPayoutAddress,
-        signPending: _signPending,
-        pair: state.pair,
+  void _showChangedQuote(SwapQuote quote) {
+    _invalidateQuote();
+    state = state.copyWith(
+      step: SwapUiStep.review,
+      isExecuting: false,
+      quote: quote,
+      quoteExpiresAt: quote.expiresAt,
+      receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
+      minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
+      quoteError: 'Funding or market conditions changed. Review the updated costs before continuing.',
+    );
+    unawaited(goToReview());
+  }
+
+  Future<void> _runAcceptedIntent(SwapIntent intent, int generation) async {
+    state = state.copyWith(
+      step: SwapUiStep.executing,
+      isExecuting: true,
+      activeIntent: intent,
+    );
+    if (intent.side == SwapSide.sellArrr) {
+      await _orchestrator.executeSellFlow(
+        intent: intent,
+        arrrAmount: intent.plan.marketPayAmount,
+        signPending: (pending) => _signForWallet(intent.walletId, pending),
         isCancelled: () => _cancelRequested,
         onProgress: _onProgress,
       );
-      state = state.copyWith(
-        step: SwapUiStep.complete,
-        isExecuting: false,
-        progress: SwapProgressStage.placingLimitRemainder,
-        completionKind: SwapCompletionKind.limitOrder,
+    } else if (!intent.plan.hasMarketFill) {
+      await _orchestrator.executeBuyLimitFlow(
+        intent: intent,
+        requiredLtc: intent.requestedPayAmount,
+        isCancelled: () => _cancelRequested,
+        onProgress: _onProgress,
       );
-      _refreshAfterTerminal(walletId);
+    } else {
+      await _orchestrator.executeBuyFlow(
+        intent: intent,
+        requiredLtc: intent.requestedPayAmount,
+        isCancelled: () => _cancelRequested,
+        onProgress: _onProgress,
+      );
     }
+    if (!_sameWallet(intent.walletId, generation)) return;
+    await _presentIntent(await _orchestrator.reload(intent));
+  }
+
+  Future<void> _presentIntent(SwapIntent intent) async {
+    if (_disposed || ref.read(activeWalletProvider) != intent.walletId) return;
+    if (intent.status == SwapIntentStatus.cancelled) {
+      state = state.copyWith(
+        step: SwapUiStep.compose,
+        isExecuting: false,
+        clearIntent: true,
+        clearQuote: true,
+        clearErrors: true,
+      );
+      _refreshAfterTerminal(intent.walletId);
+      return;
+    }
+    final complete = intent.status == SwapIntentStatus.completed;
+    final maker = intent.status == SwapIntentStatus.limitOrderPlaced;
+    final needsRecovery = {
+      SwapIntentStatus.failed,
+      SwapIntentStatus.recoveryRequired,
+      SwapIntentStatus.refunded,
+      SwapIntentStatus.refundPending,
+    }.contains(intent.status);
+    state = state.copyWith(
+      activeIntent: intent,
+      isExecuting: false,
+      step: complete || maker
+          ? SwapUiStep.complete
+          : needsRecovery
+          ? SwapUiStep.error
+          : SwapUiStep.executing,
+      progress: complete
+          ? SwapProgressStage.complete
+          : maker
+          ? SwapProgressStage.placingLimitRemainder
+          : needsRecovery
+          ? SwapProgressStage.failed
+          : SwapProgressStage.withdrawing,
+      progressMessage:
+          intent.lastError ??
+          (complete
+              ? 'Settlement and delivery confirmed.'.tr
+              : maker
+              ? 'Limit order open. Matched fills settle separately.'.tr
+              : 'Delivery or matching is still being confirmed. This swap remains recoverable.'
+                    .tr),
+      executionError: needsRecovery ? intent.lastError : null,
+      clearErrors: !needsRecovery,
+      completionKind: maker
+          ? SwapCompletionKind.limitOrder
+          : SwapCompletionKind.swap,
+    );
+    _refreshAfterTerminal(intent.walletId);
   }
 
   Future<void> confirmDepositAndExecute() async {
+    // Deposits can take longer than a quote's lifetime. Funding is not consent
+    // to any later price: show a fresh funded proposal before sending a trade.
     final intent = state.activeIntent;
-    if (intent == null) return;
+    if (intent == null || _confirming) return;
     _stopDepositPolling();
-    final requiredLtc = intent.requestedPayAmount;
-    final isLimitBuy =
-        intent.plan.limitPriceLtcPerArrr != null && !intent.plan.hasMarketFill;
-    state = state.copyWith(step: SwapUiStep.executing, isExecuting: true);
+    final generation = _walletGeneration;
+    _confirming = true;
     try {
-      if (isLimitBuy) {
-        await _orchestrator.executeBuyLimitFlow(
-          intent: intent,
-          requiredLtc: requiredLtc,
-          isCancelled: () => _cancelRequested,
-          onProgress: _onProgress,
-        );
-        state = state.copyWith(
-          step: SwapUiStep.complete,
-          isExecuting: false,
-          progress: SwapProgressStage.placingLimitRemainder,
-          completionKind: SwapCompletionKind.limitOrder,
-        );
-      } else {
-        await _orchestrator.executeBuyFlow(
-          intent: intent,
-          requiredLtc: requiredLtc,
-          isCancelled: () => _cancelRequested,
-          onProgress: _onProgress,
-        );
-        state = state.copyWith(
-          step: SwapUiStep.complete,
-          isExecuting: false,
-          progress: SwapProgressStage.complete,
-          completionKind: SwapCompletionKind.swap,
-        );
-      }
-      _refreshAfterTerminal(intent.walletId);
+      final quote = await _orchestrator.refreshIntentQuote(intent);
+      if (!_sameWallet(intent.walletId, generation)) return;
+      _showChangedQuote(quote);
     } catch (error) {
-      _failWith(error);
+      if (_sameWallet(intent.walletId, generation)) _failWith(error);
+    } finally {
+      _confirming = false;
     }
   }
 
@@ -873,6 +1172,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void _failWith(Object error) {
+    if (error is SwapQuoteChanged) {
+      _showChangedQuote(error.quote);
+      return;
+    }
     state = state.copyWith(
       step: SwapUiStep.error,
       isExecuting: false,
@@ -884,10 +1187,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void _refreshAfterTerminal(String walletId) {
+    final generation = _walletGeneration;
     unawaited(_loadHistory(walletId));
     unawaited(() async {
       try {
         final incomplete = await _orchestrator.resumeIncomplete(walletId);
+        if (!_sameWallet(walletId, generation)) return;
         state = state.copyWith(incompleteIntents: incomplete);
       } catch (_) {
         // best-effort
@@ -895,12 +1200,19 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }());
   }
 
-  void cancelSwap() {
+  Future<void> cancelSwap() async {
     _stopDepositPolling();
     final intent = state.activeIntent;
+    final generation = _walletGeneration;
     _cancelRequested = true;
     if (intent != null) {
-      unawaited(_orchestrator.cancelIntent(intent));
+      try {
+        await _orchestrator.cancelIntent(intent);
+      } catch (error) {
+        if (_sameWallet(intent.walletId, generation)) _failWith(error);
+        return;
+      }
+      if (!_sameWallet(intent.walletId, generation)) return;
     }
     state = state.copyWith(
       step: SwapUiStep.compose,
@@ -915,6 +1227,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   /// Returns to compose after a failure, preserving the user's inputs so they
   /// can adjust and try again (rather than starting from scratch).
   void retryAfterError() {
+    final intent = state.activeIntent;
+    if (intent != null) {
+      resumeIntent(intent);
+      return;
+    }
     _cancelRequested = false;
     state = state.copyWith(
       step: SwapUiStep.compose,
@@ -964,6 +1281,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void resumeIntent(SwapIntent intent) {
+    if (ref.read(activeWalletProvider) != intent.walletId) return;
     _stopDepositPolling();
 
     if (intent.status == SwapIntentStatus.waitingForDeposit) {
@@ -981,7 +1299,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       return;
     }
 
-    if (intent.status == SwapIntentStatus.marketSwapStarted) {
+    if ({
+      SwapIntentStatus.marketSwapStarted,
+      SwapIntentStatus.settling,
+      SwapIntentStatus.refundPending,
+      SwapIntentStatus.refunded,
+      SwapIntentStatus.recoveryRequired,
+      SwapIntentStatus.failed,
+    }.contains(intent.status)) {
       unawaited(_continueStartedSwap(intent));
       return;
     }
@@ -1039,38 +1364,33 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   Future<void> _continueStartedSwap(SwapIntent intent) async {
+    final generation = _walletGeneration;
     state = state.copyWith(
       activeIntent: intent,
       pair: intent.pair,
       side: intent.side,
       step: SwapUiStep.executing,
       isExecuting: true,
-      payAmountText: formatSwapAmount(intent.requestedPayAmount),
-      receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
-      progress: SwapProgressStage.matchingMarketOrder,
-      progressMessage: 'Swap is already in progress. Checking status...'.tr,
-      depositDetected: true,
       clearErrors: true,
     );
-
     try {
-      await _orchestrator.continueStartedSwapFlow(
-        intent: intent,
-        onProgress: _onProgress,
-      );
-      state = state.copyWith(
-        step: SwapUiStep.complete,
-        isExecuting: false,
-        progress: intent.status == SwapIntentStatus.limitOrderPlaced
-            ? SwapProgressStage.placingLimitRemainder
-            : SwapProgressStage.complete,
-        completionKind: intent.status == SwapIntentStatus.limitOrderPlaced
-            ? SwapCompletionKind.limitOrder
-            : SwapCompletionKind.swap,
-      );
-      _refreshAfterTerminal(intent.walletId);
+      await _orchestrator.reconcile(intent, onProgress: _onProgress);
+      if (_sameWallet(intent.walletId, generation)) {
+        await _presentIntent(await _orchestrator.reload(intent));
+      }
     } catch (error) {
-      _failWith(error);
+      if (_sameWallet(intent.walletId, generation)) _failWith(error);
+    }
+  }
+
+  Future<void> cancelIntent(SwapIntent intent) async {
+    await _orchestrator.cancelIntent(intent);
+    await _loadHistory(intent.walletId);
+    if (!_disposed && ref.read(activeWalletProvider) == intent.walletId) {
+      final active = await _orchestrator.resumeIncomplete(intent.walletId);
+      if (!_disposed && ref.read(activeWalletProvider) == intent.walletId) {
+        state = state.copyWith(incompleteIntents: active);
+      }
     }
   }
 
@@ -1091,9 +1411,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       step: SwapUiStep.error,
       isExecuting: false,
       progress: SwapProgressStage.failed,
-      executionError:
-          'Deposit window expired. Start a fresh quote before sending more {ticker}. If you already sent funds, check the funding balance once it confirms.'
-              .trArgs({'ticker': intent.pair.relTicker}),
+      executionError: 'Deposit window expired. Start a fresh quote before sending more {ticker}. If you already sent funds, check the funding balance once it confirms.'
+          .trArgs({'ticker': intent.pair.relTicker}),
       clearIntent: true,
       clearQuote: true,
     );
@@ -1108,7 +1427,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       payAmountText: formatSwapAmount(intent.requestedPayAmount),
       receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
       amountInputMode: SwapAmountInputMode.pay,
-      progressMessage: 'Checking for your ${intent.pair.relTicker} deposit...',
+      progressMessage: 'Checking for your {ticker} deposit...'.trArgs({
+        'ticker': intent.pair.relTicker,
+      }),
       depositDetected: false,
       clearErrors: true,
     );
@@ -1157,10 +1478,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         return;
       }
 
-      final requiredAmount = intent.requestedPayAmount;
+      final requiredAmount = Decimal.parse(
+        intent.journal['fundingRequired']?.toString() ??
+            intent.requestedPayAmount.toString(),
+      );
       final detected = balance >= requiredAmount;
       final message = detected
-          ? 'Deposit detected. Starting the atomic swap...'.tr
+          ? 'Deposit detected. Review the current quote and final costs.'.tr
           : balance > Decimal.zero
           ? 'Detected {detected} {ticker} so far. Waiting for {remaining} {ticker} more...'
                 .trArgs({
@@ -1171,7 +1495,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                   ),
                   'ticker': intent.pair.relTicker,
                 })
-          : 'No confirmed {ticker} detected yet. After you send it, the swap starts automatically once enough balance is confirmed.'
+          : 'No confirmed {ticker} detected yet. Once funded, review the current quote before trading.'
                 .trArgs({'ticker': intent.pair.relTicker});
 
       state = state.copyWith(
@@ -1187,8 +1511,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (state.activeIntent?.id == intent.id &&
           state.step == SwapUiStep.deposit) {
         state = state.copyWith(
-          progressMessage:
-              "Couldn't check the ${intent.pair.relTicker} funding balance right now. Retrying shortly...",
+          progressMessage: "Couldn't check the {ticker} funding balance right now. Retrying shortly..."
+              .trArgs({'ticker': intent.pair.relTicker}),
         );
       }
     }
@@ -1196,333 +1520,297 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   /// Fills the pay field with the wallet's spendable ARRR (sell side only).
   void useMaxSellAmount() {
-    if (state.isBuy) return;
-    final balance = ref.read(balanceStreamProvider).asData?.value;
-    if (balance == null) return;
-    final spendable = arrrFromZatoshis(balance.spendable);
-    if (spendable <= Decimal.zero) return;
+    unawaited(usePayBalancePortion(100));
+  }
+
+  /// A percentage selects an all-in budget, not an unspendable principal that
+  /// leaves nothing for service fees or blockchain transactions.
+  Future<void> usePayBalancePortion(int percent) async {
+    if (percent <= 0 ||
+        percent > 100 ||
+        state.isExecuting ||
+        state.isQuoting ||
+        state.fundingSource == SwapFundingSource.externalDeposit) {
+      return;
+    }
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId == null) return;
+    final snapshot = state;
+    final limit = _limit;
+    final pay = snapshot.payAsset;
+    final swapBalance =
+        switch (pay) {
+          SwapAsset.arrr => snapshot.fundingArrrBalance,
+          SwapAsset.ltc => snapshot.fundingLtcBalance,
+          SwapAsset.varrr => snapshot.fundingVarrrBalance,
+        } ??
+        Decimal.zero;
+    var available = swapBalance;
+    if (snapshot.fundingSource == SwapFundingSource.wallet) {
+      final native = ref.read(balanceStreamProvider).asData?.value;
+      if (native == null) return;
+      available += arrrFromZatoshis(native.spendable);
+    }
+    final budget = (available * Decimal.fromInt(percent) / Decimal.fromInt(100))
+        .toDecimal(scaleOnInfinitePrecision: pay.decimals)
+        .floor(scale: pay.decimals);
+    if (budget <= Decimal.zero) return;
+    _invalidateQuote();
+    final generation = _quoteGeneration;
+    final walletGeneration = _walletGeneration;
+    bool current() =>
+        _sameWallet(walletId, walletGeneration) &&
+        generation == _quoteGeneration;
     state = state.copyWith(
-      payAmountText: formatSwapAmount(spendable, fractionDigits: 8),
-      amountInputMode: SwapAmountInputMode.pay,
+      isQuoting: true,
       clearQuote: true,
       clearErrors: true,
-      clearCapNotice: true,
     );
-    _scheduleQuote();
+    try {
+      final rate = limit ? Decimal.zero : totalTakerFeeRate;
+      var principal = (budget / Decimal.fromInt(2)).toDecimal(
+        scaleOnInfinitePrecision: pay.decimals,
+      );
+      SwapQuote? approved;
+      Decimal? fundingFee;
+      for (var attempt = 0; attempt < 5; attempt++) {
+        final quote = limit
+            ? await _orchestrator.quoteLimit(
+                walletId: walletId,
+                side: snapshot.side,
+                pair: snapshot.pair,
+                amount: principal,
+                price: _parseDecimal(snapshot.limitPriceText),
+              )
+            : snapshot.isBuy
+            ? await _orchestrator.quoteBuy(
+                walletId: walletId,
+                pair: snapshot.pair,
+                ltcAmount: principal,
+                slippageCap: Decimal.parse(
+                  (snapshot.slippagePercent / 100).toStringAsFixed(4),
+                ),
+              )
+            : await _orchestrator.quoteSell(
+                walletId: walletId,
+                pair: snapshot.pair,
+                arrrAmount: principal,
+                slippageCap: Decimal.parse(
+                  (snapshot.slippagePercent / 100).toStringAsFixed(4),
+                ),
+              );
+        if (!current()) return;
+        if (quote.plan.hasMarketFill && quote.plan.hasLimitRemainder) {
+          throw StateError(
+            'There is not enough liquidity for this balance. Enter a smaller amount.',
+          );
+        }
+        final required = await _orchestrator.fundingRequirement(quote);
+        fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
+            ? (await _orchestrator.previewNativeFunding(quote)).networkFee
+            : Decimal.zero;
+        final fixedCosts =
+            required - principal * (Decimal.one + rate) + fundingFee;
+        final next = ((budget - fixedCosts) / (Decimal.one + rate))
+            .toDecimal(scaleOnInfinitePrecision: pay.decimals)
+            .floor(scale: pay.decimals);
+        if (next <= Decimal.zero) {
+          throw StateError('This balance does not cover the blockchain costs.');
+        }
+        if (required + fundingFee <= budget) approved = quote;
+        if (next == principal) break;
+        principal = next;
+      }
+      if (!current()) return;
+      if (approved == null) {
+        throw StateError(
+          'A fee-aware maximum is unavailable. Enter a smaller amount and review its costs.',
+        );
+      }
+      state = state.copyWith(
+        step: SwapUiStep.compose,
+        isQuoting: false,
+        amountInputMode: SwapAmountInputMode.pay,
+        payAmountText: formatSwapAmount(
+          approved.plan.hasMarketFill
+              ? approved.plan.marketPayAmount
+              : snapshot.isBuy
+              ? approved.plan.remainderRelAmount
+              : approved.plan.remainderArrrAmount,
+        ),
+        receiveAmountText: formatSwapAmount(
+          approved.plan.expectedReceiveAmount,
+        ),
+        quote: approved,
+        quoteExpiresAt: approved.expiresAt,
+        minReceiveAmountText: formatSwapAmount(approved.minimumReceiveAmount),
+        fundingNetworkFee: fundingFee,
+        clearCapNotice: true,
+      );
+    } catch (error) {
+      if (current()) {
+        state = state.copyWith(
+          isQuoting: false,
+          quoteError: friendlySwapError(error),
+        );
+      }
+    }
   }
 
   void _scheduleQuote() {
     _quoteDebounce?.cancel();
+    if (state.step != SwapUiStep.compose) return;
     _quoteDebounce = Timer(const Duration(milliseconds: 450), () {
       unawaited(_refreshQuote());
     });
   }
 
   Future<void> _refreshQuote() async {
-    // Limit orders don't take the market: the receive amount is derived
-    // directly from the user's price, so we compute it locally without hitting
-    // the order book.
-    if (_limit) {
-      _recomputeLimitEstimate();
-      return;
-    }
-
+    final request = ++_quoteGeneration;
+    final walletGeneration = _walletGeneration;
     final walletId = ref.read(activeWalletProvider);
-    final mode = state.amountInputMode;
-    final text = switch (mode) {
-      SwapAmountInputMode.pay => state.payAmountText.trim(),
-      SwapAmountInputMode.receive => state.receiveAmountText.trim(),
-    };
+    final snapshot = state;
+    final limit = _limit;
+    final text = snapshot.amountInputMode == SwapAmountInputMode.pay
+        ? snapshot.payAmountText.trim()
+        : snapshot.receiveAmountText.trim();
     if (walletId == null || text.isEmpty) {
       state = state.copyWith(clearQuote: true, isQuoting: false);
       return;
     }
-
-    Decimal amount;
+    bool current() =>
+        _sameWallet(walletId, walletGeneration) &&
+        request == _quoteGeneration &&
+        state.pair == snapshot.pair &&
+        state.side == snapshot.side &&
+        state.fundingSource == snapshot.fundingSource;
     try {
-      amount = _parseDecimal(text);
+      final amount = _parseDecimal(text);
       if (amount <= Decimal.zero) {
-        state = state.copyWith(clearQuote: true, isQuoting: false);
-        return;
+        throw const FormatException('Enter a positive amount.');
       }
-    } catch (_) {
       state = state.copyWith(
-        isQuoting: false,
-        quoteError: 'Enter a valid amount.'.tr,
+        isQuoting: true,
         clearQuote: true,
+        clearErrors: true,
       );
-      return;
-    }
-
-    state = state.copyWith(isQuoting: true, clearErrors: true);
-    try {
-      await _warmup.warm(walletId, pair: state.pair);
-      final quote = mode == SwapAmountInputMode.pay
-          ? await _quoteFromPayAmount(walletId, amount)
-          : await _quoteFromReceiveAmount(walletId, amount);
-
-      // Auto-cap: When the engine returns a remainder due to slippage limits,
-      // we hard-lock the user's input to the maximum amount that can actually
-      // be filled at the current slippage tolerance. Limit orders return early
-      // above, so by here we are always on the market path.
-      const isMarket = true;
-      Decimal effectivePayAmount = quote.plan.requestedPayAmount;
-      String? capNotice;
-
-      if (isMarket && mode == SwapAmountInputMode.pay) {
-        effectivePayAmount = amount;
-        if (state.isBuy && quote.plan.remainderLtcAmount > Decimal.zero) {
-          // For BUY: cap LTC payment to filled LTC only.
-          effectivePayAmount = quote.plan.marketLtcAmount;
-          capNotice =
-              'Capped at ${formatSwapAmount(effectivePayAmount)} ${state.pair.relTicker} due to ${state.slippagePercent.toStringAsFixed(1)}% slippage limit. Increase slippage to fill more.';
-        } else if (!state.isBuy &&
-            quote.plan.remainderArrrAmount > Decimal.zero) {
-          // For SELL: cap ARRR sell to the market-filled gross amount,
-          // including the app/KDF taker-fee envelope but excluding the
-          // unfilled maker remainder.
-          effectivePayAmount =
-              quote.plan.marketArrrAmount + quote.plan.totalTakerFeeArrrAmount;
-          capNotice =
-              'Capped at ${formatSwapAmount(effectivePayAmount)} ARRR due to ${state.slippagePercent.toStringAsFixed(1)}% slippage limit. Increase slippage to fill more.';
+      await _warmup.warm(walletId, pair: snapshot.pair);
+      if (!current()) return;
+      final cap = Decimal.parse(
+        (snapshot.slippagePercent / 100).toStringAsFixed(4),
+      );
+      Future<SwapQuote> quotePay(Decimal principal) => snapshot.isBuy
+          ? _orchestrator.quoteBuy(
+              walletId: walletId,
+              ltcAmount: principal,
+              slippageCap: cap,
+              pair: snapshot.pair,
+            )
+          : _orchestrator.quoteSell(
+              walletId: walletId,
+              arrrAmount: principal,
+              slippageCap: cap,
+              pair: snapshot.pair,
+            );
+      late SwapQuote quote;
+      if (limit) {
+        quote = await _orchestrator.quoteLimit(
+          walletId: walletId,
+          side: snapshot.side,
+          pair: snapshot.pair,
+          amount: amount,
+          price: _parseDecimal(snapshot.limitPriceText),
+        );
+      } else if (snapshot.amountInputMode == SwapAmountInputMode.pay) {
+        quote = await quotePay(amount);
+      } else {
+        final book = await _orchestrator.loadOrderbook(
+          walletId,
+          pair: snapshot.pair,
+        );
+        final levels = (snapshot.isBuy ? book.asks : book.bids).toList()
+          ..sort(
+            (a, b) => snapshot.isBuy
+                ? a.priceRelPerArrr.compareTo(b.priceRelPerArrr)
+                : b.priceRelPerArrr.compareTo(a.priceRelPerArrr),
+          );
+        if (levels.isEmpty) {
+          throw const SwapOrchestratorException(
+            'No matching liquidity is available.',
+          );
+        }
+        var remaining = amount;
+        var principal = Decimal.zero;
+        for (final level in levels) {
+          if (remaining <= Decimal.zero) break;
+          final available = snapshot.isBuy ? level.arrrAmount : level.relAmount;
+          final take = remaining < available ? remaining : available;
+          principal += snapshot.isBuy
+              ? take * level.priceRelPerArrr
+              : (take / level.priceRelPerArrr).toDecimal(
+                  scaleOnInfinitePrecision: 8,
+                );
+          remaining -= take;
+        }
+        if (remaining > Decimal.parse('0.00000001')) {
+          throw const SwapOrchestratorException(
+            'Not enough liquidity for this receive amount. Try a smaller amount or a limit order.',
+          );
+        }
+        quote = await quotePay(
+          principal.ceil(scale: snapshot.payAsset.decimals),
+        );
+        // Account for the receiving-chain reserve without subtracting the
+        // taker service fee from the wrong asset.
+        for (
+          var attempt = 0;
+          attempt < 3 &&
+              quote.plan.feeAssessment != null &&
+              quote.plan.expectedReceiveAmount < amount &&
+              !quote.plan.hasLimitRemainder;
+          attempt++
+        ) {
+          final ratio = (amount / quote.plan.expectedReceiveAmount).toDecimal(
+            scaleOnInfinitePrecision: 16,
+          );
+          principal = (principal * ratio).ceil(
+            scale: snapshot.payAsset.decimals,
+          );
+          quote = await quotePay(principal);
         }
       }
-
-      // If we capped the amount, re-quote against the capped amount so the UI
-      // reflects clean numbers (no remainder) and we don't double-bill the user.
-      if (capNotice != null && effectivePayAmount > Decimal.zero) {
-        final cappedQuote = state.isBuy
-            ? await _orchestrator.quoteBuy(
-                walletId: walletId,
-                ltcAmount: effectivePayAmount,
-                slippageCap: _slippageCap(),
-                pair: state.pair,
-              )
-            : await _orchestrator.quoteSell(
-                walletId: walletId,
-                arrrAmount: effectivePayAmount,
-                slippageCap: _slippageCap(),
-                pair: state.pair,
-              );
-
-        final cappedReceive = cappedQuote.plan.expectedReceiveAmount;
-
+      if (!current()) return;
+      if (!limit && quote.plan.hasLimitRemainder) {
+        final available = quote.plan.marketPayAmount;
         state = state.copyWith(
-          quote: cappedQuote,
-          payAmountText: formatSwapAmount(effectivePayAmount),
-          receiveAmountText: formatSwapAmount(cappedReceive),
-          capNotice: capNotice,
+          quote: null,
+          clearQuote: true,
           isQuoting: false,
+          availablePayAmount: available,
+          capNotice:
+              'Only ${formatSwapAmount(available)} ${snapshot.payAsset.ticker} is available within your price limit. Choose this smaller trade or place a limit order.',
         );
         return;
       }
-
-      final receiveAmount = quote.plan.expectedReceiveAmount;
-
       state = state.copyWith(
         quote: quote,
-        payAmountText: mode == SwapAmountInputMode.receive
-            ? formatSwapAmount(quote.plan.requestedPayAmount)
-            : state.payAmountText,
-        receiveAmountText: formatSwapAmount(receiveAmount),
         isQuoting: false,
+        quoteExpiresAt: quote.expiresAt,
+        minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
+        payAmountText: snapshot.amountInputMode == SwapAmountInputMode.receive
+            ? formatSwapAmount(quote.plan.marketPayAmount)
+            : snapshot.payAmountText,
+        receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
         clearCapNotice: true,
       );
     } catch (error) {
+      if (!current()) return;
       state = state.copyWith(
         isQuoting: false,
         quoteError: friendlySwapError(error),
         clearQuote: true,
       );
     }
-  }
-
-  Future<SwapQuote> _quoteFromPayAmount(String walletId, Decimal amount) {
-    return state.isBuy
-        ? _orchestrator.quoteBuy(
-            walletId: walletId,
-            ltcAmount: amount,
-            slippageCap: _slippageCap(),
-            pair: state.pair,
-          )
-        : _orchestrator.quoteSell(
-            walletId: walletId,
-            arrrAmount: amount,
-            slippageCap: _slippageCap(),
-            pair: state.pair,
-          );
-  }
-
-  Future<SwapQuote> _quoteFromReceiveAmount(
-    String walletId,
-    Decimal receiveAmount,
-  ) async {
-    final payAmount = state.isBuy
-        ? await _relAmountNeededForArrrReceive(walletId, receiveAmount)
-        : await _arrrAmountNeededForRelReceive(walletId, receiveAmount);
-    return _quoteFromPayAmount(walletId, payAmount);
-  }
-
-  Future<Decimal> _relAmountNeededForArrrReceive(
-    String walletId,
-    Decimal targetArrrAfterFee,
-  ) async {
-    final feeMultiplier = Decimal.one - totalTakerFeeRate;
-    if (feeMultiplier <= Decimal.zero) {
-      throw const SwapOrchestratorException('Invalid ARRR swap fee.');
-    }
-
-    final grossArrrTarget = (targetArrrAfterFee / feeMultiplier).toDecimal(
-      scaleOnInfinitePrecision: 12,
-    );
-    final book = await _orchestrator.loadOrderbook(walletId, pair: state.pair);
-    final asks =
-        book.asks
-            .where(
-              (level) =>
-                  level.priceRelPerArrr > Decimal.zero &&
-                  level.arrrAmount > Decimal.zero,
-            )
-            .toList()
-          ..sort((a, b) => a.priceRelPerArrr.compareTo(b.priceRelPerArrr));
-
-    if (asks.isEmpty) {
-      throw SwapOrchestratorException(
-        '${state.pair.displayName} orderbook is empty.',
-      );
-    }
-
-    final maxPrice =
-        asks.first.priceRelPerArrr * (Decimal.one + _slippageCap());
-    var remainingArrr = grossArrrTarget;
-    var requiredRel = Decimal.zero;
-
-    for (final ask in asks) {
-      if (ask.priceRelPerArrr > maxPrice) break;
-      if (remainingArrr <= Decimal.zero) break;
-      final takeArrr = _minDecimal(remainingArrr, ask.arrrAmount);
-      requiredRel += takeArrr * ask.priceRelPerArrr;
-      remainingArrr -= takeArrr;
-    }
-
-    if (_hasMeaningfulRemainder(remainingArrr)) {
-      throw SwapOrchestratorException(
-        'Not enough ARRR liquidity is available within ${state.slippagePercent.toStringAsFixed(1)}% slippage for that receive amount.',
-      );
-    }
-
-    return requiredRel;
-  }
-
-  Future<Decimal> _arrrAmountNeededForRelReceive(
-    String walletId,
-    Decimal targetRelAmount,
-  ) async {
-    final book = await _orchestrator.loadOrderbook(walletId, pair: state.pair);
-    final bids =
-        book.bids
-            .where(
-              (level) =>
-                  level.priceRelPerArrr > Decimal.zero &&
-                  level.arrrAmount > Decimal.zero,
-            )
-            .toList()
-          ..sort((a, b) => b.priceRelPerArrr.compareTo(a.priceRelPerArrr));
-
-    if (bids.isEmpty) {
-      throw SwapOrchestratorException(
-        '${state.pair.displayName} orderbook is empty.',
-      );
-    }
-
-    final minPrice =
-        bids.first.priceRelPerArrr * (Decimal.one - _slippageCap());
-    var remainingRel = targetRelAmount;
-    var requiredNetArrr = Decimal.zero;
-
-    for (final bid in bids) {
-      if (bid.priceRelPerArrr < minPrice) break;
-      if (remainingRel <= Decimal.zero) break;
-      final levelRel = bid.arrrAmount * bid.priceRelPerArrr;
-      final takeRel = _minDecimal(remainingRel, levelRel);
-      final takeArrr = takeRel == levelRel
-          ? bid.arrrAmount
-          : (takeRel / bid.priceRelPerArrr).toDecimal(
-              scaleOnInfinitePrecision: 12,
-            );
-      requiredNetArrr += takeArrr;
-      remainingRel -= takeRel;
-    }
-
-    if (_hasMeaningfulRemainder(remainingRel)) {
-      throw SwapOrchestratorException(
-        'Not enough ${state.pair.relTicker} liquidity is available within ${state.slippagePercent.toStringAsFixed(1)}% slippage for that receive amount.',
-      );
-    }
-
-    final feeMultiplier = Decimal.one - totalTakerFeeRate;
-    if (feeMultiplier <= Decimal.zero) {
-      throw const SwapOrchestratorException('Invalid ARRR swap fee.');
-    }
-    return (requiredNetArrr / feeMultiplier).toDecimal(
-      scaleOnInfinitePrecision: 12,
-    );
-  }
-
-  Decimal _minDecimal(Decimal a, Decimal b) => a <= b ? a : b;
-
-  bool _hasMeaningfulRemainder(Decimal value) {
-    return value > Decimal.parse('0.00000001');
-  }
-
-  void _recomputeLimitEstimate() {
-    final amountText = state.payAmountText.trim();
-    final priceText = state.limitPriceText.trim();
-
-    Decimal? amount;
-    Decimal? price;
-    try {
-      if (amountText.isNotEmpty) amount = _parseDecimal(amountText);
-    } catch (_) {
-      amount = null;
-    }
-    try {
-      if (priceText.isNotEmpty) price = _parseDecimal(priceText);
-    } catch (_) {
-      price = null;
-    }
-
-    final priceError =
-        priceText.isNotEmpty && (price == null || price <= Decimal.zero)
-        ? 'Enter a valid price.'.tr
-        : null;
-
-    if (amount == null ||
-        amount <= Decimal.zero ||
-        price == null ||
-        price <= Decimal.zero) {
-      state = state.copyWith(
-        isQuoting: false,
-        clearQuote: true,
-        clearCapNotice: true,
-        receiveAmountText: '',
-        limitPriceError: priceError,
-        clearLimitPriceError: priceError == null,
-      );
-      return;
-    }
-
-    final receive = state.isBuy
-        ? (amount / price).toDecimal(scaleOnInfinitePrecision: 8)
-        : (amount * price);
-    state = state.copyWith(
-      isQuoting: false,
-      clearQuote: true,
-      clearCapNotice: true,
-      clearErrors: true,
-      clearLimitPriceError: true,
-      receiveAmountText: formatSwapAmount(receive),
-    );
   }
 
   /// Whether the current limit inputs are complete enough to place an order.
@@ -1537,20 +1825,24 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
-  Decimal _slippageCap() =>
-      Decimal.parse((state.slippagePercent / 100).toStringAsFixed(4));
-
   Decimal _parseDecimal(String value) => Decimal.parse(value.trim());
 
-  Future<SignedTx> _signPending(PendingTx pending) async {
-    final walletId = ref.read(activeWalletProvider);
-    if (walletId == null) {
-      throw const SwapOrchestratorException('No active wallet.');
+  Future<SignedTx> _signForWallet(String walletId, PendingTx pending) async {
+    if (_disposed ||
+        ref.read(activeWalletProvider) != walletId ||
+        _executionWalletId != walletId) {
+      throw const SwapOrchestratorException(
+        'Return to the original wallet before approving its funding transaction.',
+      );
     }
     return FfiBridge.signTx(walletId, pending);
   }
 
   void _onProgress(SwapProgress progress) {
+    if (_disposed || ref.read(activeWalletProvider) != _executionWalletId) {
+      return;
+    }
+    if (state.activeIntent?.id != progress.intentId) return;
     state = state.copyWith(
       progress: progress.stage,
       progressMessage: progress.message,
@@ -1559,9 +1851,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 }
 
 final swapViewModelProvider =
-    NotifierProvider.autoDispose<SwapViewModel, SwapViewModelState>(
-      SwapViewModel.new,
-    );
+    NotifierProvider<SwapViewModel, SwapViewModelState>(SwapViewModel.new);
 
 final swapUsesAdvancedUiProvider = Provider<bool>((ref) {
   final override = ref.watch(

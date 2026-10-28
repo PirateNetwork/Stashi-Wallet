@@ -36,9 +36,9 @@ void main() {
       expect(warmup.warmedWallets, isEmpty);
       expect(orchestrator.resumeCalls, 0);
 
-      final activeWallet =
-          container.read(activeWalletProvider.notifier)
-              as _DelayedActiveWalletNotifier;
+      final activeWallet = container.read(
+        activeWalletProvider.notifier,
+      ) as _DelayedActiveWalletNotifier;
       activeWallet.walletId = _walletId;
 
       await _waitFor(() => orchestrator.resumeCalls == 1);
@@ -77,7 +77,7 @@ void main() {
     test('opens a completed swap intent as a read-only completion view', () {
       final container = ProviderContainer(
         overrides: [
-          activeWalletProvider.overrideWith(_DelayedActiveWalletNotifier.new),
+          activeWalletProvider.overrideWith(_ImmediateActiveWalletNotifier.new),
           kdfSwapWarmupServiceProvider.overrideWith((ref) {
             return _FakeWarmupService();
           }),
@@ -109,50 +109,63 @@ void main() {
   });
 
   group('SwapViewModel deposit flow', () {
-    test('checks for funding before starting a buy swap', () async {
-      final orchestrator = _FakeSwapOrchestrator();
-      final container = ProviderContainer(
-        overrides: [
-          activeWalletProvider.overrideWith(_ImmediateActiveWalletNotifier.new),
-          kdfSwapWarmupServiceProvider.overrideWith((ref) {
-            return _FakeWarmupService();
-          }),
-          swapOrchestratorProvider.overrideWith((ref) => orchestrator),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'a confirmed deposit requires a fresh review before starting a buy swap',
+      () async {
+        final orchestrator = _FakeSwapOrchestrator();
+        final container = ProviderContainer(
+          overrides: [
+            activeWalletProvider.overrideWith(
+              _ImmediateActiveWalletNotifier.new,
+            ),
+            kdfSwapWarmupServiceProvider.overrideWith((ref) {
+              return _FakeWarmupService();
+            }),
+            swapOrchestratorProvider.overrideWith((ref) => orchestrator),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      final subscription = container.listen<SwapViewModelState>(
-        swapViewModelProvider,
-        (_, _) {},
-        fireImmediately: true,
-      );
-      addTearDown(subscription.close);
+        final subscription = container.listen<SwapViewModelState>(
+          swapViewModelProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(subscription.close);
 
-      final vm = container.read(swapViewModelProvider.notifier);
-      final intent = _waitingForDepositIntent();
-      vm.resumeIntent(intent);
+        final vm = container.read(swapViewModelProvider.notifier);
+        vm.setAdvancedOverride(value: false);
+        final intent = _waitingForDepositIntent();
+        vm.resumeIntent(intent);
 
-      await _waitFor(() {
-        return container.read(swapViewModelProvider).step == SwapUiStep.deposit;
-      });
+        await _waitFor(() {
+          return container.read(swapViewModelProvider).step ==
+              SwapUiStep.deposit;
+        });
 
-      await vm.checkDepositOrStartSwap();
+        await vm.checkDepositOrStartSwap();
 
-      var state = container.read(swapViewModelProvider);
-      expect(state.step, SwapUiStep.deposit);
-      expect(state.depositDetected, isFalse);
-      expect(state.progressMessage, contains('No confirmed LTC detected yet'));
-      expect(orchestrator.executeBuyCalls, 0);
+        var state = container.read(swapViewModelProvider);
+        expect(state.step, SwapUiStep.deposit);
+        expect(state.depositDetected, isFalse);
+        expect(
+          state.progressMessage,
+          contains('No confirmed LTC detected yet'),
+        );
+        expect(orchestrator.executeBuyCalls, 0);
 
-      orchestrator.relDepositBalance = intent.requestedPayAmount;
-      await vm.checkDepositOrStartSwap();
+        orchestrator.relDepositBalance = intent.requestedPayAmount;
+        await vm.checkDepositOrStartSwap();
 
-      await _waitFor(() => orchestrator.executeBuyCalls == 1);
-      state = container.read(swapViewModelProvider);
-      expect(state.step, SwapUiStep.complete);
-      expect(state.progress, SwapProgressStage.complete);
-    });
+        await _waitFor(
+          () => container.read(swapViewModelProvider).step == SwapUiStep.review,
+        );
+        state = container.read(swapViewModelProvider);
+        expect(state.step, SwapUiStep.review);
+        expect(state.quote, isNotNull);
+        expect(orchestrator.executeBuyCalls, 0);
+      },
+    );
   });
 
   group('SwapViewModelState', () {
@@ -185,6 +198,7 @@ SwapIntent _completedIntent() {
     createdAt: now.subtract(const Duration(minutes: 10)),
     updatedAt: now,
     plan: SwapPlan(
+      accountingVersion: 1,
       side: SwapSide.buyArrr,
       referencePriceLtcPerArrr: Decimal.parse('0.01275510'),
       marketArrrAmount: Decimal.parse('100'),
@@ -210,6 +224,7 @@ SwapIntent _waitingForDepositIntent() {
     updatedAt: now,
     pair: SwapPair.arrrLtc,
     ltcDepositAddress: 'LUCT7q26Lwc9dSzG4DSZsq3mTCbPqkK6G9',
+    arrReceivingAddress: 'reviewed-arrr-address',
     plan: SwapPlan(
       side: SwapSide.buyArrr,
       referencePriceLtcPerArrr: Decimal.parse('0.01275510'),
@@ -286,6 +301,20 @@ class _FakeSwapOrchestrator extends SwapOrchestrator {
   int resumeCalls = 0;
   int executeBuyCalls = 0;
   Decimal relDepositBalance = Decimal.zero;
+
+  @override
+  Future<SwapQuote> refreshIntentQuote(SwapIntent intent) async => SwapQuote(
+    id: 'refreshed-after-deposit',
+    walletId: intent.walletId,
+    pair: intent.pair,
+    baseAsset: intent.pair.baseAsset,
+    relAsset: intent.pair.relAsset,
+    requestedLtcAmount: intent.requestedPayAmount,
+    fees: SwapFeeBreakdown(),
+    side: intent.side,
+    createdAt: DateTime.now().toUtc(),
+    plan: intent.plan,
+  );
 
   @override
   Future<List<SwapIntent>> resumeIncomplete(String walletId) async {
