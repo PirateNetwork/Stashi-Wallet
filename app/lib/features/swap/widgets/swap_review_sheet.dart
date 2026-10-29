@@ -26,6 +26,7 @@ class SwapReviewSheet extends StatelessWidget {
     this.isLimit = false,
     this.requiresFunding = false,
     this.feeDetails = const [],
+    this.costRows = const [],
     super.key,
   });
 
@@ -41,133 +42,102 @@ class SwapReviewSheet extends StatelessWidget {
   final bool isLimit;
   final bool requiresFunding;
   final List<String> feeDetails;
+  final List<({String label, String amount})> costRows;
 
   bool get isBuy => side == SwapSide.buyArrr;
 
   @override
   Widget build(BuildContext context) {
+    final payTicker = isBuy ? pair.relTicker : 'ARRR';
+    final receiveTicker = isBuy ? 'ARRR' : pair.relTicker;
+    Widget amount(String label, String value, Color color) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: PTypography.bodySmall(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          value,
+          style: PTypography.heading4(color: color).copyWith(
+            fontSize: value.length > 19 ? 24 : 30,
+            letterSpacing: -0.8,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
     return PCard(
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(PSpacing.sm),
-                decoration: BoxDecoration(
-                  color: AppColors.accentPrimary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: PIcon(
-                  Icons.receipt_long_outlined,
-                  color: AppColors.accentPrimary,
-                ),
-              ),
-              const SizedBox(width: PSpacing.md),
-              Expanded(
-                child: Text(
-                  isLimit
-                      ? 'Review limit order'.tr
-                      : requiresFunding
-                      ? 'Review funding'.tr
-                      : 'Review swap'.tr,
-                  style: PTypography.heading5(color: AppColors.textPrimary),
-                ),
-              ),
-            ],
+          Text(
+            isLimit
+                ? 'Review order'.tr
+                : requiresFunding
+                ? 'Add funds'.tr
+                : 'Review swap'.tr,
+            style: PTypography.titleMedium(color: AppColors.textPrimary),
           ),
-          const SizedBox(height: PSpacing.xl),
-          Container(
-            padding: const EdgeInsets.all(PSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.backgroundElevated,
-              borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Column(
-              children: [
-                _ReviewRow(
-                  label: requiresFunding ? 'Trade amount'.tr : 'Total debit'.tr,
-                  value:
-                      '${formatSwapAmount(_parse(payAmount))} ${isBuy ? pair.relTicker : 'ARRR'}',
-                  valueColor: AppColors.textPrimary,
-                  isBold: true,
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: PSpacing.sm),
-                  child: Divider(color: AppColors.borderSubtle, height: 1),
-                ),
-                _ReviewRow(
-                  label: 'Estimated receive'.tr,
-                  value:
-                      '${formatSwapAmount(_parse(receiveAmount))} ${isBuy ? 'ARRR' : pair.relTicker}',
-                  valueColor: AppColors.success,
-                  isBold: true,
-                ),
-              ],
-            ),
+          const SizedBox(height: 28),
+          amount(
+            requiresFunding ? 'Swap amount'.tr : 'Total you pay'.tr,
+            '${formatSwapAmount(_parse(payAmount))} $payTicker',
+            AppColors.textPrimary,
           ),
-          if (rateLabel != null || feeLabel != null) ...[
-            const SizedBox(height: PSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(PSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.backgroundSurface,
-                borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-                border: Border.all(color: AppColors.borderSubtle),
-              ),
-              child: Column(
-                children: [
-                  if (rateLabel != null)
-                    _ReviewRow(label: 'Rate'.tr, value: rateLabel!),
-                  if (rateLabel != null && feeLabel != null)
-                    const SizedBox(height: PSpacing.sm),
-                  if (feeLabel != null)
-                    _ReviewRow(label: 'Estimated fees'.tr, value: feeLabel!),
-                  if (minimumReceiveLabel != null) ...[
-                    const SizedBox(height: PSpacing.md),
-                    _ReviewRow(
-                      label: 'Minimum receive'.tr,
-                      value: minimumReceiveLabel!,
-                    ),
-                  ],
-                  if (destinationAddress != null &&
-                      destinationAddress!.isNotEmpty) ...[
-                    const SizedBox(height: PSpacing.md),
-                    _ReviewRow(
-                      label: 'Receiving address'.tr,
-                      value: destinationAddress!,
-                    ),
-                  ],
-                  if (isLimit) ...[
-                    const SizedBox(height: PSpacing.md),
-                    _ReviewRow(
-                      label: 'Order'.tr,
-                      value: 'Maker limit order · no taker service fee'.tr,
-                    ),
-                    const SizedBox(height: PSpacing.md),
-                    Text(
-                      'Matched proceeds are delivered when the order closes. Cancel the unfilled remainder to settle earlier.'
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Divider(height: 1, color: AppColors.borderSubtle),
+          ),
+          amount(
+            'Estimated receive'.tr,
+            '${formatSwapAmount(_parse(receiveAmount))} $receiveTicker',
+            AppColors.accentPrimary,
+          ),
+          const SizedBox(height: 24),
+          if (destinationAddress != null && destinationAddress!.isNotEmpty) ...[
+            Text(
+              'Receiving address'.tr,
+              style: PTypography.bodySmall(color: AppColors.textSecondary),
             ),
+            const SizedBox(height: 8),
+            SelectableText(
+              destinationAddress!,
+              style: PTypography.bodySmall(
+                color: AppColors.textPrimary,
+              ).copyWith(fontFamily: PTypography.fontFamilyMono, height: 1.6),
+            ),
+            const SizedBox(height: 24),
+          ],
+          if (rateLabel != null)
+            _ReviewRow(label: 'Rate'.tr, value: rateLabel!),
+          if (minimumReceiveLabel != null) ...[
+            const SizedBox(height: 12),
+            _ReviewRow(label: 'Minimum'.tr, value: minimumReceiveLabel!),
+          ],
+          if (costRows.isNotEmpty)
+            for (final row in costRows) ...[
+              const SizedBox(height: 12),
+              _ReviewRow(label: row.label, value: row.amount),
+            ]
+          else if (feeLabel != null) ...[
+            const SizedBox(height: 12),
+            _ReviewRow(label: 'Fees'.tr, value: feeLabel!),
           ],
           if (quoteExpiresAt != null && !requiresFunding) ...[
-            const SizedBox(height: PSpacing.md),
+            const SizedBox(height: 16),
             _QuoteValidity(expiresAt: quoteExpiresAt!),
           ],
           if (feeDetails.isNotEmpty)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
+              shape: const Border(),
+              collapsedShape: const Border(),
               title: Text(
                 'Fee breakdown'.tr,
-                style: PTypography.bodyMedium(color: AppColors.textPrimary),
+                style: PTypography.bodySmall(color: AppColors.textSecondary),
               ),
               children: [
                 for (final line in feeDetails)
@@ -185,58 +155,40 @@ class SwapReviewSheet extends StatelessWidget {
                   ),
               ],
             ),
-          const SizedBox(height: PSpacing.xl),
+          if (isLimit) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Proceeds arrive when the order closes. Cancel the unfilled amount to settle sooner.'
+                  .tr,
+              style: PTypography.bodySmall(color: AppColors.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PIcon(
                 Icons.shield_outlined,
+                size: 16,
                 color: AppColors.textSecondary,
-                size: 20,
               ),
-              const SizedBox(width: PSpacing.sm),
+              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Non-custodial swap. Your keys stay on this device.'.tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: PSpacing.xs),
-                    Text(
-                      (requiresFunding
-                              ? 'Next: fund your swap balance. You will confirm the final price and costs before a trade starts.'
-                              : isLimit
-                              ? 'An unfilled order can be cancelled. Matched swaps settle on-chain and may take time to recover if interrupted.'
-                              : 'Only this reviewed trade is authorised. Blockchain confirmations and counterparty response determine settlement time.')
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: PSpacing.xs),
-                    Text(
-                      'Keep Stashi online while a swap settles. Network fees already spent may not be recoverable if the swap fails.'
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: PSpacing.sm),
-                    Text(
-                      'Swaps use public contracts. Swap activity and amounts do not have the same privacy as a normal shielded ARRR payment.'
-                          .tr,
-                      style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  requiresFunding
+                      ? 'After your deposit confirms, review the final price.'
+                            .tr
+                      : 'Keep Stashi open until settlement finishes.'.tr,
+                  style: PTypography.bodySmall(color: AppColors.textSecondary),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Swaps do not have the privacy of shielded ARRR payments. Spent network fees are not refundable.'
+                .tr,
+            style: PTypography.bodySmall(color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -290,36 +242,25 @@ class _QuoteValidityState extends State<_QuoteValidity> {
 }
 
 class _ReviewRow extends StatelessWidget {
-  const _ReviewRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
-    this.isBold = false,
-  });
+  const _ReviewRow({required this.label, required this.value});
 
   final String label;
   final String value;
-  final Color? valueColor;
-  final bool isBold;
 
   @override
   Widget build(BuildContext context) {
-    final resolvedValueColor = valueColor ?? AppColors.textPrimary;
-
     final labelWidget = Text(
       label,
-      style: PTypography.bodyMedium(color: AppColors.textSecondary),
+      style: PTypography.bodySmall(color: AppColors.textSecondary),
     );
     final valueWidget = Text(
       value,
-      style: isBold
-          ? PTypography.titleMedium(color: resolvedValueColor)
-          : PTypography.bodyMedium(color: resolvedValueColor),
+      style: PTypography.bodySmall(color: AppColors.textPrimary),
       textAlign: TextAlign.end,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 400 ||
+        if (constraints.maxWidth < 300 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.3) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -335,7 +276,7 @@ class _ReviewRow extends StatelessWidget {
           children: [
             Expanded(child: labelWidget),
             const SizedBox(width: PSpacing.sm),
-            Flexible(flex: 2, child: valueWidget),
+            Expanded(flex: 2, child: valueWidget),
           ],
         );
       },

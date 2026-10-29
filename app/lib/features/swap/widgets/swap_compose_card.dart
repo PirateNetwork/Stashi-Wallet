@@ -43,6 +43,7 @@ class SwapComposeCard extends StatelessWidget {
     this.fundingLabel,
     this.onUseAvailableLiquidity,
     this.totalDebitLabel,
+    this.fundingControl,
     super.key,
   });
 
@@ -70,6 +71,7 @@ class SwapComposeCard extends StatelessWidget {
   final String? fundingLabel;
   final VoidCallback? onUseAvailableLiquidity;
   final String? totalDebitLabel;
+  final Widget? fundingControl;
 
   bool get isBuy => side == SwapSide.buyArrr;
 
@@ -121,9 +123,9 @@ class SwapComposeCard extends StatelessWidget {
 
   String _assetPickerSubtitle(SwapAsset asset) {
     return switch (asset) {
-      SwapAsset.arrr => 'Switch to paying or receiving ARRR'.tr,
-      SwapAsset.ltc => 'Use LTC for this ARRR swap'.tr,
-      SwapAsset.varrr => 'Use vARRR for this ARRR swap'.tr,
+      SwapAsset.arrr => 'Pirate Chain',
+      SwapAsset.ltc => 'Litecoin',
+      SwapAsset.varrr => 'Pirate Chain on Verus'.tr,
     };
   }
 
@@ -134,95 +136,120 @@ class SwapComposeCard extends StatelessWidget {
     return check.isValid ? null : check.error;
   }
 
+  Widget _receivingAddressField() => PInput(
+    hint: '{ticker} receiving address'.trArgs({'ticker': pair.relTicker}),
+    value: ltcPayoutAddress,
+    onChanged: onLtcAddressChanged,
+    monospace: true,
+    autocorrect: false,
+    enableSuggestions: false,
+    errorText: _ltcAddressError,
+    suffixIcon: IconButton(
+      tooltip: 'Paste'.tr,
+      icon: PIcon(
+        Icons.content_paste,
+        size: 18,
+        color: AppColors.textSecondary,
+      ),
+      onPressed: _pasteReceivingAddress,
+    ),
+  );
+
+  Future<void> _pasteReceivingAddress() async {
+    final clipboardData = await Clipboard.getData('text/plain');
+    final pasted = clipboardData?.text?.trim();
+    if (pasted != null && pasted.isNotEmpty) {
+      onLtcAddressChanged(pasted);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Main Swap Card
         DecoratedBox(
           decoration: BoxDecoration(
             color: AppColors.backgroundSurface,
             borderRadius: BorderRadius.circular(PSpacing.radiusXL),
             border: Border.all(color: AppColors.borderSubtle),
           ),
-          child: Stack(
-            alignment: Alignment.center,
+          child: Column(
             children: [
-              Column(
-                children: [
-                  _PremiumAssetInput(
-                    label: 'Trade amount'.tr,
-                    asset: isBuy ? pair.relAsset : SwapAsset.arrr,
-                    amount: payAmount,
-                    hint: '0',
-                    balanceLabel:
-                        fundingLabel ??
-                        (isBuy
-                            ? 'From external wallet'.tr
-                            : walletBalance == null
-                            ? 'Wallet balance'.tr
-                            : '$walletBalance ARRR'),
-                    onChanged: onPayAmountChanged,
-                    onMax: onMax,
-                    onAssetTap: onAssetSelected == null
-                        ? null
-                        : () => _showAssetPicker(
-                            context,
-                            isPayRow: true,
-                            currentAsset: isBuy
-                                ? pair.relAsset
-                                : SwapAsset.arrr,
-                          ),
-                    isTop: true,
-                  ),
-                  Divider(height: 1, color: AppColors.borderSubtle),
-                  _PremiumAssetInput(
-                    label: 'Estimated receive'.tr,
-                    asset: isBuy ? SwapAsset.arrr : pair.relAsset,
-                    amount: receiveAmount,
-                    hint: isQuoting ? '...' : '0',
-                    balanceLabel: isBuy
-                        ? 'To Stashi Wallet'.tr
-                        : 'To external wallet'.tr,
-                    onChanged: onReceiveAmountChanged,
-                    onAssetTap: onAssetSelected == null
-                        ? null
-                        : () => _showAssetPicker(
-                            context,
-                            isPayRow: false,
-                            currentAsset: isBuy
-                                ? SwapAsset.arrr
-                                : pair.relAsset,
-                          ),
-                    isTop: false,
-                  ),
-                ],
+              _PremiumAssetInput(
+                label: 'Swap amount'.tr,
+                asset: isBuy ? pair.relAsset : SwapAsset.arrr,
+                amount: payAmount,
+                hint: '0',
+                balanceLabel:
+                    fundingLabel ??
+                    (isBuy
+                        ? 'From external wallet'.tr
+                        : walletBalance == null
+                        ? 'Wallet balance'.tr
+                        : '$walletBalance ARRR'),
+                onChanged: onPayAmountChanged,
+                onMax: onMax,
+                onAssetTap: onAssetSelected == null
+                    ? null
+                    : () => _showAssetPicker(
+                        context,
+                        isPayRow: true,
+                        currentAsset: isBuy ? pair.relAsset : SwapAsset.arrr,
+                      ),
+                isTop: true,
+                fundingControl: fundingControl,
               ),
-              // Floating Flip Button with cutout effect
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.backgroundSurface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.borderSubtle, width: 1),
-                ),
-                padding: const EdgeInsets.all(4), // Creates the gap
-                child: Material(
-                  color: AppColors.backgroundElevated,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    onTap: onFlip,
-                    customBorder: const CircleBorder(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: PIcon(
-                        Icons.swap_vert,
-                        color: AppColors.textPrimary,
-                        size: 20,
+              SizedBox(
+                height: 44,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 22,
+                      child: Divider(height: 1, color: AppColors.borderSubtle),
+                    ),
+                    Positioned(
+                      top: 0,
+                      child: IconButton(
+                        tooltip: 'Swap direction'.tr,
+                        onPressed: onFlip,
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.backgroundElevated,
+                          side: BorderSide(color: AppColors.borderSubtle),
+                          fixedSize: const Size(44, 44),
+                        ),
+                        icon: PIcon(
+                          Icons.swap_vert,
+                          size: 20,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
+              ),
+              _PremiumAssetInput(
+                label: 'You receive'.tr,
+                asset: isBuy ? SwapAsset.arrr : pair.relAsset,
+                amount: receiveAmount,
+                hint: isQuoting ? '...' : '0',
+                balanceLabel: isBuy
+                    ? 'To Stashi Wallet'.tr
+                    : 'To external wallet'.tr,
+                onChanged: onReceiveAmountChanged,
+                onAssetTap: onAssetSelected == null
+                    ? null
+                    : () => _showAssetPicker(
+                        context,
+                        isPayRow: false,
+                        currentAsset: isBuy ? SwapAsset.arrr : pair.relAsset,
+                      ),
+                isTop: false,
+                fundingControl: isBuy ? null : _receivingAddressField(),
               ),
             ],
           ),
@@ -240,75 +267,56 @@ class SwapComposeCard extends StatelessWidget {
               children: [
                 if (totalDebitLabel != null)
                   _SwapDetailRow(
-                    label: 'Total debit'.tr,
+                    label: 'Total you pay'.tr,
                     value: totalDebitLabel!,
                   ),
-                if (rateLabel != null)
-                  _SwapDetailRow(label: 'Exchange rate'.tr, value: rateLabel!),
-                if (rateLabel != null &&
-                    (feeLabel != null || averageArrrUsdPriceLabel != null))
-                  const SizedBox(height: PSpacing.xs),
-                if (feeLabel != null)
-                  _SwapDetailRow(label: 'Costs'.tr, value: feeLabel!),
-                if (minimumReceiveLabel != null) ...[
-                  const SizedBox(height: PSpacing.sm),
-                  _SwapDetailRow(
-                    label: 'Minimum receive'.tr,
-                    value: minimumReceiveLabel!,
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 12),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(
+                    'Rate and fees'.tr,
+                    style: PTypography.bodySmall(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ],
-                if (feeLabel != null && averageArrrUsdPriceLabel != null)
-                  const SizedBox(height: PSpacing.xs),
-                if (averageArrrUsdPriceLabel != null)
-                  _SwapDetailRow(
-                    label: 'Reference value'.tr,
-                    value: averageArrrUsdPriceLabel!,
-                  ),
+                  children: [
+                    if (rateLabel != null)
+                      _SwapDetailRow(label: 'Rate'.tr, value: rateLabel!),
+                    if (rateLabel != null &&
+                        (feeLabel != null || averageArrrUsdPriceLabel != null))
+                      const SizedBox(height: PSpacing.xs),
+                    if (feeLabel != null)
+                      _SwapDetailRow(label: 'Costs'.tr, value: feeLabel!),
+                    if (minimumReceiveLabel != null) ...[
+                      const SizedBox(height: PSpacing.sm),
+                      _SwapDetailRow(
+                        label: 'Minimum receive'.tr,
+                        value: minimumReceiveLabel!,
+                      ),
+                    ],
+                    if (feeLabel != null && averageArrrUsdPriceLabel != null)
+                      const SizedBox(height: PSpacing.xs),
+                    if (averageArrrUsdPriceLabel != null)
+                      _SwapDetailRow(
+                        label: 'Reference value'.tr,
+                        value: averageArrrUsdPriceLabel!,
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
         ],
 
-        const SizedBox(height: PSpacing.lg),
-        SwapPriceProtection(
-          percent: slippagePercent,
-          onChanged: onSlippageChanged,
+        Align(
+          alignment: Alignment.centerRight,
+          child: SwapPriceProtection(
+            percent: slippagePercent,
+            onChanged: onSlippageChanged,
+          ),
         ),
-
-        if (!isBuy) ...[
-          const SizedBox(height: PSpacing.xl),
-          Text(
-            '{ticker} receiving address'.trArgs({'ticker': pair.relTicker}),
-            style: PTypography.labelMedium(color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: PSpacing.xs),
-          PInput(
-            hint: pair.relAsset == SwapAsset.ltc
-                ? 'ltc1... or L...'
-                : 'Enter {ticker} address'.trArgs({'ticker': pair.relTicker}),
-            value: ltcPayoutAddress,
-            onChanged: onLtcAddressChanged,
-            monospace: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            errorText: _ltcAddressError,
-            suffixIcon: IconButton(
-              tooltip: 'Paste'.tr,
-              icon: PIcon(
-                Icons.content_paste,
-                size: 18,
-                color: AppColors.textSecondary,
-              ),
-              onPressed: () async {
-                final data = await Clipboard.getData('text/plain');
-                final pasted = data?.text?.trim();
-                if (pasted != null && pasted.isNotEmpty) {
-                  onLtcAddressChanged(pasted);
-                }
-              },
-            ),
-          ),
-        ],
 
         if (capNotice != null) ...[
           const SizedBox(height: PSpacing.lg),
@@ -387,7 +395,7 @@ class _SwapDetailRow extends StatelessWidget {
         textAlign: TextAlign.end,
         style: PTypography.bodySmall(color: AppColors.textPrimary),
       );
-      if (constraints.maxWidth < 420 ||
+      if (constraints.maxWidth < 280 ||
           MediaQuery.textScalerOf(context).scale(1) > 1.3) {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -404,7 +412,7 @@ class _SwapDetailRow extends StatelessWidget {
           children: [
             Expanded(child: labelText),
             const SizedBox(width: 16),
-            Flexible(flex: 2, child: valueText),
+            Expanded(flex: 2, child: valueText),
           ],
         ),
       );
@@ -423,6 +431,7 @@ class _PremiumAssetInput extends StatefulWidget {
     required this.isTop,
     this.onMax,
     this.onAssetTap,
+    this.fundingControl,
   });
 
   final String label;
@@ -434,6 +443,7 @@ class _PremiumAssetInput extends StatefulWidget {
   final bool isTop;
   final VoidCallback? onMax;
   final VoidCallback? onAssetTap;
+  final Widget? fundingControl;
 
   @override
   State<_PremiumAssetInput> createState() => _PremiumAssetInputState();
@@ -474,7 +484,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(PSpacing.lg),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       decoration: BoxDecoration(
         color: widget.isTop
             ? Colors.transparent
@@ -487,11 +497,28 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            widget.label,
-            style: PTypography.labelMedium(color: AppColors.textSecondary),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: PTypography.labelMedium(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (widget.onMax != null)
+                TextButton(
+                  onPressed: widget.onMax,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: EdgeInsets.zero,
+                  ),
+                  child: Text('Max'.tr),
+                ),
+            ],
           ),
-          const SizedBox(height: PSpacing.sm),
+          const SizedBox(height: 8),
           Flex(
             direction: MediaQuery.textScalerOf(context).scale(1) > 1.3
                 ? Axis.vertical
@@ -520,7 +547,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                       ),
                     ],
                     style: TextStyle(
-                      fontSize: 26,
+                      fontSize: widget.amount.length > 10 ? 24 : 34,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                       letterSpacing: -1,
@@ -529,7 +556,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                     decoration: InputDecoration(
                       hintText: widget.hint,
                       hintStyle: TextStyle(
-                        fontSize: 26,
+                        fontSize: 34,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textSecondary.withValues(alpha: 0.3),
                         letterSpacing: -1,
@@ -601,28 +628,29 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
               ),
             ],
           ),
-          const SizedBox(height: PSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              PIcon(
-                Icons.account_balance_wallet_outlined,
-                size: 14,
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  widget.balanceLabel,
-                  style: PTypography.bodySmall(color: AppColors.textSecondary),
+          const SizedBox(height: 12),
+          if (widget.fundingControl != null)
+            widget.fundingControl!
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                PIcon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 14,
+                  color: AppColors.textSecondary,
                 ),
-              ),
-              if (widget.onMax != null) ...[
-                const SizedBox(width: PSpacing.sm),
-                TextButton(onPressed: widget.onMax, child: Text('Max'.tr)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.balanceLabel,
+                    style: PTypography.bodySmall(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
               ],
-            ],
-          ),
+            ),
         ],
       ),
     );

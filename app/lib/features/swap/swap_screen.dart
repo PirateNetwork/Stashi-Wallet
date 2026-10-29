@@ -14,6 +14,7 @@ import '../../core/swaps/swap_models.dart';
 import '../../design/tokens/spacing.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../ui/atoms/p_button.dart';
+import '../../ui/atoms/p_icon.dart';
 import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/watch_only_banner.dart';
 import '../../ui/molecules/wallet_switcher.dart';
@@ -187,10 +188,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               children: [
                 Expanded(
                   child: PPageBody(
-                    maxWidth: isAdvanced ? 1440 : 600,
+                    maxWidth: isAdvanced ? 1440 : 520,
                     builder: (context, padding) => SingleChildScrollView(
                       padding: padding.copyWith(
-                        top: PSpacing.xl,
+                        top: PSpacing.md,
                         bottom: PSpacing.xl,
                       ),
                       child: _buildBody(
@@ -344,6 +345,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               state.advancedOrderType == SwapAdvancedOrderType.limit,
           requiresFunding: state.quote?.plan.feeAssessment == null,
           feeDetails: _feeDetails(state),
+          costRows: _reviewCosts(state),
         );
       case SwapUiStep.compose:
         final fundingBalanceCard = SwapFundingBalanceCard(
@@ -436,8 +438,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           children: [
             _modeHeader(isAdvanced, vm),
             const SizedBox(height: PSpacing.lg),
-            _fundingSource(state, vm),
-            const SizedBox(height: PSpacing.lg),
             SwapComposeCard(
               pair: state.pair,
               side: state.side,
@@ -476,6 +476,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                   ? null
                   : vm.useAvailableLiquidity,
               totalDebitLabel: _totalDebitLabel(state),
+              fundingControl: _fundingSource(state, vm, compact: true),
             ),
             if (state.incompleteIntents.isNotEmpty) ...[
               const SizedBox(height: PSpacing.lg),
@@ -533,6 +534,36 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     ];
   }
 
+  List<({String label, String amount})> _reviewCosts(SwapViewModelState state) {
+    final fee = state.quote?.plan.feeAssessment;
+    if (fee == null) return const [];
+    final network = <SwapAsset, Decimal>{};
+    for (final cost in fee.networkFees) {
+      network.update(
+        cost.asset,
+        (amount) => amount + cost.amount,
+        ifAbsent: () => cost.amount,
+      );
+    }
+    return [
+      (
+        label: fee.isMaker ? 'Service (0%)'.tr : 'Service (0.5%)'.tr,
+        amount:
+            '${formatSwapAmount(fee.totalServiceFee.amount)} ${fee.payAsset.ticker}',
+      ),
+      for (final entry in network.entries)
+        (
+          label: '{ticker} network'.trArgs({'ticker': entry.key.ticker}),
+          amount: '${formatSwapAmount(entry.value)} ${entry.key.ticker}',
+        ),
+      if (_walletFundingFee(state) case final funding?)
+        (
+          label: 'Wallet funding'.tr,
+          amount: '${formatSwapAmount(funding)} ARRR',
+        ),
+    ];
+  }
+
   Map<String, String> _transactionReceipts(SwapIntent? intent) {
     final receipts = <String, String>{};
     if (intent == null) return receipts;
@@ -585,7 +616,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                       : 'Confirm swap'.tr,
                   fullWidth: true,
                   loading: state.isExecuting,
-                  onPressed: state.isExecuting ? null : vm.confirmSwap,
+                  onPressed: state.isExecuting || state.isQuoting
+                      ? null
+                      : vm.confirmSwap,
                 );
                 if (constraints.maxWidth < 400 &&
                     MediaQuery.textScalerOf(context).scale(1) > 1.2) {
@@ -622,44 +655,85 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         !state.isQuoting &&
         !state.isExecuting &&
         _destinationAddressOk(state) &&
+        state.quote != null &&
+        state.quote!.pair == state.pair &&
+        state.quote!.side == state.side &&
         (isLimit
-            ? vm.hasValidLimitInputs
-            : state.quote != null &&
-                  state.payAmountText.trim().isNotEmpty &&
-                  state.capNotice == null);
+            ? vm.hasValidLimitInputs && state.quoteError == null
+            : state.payAmountText.trim().isNotEmpty && state.capNotice == null);
     return PButton(
-      text: advanced
-          ? (state.isBuy ? 'Review buy'.tr : 'Review sell'.tr)
+      text: state.fundingSource == SwapFundingSource.externalDeposit
+          ? 'Add {ticker}'.trArgs({'ticker': state.payAsset.ticker})
+          : advanced
+          ? (state.isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr)
           : 'Review swap'.tr,
       fullWidth: true,
       loading: state.isQuoting,
-      onPressed: enabled ? vm.goToReview : null,
+      onPressed: !enabled
+          ? null
+          : state.fundingSource == SwapFundingSource.externalDeposit
+          ? vm.prepareExternalFunding
+          : vm.goToReview,
     );
   }
 
-  Widget _modeHeader(bool advanced, SwapViewModel vm) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: SwapSegmentedControl(
-            labels: ['Swap'.tr, 'Trade'.tr],
-            selected: advanced ? 1 : 0,
-            onSelected: (index) async {
-              final next = index == 1
-                  ? SwapInterfacePreference.advanced
-                  : SwapInterfacePreference.simple;
-              await ref
-                  .read(swapInterfacePreferenceProvider.notifier)
-                  .setPreference(next);
-              vm.setAdvancedOverride(value: index == 1);
-            },
+  Widget _modeHeader(bool advanced, SwapViewModel vm) => Align(
+    alignment: Alignment.centerLeft,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final entry in [(false, 'Swap'.tr), (true, 'Trade'.tr)])
+          Semantics(
+            selected: advanced == entry.$1,
+            button: true,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: advanced == entry.$1
+                    ? Theme.of(context).colorScheme.onSurface
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+                shape: const RoundedRectangleBorder(),
+                side: BorderSide.none,
+              ),
+              onPressed: () async {
+                await ref
+                    .read(swapInterfacePreferenceProvider.notifier)
+                    .setPreference(
+                      entry.$1
+                          ? SwapInterfacePreference.advanced
+                          : SwapInterfacePreference.simple,
+                    );
+                vm.setAdvancedOverride(value: entry.$1);
+              },
+              child: Container(
+                padding: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      width: 2,
+                      color: advanced == entry.$1
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.transparent,
+                    ),
+                  ),
+                ),
+                child: Text(
+                  entry.$2,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: advanced == entry.$1
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
-    ],
+      ],
+    ),
   );
 
   Widget _fundingSource(
@@ -673,72 +747,105 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               : state.fundingVarrrBalance)
         : state.fundingArrrBalance;
     final sources = state.isBuy
-        ? [SwapFundingSource.externalDeposit, SwapFundingSource.swapBalance]
+        ? [SwapFundingSource.swapBalance, SwapFundingSource.externalDeposit]
         : [SwapFundingSource.wallet, SwapFundingSource.swapBalance];
     final selected = sources.contains(state.fundingSource)
         ? state.fundingSource
         : sources.first;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Flex(
-          direction: compact && MediaQuery.textScalerOf(context).scale(1) <= 1.3
-              ? Axis.horizontal
-              : Axis.vertical,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment:
-              compact && MediaQuery.textScalerOf(context).scale(1) <= 1.3
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.stretch,
-          children: [
-            Text('Pay from'.tr, style: Theme.of(context).textTheme.labelLarge),
-            if (compact && MediaQuery.textScalerOf(context).scale(1) <= 1.3)
-              const SizedBox(width: 16),
-            Flexible(
-              fit: compact && MediaQuery.textScalerOf(context).scale(1) <= 1.3
-                  ? FlexFit.tight
-                  : FlexFit.loose,
-              child: DropdownButton<SwapFundingSource>(
-                value: selected,
-                isExpanded: true,
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final source in sources)
-                    DropdownMenuItem(
-                      value: source,
-                      child: Text(
-                        switch (source) {
-                          SwapFundingSource.wallet => 'Stashi Wallet'.tr,
-                          SwapFundingSource.swapBalance => 'Swap balance'.tr,
-                          SwapFundingSource.externalDeposit =>
-                            'Another wallet'.tr,
-                        },
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+    String label(SwapFundingSource source) => switch (source) {
+      SwapFundingSource.wallet => 'Stashi Wallet'.tr,
+      SwapFundingSource.swapBalance => 'Swap balance'.tr,
+      SwapFundingSource.externalDeposit => 'Another wallet'.tr,
+    };
+    final selector = TextButton(
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 44),
+        alignment: Alignment.centerLeft,
+      ),
+      onPressed: state.isExecuting
+          ? null
+          : () async {
+              final choice = await showModalBottomSheet<SwapFundingSource>(
+                context: context,
+                showDragHandle: true,
+                builder: (sheetContext) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Pay from'.tr,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 16),
+                        for (final source in sources)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(label(source)),
+                            subtitle:
+                                source == SwapFundingSource.externalDeposit
+                                ? Text(
+                                    'Add funds, then choose your final price.'
+                                        .tr,
+                                  )
+                                : null,
+                            trailing: source == selected
+                                ? const PIcon(Icons.check, size: 20)
+                                : null,
+                            onTap: () => Navigator.of(sheetContext).pop(source),
+                          ),
+                      ],
                     ),
-                ],
-                onChanged: state.isExecuting
-                    ? null
-                    : (source) {
-                        if (source != null) vm.setFundingSource(source);
-                      },
-              ),
+                  ),
+                ),
+              );
+              if (mounted && choice != null) vm.setFundingSource(choice);
+            },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PIcon(
+            Icons.account_balance_wallet_outlined,
+            size: 14,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label(selected),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+          ),
+          const SizedBox(width: 4),
+          const PIcon(Icons.keyboard_arrow_down, size: 16),
+        ],
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final balance = selected == SwapFundingSource.swapBalance
+            ? Text(
+                '${available == null ? '—' : formatSwapAmount(available)} ${state.payAsset.ticker}',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            : null;
+        if (constraints.maxWidth < 280 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [selector, ?balance],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: selector),
+            ?balance,
           ],
-        ),
-        if (selected == SwapFundingSource.swapBalance)
-          Text(
-            '${available == null ? '—' : formatSwapAmount(available)} ${state.payAsset.ticker} ${'available'.tr}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        if (selected == SwapFundingSource.externalDeposit)
-          Text(
-            'You will receive a deposit address before trading. Final costs and price need your confirmation after the deposit.'
-                .tr,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-      ],
+        );
+      },
     );
   }
 

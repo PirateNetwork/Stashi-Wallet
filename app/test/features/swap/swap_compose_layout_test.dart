@@ -21,6 +21,92 @@ Widget _app(Widget child, {double scale = 1}) => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'a seller enters the payout address in the receive panel before fees',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var destination = '';
+      await tester.pumpWidget(
+        _app(
+          SwapComposeCard(
+            pair: SwapPair.arrrLtc,
+            side: SwapSide.sellArrr,
+            payAmount: '100',
+            receiveAmount: '0.24998',
+            isQuoting: false,
+            quoteError: null,
+            walletBalance: '250',
+            ltcPayoutAddress: '',
+            slippagePercent: 1,
+            onPayAmountChanged: (_) {},
+            onReceiveAmountChanged: (_) {},
+            onFlip: () {},
+            onLtcAddressChanged: (value) => destination = value,
+            onSlippageChanged: (_) {},
+            totalDebitLabel: '100.5002 ARRR',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final address = find.byType(TextField).last;
+      expect(
+        tester.widget<TextField>(address).decoration?.hintText,
+        'LTC receiving address',
+      );
+      expect(
+        tester.getTopLeft(address).dy,
+        lessThan(tester.getTopLeft(find.text('Total you pay')).dy),
+      );
+      expect(tester.getBottomRight(address).dy, lessThan(744));
+      await tester.enterText(address, 'LckspuMTMDyT7sRnNefKEtiT3rXoy4RLY3');
+      expect(destination, 'LckspuMTMDyT7sRnNefKEtiT3rXoy4RLY3');
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'swap direction has a full touch target and quote totals align right',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var flips = 0;
+      await tester.pumpWidget(
+        _app(
+          SwapComposeCard(
+            pair: SwapPair.arrrLtc,
+            side: SwapSide.buyArrr,
+            payAmount: '0.25',
+            receiveAmount: '99.9999',
+            isQuoting: false,
+            quoteError: null,
+            walletBalance: null,
+            ltcPayoutAddress: '',
+            slippagePercent: 1,
+            onPayAmountChanged: (_) {},
+            onReceiveAmountChanged: (_) {},
+            onFlip: () => flips++,
+            onLtcAddressChanged: (_) {},
+            onSlippageChanged: (_) {},
+            totalDebitLabel: '0.25127 LTC',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final flip = find.byTooltip('Swap direction');
+      expect(tester.getSize(flip).height, greaterThanOrEqualTo(44));
+      await tester.tapAt(tester.getCenter(flip) + const Offset(0, 15));
+      await tester.pump();
+      expect(flips, 1);
+      final total = find.text('0.25127 LTC');
+      expect(tester.widget<Text>(total).textAlign, TextAlign.end);
+      expect(
+        tester.getRect(total).right,
+        closeTo(tester.getRect(find.byType(SwapComposeCard)).right, 16),
+      );
+    },
+  );
   for (final scale in [1.0, 1.6, 2.0]) {
     testWidgets('complete quote costs remain readable at scale $scale', (
       tester,
@@ -56,6 +142,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('0.12409406 LTC'), findsOneWidget);
+      await tester.ensureVisible(find.text('Rate and fees'));
+      await tester.tap(find.text('Rate and fees'));
+      await tester.pumpAndSettle();
       expect(find.text('120.12345678 ARRR'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -147,8 +236,7 @@ void main() {
     tester.view.physicalSize = const Size(320, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    const description =
-        'Funds reserved for deposits, open orders, and recovery stay under your keys. Manage them here, including funds left after an interrupted swap.';
+    const description = 'Add funds, withdraw, or recover an interrupted swap.';
     await tester.pumpWidget(
       _app(
         SwapFundingBalanceCard(
