@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
@@ -8,6 +10,124 @@ import '../../support/test_font_loader.dart';
 
 void main() {
   setUpAll(() => loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf'));
+
+  testWidgets('main amount copies on tap and keyboard activation', (
+    tester,
+  ) async {
+    var copied = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SelectionArea(
+            child: BalanceHero(
+              balanceText: '12.34567890 ARRR',
+              onCopy: () => copied++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(BalanceHero.amountKey));
+    await tester.pump();
+    expect(copied, 1);
+    expect(find.byTooltip('Copy balance'), findsOneWidget);
+    final control = tester.element(find.byKey(BalanceHero.amountKey));
+    Focus.of(control).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(copied, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hidden amount has no copy action even with a callback', (
+    tester,
+  ) async {
+    var copied = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: BalanceHero(
+            balanceText: '12.34567890 ARRR',
+            isHidden: true,
+            onCopy: () => copied++,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(BalanceHero.amountKey));
+    expect(copied, 0);
+    expect(find.byTooltip('Copy balance'), findsNothing);
+  });
+
+  testWidgets('selecting an amount does not trigger its one-click copy', (
+    tester,
+  ) async {
+    SelectedContent? selected;
+    var copied = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SelectionArea(
+            onSelectionChanged: (value) => selected = value,
+            child: BalanceHero(
+              balanceText: '12.34567890 ARRR',
+              onCopy: () => copied++,
+            ),
+          ),
+        ),
+      ),
+    );
+    final rect = tester.getRect(find.byKey(BalanceHero.amountKey));
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(1, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveTo(rect.centerRight - const Offset(1, 0));
+    await gesture.up();
+    await tester.pump();
+    expect(selected?.plainText, '12.34567890');
+    expect(copied, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hiding also removes the amount from an existing selection', (
+    tester,
+  ) async {
+    SelectedContent? selected;
+    var hidden = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SelectionArea(
+            onSelectionChanged: (value) => selected = value,
+            child: StatefulBuilder(
+              builder: (context, setState) => BalanceHero(
+                balanceText: '12.34567890 ARRR',
+                isHidden: hidden,
+                onCopy: () {},
+                onToggleVisibility: () => setState(() => hidden = !hidden),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final selection = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    selection.selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    expect(selected?.plainText, contains('12.34567890'));
+    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.pump();
+    expect(selected?.plainText ?? '', isNot(contains('12.34567890')));
+    expect(tester.takeException(), isNull);
+  });
 
   for (final scale in [1.6, 2.0]) {
     testWidgets('large-text balance has a readable hierarchy at $scale', (

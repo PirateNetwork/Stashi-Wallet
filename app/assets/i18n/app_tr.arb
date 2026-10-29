@@ -1713,5 +1713,8 @@
   "⚠️ Security Warning": "⚠️ Güvenlik Uyarısı",
   "Order book sides": "Order book sides",
   "Price grouping": "Price grouping",
-  "Sum {ticker}": "Sum {ticker}"
+  "Sum {ticker}": "Sum {ticker}",
+  "Balance copied": "Balance copied",
+  "Copy balance": "Copy balance",
+  "Could not copy. Please try again.": "Could not copy. Please try again."
 }

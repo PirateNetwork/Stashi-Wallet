@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +10,7 @@ import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/security/clipboard_manager.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/features/home/home_screen.dart';
@@ -154,7 +156,9 @@ Widget _testApp({
               body: Row(
                 children: [
                   SizedBox(width: leadingPaneWidth),
-                  const Expanded(child: HomeScreen(useScaffold: false)),
+                  const Expanded(
+                    child: SelectionArea(child: HomeScreen(useScaffold: false)),
+                  ),
                 ],
               ),
             ),
@@ -199,6 +203,30 @@ Rect _activityBounds(WidgetTester tester) {
   );
 }
 
+List<String> _recordClipboard(WidgetTester tester) {
+  final writes = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async {
+      if (call.method == 'Clipboard.setData') {
+        writes.add((call.arguments as Map)['text'] as String);
+      }
+      if (call.method == 'Clipboard.getData') {
+        return {'text': writes.isEmpty ? null : writes.last};
+      }
+      return null;
+    },
+  );
+  addTearDown(() {
+    ClipboardManager.cancelAutoClear();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    );
+  });
+  return writes;
+}
+
 class _ViewportCase {
   const _ViewportCase(
     this.name,
@@ -226,6 +254,65 @@ void main() {
       'JetBrainsMono',
       'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
     );
+  });
+
+  testWidgets('balance click copies exact ARRR without units or grouping', (
+    tester,
+  ) async {
+    final copied = _recordClipboard(tester);
+    await tester.pumpWidget(_testApp(total: BigInt.parse('12345678901234567')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(BalanceHero.amountKey));
+    await tester.pump();
+    expect(copied.last, '123456789.01234567');
+    expect(find.text('Balance copied'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    ClipboardManager.cancelAutoClear();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('copy follows the displayed currency and respects hiding', (
+    tester,
+  ) async {
+    final copied = _recordClipboard(tester);
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Swap balance display'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(BalanceHero.amountKey));
+    await tester.pump();
+    expect(copied.last, '0.25');
+    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.pumpAndSettle();
+    await Clipboard.setData(const ClipboardData(text: 'unrelated clipboard'));
+    await tester.tap(find.byKey(BalanceHero.amountKey));
+    await tester.pump();
+    expect(copied.last, 'unrelated clipboard');
+    expect(find.byTooltip('Copy balance'), findsNothing);
+    expect(tester.takeException(), isNull);
+    ClipboardManager.cancelAutoClear();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('loading and unavailable balances do not expose a copy action', (
+    tester,
+  ) async {
+    for (final stream in [
+      () => const Stream<Balance>.empty(),
+      () => Stream<Balance>.error(StateError('balance unavailable')),
+    ]) {
+      await tester.pumpWidget(
+        _testApp(key: UniqueKey(), balanceStream: stream()),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BalanceHero>(find.byType(BalanceHero)).onCopy,
+        isNull,
+      );
+      expect(find.byTooltip('Copy balance'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets(

@@ -10,6 +10,7 @@ import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/formatting/arrr_amount.dart';
+import '../../core/security/clipboard_manager.dart';
 import '../../core/platform/platform_utils.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/atoms/p_button.dart';
@@ -383,6 +384,41 @@ class _HomeHeader extends ConsumerWidget {
                       helperText: balanceHelper,
                       isHidden: hideBalance,
                       onToggleVisibility: onToggleVisibility,
+                      onCopy: balanceData == null
+                          ? null
+                          : () async {
+                              // Copy the current primary amount without units
+                              // or grouping, so it can be pasted into an input.
+                              final amount = showFiatPrimary
+                                  ? fiatAmount!.toStringAsFixed(
+                                      currency.fractionDigits,
+                                    )
+                                  : formatArrrAtomic(
+                                      displayBalance,
+                                      minimumFractionDigits: 8,
+                                    );
+                              try {
+                                await ClipboardManager.copyWithAutoClear(
+                                  amount,
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Balance copied'.tr),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              } catch (_) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Could not copy. Please try again.'.tr,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
                       onSwapDisplay: secondaryText == null
                           ? null
                           : () {

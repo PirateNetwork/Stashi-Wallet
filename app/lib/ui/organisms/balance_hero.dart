@@ -20,6 +20,7 @@ class BalanceHero extends StatelessWidget {
     this.isHidden = false,
     this.onToggleVisibility,
     this.onSwapDisplay,
+    this.onCopy,
     super.key,
   });
   final String balanceText;
@@ -30,6 +31,7 @@ class BalanceHero extends StatelessWidget {
   final bool isHidden;
   final VoidCallback? onToggleVisibility;
   final VoidCallback? onSwapDisplay;
+  final VoidCallback? onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +106,14 @@ class BalanceHero extends StatelessWidget {
                         color: colors.textSecondary,
                         size: 20,
                       ),
-                      onPressed: onToggleVisibility,
+                      onPressed: () {
+                        // A previously selected amount must not remain in the
+                        // page's copy selection after the balance is hidden.
+                        context
+                            .findAncestorStateOfType<SelectableRegionState>()
+                            ?.clearSelection();
+                        onToggleVisibility!();
+                      },
                       tooltip: isHidden ? 'Show balance'.tr : 'Hide balance'.tr,
                       size: PIconButtonSize.medium,
                     )
@@ -130,36 +139,48 @@ class BalanceHero extends StatelessWidget {
                   final isSubUnit =
                       split >= 0 &&
                       number.substring(0, split).replaceAll(',', '') == '0';
+                  final amount = FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: readingLayout
+                        ? AlignmentDirectional.centerStart
+                        : Alignment.center,
+                    child: Text.rich(
+                      key: amountKey,
+                      TextSpan(
+                        style: style,
+                        children: [
+                          if (monetary &&
+                              split >= 0 &&
+                              !isSubUnit &&
+                              !readingLayout) ...[
+                            TextSpan(text: number.substring(0, split)),
+                            TextSpan(
+                              text: number.substring(split),
+                              style: style.copyWith(fontSize: fontSize * .78),
+                            ),
+                          ] else
+                            TextSpan(text: number),
+                        ],
+                      ),
+                    ),
+                  );
+                  final canCopy = !isHidden && onCopy != null;
                   return Semantics(
                     label: display,
+                    button: canCopy,
+                    hint: canCopy ? 'Copy balance'.tr : null,
+                    onTap: canCopy ? onCopy : null,
                     child: ExcludeSemantics(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: readingLayout
-                            ? AlignmentDirectional.centerStart
-                            : Alignment.center,
-                        child: Text.rich(
-                          key: amountKey,
-                          TextSpan(
-                            style: style,
-                            children: [
-                              if (monetary &&
-                                  split >= 0 &&
-                                  !isSubUnit &&
-                                  !readingLayout) ...[
-                                TextSpan(text: number.substring(0, split)),
-                                TextSpan(
-                                  text: number.substring(split),
-                                  style: style.copyWith(
-                                    fontSize: fontSize * .78,
-                                  ),
-                                ),
-                              ] else
-                                TextSpan(text: number),
-                            ],
-                          ),
-                        ),
-                      ),
+                      child: canCopy
+                          ? Tooltip(
+                              message: 'Copy balance'.tr,
+                              child: InkWell(
+                                onTap: onCopy,
+                                borderRadius: BorderRadius.circular(12),
+                                child: amount,
+                              ),
+                            )
+                          : amount,
                     ),
                   );
                 },
