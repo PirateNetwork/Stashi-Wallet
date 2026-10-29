@@ -84,9 +84,11 @@ class PScaffold extends StatelessWidget {
           children: [
             // Custom titlebar for desktop
             Consumer(
-              builder: (context, ref, _) => PWindowTitleBar(
-                title: appWindowTitle(
-                  ref.watch(appVersionProvider).asData?.value,
+              builder: (context, ref, _) => SelectionContainer.disabled(
+                child: PWindowTitleBar(
+                  title: appWindowTitle(
+                    ref.watch(appVersionProvider).asData?.value,
+                  ),
                 ),
               ),
             ),

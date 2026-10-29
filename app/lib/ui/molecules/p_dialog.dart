@@ -40,25 +40,27 @@ class PDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: PTypography.heading4(
-                        color: AppColors.of(context).textPrimary,
+              child: SelectionArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: PTypography.heading4(
+                          color: AppColors.of(context).textPrimary,
+                        ),
                       ),
-                    ),
-                    SizedBox(height: PSpacing.md),
-                    DefaultTextStyle(
-                      style: PTypography.bodyMedium(
-                        color: AppColors.of(context).textSecondary,
+                      SizedBox(height: PSpacing.md),
+                      DefaultTextStyle(
+                        style: PTypography.bodyMedium(
+                          color: AppColors.of(context).textSecondary,
+                        ),
+                        child: content,
                       ),
-                      child: content,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -27,7 +27,7 @@ class PBottomSheet {
         enableDrag: enableDrag,
         showDragHandle: enableDrag,
         scrollableBuilder: (sheetContext, _) {
-          var child = builder(sheetContext);
+          Widget child = SelectionArea(child: builder(sheetContext));
           if (useSafeArea) {
             child = SafeArea(top: false, child: child);
           }
@@ -51,7 +51,7 @@ class PBottomSheet {
       backgroundColor: backgroundColor,
       barrierColor: barrierColor,
       shape: shape,
-      builder: builder,
+      builder: (sheetContext) => SelectionArea(child: builder(sheetContext)),
     );
   }
 

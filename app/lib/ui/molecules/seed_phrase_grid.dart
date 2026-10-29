@@ -14,31 +14,34 @@ class SeedPhraseGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = _columnsForWidth(constraints.maxWidth, textScale);
-        final gap = columns >= 4 ? PSpacing.xs : PSpacing.sm;
+    // Recovery phrases use the dedicated Copy action with clipboard expiry.
+    return SelectionContainer.disabled(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = _columnsForWidth(constraints.maxWidth, textScale);
+          final gap = columns >= 4 ? PSpacing.xs : PSpacing.sm;
 
-        return GridView.builder(
-          padding: EdgeInsets.zero,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: gap,
-            mainAxisSpacing: gap,
-            mainAxisExtent: _cellHeight(columns, textScale),
-          ),
-          itemCount: words.length,
-          itemBuilder: (context, index) {
-            return _SeedWordCell(
-              index: index,
-              word: words[index],
-              compact: columns >= 4,
-            );
-          },
-        );
-      },
+          return GridView.builder(
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: gap,
+              mainAxisSpacing: gap,
+              mainAxisExtent: _cellHeight(columns, textScale),
+            ),
+            itemCount: words.length,
+            itemBuilder: (context, index) {
+              return _SeedWordCell(
+                index: index,
+                word: words[index],
+                compact: columns >= 4,
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -78,12 +81,10 @@ class _SeedWordCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final numberStyle = PTypography.caption(
-      color: AppColors.textSecondary,
-    ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-    final wordStyle = PTypography.labelMedium(
-      color: AppColors.textPrimary,
-    ).copyWith(fontWeight: PTypography.semiBold);
+    final numberStyle = PTypography.caption(color: AppColors.textSecondary)
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final wordStyle = PTypography.labelMedium(color: AppColors.textPrimary)
+        .copyWith(fontWeight: PTypography.semiBold);
 
     return Semantics(
       label: 'Seed word {number}: {word}'.trArgs({

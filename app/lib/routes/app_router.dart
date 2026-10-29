@@ -709,7 +709,8 @@ CustomTransitionPage<void> _buildPageWithTransition({
 }) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
-    child: child,
+    // Keep each route's selection independent of retained pages and dialogs.
+    child: SelectionArea(child: child),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       return child;
     },
