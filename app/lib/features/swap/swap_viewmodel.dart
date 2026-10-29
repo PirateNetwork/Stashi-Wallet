@@ -467,7 +467,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
     _invalidateQuote();
     state = state.copyWith(
-      limitPriceText: formatSwapAmountFixed(priceRelPerArrr, fractionDigits: 8),
+      limitPriceText: priceRelPerArrr.toString(),
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,

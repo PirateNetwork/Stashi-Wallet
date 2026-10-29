@@ -16,6 +16,32 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'depth selection keeps exact positive prices without changing the trade',
+    () async {
+      final engine = _DepthOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setAdvancedOverride(value: true);
+      await _until(() => harness.state.orderbookUpdatedAt != null);
+      harness.vm.updatePayAmount('0.25');
+      final side = harness.state.side;
+      for (final price in ['0.000000001', '0.002500001']) {
+        harness.vm.selectAdvancedOrderbookDepth(
+          side: SwapSide.sellArrr,
+          priceRelPerArrr: Decimal.parse(price),
+          payAmount: Decimal.fromInt(1000),
+        );
+        expect(harness.state.limitPriceText, price);
+        expect(harness.state.payAmountText, '0.25');
+        expect(harness.state.side, side);
+      }
+      expect(engine.acceptedReceivingAddress, isNull);
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test('late funding response from another wallet cannot populate current balances', () async {
     final engine = _ControlledOrchestrator()
       ..blockedBalance = Completer<Decimal>();
@@ -322,6 +348,21 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Future<SwapIntent> cancelIntent(SwapIntent intent) =>
       cancelResult?.future ??
       Future.value(intent.copyWith(status: SwapIntentStatus.cancelled));
+}
+
+class _DepthOrchestrator extends _ControlledOrchestrator {
+  @override
+  Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
+  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async => (
+    asks: const <SwapOrderbookLevel>[],
+    bids: [
+      for (final price in ['0.000000001', '0.002500001'])
+        SwapOrderbookLevel(
+          priceLtcPerArrr: Decimal.parse(price),
+          arrrAmount: Decimal.one,
+        ),
+    ],
+  );
 }
 
 Future<void> _until(bool Function() ready) async {
