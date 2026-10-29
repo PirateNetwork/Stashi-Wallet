@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/ltc_address.dart';
-import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
@@ -16,6 +15,9 @@ import '../../../ui/atoms/p_icon.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../swap_viewmodel.dart';
+import 'swap_orderbook_depth.dart';
+
+export 'swap_orderbook_depth.dart';
 
 enum OrderBookViewMode { both, bidsOnly, asksOnly }
 
@@ -24,79 +26,6 @@ typedef OrderbookDepthSelectionCallback = void Function({
   required Decimal priceRelPerArrr,
   required Decimal payAmount,
 });
-
-/// Price buckets change labels, never the cost of their underlying orders.
-class SwapDepthLevel {
-  SwapDepthLevel({
-    required this.price,
-    required this.amount,
-    required this.cost,
-  });
-  final Decimal price;
-  Decimal amount;
-  Decimal cost;
-  Decimal cumulativeAmount = Decimal.zero;
-  Decimal cumulativeCost = Decimal.zero;
-}
-
-List<SwapDepthLevel> aggregateSwapDepth(
-  List<SwapOrderbookLevel> raw,
-  Decimal tick, {
-  required bool isBid,
-}) {
-  if (tick <= Decimal.zero) return const [];
-  final buckets = <String, SwapDepthLevel>{};
-  for (final level in raw) {
-    if (level.priceRelPerArrr <= Decimal.zero ||
-        level.arrrAmount <= Decimal.zero) {
-      continue;
-    }
-    final steps = level.priceRelPerArrr / tick;
-    final whole = steps.numerator ~/ steps.denominator;
-    final rounded = !isBid && steps.numerator % steps.denominator != BigInt.zero
-        ? whole + BigInt.one
-        : whole;
-    // Bids smaller than a coarse tick are still real orders.
-    final price = rounded == BigInt.zero
-        ? level.priceRelPerArrr
-        : tick * Decimal.fromBigInt(rounded);
-    final previous = buckets[price.toString()];
-    final cost = level.priceRelPerArrr * level.arrrAmount;
-    if (previous == null) {
-      buckets[price.toString()] = SwapDepthLevel(
-        price: price,
-        amount: level.arrrAmount,
-        cost: cost,
-      );
-    } else {
-      previous
-        ..amount += level.arrrAmount
-        ..cost += cost;
-    }
-  }
-  final rows = buckets.values.toList()
-    ..sort(
-      (a, b) => isBid ? b.price.compareTo(a.price) : a.price.compareTo(b.price),
-    );
-  var amount = Decimal.zero;
-  var cost = Decimal.zero;
-  for (final row in rows) {
-    amount += row.amount;
-    cost += row.cost;
-    row
-      ..cumulativeAmount = amount
-      ..cumulativeCost = cost;
-  }
-  return rows;
-}
-
-String swapMarketNumber(Decimal value, {int decimals = 8}) {
-  final shown = formatSwapAmount(value, fractionDigits: decimals);
-  if (value > Decimal.zero && Decimal.parse(shown) == Decimal.zero) {
-    return '<0.${'0' * (decimals - 1)}1';
-  }
-  return shown;
-}
 
 class SwapAdvancedPanel extends StatefulWidget {
   const SwapAdvancedPanel({
