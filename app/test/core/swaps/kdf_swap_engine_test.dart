@@ -360,7 +360,7 @@ void main() {
         {
           'result': {'is_valid': 'true'},
         },
-      {'result': <String, dynamic>{}},
+        {'result': <String, dynamic>{}},
         {'error': 'sensitive-address invalid'},
       ]) {
         final invalid = KdfSwapEngine(rpcForTesting: (_) async => response);
@@ -531,6 +531,93 @@ void main() {
           final result = await engine.inspectSwap('s');
           expect(result.netReceivedAmount, Decimal.parse('99.9999'));
           expect(result.receiveConfirmed, isFalse);
+          expect(result.protocolFee, isNull);
+        }
+      },
+    );
+
+    test('pinned KMDCL authoritative shielded transaction fee restores the actual protocol receipt', () async {
+      final response = completed();
+      final events =
+          ((response['result'] as Map)['data'] as Map)['events'] as List;
+      final started = ((events.first as Map)['event'] as Map)['data'] as Map;
+      started.addAll(<String, String>{
+        'maker_coin': 'LTC',
+        'maker_amount': '0.25',
+        'taker_coin': 'ARRR',
+        'taker_amount': '100',
+      });
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          if (request['method'] == 'my_swap_status') return response;
+          return {
+            'result': {
+              'current_block': 100,
+              'transactions': [
+                if (request['method'] == 'z_coin_tx_history')
+                  {
+                    ...feePayment(),
+                    'coin': 'ARRR',
+                    'transaction_fee': '0.00002',
+                  }..remove('fee_details')
+                else
+                  {
+                    ...credit(),
+                    'coin': 'LTC',
+                    'received_by_me': '0.2499',
+                    'my_balance_change': '0.2499',
+                  },
+              ],
+            },
+          };
+        },
+      );
+      final result = await engine.inspectSwap('s');
+      expect(result.protocolFee, Decimal.parse('0.000325'));
+      expect(result.receiveConfirmed, isTrue);
+    });
+
+    test(
+      'placeholder zero or malformed shielded transaction fee remains unknown',
+      () async {
+        for (final minerFee in <Object?>['0', '-0.1', 'bad', 0.00002, null]) {
+          final response = completed();
+          final events =
+              ((response['result'] as Map)['data'] as Map)['events'] as List;
+          final started =
+              ((events.first as Map)['event'] as Map)['data'] as Map;
+          started.addAll(<String, String>{
+            'maker_coin': 'LTC',
+            'maker_amount': '0.25',
+            'taker_coin': 'ARRR',
+            'taker_amount': '100',
+          });
+          final engine = KdfSwapEngine(
+            rpcForTesting: (request) async {
+              if (request['method'] == 'my_swap_status') return response;
+              return {
+                'result': {
+                  'current_block': 100,
+                  'transactions': [
+                    if (request['method'] == 'z_coin_tx_history')
+                      {
+                        ...feePayment(),
+                        'coin': 'ARRR',
+                        'transaction_fee': minerFee,
+                      }..remove('fee_details')
+                    else
+                      {
+                        ...credit(),
+                        'coin': 'LTC',
+                        'received_by_me': '0.2499',
+                        'my_balance_change': '0.2499',
+                      },
+                  ],
+                },
+              };
+            },
+          );
+          final result = await engine.inspectSwap('s');
           expect(result.protocolFee, isNull);
         }
       },

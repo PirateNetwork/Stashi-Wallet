@@ -693,7 +693,18 @@ class KdfSwapEngine {
         final transaction = matching.single.transaction;
         final debit = _verifiedBalanceChange(transaction);
         final details = transaction['fee_details'];
-        final fee = details is Map ? kdfDecimal(details['amount']) : null;
+        // Pinned KMDCL shielded history computes transaction_fee from the raw
+        // transaction's value balance and transparent inputs/outputs. Reloaded
+        // currently returns a placeholder zero in that same field, so only a
+        // strictly positive value can serve as this compatibility fallback.
+        final shieldedFee = kdfDecimal(transaction['transaction_fee']);
+        final fee = details is Map
+            ? kdfDecimal(details['amount'])
+            : payCoin.toUpperCase() == supportedBase &&
+                  shieldedFee != null &&
+                  shieldedFee > Decimal.zero
+            ? shieldedFee
+            : null;
         final feeCoin = details is Map ? details['coin'] : null;
         if (debit != null &&
             _historyIsConfirmed(transaction, matching.single.currentHeight) &&
