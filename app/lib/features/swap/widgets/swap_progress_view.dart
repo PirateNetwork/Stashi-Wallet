@@ -181,7 +181,7 @@ class SwapProgressView extends StatelessWidget {
                           if (!isLast)
                             Container(
                               width: 2,
-                              height: 32,
+                              height: 24,
                               color: step.done
                                   ? AppColors.success
                                   : AppColors.borderStrong,
@@ -231,7 +231,7 @@ class SwapProgressView extends StatelessWidget {
                   const SizedBox(width: PSpacing.sm),
                   Expanded(
                     child: Text(
-                      'Settlement follows blockchain confirmations. Keep Stashi online. If interrupted, reopen this swap to check its status and recover available funds.'
+                      'You can leave this screen. Keep Stashi open and online until settlement finishes.'
                           .tr,
                       style: PTypography.bodySmall(color: AppColors.info),
                     ),
@@ -333,7 +333,7 @@ class SwapProgressView extends StatelessWidget {
   ) {
     final labels = [
       'Prepare swap'.tr,
-      'Send deposit'.tr,
+      'Fund swap balance'.tr,
       'Match and settle'.tr,
       'Deliver funds'.tr,
     ];

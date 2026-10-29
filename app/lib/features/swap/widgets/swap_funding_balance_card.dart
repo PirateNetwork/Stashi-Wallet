@@ -73,8 +73,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
         : WrapAlignment.end;
     final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final description = Text(
-      'Funds reserved for deposits, open orders, and recovery stay under your keys. Manage them here, including funds left after an interrupted swap.'
-          .tr,
+      'Add funds, withdraw, or recover an interrupted swap.'.tr,
       style: PTypography.bodySmall(color: AppColors.textSecondary),
     );
 
@@ -109,16 +108,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(PSpacing.sm),
                     decoration: BoxDecoration(
-                      color: _hasFunds
-                          ? AppColors.warning.withValues(alpha: 0.12)
-                          : AppColors.info.withValues(alpha: 0.12),
+                      color: AppColors.accentPrimary.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                     ),
                     child: PIcon(
                       _hasFunds
                           ? Icons.account_balance_wallet_outlined
                           : Icons.account_balance_outlined,
-                      color: _hasFunds ? AppColors.warning : AppColors.info,
+                      color: AppColors.accentPrimary,
                       size: 20,
                     ),
                   ),

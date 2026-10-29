@@ -118,12 +118,12 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
               Container(
                 padding: const EdgeInsets.all(PSpacing.sm),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
+                  color: AppColors.accentPrimary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: PIcon(
-                  Icons.hourglass_top_outlined,
-                  color: AppColors.warning,
+                  Icons.account_balance_wallet_outlined,
+                  color: AppColors.accentPrimary,
                 ),
               ),
               const SizedBox(width: PSpacing.md),
@@ -132,12 +132,12 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Awaiting deposit'.tr,
+                      'Add {ticker}'.trArgs({'ticker': assetTicker}),
                       style: PTypography.heading5(color: AppColors.textPrimary),
                     ),
                     Text(
-                      'Add {ticker} to your swap balance. After confirmation, review the final price and costs before trading.'
-                          .trArgs({'ticker': assetTicker}),
+                      'Fund your swap balance, then approve the final quote. No trade starts yet.'
+                          .tr,
                       style: PTypography.bodySmall(
                         color: AppColors.textSecondary,
                       ),
@@ -147,44 +147,6 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
               ),
             ],
           ),
-          if (remaining != null) ...[
-            const SizedBox(height: PSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(PSpacing.md),
-              decoration: BoxDecoration(
-                color: isExpired
-                    ? AppColors.error.withValues(alpha: 0.1)
-                    : AppColors.warning.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                border: Border.all(
-                  color: isExpired
-                      ? AppColors.error.withValues(alpha: 0.2)
-                      : AppColors.warning.withValues(alpha: 0.2),
-                ),
-              ),
-              child: Row(
-                children: [
-                  PIcon(
-                    isExpired ? Icons.timer_off_outlined : Icons.timer_outlined,
-                    color: isExpired ? AppColors.error : AppColors.warning,
-                    size: 20,
-                  ),
-                  const SizedBox(width: PSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      isExpired
-                          ? 'Deposit window expired. Do not send more to this quote. If you already sent {ticker}, check the funding balance once it confirms.'
-                                .trArgs({'ticker': assetTicker})
-                          : '${'Funding session'.tr}: ${_formatRemaining(remaining)} ${'remaining'.tr}',
-                      style: PTypography.bodySmall(
-                        color: isExpired ? AppColors.error : AppColors.warning,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
           const SizedBox(height: PSpacing.xl),
           Container(
             padding: const EdgeInsets.all(PSpacing.lg),
@@ -199,7 +161,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Amount'.tr,
+                      'Suggested deposit'.tr,
                       style: PTypography.bodyMedium(
                         color: AppColors.textSecondary,
                       ),
@@ -301,7 +263,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
                   ),
                   const SizedBox(height: PSpacing.sm),
                   Text(
-                    'Only send {ticker} to this address. If you do not trade, confirmed deposits remain in your swap balance.'
+                    'Only send {ticker}. Your deposit stays in your swap balance until you approve a trade or withdraw it.'
                         .trArgs({'ticker': assetTicker}),
                     style: PTypography.bodySmall(
                       color: AppColors.textSecondary,
@@ -351,6 +313,17 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
               ),
             ),
           ],
+          if (remaining != null) ...[
+            const SizedBox(height: PSpacing.md),
+            Text(
+              isExpired
+                  ? 'This funding request ended. Your deposits remain available in your swap balance.'
+                        .tr
+                  : 'This request stays open for {time}. Deposits remain yours after it closes.'
+                        .trArgs({'time': _formatRemaining(remaining)}),
+              style: PTypography.bodySmall(color: AppColors.textSecondary),
+            ),
+          ],
           if (!widget.isExecuting && !isExpired) ...[
             const SizedBox(height: PSpacing.sm),
             Align(
@@ -376,9 +349,9 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
             text: widget.isExecuting
                 ? 'Processing...'.tr
                 : isExpired
-                ? 'Deposit window expired'.tr
+                ? 'Funding request ended'.tr
                 : widget.depositDetected
-                ? 'Review funded swap'.tr
+                ? 'Review swap'.tr
                 : 'Check for deposit'.tr,
             fullWidth: true,
             loading: widget.isExecuting,
@@ -388,7 +361,7 @@ class _SwapDepositPanelState extends State<SwapDepositPanel> {
           ),
           const SizedBox(height: PSpacing.sm),
           PButton(
-            text: 'Cancel swap'.tr,
+            text: 'Cancel funding request'.tr,
             variant: PButtonVariant.ghost,
             fullWidth: true,
             onPressed: widget.isExecuting ? null : widget.onCancel,
