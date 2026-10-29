@@ -1659,7 +1659,6 @@
   "Review funding": "Review funding",
   "Review limit order": "Review limit order",
   "Review sell": "Review sell",
-  "Select a price to prefill your limit price. Amount and trade direction stay unchanged.": "Select a price to prefill your limit price. Amount and trade direction stay unchanged.",
   "Selected depth": "Selected depth",
   "Sell orders": "Sell orders",
   "Settlement and delivery confirmed.": "Settlement and delivery confirmed.",
@@ -1706,5 +1705,8 @@
   "service fee (0.5%)": "service fee (0.5%)",
   "{side} ARRR: {amount} {ticker}.": "{side} ARRR: {amount} {ticker}.",
   "{side} {price} {ticker}, {amount} ARRR": "{side} {price} {ticker}, {amount} ARRR",
-  "⚠️ Security Warning": "⚠️ 보안 경고"
+  "⚠️ Security Warning": "⚠️ 보안 경고",
+  "Order book sides": "Order book sides",
+  "Price grouping": "Price grouping",
+  "Sum {ticker}": "Sum {ticker}"
 }

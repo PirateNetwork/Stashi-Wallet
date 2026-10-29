@@ -1,0 +1,323 @@
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:decimal/decimal.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_panel.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_preferences.dart';
+
+class _MemoryGrouping extends SwapOrderbookPreferenceStore {
+  _MemoryGrouping([Map<SwapPair, Decimal>? initial]) : values = initial ?? {};
+
+  final Map<SwapPair, Decimal> values;
+
+  @override
+  Future<Decimal?> read(SwapPair pair) async => values[pair];
+
+  @override
+  Future<void> write(SwapPair pair, Decimal step) async {
+    values[pair] = step;
+  }
+}
+
+class _DelayedGrouping extends _MemoryGrouping {
+  final firstMarket = Completer<Decimal?>();
+
+  @override
+  Future<Decimal?> read(SwapPair pair) => pair == SwapPair.arrrLtc
+      ? firstMarket.future
+      : Future.value(Decimal.parse('0.01'));
+}
+
+SwapOrderbookLevel _level(String price, String amount) => SwapOrderbookLevel(
+  priceLtcPerArrr: Decimal.parse(price),
+  arrrAmount: Decimal.parse(amount),
+);
+
+List<SwapOrderbookLevel> _asks(SwapPair pair) => pair == SwapPair.arrrLtc
+    ? [_level('0.0025', '75'), _level('0.002501', '111')]
+    : [_level('1.0001', '75'), _level('1.0002', '111')];
+
+List<SwapOrderbookLevel> _bids(SwapPair pair) => pair == SwapPair.arrrLtc
+    ? [_level('0.002498', '60'), _level('0.002497', '90')]
+    : [_level('0.9999', '60'), _level('0.9998', '90')];
+
+Widget _app({
+  required SwapPair pair,
+  required SwapOrderbookPreferenceStore preferences,
+  required OrderbookDepthSelectionCallback onSelected,
+  double textScale = 1,
+}) => MaterialApp(
+  theme: PTheme.dark(),
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
+    child: child!,
+  ),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: SwapOrderBookPanel(
+        key: const ValueKey('tested-orderbook'),
+        pair: pair,
+        asks: _asks(pair),
+        bids: _bids(pair),
+        isLoading: false,
+        preferenceStore: preferences,
+        onDepthSelected: onSelected,
+      ),
+    ),
+  ),
+);
+
+void _ignoreSelection({
+  required SwapSide side,
+  required Decimal priceRelPerArrr,
+  required Decimal payAmount,
+}) {}
+
+Decimal _stat(WidgetTester tester, String key) {
+  final text = tester.widget<Text>(find.byKey(ValueKey(key)).last).data!;
+  final value = RegExp(r'\d+(?:\.\d+)?').firstMatch(text.replaceAll(',', ''));
+  expect(value, isNotNull, reason: 'Missing number in $text');
+  return Decimal.parse(value!.group(0)!);
+}
+
+Future<void> _chooseGrouping(WidgetTester tester, String value) async {
+  final dropdown = find.byKey(const ValueKey('swap-orderbook-grouping'));
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  final option = find.text(value).last;
+  await tester.ensureVisible(option);
+  await tester.tap(option);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    final font = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
+    await font.load();
+  });
+
+  testWidgets('grouping clears old inspection without selecting an order', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var selections = 0;
+    final store = _MemoryGrouping();
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: store,
+        onSelected: ({
+          required side,
+          required priceRelPerArrr,
+          required payAmount,
+        }) => selections++,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('swap-orderbook-ask-0.002501'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(selections, 1);
+    expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
+    await _chooseGrouping(tester, '0.00001');
+    expect(selections, 1);
+    expect(find.byKey(const ValueKey('orderbook-sum-ARRR')), findsNothing);
+    expect(store.values[SwapPair.arrrLtc], Decimal.parse('0.00001'));
+    expect(
+      find.byKey(const ValueKey('swap-orderbook-ask-0.00251')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hover shows weighted totals using original order prices', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var selections = 0;
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: _MemoryGrouping(),
+        onSelected: ({
+          required side,
+          required priceRelPerArrr,
+          required payAmount,
+        }) => selections++,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _chooseGrouping(tester, '0.00001');
+    final row = find.byKey(const ValueKey('swap-orderbook-ask-0.00251'));
+    await tester.ensureVisible(row);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(row));
+    await tester.pump(const Duration(seconds: 1));
+    expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
+    expect(_stat(tester, 'orderbook-sum-LTC'), Decimal.parse('0.465111'));
+    final average = _stat(tester, 'orderbook-average-price');
+    expect(average, greaterThanOrEqualTo(Decimal.parse('0.00250059')));
+    expect(average, lessThanOrEqualTo(Decimal.parse('0.00250060')));
+    expect(selections, 0, reason: 'Inspection must not fill an order.');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each market restores its own grouping', (tester) async {
+    final store = _MemoryGrouping({
+      SwapPair.arrrLtc: Decimal.parse('0.00001'),
+      SwapPair.arrrVarrr: Decimal.parse('0.01'),
+    });
+    for (final pair in [
+      SwapPair.arrrLtc,
+      SwapPair.arrrVarrr,
+      SwapPair.arrrLtc,
+    ]) {
+      await tester.pumpWidget(
+        _app(pair: pair, preferences: store, onSelected: _ignoreSelection),
+      );
+      await tester.pumpAndSettle();
+      final dropdown = tester.widget<DropdownButton<Decimal>>(
+        find.byKey(const ValueKey('swap-orderbook-grouping')),
+      );
+      expect(dropdown.value, store.values[pair]);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('keyboard focus exposes depth before any order selection', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var selections = 0;
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: _MemoryGrouping(),
+        onSelected: ({
+          required side,
+          required priceRelPerArrr,
+          required payAmount,
+        }) => selections++,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('swap-orderbook-ask-0.002501'));
+    await tester.ensureVisible(row);
+    final price = find.descendant(of: row, matching: find.byType(Text)).first;
+    Focus.of(tester.element(price)).requestFocus();
+    await tester.pump(const Duration(seconds: 1));
+    expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
+    expect(_stat(tester, 'orderbook-sum-LTC'), Decimal.parse('0.465111'));
+    expect(selections, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(selections, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'late previous-market preference cannot replace the current one',
+    (tester) async {
+      final store = _DelayedGrouping();
+      await tester.pumpWidget(
+        _app(
+          pair: SwapPair.arrrLtc,
+          preferences: store,
+          onSelected: _ignoreSelection,
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(
+        _app(
+          pair: SwapPair.arrrVarrr,
+          preferences: store,
+          onSelected: _ignoreSelection,
+        ),
+      );
+      await tester.pumpAndSettle();
+      store.firstMarket.complete(Decimal.parse('0.0001'));
+      await tester.pumpAndSettle();
+      final dropdown = tester.widget<DropdownButton<Decimal>>(
+        find.byKey(const ValueKey('swap-orderbook-grouping')),
+      );
+      expect(dropdown.value, Decimal.parse('0.01'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final width in [320.0, 390.0, 768.0]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('book controls and inspection fit $width at $scale text', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 1100);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(
+            pair: SwapPair.arrrLtc,
+            preferences: _MemoryGrouping(),
+            onSelected: _ignoreSelection,
+            textScale: scale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final dropdown = find.byKey(const ValueKey('swap-orderbook-grouping'));
+        expect(tester.getRect(dropdown).height, greaterThanOrEqualTo(44));
+        await _chooseGrouping(tester, '0.00001');
+        final row = find.byKey(const ValueKey('swap-orderbook-ask-0.00251'));
+        await tester.ensureVisible(row);
+        for (final element
+            in find
+                .descendant(of: row, matching: find.byType(Text))
+                .evaluate()) {
+          final text = element.widget as Text;
+          if (!RegExp(r'^\d').hasMatch(text.data ?? '')) continue;
+          final paragraph = element.findRenderObject()! as RenderParagraph;
+          expect(
+            paragraph.getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(paragraph.size.width + 0.1),
+            reason:
+                'The full monetary value ${text.data} must fit on one line.',
+          );
+          final lines = paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: text.data!.length),
+              )
+              .map((box) => box.top)
+              .toSet();
+          expect(
+            lines.length,
+            lessThanOrEqualTo(1),
+            reason: 'A monetary value must not split across lines.',
+          );
+        }
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
+        expect(_stat(tester, 'orderbook-sum-LTC'), Decimal.parse('0.465111'));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}
