@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/ltc_address.dart';
+import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
@@ -13,14 +14,14 @@ import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_icon.dart';
 import '../../../ui/atoms/p_input.dart';
-import '../../../ui/molecules/p_card.dart';
 import '../swap_viewmodel.dart';
+
 import 'swap_orderbook_depth.dart';
 import 'swap_orderbook_panel.dart';
 
 export 'swap_orderbook_depth.dart';
 export 'swap_orderbook_panel.dart'
-    show OrderBookViewMode, OrderbookDepthSelectionCallback, SwapOrderBookPanel;
+    show SwapOrderBookPanel, OrderBookViewMode, OrderbookDepthSelectionCallback;
 
 class SwapAdvancedPanel extends StatefulWidget {
   const SwapAdvancedPanel({
@@ -85,123 +86,260 @@ class _SwapAdvancedPanelState extends State<SwapAdvancedPanel> {
       onDepthSelected: widget.onOrderbookDepthSelected,
       relUsdPrice: widget.relUsdPrice,
       onUseDepthAmount: widget.onUseDepthAmount,
+      embedded: true,
     );
     final chart = SwapDepthChart(
       asks: state.orderbookAsks,
       bids: state.orderbookBids,
       pair: state.pair,
+      embedded: true,
     );
     final ticket = _TradeForm(widget: widget);
     return LayoutBuilder(
       builder: (context, constraints) {
         final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
         if (constraints.maxWidth >= 1120 && !largeText) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: chart),
-              const SizedBox(width: PSpacing.md),
-              SizedBox(width: 340, child: book),
-              const SizedBox(width: PSpacing.md),
-              SizedBox(width: 340, child: ticket),
-            ],
+          return _TerminalSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MarketHeader(state: state),
+                Divider(height: 1, color: AppColors.borderSubtle),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: chart),
+                    SizedBox(
+                      width: 320,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: AppColors.borderSubtle),
+                          ),
+                        ),
+                        child: book,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 360,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: AppColors.borderSubtle),
+                          ),
+                        ),
+                        child: ticket,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           );
         }
         if (constraints.maxWidth >= 800 && !largeText) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
+          return _TerminalSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MarketHeader(state: state),
+                Divider(height: 1, color: AppColors.borderSubtle),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    chart,
-                    const SizedBox(height: PSpacing.md),
-                    book,
+                    Expanded(
+                      child: Column(
+                        children: [
+                          chart,
+                          Divider(height: 1, color: AppColors.borderSubtle),
+                          book,
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 360, child: ticket),
                   ],
                 ),
-              ),
-              const SizedBox(width: PSpacing.lg),
-              SizedBox(width: 340, child: ticket),
-            ],
+              ],
+            ),
           );
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SwapSegmentedControl(
-              labels: ['Trade'.tr, 'Market depth'.tr],
-              selected: _mobileSection,
-              onSelected: (value) => setState(() => _mobileSection = value),
-            ),
-            const SizedBox(height: PSpacing.md),
-            if (_mobileSection == 0)
-              ticket
-            else ...[
-              chart,
-              const SizedBox(height: PSpacing.md),
-              book,
+        return _TerminalSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TerminalTabs(
+                labels: ['Order'.tr, 'Order book'.tr, 'Depth'.tr],
+                selected: _mobileSection,
+                onSelected: (value) => setState(() => _mobileSection = value),
+              ),
+              Divider(height: 1, color: AppColors.borderSubtle),
+              if (_mobileSection == 0)
+                ticket
+              else if (_mobileSection == 1)
+                book
+              else
+                chart,
             ],
-          ],
+          ),
         );
       },
     );
   }
 }
 
-class SwapSegmentedControl extends StatelessWidget {
-  const SwapSegmentedControl({
+class _TerminalSurface extends StatelessWidget {
+  const _TerminalSurface({
+    required this.child,
+    this.embedded = false,
+    this.padding = EdgeInsets.zero,
+  });
+  final Widget child;
+  final bool embedded;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: embedded ? Colors.transparent : AppColors.backgroundSurface,
+    shape: embedded
+        ? null
+        : RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: AppColors.borderSubtle),
+          ),
+    clipBehavior: embedded ? Clip.none : Clip.antiAlias,
+    child: Padding(padding: padding, child: child),
+  );
+}
+
+class _TerminalTabs extends StatelessWidget {
+  const _TerminalTabs({
     required this.labels,
     required this.selected,
     required this.onSelected,
-    super.key,
+    this.tradingSide = false,
   });
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onSelected;
+  final bool tradingSide;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: AppColors.backgroundElevated,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: [
-          for (var index = 0; index < labels.length; index++)
-            Expanded(
-              child: Semantics(
-                selected: selected == index,
-                child: TextButton(
-                  onPressed: () => onSelected(index),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    foregroundColor: selected == index
-                        ? AppColors.textPrimary
-                        : AppColors.textSecondary,
-                    backgroundColor: selected == index
-                        ? AppColors.backgroundSurface
-                        : Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 12,
-                    ),
-                  ),
-                  child: Text(
-                    labels[index],
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (var i = 0; i < labels.length; i++)
+        Expanded(
+          child: Semantics(
+            selected: i == selected,
+            child: TextButton(
+              onPressed: () => onSelected(i),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 12,
+                ),
+                foregroundColor: i == selected
+                    ? tradingSide
+                          ? (i == 0 ? AppColors.success : AppColors.error)
+                          : AppColors.textPrimary
+                    : AppColors.textTertiary,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.zero,
+                ),
+                side: BorderSide.none,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    labels[i],
                     textAlign: TextAlign.center,
-                    style: PTypography.labelMedium(),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    height: 2,
+                    color: i == selected
+                        ? tradingSide
+                              ? (i == 0 ? AppColors.success : AppColors.error)
+                              : AppColors.textPrimary
+                        : Colors.transparent,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _MarketHeader extends StatelessWidget {
+  const _MarketHeader({required this.state});
+  final SwapViewModelState state;
+  @override
+  Widget build(BuildContext context) {
+    final asks =
+        state.orderbookAsks
+            .where(
+              (e) =>
+                  e.arrrAmount > Decimal.zero &&
+                  e.priceRelPerArrr > Decimal.zero,
+            )
+            .toList()
+          ..sort((a, b) => a.priceRelPerArrr.compareTo(b.priceRelPerArrr));
+    final bids =
+        state.orderbookBids
+            .where(
+              (e) =>
+                  e.arrrAmount > Decimal.zero &&
+                  e.priceRelPerArrr > Decimal.zero,
+            )
+            .toList()
+          ..sort((a, b) => b.priceRelPerArrr.compareTo(a.priceRelPerArrr));
+    final mid = asks.isNotEmpty && bids.isNotEmpty
+        ? ((asks.first.priceRelPerArrr + bids.first.priceRelPerArrr) /
+                  Decimal.fromInt(2))
+              .toDecimal(scaleOnInfinitePrecision: 16)
+        : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      child: Wrap(
+        spacing: 36,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            state.pair.displayName,
+            style: PTypography.titleMedium(color: AppColors.textPrimary),
+          ),
+          for (final entry in [
+            ('Mid-price'.tr, mid, AppColors.textPrimary),
+            (
+              'Best bid'.tr,
+              bids.firstOrNull?.priceRelPerArrr,
+              AppColors.success,
+            ),
+            ('Best ask'.tr, asks.firstOrNull?.priceRelPerArrr, AppColors.error),
+          ])
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.$1,
+                  style: PTypography.labelSmall(color: AppColors.textTertiary),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  entry.$2 == null ? '—' : swapMarketNumber(entry.$2!),
+                  style: PTypography.bodyMedium(color: entry.$3).copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
+              ],
             ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class SwapDepthChart extends StatelessWidget {
@@ -209,11 +347,13 @@ class SwapDepthChart extends StatelessWidget {
     required this.asks,
     required this.bids,
     required this.pair,
+    this.embedded = false,
     super.key,
   });
   final List<SwapOrderbookLevel> asks;
   final List<SwapOrderbookLevel> bids;
   final SwapPair pair;
+  final bool embedded;
   List<Decimal> get _prices =>
       [...asks, ...bids]
           .where(
@@ -225,19 +365,19 @@ class SwapDepthChart extends StatelessWidget {
           .toList()
         ..sort();
   @override
-  Widget build(BuildContext context) => PCard(
+  Widget build(BuildContext context) => _TerminalSurface(
+    embedded: embedded,
+    padding: const EdgeInsets.all(22),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Market depth'.tr,
+          'Depth'.tr,
           style: PTypography.titleMedium(color: AppColors.textPrimary),
         ),
         const SizedBox(height: 6),
         Text(
-          'Available ARRR by price · {ticker}'.trArgs({
-            'ticker': pair.relTicker,
-          }),
+          'Cumulative ARRR · {ticker}'.trArgs({'ticker': pair.relTicker}),
           style: PTypography.bodySmall(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 24),
@@ -260,7 +400,7 @@ class SwapDepthChart extends StatelessWidget {
                   'asks': asks.length.toString(),
                 }),
             child: SizedBox(
-              height: 220,
+              height: MediaQuery.sizeOf(context).width >= 900 ? 300 : 220,
               child: CustomPaint(
                 painter: _DepthPainter(
                   asks: asks,
@@ -304,11 +444,34 @@ class SwapDepthChart extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        Text(
-          'Live order-book depth, not executed trades. Orders may change before a match.'
-              .tr,
-          style: PTypography.bodySmall(color: AppColors.textTertiary),
+        const SizedBox(height: 24),
+        Divider(height: 1, color: AppColors.borderSubtle),
+        const SizedBox(height: 18),
+        Wrap(
+          spacing: 36,
+          runSpacing: 14,
+          children: [
+            for (final side in [
+              (bids, 'Bid depth'.tr, AppColors.success),
+              (asks, 'Ask depth'.tr, AppColors.error),
+            ])
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    side.$2,
+                    style: PTypography.labelSmall(
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${swapMarketNumber(side.$1.where((row) => row.arrrAmount > Decimal.zero && row.priceRelPerArrr > Decimal.zero).fold(Decimal.zero, (sum, row) => sum + row.arrrAmount))} ARRR',
+                    style: PTypography.titleSmall(color: side.$3),
+                  ),
+                ],
+              ),
+          ],
         ),
       ],
     ),
@@ -429,41 +592,113 @@ class _TradeForm extends StatelessWidget {
     final isLimit = state.advancedOrderType == SwapAdvancedOrderType.limit;
     final payAsset = state.isBuy ? state.pair.relTicker : 'ARRR';
     final receiveAsset = state.isBuy ? 'ARRR' : state.pair.relTicker;
-    return PCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwapSegmentedControl(
-            labels: ['Buy ARRR'.tr, 'Sell ARRR'.tr],
-            selected: state.isBuy ? 0 : 1,
-            onSelected: (index) => widget.onSideChanged(
-              index == 0 ? SwapSide.buyArrr : SwapSide.sellArrr,
+    final compactTicket =
+        MediaQuery.sizeOf(context).width < 800 &&
+        MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final sideTabs = _TerminalTabs(
+      labels: ['Buy'.tr, 'Sell'.tr],
+      selected: state.isBuy ? 0 : 1,
+      tradingSide: true,
+      onSelected: (index) => widget.onSideChanged(
+        index == 0 ? SwapSide.buyArrr : SwapSide.sellArrr,
+      ),
+    );
+    final orderType = DropdownButton<SwapAdvancedOrderType>(
+      value: state.advancedOrderType,
+      isExpanded: true,
+      underline: const SizedBox.shrink(),
+      items: [
+        for (final type in SwapAdvancedOrderType.values)
+          DropdownMenuItem(
+            value: type,
+            child: Text(
+              type == SwapAdvancedOrderType.market ? 'Market'.tr : 'Limit'.tr,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PTypography.labelMedium(color: AppColors.textPrimary),
             ),
           ),
-          const SizedBox(height: PSpacing.lg),
-          SwapSegmentedControl(
-            labels: ['Market'.tr, 'Limit'.tr],
-            selected: isLimit ? 1 : 0,
-            onSelected: (index) => widget.onOrderTypeChanged(
-              index == 0
-                  ? SwapAdvancedOrderType.market
-                  : SwapAdvancedOrderType.limit,
+      ],
+      onChanged: (type) {
+        if (type != null) widget.onOrderTypeChanged(type);
+      },
+    );
+    return _TerminalSurface(
+      embedded: true,
+      padding: const EdgeInsets.all(20),
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          inputDecorationTheme: Theme.of(context).inputDecorationTheme.copyWith(
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: AppColors.borderSubtle),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: AppColors.borderSubtle),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: AppColors.focusRing),
             ),
           ),
-          const SizedBox(height: PSpacing.lg),
-          if (widget.fundingControl != null) ...[
-            widget.fundingControl!,
-            const SizedBox(height: PSpacing.md),
-          ],
-          if (isLimit) ...[
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (MediaQuery.textScalerOf(context).scale(1) > 1.3) ...[
+              sideTabs,
+              Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(width: 132, child: orderType),
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(child: sideTabs),
+                  const SizedBox(width: 20),
+                  SizedBox(width: 104, child: orderType),
+                ],
+              ),
+            const SizedBox(height: 20),
+            if (isLimit) ...[
+              PInput(
+                label: 'Price'.tr,
+                suffixIcon: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text(
+                    '${state.pair.relTicker}/ARRR',
+                    style: PTypography.labelSmall(
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                ),
+                value: state.limitPriceText,
+                hint: '0',
+                errorText: state.limitPriceError,
+                onChanged: widget.onLimitPriceChanged,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
+                ],
+              ),
+              const SizedBox(height: PSpacing.md),
+            ],
             PInput(
-              label: 'Price ({ticker} per ARRR)'.trArgs({
-                'ticker': state.pair.relTicker,
-              }),
-              value: state.limitPriceText,
+              label: 'Amount'.tr,
+              suffixIcon: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  payAsset,
+                  style: PTypography.labelSmall(color: AppColors.textSecondary),
+                ),
+              ),
               hint: '0',
-              errorText: state.limitPriceError,
-              onChanged: widget.onLimitPriceChanged,
+              value: state.payAmountText,
+              onChanged: widget.onPayAmountChanged,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -471,150 +706,257 @@ class _TradeForm extends StatelessWidget {
                 FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
               ],
             ),
-            const SizedBox(height: PSpacing.md),
-          ],
-          PInput(
-            label: 'Trade amount ({ticker})'.trArgs({'ticker': payAsset}),
-            hint: '0',
-            value: state.payAmountText,
-            onChanged: widget.onPayAmountChanged,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (state.fundingSource != SwapFundingSource.externalDeposit)
-            Wrap(
-              spacing: 4,
-              children: [
-                for (final portion in [25, 50, 75, 100])
-                  TextButton(
-                    onPressed: state.isQuoting || state.isExecuting
-                        ? null
-                        : widget.onBalancePortion == null
-                        ? (portion == 100 ? widget.onMax : null)
-                        : () => widget.onBalancePortion!(portion),
-                    child: Text(portion == 100 ? 'Max'.tr : '$portion%'),
-                  ),
-              ],
-            ),
-          if (!state.isBuy && widget.walletBalance != null)
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                Text(
-                  'Wallet {balance} ARRR'.trArgs({
-                    'balance': widget.walletBalance,
-                  }),
-                  style: PTypography.bodySmall(color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          if (!isLimit)
-            SwapPriceProtection(
-              percent: state.slippagePercent,
-              onChanged: widget.onSlippageChanged,
-            ),
-          if (!state.isBuy) ...[
-            const SizedBox(height: 12),
-            PInput(
-              label: '{ticker} receiving address'.trArgs({
-                'ticker': state.pair.relTicker,
-              }),
-              value: state.ltcPayoutAddress,
-              onChanged: widget.onLtcAddressChanged,
-              monospace: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              errorText:
-                  state.pair.relAsset == SwapAsset.ltc &&
-                      state.ltcPayoutAddress.isNotEmpty
-                  ? checkLtcAddress(state.ltcPayoutAddress).error
-                  : null,
-              suffixIcon: IconButton(
-                tooltip: 'Paste'.tr,
-                icon: const PIcon(Icons.content_paste, size: 18),
-                onPressed: () async {
-                  final pasted = (await Clipboard.getData('text/plain'))?.text
-                      ?.trim();
-                  if (pasted != null && pasted.isNotEmpty) {
-                    widget.onLtcAddressChanged(pasted);
-                  }
+            const SizedBox(height: 8),
+            if (state.fundingSource != SwapFundingSource.externalDeposit)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns =
+                      MediaQuery.textScalerOf(context).scale(1) > 1.3 ? 2 : 4;
+                  final width =
+                      (constraints.maxWidth - 8 * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final portion in [25, 50, 75, 100])
+                        SizedBox(
+                          width: width,
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            onPressed: state.isQuoting || state.isExecuting
+                                ? null
+                                : widget.onBalancePortion == null
+                                ? (portion == 100 ? widget.onMax : null)
+                                : () => widget.onBalancePortion!(portion),
+                            child: Text(
+                              portion == 100 ? 'Max'.tr : '$portion%',
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
                 },
               ),
-            ),
-          ],
-          const SizedBox(height: PSpacing.lg),
-          Text(
-            'Estimated receive'.tr,
-            style: PTypography.bodySmall(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${state.receiveAmountText.isEmpty ? '—' : state.receiveAmountText} $receiveAsset',
-            style: PTypography.heading4(color: AppColors.textPrimary)
-                .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
-          if (widget.feeLabel != null) ...[
-            const SizedBox(height: 12),
+            if (!state.isBuy && widget.walletBalance != null)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    'Wallet {balance} ARRR'.trArgs({
+                      'balance': widget.walletBalance,
+                    }),
+                    style: PTypography.bodySmall(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            if (!state.isBuy) ...[
+              const SizedBox(height: 12),
+              PInput(
+                label: '{ticker} receiving address'.trArgs({
+                  'ticker': state.pair.relTicker,
+                }),
+                value: state.ltcPayoutAddress,
+                onChanged: widget.onLtcAddressChanged,
+                monospace: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                errorText:
+                    state.pair.relAsset == SwapAsset.ltc &&
+                        state.ltcPayoutAddress.isNotEmpty
+                    ? checkLtcAddress(state.ltcPayoutAddress).error
+                    : null,
+                suffixIcon: IconButton(
+                  tooltip: 'Paste'.tr,
+                  icon: const PIcon(Icons.content_paste, size: 18),
+                  onPressed: () async {
+                    final pasted = (await Clipboard.getData('text/plain'))?.text
+                        ?.trim();
+                    if (pasted != null && pasted.isNotEmpty) {
+                      widget.onLtcAddressChanged(pasted);
+                    }
+                  },
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
             Text(
-              widget.feeLabel!,
+              'You receive'.tr,
               style: PTypography.bodySmall(color: AppColors.textSecondary),
             ),
-          ],
-          if (widget.totalDebitLabel != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              '${'Total debit'.tr}: ${widget.totalDebitLabel}',
-              style: PTypography.bodyMedium(color: AppColors.textPrimary),
-            ),
-          ],
-          if (widget.averageArrrUsdPriceLabel != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              widget.averageArrrUsdPriceLabel!,
-              style: PTypography.bodySmall(color: AppColors.textTertiary),
-            ),
-          ],
-          if (state.quoteError != null || state.capNotice != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              state.quoteError ?? state.capNotice!,
-              style: PTypography.bodySmall(
-                color: state.quoteError != null
-                    ? AppColors.error
-                    : AppColors.warning,
+            const SizedBox(height: 6),
+            if (largeText) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Text(
+                  state.receiveAmountText.isEmpty
+                      ? '—'
+                      : state.receiveAmountText,
+                  softWrap: false,
+                  style: PTypography.heading4(color: AppColors.textPrimary)
+                      .copyWith(
+                        fontSize: state.receiveAmountText.length > 10 ? 20 : 30,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                receiveAsset,
+                style: PTypography.bodyMedium(color: AppColors.textSecondary),
+              ),
+            ] else
+              Text(
+                '${state.receiveAmountText.isEmpty ? '—' : state.receiveAmountText} $receiveAsset',
+                style: PTypography.heading4(
+                  color: AppColors.textPrimary,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            if (compactTicket) ...[
+              const SizedBox(height: 14),
+              if (widget.totalDebitLabel != null)
+                _TicketValue(
+                  label: 'Total debit'.tr,
+                  value: widget.totalDebitLabel!,
+                ),
+              const SizedBox(height: 18),
+              if (widget.tradeAction != null) widget.tradeAction!,
+            ],
+            const SizedBox(height: 18),
+            Divider(height: 1, color: AppColors.borderSubtle),
+            if (widget.fundingControl != null)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                title: _TicketValue(
+                  label: 'Pay from'.tr,
+                  value: switch (state.fundingSource) {
+                    SwapFundingSource.wallet => 'Stashi Wallet'.tr,
+                    SwapFundingSource.swapBalance => 'Swap balance'.tr,
+                    SwapFundingSource.externalDeposit => 'Another wallet'.tr,
+                  },
+                ),
+                children: [widget.fundingControl!],
+              ),
+            if (!isLimit)
+              SwapPriceProtection(
+                percent: state.slippagePercent,
+                onChanged: widget.onSlippageChanged,
+                compact: true,
+              ),
+            if (widget.feeLabel != null)
+              ExpansionTile(
+                dense: true,
+                tilePadding: EdgeInsets.zero,
+                title: _TicketValue(
+                  label: state.quote?.plan.feeAssessment == null
+                      ? 'Fees'.tr
+                      : 'Service fee'.tr,
+                  value: state.quote?.plan.feeAssessment == null
+                      ? 'After funding'.tr
+                      : '${formatSwapAmount(state.quote!.plan.feeAssessment!.totalServiceFee.amount)} $payAsset',
+                ),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Text(
+                        widget.feeLabel!,
+                        style: PTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            if (!compactTicket && widget.totalDebitLabel != null) ...[
+              const SizedBox(height: 12),
+              _TicketValue(
+                label: 'Total debit'.tr,
+                value: widget.totalDebitLabel!,
+              ),
+            ],
+            if (widget.averageArrrUsdPriceLabel != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.averageArrrUsdPriceLabel!,
+                style: PTypography.bodySmall(color: AppColors.textTertiary),
+              ),
+            ],
+            if (state.quoteError != null || state.capNotice != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                state.quoteError ?? state.capNotice!,
+                style: PTypography.bodySmall(
+                  color: state.quoteError != null
+                      ? AppColors.error
+                      : AppColors.warning,
+                ),
+              ),
+            ],
+            if (!compactTicket) ...[
+              const SizedBox(height: PSpacing.lg),
+              if (widget.tradeAction != null) widget.tradeAction!,
+            ],
           ],
-          const SizedBox(height: PSpacing.lg),
-          if (widget.tradeAction != null) widget.tradeAction!,
-          const SizedBox(height: 12),
-          Text(
-            isLimit
-                ? 'Matched proceeds are delivered when the order closes. Cancel the unfilled remainder to settle earlier.'
-                      .tr
-                : 'Matching is followed by blockchain settlement. Keep Stashi online.'
-                      .tr,
-            style: PTypography.bodySmall(color: AppColors.textTertiary),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _TicketValue extends StatelessWidget {
+  const _TicketValue({required this.label, required this.value});
+  final String label;
+  final String value;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final labelText = Text(
+        label,
+        style: PTypography.bodySmall(color: AppColors.textSecondary),
+      );
+      final valueText = Text(
+        value,
+        textAlign: TextAlign.right,
+        style: PTypography.bodySmall(color: AppColors.textPrimary)
+            .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      );
+      if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [labelText, const SizedBox(height: 4), valueText],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: labelText),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: valueText),
+        ],
+      );
+    },
+  );
 }
 
 class SwapPriceProtection extends StatelessWidget {
   const SwapPriceProtection({
     required this.percent,
     required this.onChanged,
+    this.compact = false,
     super.key,
   });
   final double percent;
   final ValueChanged<double> onChanged;
+  final bool compact;
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerLeft,
@@ -628,9 +970,8 @@ class SwapPriceProtection extends StatelessWidget {
       },
       icon: const PIcon(Icons.tune_rounded, size: 16),
       label: Text(
-        'Price protection · {percent}%'.trArgs({
-          'percent': percent.toStringAsFixed(1),
-        }),
+        (compact ? 'Slippage · {percent}%' : 'Price protection · {percent}%')
+            .trArgs({'percent': percent.toStringAsFixed(1)}),
       ),
     ),
   );

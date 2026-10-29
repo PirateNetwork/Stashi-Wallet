@@ -102,10 +102,8 @@ class _SwapInterfaceOption extends StatelessWidget {
                     ),
                     Text(
                       preference == SwapInterfacePreference.simple
-                          ? 'A focused quote, clear costs, and a guided swap.'
-                                .tr
-                          : 'Order book, market depth, market and limit orders.'
-                                .tr,
+                          ? 'Choose coins and review your swap.'.tr
+                          : 'Order book, market and limit orders.'.tr,
                       style: AppTypography.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),

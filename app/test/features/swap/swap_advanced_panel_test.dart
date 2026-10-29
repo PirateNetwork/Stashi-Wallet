@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -106,6 +107,24 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('25%'));
+    final shortcuts = [
+      for (final label in ['25%', '50%', '75%', 'Max'])
+        tester.getRect(
+          find
+              .ancestor(of: find.text(label), matching: find.byType(TextButton))
+              .first,
+        ),
+    ];
+    for (final button in shortcuts) {
+      expect(button.width, greaterThanOrEqualTo(44));
+      expect(button.height, greaterThanOrEqualTo(44));
+    }
+    for (var index = 1; index < shortcuts.length; index++) {
+      expect(
+        shortcuts[index].left - shortcuts[index - 1].right,
+        greaterThanOrEqualTo(7.9),
+      );
+    }
     await tester.tap(find.text('25%'));
     expect(requestedPortion, 25);
     expect(rawAmountChanged, isFalse);
@@ -207,37 +226,125 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Sell ARRR'));
+        Focus.of(tester.element(find.text('Sell'))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         expect(side, SwapSide.sellArrr);
-        final marketTab = find.text('Market depth').first;
-        if (find.byType(SwapSegmentedControl).evaluate().length == 3) {
-          await tester.ensureVisible(marketTab);
-          await tester.tap(marketTab);
+        final bookTab = find.text('Order book');
+        if (find.text('Order').evaluate().isNotEmpty) {
+          await tester.ensureVisible(bookTab.first);
+          await tester.tap(bookTab.first);
+          await tester.pumpAndSettle();
+          final depthTab = find.text('Depth').first;
+          await tester.ensureVisible(depthTab);
+          await tester.tap(depthTab);
           await tester.pumpAndSettle();
         }
         expect(tester.takeException(), isNull);
       });
     }
   }
-
-  testWidgets('selected trade control supports keyboard activation', (
+  testWidgets('phone order action stays above secondary trading settings', (
     tester,
   ) async {
-    var selected = 0;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
+        theme: PTheme.dark(),
         home: Scaffold(
-          body: SwapSegmentedControl(
-            labels: const ['Buy', 'Sell'],
-            selected: selected,
-            onSelected: (value) => selected = value,
+          body: SingleChildScrollView(
+            child: SwapAdvancedPanel(
+              state: const SwapViewModelState(
+                payAmountText: '0.25',
+                receiveAmountText: '99.9999',
+              ),
+              walletBalance: '200',
+              totalDebitLabel: '0.25127 LTC',
+              feeLabel: '0.00125 LTC service fee',
+              fundingControl: const Text('Funding controls'),
+              tradeAction: const SizedBox(
+                height: 52,
+                child: Center(child: Text('Buy ARRR')),
+              ),
+              onPayAmountChanged: (_) {},
+              onLtcAddressChanged: (_) {},
+              onSlippageChanged: (_) {},
+              onLimitPriceChanged: (_) {},
+              onOrderTypeChanged: (_) {},
+              onSideChanged: (_) {},
+              onOrderbookDepthSelected: ({
+                required side,
+                required priceRelPerArrr,
+                required payAmount,
+              }) {},
+            ),
           ),
         ),
       ),
     );
-    Focus.of(tester.element(find.text('Sell'))).requestFocus();
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(selected, 1);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Buy ARRR')).dy,
+      lessThan(tester.getTopLeft(find.text('Pay from')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('large text keeps the complete received amount on one line', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const amount = '102.04071632';
+    await tester.runAsync(() async {
+      final font = FontLoader('Inter')
+        ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
+      await font.load();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+            child: SingleChildScrollView(
+              child: SwapAdvancedPanel(
+                state: const SwapViewModelState(receiveAmountText: amount),
+                walletBalance: null,
+                onPayAmountChanged: (_) {},
+                onLtcAddressChanged: (_) {},
+                onSlippageChanged: (_) {},
+                onLimitPriceChanged: (_) {},
+                onOrderTypeChanged: (_) {},
+                onSideChanged: (_) {},
+                onOrderbookDepthSelected: ({
+                  required side,
+                  required priceRelPerArrr,
+                  required payAmount,
+                }) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(amount));
+    final viewport = tester.getSize(
+      find
+          .ancestor(
+            of: find.text(amount),
+            matching: find.byType(SingleChildScrollView),
+          )
+          .first,
+    );
+    expect(paragraph.size.width, lessThanOrEqualTo(viewport.width));
+    final boxes = paragraph.getBoxesForSelection(
+      const TextSelection(baseOffset: 0, extentOffset: amount.length),
+    );
+    expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 }
