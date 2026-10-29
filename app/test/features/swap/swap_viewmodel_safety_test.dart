@@ -42,6 +42,72 @@ void main() {
     },
   );
 
+  test(
+    'returning users start with their available pay-asset swap balance',
+    () async {
+      final engine = _ControlledOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
+      expect(engine.acceptCalls, 0);
+      expect(engine.executeCalls, 0);
+
+      harness.vm.setSide(SwapSide.sellArrr);
+      expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
+      harness.vm.setPair(SwapPair.arrrVarrr);
+      harness.vm.setSide(SwapSide.buyArrr);
+      expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
+      expect(engine.executeCalls, 0);
+    },
+  );
+
+  test(
+    'an explicit Another wallet choice survives late balance discovery',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..blockedBalance = Completer<Decimal>();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await _until(() => engine.balanceCalls.contains('wallet-a/ARRR'));
+      // Choosing the initial default is still an explicit user decision.
+      harness.vm.setFundingSource(SwapFundingSource.externalDeposit);
+      engine.blockedBalance!.complete(Decimal.one);
+      await harness.ready();
+      expect(harness.state.fundingLtcBalance, Decimal.one);
+      expect(harness.state.fundingSource, SwapFundingSource.externalDeposit);
+      await harness.vm.refreshFundingBalances();
+      expect(harness.state.fundingSource, SwapFundingSource.externalDeposit);
+    },
+  );
+
+  test(
+    'a late balance refresh cannot replace the source of a reviewed quote',
+    () async {
+      final engine = _ControlledOrchestrator()..balanceOverride = Decimal.zero;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      expect(harness.state.fundingSource, SwapFundingSource.externalDeposit);
+      harness.vm.updatePayAmount('0.5');
+      await _until(() => harness.state.quote != null);
+      await harness.vm.goToReview();
+      expect(harness.state.step, SwapUiStep.review);
+      final reviewedId = harness.state.quote!.id;
+      engine.balanceOverride = Decimal.one;
+      engine.blockedBalance = Completer<Decimal>();
+      final refresh = harness.vm.refreshFundingBalances();
+      await _until(() => harness.state.isLoadingFundingBalance);
+      engine.blockedBalance!.complete(Decimal.one);
+      await refresh;
+      expect(harness.state.fundingLtcBalance, Decimal.one);
+      expect(harness.state.fundingSource, SwapFundingSource.externalDeposit);
+      expect(harness.state.step, SwapUiStep.review);
+      expect(harness.state.quote!.id, reviewedId);
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test('late funding response from another wallet cannot populate current balances', () async {
     final engine = _ControlledOrchestrator()
       ..blockedBalance = Completer<Decimal>();
@@ -98,6 +164,66 @@ void main() {
     await harness.vm.confirmSwap();
     expect(engine.acceptedReceivingAddress, shownAddress);
     expect(engine.executeCalls, 1);
+  });
+
+  test('external funding only prepares a request even when balance and fee quote are ready', () async {
+    final engine = _ControlledOrchestrator();
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.setFundingSource(SwapFundingSource.externalDeposit);
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => harness.state.quote != null);
+    expect(harness.state.quote!.plan.hasCurrentFeeAssessment, isTrue);
+    await harness.vm.prepareExternalFunding();
+    await _until(() => harness.state.step == SwapUiStep.review);
+    expect(engine.acceptCalls, 1);
+    expect(engine.acceptedSource, SwapFundingSource.externalDeposit.name);
+    expect(engine.acceptedReceivingAddress, 'current-wallet-receiving-address');
+    expect(engine.refreshCalls, 1);
+    expect(engine.executeCalls, 0);
+    expect(harness.state.activeIntent, isNotNull);
+    // Confirmed funds produce a new review, not permission to execute.
+    await harness.vm.confirmSwap();
+    expect(engine.executeCalls, 1);
+  });
+
+  test('external funding waits for the original wallet address and remains single flight', () async {
+    final engine = _ControlledOrchestrator()..depositBalance = Decimal.zero;
+    final address = Completer<String?>();
+    final harness = _Harness(engine, receivingAddress: address.future);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.setFundingSource(SwapFundingSource.externalDeposit);
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => harness.state.quote != null);
+    final first = harness.vm.prepareExternalFunding();
+    await harness.vm.prepareExternalFunding();
+    expect(engine.acceptCalls, 0);
+    address.complete('bound-address');
+    await first;
+    expect(engine.acceptCalls, 1);
+    expect(engine.acceptedReceivingAddress, 'bound-address');
+    expect(harness.state.step, SwapUiStep.deposit);
+    expect(engine.executeCalls, 0);
+  });
+
+  test('a wallet switch while resolving funding address cannot prepare the previous wallet', () async {
+    final engine = _ControlledOrchestrator();
+    final address = Completer<String?>();
+    final harness = _Harness(engine, receivingAddress: address.future);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.setFundingSource(SwapFundingSource.externalDeposit);
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => harness.state.quote != null);
+    final funding = harness.vm.prepareExternalFunding();
+    harness.wallet.walletId = 'wallet-b';
+    address.complete('previous-wallet-address');
+    await funding;
+    expect(engine.acceptCalls, 0);
+    expect(engine.executeCalls, 0);
+    expect(harness.state.activeIntent, isNull);
   });
 
   test('cancellation failure keeps the durable intent instead of returning to compose', () async {
@@ -204,10 +330,15 @@ SwapIntent _intent({
 }
 
 class _Harness {
-  _Harness(this.engine) {
+  _Harness(this.engine, {Future<String?>? receivingAddress}) {
     container = ProviderContainer(
       overrides: [
         activeWalletProvider.overrideWith(_Wallet.new),
+        currentAddressProvider.overrideWith(
+          (ref) async => receivingAddress == null
+              ? 'current-wallet-receiving-address'
+              : await receivingAddress,
+        ),
         swapInterfacePreferenceProvider.overrideWith(_Interface.new),
         kdfSwapWarmupServiceProvider.overrideWith((ref) => _Warmup()),
         swapOrchestratorProvider.overrideWith((ref) => engine),
@@ -261,6 +392,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
       );
   final balanceCalls = <String>[];
   Completer<Decimal>? blockedBalance;
+  Decimal? balanceOverride;
   bool deferQuotes = false;
   final quotes = <Completer<SwapQuote>>[];
   Completer<SwapIntent>? cancelResult;
@@ -268,6 +400,9 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   int executeCalls = 0;
   int refreshCalls = 0;
   String? acceptedReceivingAddress;
+  String? acceptedSource;
+  int acceptCalls = 0;
+  Decimal depositBalance = Decimal.one;
   @override
   Future<List<SwapIntent>> resumeIncomplete(String walletId) async => [];
   @override
@@ -283,14 +418,14 @@ class _ControlledOrchestrator extends SwapOrchestrator {
         blockedBalance != null) {
       return blockedBalance!.future;
     }
-    return Decimal.fromInt(walletId == 'wallet-b' ? 2 : 1);
+    return balanceOverride ?? Decimal.fromInt(walletId == 'wallet-b' ? 2 : 1);
   }
 
   @override
   Future<Decimal> currentRelDepositBalance(
     String walletId, {
     SwapPair pair = SwapPair.arrrLtc,
-  }) async => Decimal.one;
+  }) async => depositBalance;
   @override
   Future<SwapQuote> quoteBuy({
     required String walletId,
@@ -324,10 +459,13 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     SwapIntent? existing,
     Decimal? fundingFeeLimit,
   }) async {
+    acceptCalls++;
+    acceptedSource = source;
     acceptedReceivingAddress = receivingAddress;
     return saved = (existing ?? _intent()).copyWith(
       plan: quote.plan,
       acceptedQuote: quote,
+      arrReceivingAddress: receivingAddress,
     );
   }
 

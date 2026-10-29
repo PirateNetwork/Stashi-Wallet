@@ -290,6 +290,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   int _walletGeneration = 0;
   bool _confirming = false;
   bool _disposed = false;
+  bool _fundingSourceWasChosen = false;
   String? _executionWalletId;
 
   void _invalidateQuote() {
@@ -333,6 +334,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         _invalidateQuote();
         _bookGeneration++;
         _stopDepositPolling();
+        _fundingSourceWasChosen = false;
         // Background jobs retain their original wallet binding. This view must
         // never show or sign another wallet's pending operation.
         state = const SwapViewModelState();
@@ -431,6 +433,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           ? SwapFundingSource.wallet
           : SwapFundingSource.externalDeposit,
     );
+    _resetAutomaticFundingSource();
   }
 
   void setPair(SwapPair pair) {
@@ -450,6 +453,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearOrderbook: true,
       isLoadingOrderbook: false,
     );
+    _resetAutomaticFundingSource();
     unawaited(refreshOrderbook());
     unawaited(refreshFundingBalances());
   }
@@ -480,11 +484,53 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     if (state.isExecuting || _confirming) return;
     if (state.isBuy && source == SwapFundingSource.wallet) return;
     if (!state.isBuy && source == SwapFundingSource.externalDeposit) return;
+    _fundingSourceWasChosen = true;
     _invalidateQuote();
     state = state.copyWith(
       fundingSource: source,
       clearQuote: true,
       clearErrors: true,
+    );
+    _scheduleQuote();
+  }
+
+  void _resetAutomaticFundingSource() {
+    _fundingSourceWasChosen = false;
+    if (state.step != SwapUiStep.compose || _confirming || state.isExecuting) {
+      return;
+    }
+    state = state.copyWith(
+      fundingSource: state.isBuy
+          ? SwapFundingSource.externalDeposit
+          : SwapFundingSource.wallet,
+    );
+    _selectFundedSourceIfAvailable();
+  }
+
+  void _selectFundedSourceIfAvailable() {
+    // Balance discovery is a convenience while composing, never permission to
+    // change an explicit choice or an already reviewed funding source.
+    if (_fundingSourceWasChosen ||
+        state.step != SwapUiStep.compose ||
+        _confirming ||
+        state.isExecuting) {
+      return;
+    }
+    final balance = switch (state.payAsset) {
+      SwapAsset.arrr => state.fundingArrrBalance,
+      SwapAsset.ltc => state.fundingLtcBalance,
+      SwapAsset.varrr => state.fundingVarrrBalance,
+    };
+    if (balance == null ||
+        balance <= Decimal.zero ||
+        state.fundingSource == SwapFundingSource.swapBalance) {
+      return;
+    }
+    _invalidateQuote();
+    state = state.copyWith(
+      fundingSource: SwapFundingSource.swapBalance,
+      clearQuote: true,
+      isQuoting: false,
     );
     _scheduleQuote();
   }
@@ -556,6 +602,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearOrderbook: true,
       isLoadingOrderbook: false,
     );
+    _resetAutomaticFundingSource();
     unawaited(refreshOrderbook());
     unawaited(refreshFundingBalances());
   }
@@ -596,6 +643,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           ? SwapFundingSource.wallet
           : SwapFundingSource.externalDeposit,
     );
+    _resetAutomaticFundingSource();
   }
 
   void updatePayAmount(String value) {
@@ -781,6 +829,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         isLoadingFundingBalance: false,
         clearFundingMessages: true,
       );
+      _selectFundedSourceIfAvailable();
     } catch (error) {
       if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
@@ -795,6 +844,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         ? state.fundingLtcBalance
         : state.fundingVarrrBalance;
     if (balance == null || balance <= Decimal.zero) return;
+    _fundingSourceWasChosen = true;
     state = state.copyWith(
       step: SwapUiStep.compose,
       side: SwapSide.buyArrr,
@@ -957,6 +1007,93 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       return false;
     }
     return true;
+  }
+
+  /// Opens external funding without authorising a trade. Even an already
+  /// funded balance must pass through a fresh review before execution.
+  Future<void> prepareExternalFunding() async {
+    if (_confirming ||
+        state.isExecuting ||
+        state.isQuoting ||
+        state.fundingSource != SwapFundingSource.externalDeposit) {
+      return;
+    }
+    final walletId = ref.read(activeWalletProvider);
+    final quote = state.quote;
+    if (walletId == null ||
+        quote == null ||
+        quote.walletId != walletId ||
+        quote.pair != state.pair ||
+        quote.side != state.side) {
+      return;
+    }
+    if (!_validateSellAddressOrReport()) return;
+    if (quote.isExpired(DateTime.now().toUtc())) {
+      await _refreshQuote();
+      return;
+    }
+    final generation = _walletGeneration;
+    final quoteGeneration = _quoteGeneration;
+    final destination = state.ltcPayoutAddress;
+    final existing = state.activeIntent;
+    bool current() =>
+        _sameWallet(walletId, generation) &&
+        quoteGeneration == _quoteGeneration &&
+        state.quote?.id == quote.id &&
+        state.fundingSource == SwapFundingSource.externalDeposit;
+    _confirming = true;
+    state = state.copyWith(isExecuting: true, clearErrors: true);
+    try {
+      final receiving = quote.side == SwapSide.buyArrr
+          ? await ref.read(currentAddressProvider.future)
+          : null;
+      if (!current()) return;
+      if (quote.side == SwapSide.buyArrr &&
+          (receiving == null || receiving.isEmpty)) {
+        throw StateError('The wallet receiving address is unavailable.');
+      }
+      if (existing != null &&
+          (!{
+                SwapIntentStatus.prepared,
+                SwapIntentStatus.waitingForDeposit,
+                SwapIntentStatus.recoveryRequired,
+              }.contains(existing.status) ||
+              existing.marketSwapUuid != null ||
+              existing.limitOrderUuid != null ||
+              existing.journal['orderDispatch'] != null ||
+              existing.journal['automaticSettlementAbandoned'] == true ||
+              existing.journal.keys.any(
+                (key) => key.startsWith('fee-') || key.startsWith('payout-'),
+              ))) {
+        throw StateError(
+          'Resume the existing swap before preparing another funding request.',
+        );
+      }
+      final intent = await _orchestrator.acceptQuote(
+        quote: quote,
+        destination: destination,
+        receivingAddress: receiving,
+        source: SwapFundingSource.externalDeposit.name,
+        existing: existing,
+      );
+      if (!current()) return;
+      // Polling can open a refreshed review, but never starts execution.
+      _confirming = false;
+      state = state.copyWith(
+        isExecuting: false,
+        arrReceivingAddress: receiving,
+      );
+      _showDepositIntent(intent);
+    } on SwapQuoteChanged catch (changed) {
+      if (current()) _showChangedQuote(changed.quote);
+    } catch (error) {
+      if (current()) _failWith(error);
+    } finally {
+      _confirming = false;
+      if (_sameWallet(walletId, generation)) {
+        state = state.copyWith(isExecuting: false);
+      }
+    }
   }
 
   Future<void> confirmSwap() async {
