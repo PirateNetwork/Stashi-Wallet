@@ -144,7 +144,7 @@ impl ColorTag {
 pub struct AddressBookEntry {
     /// Unique ID
     pub id: i64,
-    /// Wallet ID this entry belongs to
+    /// Storage namespace; legacy databases use the originating wallet ID.
     pub wallet_id: String,
     /// A valid Sapling or Ironwood payment address.
     pub address: String,
@@ -662,8 +662,21 @@ impl AddressBookStorage {
         Ok(entries)
     }
 
+    /// List every stored namespace when migrating a wallet's local contacts.
+    pub fn list_all(conn: &Connection) -> Result<Vec<AddressBookEntry>> {
+        let mut stmt = conn.prepare(
+            "SELECT id, wallet_id, address, label, notes, color_tag, is_favorite,
+                    created_at, updated_at, last_used_at, use_count
+             FROM address_book ORDER BY id",
+        )?;
+        let entries = stmt
+            .query_map([], Self::row_to_entry)?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(entries)
+    }
+
     /// Helper to convert row to entry
-    fn row_to_entry(row: &rusqlite::Row) -> rusqlite::Result<AddressBookEntry> {
+    pub(crate) fn row_to_entry(row: &rusqlite::Row) -> rusqlite::Result<AddressBookEntry> {
         Ok(AddressBookEntry {
             id: row.get(0)?,
             wallet_id: row.get(1)?,

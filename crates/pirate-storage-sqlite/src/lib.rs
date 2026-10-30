@@ -42,6 +42,7 @@ pub mod semantic_oracle;
 mod shardtree_serialization;
 /// SQLite shardtree store implementation used for canonical witness/anchor state.
 pub mod shardtree_store;
+pub mod shared_address_book;
 pub mod spendability_state;
 pub mod spending_protection;
 pub mod sync_state;
