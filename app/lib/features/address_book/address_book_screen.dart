@@ -22,7 +22,6 @@ import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/molecules/p_bottom_sheet.dart';
 import '../../ui/molecules/p_dialog.dart';
-import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
@@ -263,7 +262,6 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
         appBar: PAppBar(
           title: 'Address Book'.tr,
           subtitle: 'Manage your trusted contacts'.tr,
-          actions: [WalletSwitcherButton(compact: true)],
         ),
         body: Center(child: Text('No active wallet'.tr)),
       );
@@ -316,21 +314,6 @@ class _AddressBookScreenState extends ConsumerState<AddressBookScreen> {
           final gutter = padding.left;
           return Column(
             children: [
-              if (widget.onSelectAddress == null)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    AppSpacing.md,
-                    gutter,
-                    0,
-                  ),
-                  child: Align(
-                    alignment: desktopToolbar
-                        ? AlignmentDirectional.centerStart
-                        : Alignment.center,
-                    child: const WalletSwitcherButton(),
-                  ),
-                ),
               // Keep desktop list actions together, within the content column.
               Padding(
                 padding: EdgeInsets.fromLTRB(

@@ -18,7 +18,6 @@ import '../../design/deep_space_theme.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_gradient_button.dart';
 import '../../ui/molecules/p_dialog.dart';
-import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
@@ -158,10 +157,6 @@ class _AddressBookListScreenState extends ConsumerState<AddressBookListScreen> {
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: WalletSwitcherButton(),
-                  ),
                   // Search and Filter Bar
                   _buildSearchBar(),
 

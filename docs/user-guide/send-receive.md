@@ -83,7 +83,7 @@ Do not sweep funds to a destination until you have confirmed that its seed phras
 
 ## Address Book
 
-Save frequently used recipient addresses under **Settings > Address Book**. Check the wallet selector first: each wallet has its own contacts.
+Save frequently used recipient addresses under **Settings > Address Book**. Contacts are shared by all wallets in this Stashi installation. Adding, editing, or deleting a contact updates the address book for every wallet.
 
 On Desktop, **Search**, **Filter**, and **Add Address** appear together above the list. On Mobile, the filter icon is in the top bar and **Add Address** is at the bottom.
 
@@ -101,7 +101,7 @@ The screenshots use a fictional contact and example address. Do not use the exam
 
 ## Add and manage a contact
 
-1. Open **Settings > Address Book** and confirm the selected wallet.
+1. Open **Settings > Address Book**.
 2. Select **Add Address**.
 3. Enter a recognisable **Label** and the recipient's **Address**. Paste the address, scan a QR code on Mobile, or import a QR image on Desktop where supported.
 4. Optionally add notes and choose a colour tag.
