@@ -7,6 +7,21 @@ import '../models/address_entry.dart';
 import '../../../core/errors/wallet_error_messages.dart';
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
+import '../../../core/providers/wallet_providers.dart';
+
+// Wallet IDs remain an authorization context for FFI, while contacts are shared.
+// Keep per-page filters, but refresh every cached context after a shared write.
+final _addressBookChangesProvider =
+    NotifierProvider<_AddressBookChanges, (int, String)>(
+      _AddressBookChanges.new,
+    );
+
+class _AddressBookChanges extends Notifier<(int, String)> {
+  @override
+  (int, String) build() => (0, '');
+
+  void changed(String walletId) => state = (state.$1 + 1, walletId);
+}
 
 // Match the default contact order in pirate-storage-sqlite/address_book.rs.
 const _donationAddresses = [
@@ -175,6 +190,8 @@ AddressEntry _ffiEntryToModel(AddressBookEntryFfi ffi) {
 /// Address book notifier with FFI integration
 class AddressBookNotifier extends Notifier<AddressBookState> {
   final String? _walletId;
+  int _session = 0;
+  int _loadRequest = 0;
 
   AddressBookNotifier([this._walletId]);
 
@@ -182,24 +199,51 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
   @override
   AddressBookState build() {
+    final session = ++_session;
+    final unlocked = ref.watch(appUnlockedProvider);
+    final decoy = ref.watch(decoyModeProvider);
+    if (!unlocked || decoy) return const AddressBookState();
+
+    ref.listen(_addressBookChangesProvider, (_, change) {
+      _loadEntries(clearEntries: change.$2 != walletId);
+    });
     // A Notifier cannot read its state until build has returned.
     Future.microtask(() {
-      if (ref.mounted) _loadEntries();
+      if (_isCurrent(session)) _loadEntries();
     });
     return const AddressBookState(isLoading: true);
   }
 
+  bool _isCurrent(int session) =>
+      ref.mounted &&
+      session == _session &&
+      ref.read(appUnlockedProvider) &&
+      !ref.read(decoyModeProvider);
+
+  void _notifyChanged() {
+    // An older list request must not overwrite a successful local mutation.
+    _loadRequest++;
+    ref.read(_addressBookChangesProvider.notifier).changed(walletId);
+  }
+
   /// Load entries from FFI storage
-  Future<void> _loadEntries() async {
-    state = state.copyWith(isLoading: true, error: null);
+  Future<void> _loadEntries({bool clearEntries = false}) async {
+    final session = _session;
+    if (!_isCurrent(session)) return;
+    final request = ++_loadRequest;
+    state = state.copyWith(
+      entries: clearEntries ? const [] : null,
+      isLoading: true,
+      error: null,
+    );
 
     try {
       final ffiEntries = await AddressBookEntryFfi.listAddressBook(walletId);
       final entries = ffiEntries.map(_ffiEntryToModel).toList();
-      if (!ref.mounted) return;
+      if (!_isCurrent(session) || request != _loadRequest) return;
       state = state.copyWith(entries: entries, isLoading: false);
     } catch (e) {
-      if (!ref.mounted) return;
+      if (!_isCurrent(session) || request != _loadRequest) return;
       state = state.copyWith(
         isLoading: false,
         error: walletOperationErrorMessage(
@@ -220,6 +264,8 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
     String? notes,
     ColorTag colorTag = ColorTag.none,
   }) async {
+    final session = _session;
+    if (!_isCurrent(session)) return null;
     try {
       // Validate locally first
       final tempEntry = AddressEntry.create(
@@ -246,14 +292,18 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       );
 
       final newEntry = _ffiEntryToModel(ffiEntry);
+      if (!_isCurrent(session)) return null;
 
       state = state.copyWith(
         entries: [...state.entries, newEntry],
+        isLoading: false,
         error: null,
       );
+      _notifyChanged();
 
       return newEntry;
     } catch (e) {
+      if (!_isCurrent(session)) return null;
       const invalidAddress = 'Enter a valid Sapling or Ironwood address.';
       state = state.copyWith(
         error: e.toString().contains(invalidAddress)
@@ -270,6 +320,8 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
   /// Update entry via FFI
   Future<bool> updateEntry(AddressEntry entry) async {
+    final session = _session;
+    if (!_isCurrent(session)) return false;
     try {
       final errors = entry.validate();
       if (errors.isNotEmpty) {
@@ -279,7 +331,7 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
       // Update via FFI
       final ffiEntry = await AddressBookEntryFfi.updateAddressBookEntry(
-        walletId: entry.walletId,
+        walletId: walletId,
         id: entry.id,
         label: entry.label,
         notes: entry.notes,
@@ -288,15 +340,18 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       );
 
       final updated = _ffiEntryToModel(ffiEntry);
+      if (!_isCurrent(session)) return false;
 
       // Update local state
       final entries = state.entries.map((e) {
         return e.id == entry.id ? updated : e;
       }).toList();
 
-      state = state.copyWith(entries: entries, error: null);
+      state = state.copyWith(entries: entries, isLoading: false, error: null);
+      _notifyChanged();
       return true;
     } catch (e) {
+      if (!_isCurrent(session)) return false;
       state = state.copyWith(
         error: walletOperationErrorMessage(
           e,
@@ -310,27 +365,20 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
   /// Delete entry via FFI
   Future<bool> deleteEntry(int id) async {
+    final session = _session;
+    if (!_isCurrent(session)) return false;
     try {
-      final entry = state.entries.firstWhere(
-        (e) => e.id == id,
-        orElse: () => AddressEntry(
-          id: id,
-          walletId: walletId,
-          address: '',
-          label: '',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-      );
-
       // Delete via FFI
-      await AddressBookEntryFfi.deleteAddressBookEntry(entry.walletId, id);
+      await AddressBookEntryFfi.deleteAddressBookEntry(walletId, id);
+      if (!_isCurrent(session)) return false;
 
       // Remove from local state
       final entries = state.entries.where((e) => e.id != id).toList();
-      state = state.copyWith(entries: entries, error: null);
+      state = state.copyWith(entries: entries, isLoading: false, error: null);
+      _notifyChanged();
       return true;
     } catch (e) {
+      if (!_isCurrent(session)) return false;
       state = state.copyWith(
         error: walletOperationErrorMessage(
           e,
@@ -343,25 +391,13 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
   /// Toggle favorite via FFI
   Future<bool> toggleFavorite(int id) async {
+    final session = _session;
+    if (!_isCurrent(session)) return false;
     try {
-      final entry = state.entries.firstWhere(
-        (e) => e.id == id,
-        orElse: () => AddressEntry(
-          id: id,
-          walletId: walletId,
-          address: '',
-          label: '',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-      );
-
       // Toggle via FFI
       final newFavoriteState =
-          await AddressBookEntryFfi.toggleAddressBookFavorite(
-            entry.walletId,
-            id,
-          );
+          await AddressBookEntryFfi.toggleAddressBookFavorite(walletId, id);
+      if (!_isCurrent(session)) return false;
 
       // Update local state
       final entries = state.entries.map((e) {
@@ -374,9 +410,11 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
         return e;
       }).toList();
 
-      state = state.copyWith(entries: entries, error: null);
+      state = state.copyWith(entries: entries, isLoading: false, error: null);
+      _notifyChanged();
       return true;
     } catch (e) {
+      if (!_isCurrent(session)) return false;
       state = state.copyWith(
         error: walletOperationErrorMessage(
           e,
@@ -390,35 +428,14 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
 
   /// Mark address as used via FFI
   Future<void> markUsed(String address) async {
+    final session = _session;
+    if (!_isCurrent(session)) return;
     try {
-      final entry = state.entries.firstWhere(
-        (e) => e.address == address,
-        orElse: () => AddressEntry(
-          id: 0,
-          walletId: walletId,
-          address: address,
-          label: '',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ),
-      );
-
-      // Mark via FFI
-      await AddressBookEntryFfi.markAddressUsed(entry.walletId, address);
-
-      // Update local state
-      final entries = state.entries.map((e) {
-        if (e.address == address) {
-          return e.copyWith(
-            lastUsedAt: DateTime.now(),
-            useCount: e.useCount + 1,
-            updatedAt: DateTime.now(),
-          );
-        }
-        return e;
-      }).toList();
-
-      state = state.copyWith(entries: entries);
+      // Storage selects the canonical contact if imported details conflict.
+      // Reload its actual timestamp/count instead of approximating locally.
+      await AddressBookEntryFfi.markAddressUsed(walletId, address);
+      if (!_isCurrent(session)) return;
+      _notifyChanged();
     } catch (e) {
       // Silent fail for usage tracking
     }
@@ -446,31 +463,6 @@ class AddressBookNotifier extends Notifier<AddressBookState> {
       filterColor: null,
       showFavoritesOnly: false,
     );
-  }
-
-  /// Get label for address (for transaction history)
-  String? getLabelForAddress(String address) {
-    final entry = state.entries.firstWhere(
-      (e) => e.address == address,
-      orElse: () => AddressEntry(
-        id: 0,
-        walletId: '',
-        address: '',
-        label: '',
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ),
-    );
-    return entry.label.isEmpty ? null : entry.label;
-  }
-
-  /// Get entry by address
-  AddressEntry? getByAddress(String address) {
-    try {
-      return state.entries.firstWhere((e) => e.address == address);
-    } catch (_) {
-      return null;
-    }
   }
 }
 
@@ -511,6 +503,10 @@ final addressLabelProvider = FutureProvider.family<String?, (String, String)>((
   ref,
   params,
 ) async {
+  ref.watch(_addressBookChangesProvider);
+  if (!ref.watch(appUnlockedProvider) || ref.watch(decoyModeProvider)) {
+    return null;
+  }
   final (walletId, address) = params;
   return AddressBookEntryFfi.getLabelForAddress(walletId, address);
 });

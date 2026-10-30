@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
+import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/features/address_book/providers/address_book_provider.dart';
 
 import '../../support/restored_wallet_api.dart';
@@ -47,6 +48,7 @@ void main() {
     api = _Api();
     RustLib.initMock(api: api);
     container = ProviderContainer.test();
+    container.read(appUnlockedProvider.notifier).unlocked = true;
   });
   tearDown(RustLib.dispose);
 
