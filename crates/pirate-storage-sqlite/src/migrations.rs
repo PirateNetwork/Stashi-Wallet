@@ -4,7 +4,7 @@ use crate::{Error, Result};
 use rusqlite::Connection;
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i32 = 42;
+const SCHEMA_VERSION: i32 = 43;
 
 // Wallet activation and UI reads can open separate connections concurrently.
 // Serialize the whole upgrade, including its initial schema-version read:
@@ -166,6 +166,9 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     if current_version < 42 {
         migrate_v42(conn)?;
     }
+    if current_version < 43 {
+        migrate_v43(conn)?;
+    }
 
     // Only set schema version if it changed (to avoid UNIQUE constraint errors)
     let final_version = get_schema_version(conn)?;
@@ -178,6 +181,38 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         );
     }
 
+    Ok(())
+}
+
+fn migrate_v43(conn: &Connection) -> Result<()> {
+    // Keep historical migration addresses fixed even if defaults change again.
+    const OLD_DEV_FUND: &str =
+        "zs15v92wrnvuwlrdvsm88prkhazhthkeu3p4ts09jw73mnedlrxm7xydxwc2um4l28qan7n5ln95jk";
+    const IRONWOOD_DEV_FUND: &str =
+        "pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf";
+    let tx = conn.unchecked_transaction()?;
+    // If the replacement is already saved, retain that contact's metadata and
+    // remove only the obsolete duplicate rather than failing the wallet upgrade.
+    tx.execute(
+        "DELETE FROM address_book
+         WHERE address = ?1 AND EXISTS (
+             SELECT 1 FROM address_book AS replacement
+             WHERE replacement.wallet_id = address_book.wallet_id
+               AND replacement.address = ?2
+         )",
+        rusqlite::params![OLD_DEV_FUND, IRONWOOD_DEV_FUND],
+    )?;
+    // Match the old address, not its editable label or pin/color preferences.
+    // This includes legacy contacts; deleted defaults are never reinserted.
+    tx.execute(
+        "UPDATE address_book SET address = ?2, updated_at = ?3 WHERE address = ?1",
+        rusqlite::params![
+            OLD_DEV_FUND,
+            IRONWOOD_DEV_FUND,
+            chrono::Utc::now().to_rfc3339()
+        ],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -2472,5 +2507,238 @@ mod concurrent_open_tests {
             .unwrap();
         assert_eq!(contact, "Preserved contact");
         run_migrations(&conn).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod donation_contact_upgrade_tests {
+    use super::*;
+    use crate::address_book::{AddressBookEntry, AddressBookStorage, ColorTag};
+
+    const OLD_DEV_FUND: &str =
+        "zs15v92wrnvuwlrdvsm88prkhazhthkeu3p4ts09jw73mnedlrxm7xydxwc2um4l28qan7n5ln95jk";
+    const IRONWOOD_DEV_FUND: &str =
+        "pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf";
+    const GENERAL_FUND: &str =
+        "zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2";
+
+    fn v42_address_book() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        AddressBookStorage::create_table(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE address_book_defaults (wallet_id TEXT PRIMARY KEY NOT NULL)",
+        )
+        .unwrap();
+        set_schema_version(&conn, 42).unwrap();
+        conn
+    }
+
+    fn saved_contact(conn: &Connection, entry: AddressBookEntry) -> AddressBookEntry {
+        let id = AddressBookStorage::insert(conn, &entry).unwrap();
+        AddressBookStorage::get_by_id(conn, &entry.wallet_id, id)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn seed_v42_defaults(conn: &Connection, wallet_id: &str) -> AddressBookEntry {
+        conn.execute(
+            "INSERT INTO address_book_defaults(wallet_id) VALUES (?1)",
+            [wallet_id],
+        )
+        .unwrap();
+        saved_contact(
+            conn,
+            AddressBookEntry::new(
+                wallet_id.into(),
+                GENERAL_FUND.into(),
+                "Pirate Chain's General Donation Fund".into(),
+            )
+            .with_notes("The official address for the Pirate Chain general fund".into())
+            .with_color_tag(ColorTag::Yellow)
+            .with_favorite(true),
+        );
+        saved_contact(
+            conn,
+            AddressBookEntry::new(
+                wallet_id.into(),
+                OLD_DEV_FUND.into(),
+                "Pirate Chain's Development Donation Fund".into(),
+            )
+            .with_notes("The official address for the Pirate Chain development fund".into())
+            .with_color_tag(ColorTag::Yellow)
+            .with_favorite(true),
+        )
+    }
+
+    fn assert_same_contact(actual: &AddressBookEntry, expected: &AddressBookEntry) {
+        assert_eq!(actual.id, expected.id);
+        assert_eq!(actual.wallet_id, expected.wallet_id);
+        assert_eq!(actual.address, expected.address);
+        assert_eq!(actual.label, expected.label);
+        assert_eq!(actual.notes, expected.notes);
+        assert_eq!(actual.color_tag, expected.color_tag);
+        assert_eq!(actual.is_favorite, expected.is_favorite);
+        assert_eq!(actual.created_at, expected.created_at);
+        assert_eq!(actual.updated_at, expected.updated_at);
+        assert_eq!(actual.last_used_at, expected.last_used_at);
+        assert_eq!(actual.use_count, expected.use_count);
+    }
+
+    #[test]
+    fn v43_rotates_existing_dev_fund_without_losing_contact_metadata() {
+        let conn = v42_address_book();
+        let mut dev = seed_v42_defaults(&conn, "wallet-a");
+        conn.execute(
+            "UPDATE address_book SET label = 'My development donation',
+                notes = 'My saved donation note', color_tag = 5, is_favorite = 0,
+                created_at = '2024-01-02T03:04:05+00:00',
+                updated_at = '2024-01-03T03:04:05+00:00',
+                last_used_at = '2025-02-03T04:05:06+00:00', use_count = 17
+             WHERE id = ?1",
+            [dev.id],
+        )
+        .unwrap();
+        dev = AddressBookStorage::get_by_id(&conn, "wallet-a", dev.id)
+            .unwrap()
+            .unwrap();
+        let general = AddressBookStorage::get_by_address(&conn, "wallet-a", GENERAL_FUND)
+            .unwrap()
+            .unwrap();
+
+        run_migrations(&conn).unwrap();
+
+        let migrated = AddressBookStorage::get_by_id(&conn, "wallet-a", dev.id)
+            .unwrap()
+            .unwrap();
+        assert_ne!(migrated.updated_at, dev.updated_at);
+        assert!(chrono::DateTime::parse_from_rfc3339(&migrated.updated_at).is_ok());
+        dev.address = IRONWOOD_DEV_FUND.into();
+        dev.updated_at = migrated.updated_at.clone();
+        assert_same_contact(&migrated, &dev);
+        assert!(!AddressBookStorage::exists(&conn, "wallet-a", OLD_DEV_FUND).unwrap());
+        assert_eq!(AddressBookStorage::count(&conn, "wallet-a").unwrap(), 2);
+        assert_same_contact(
+            &AddressBookStorage::get_by_address(&conn, "wallet-a", GENERAL_FUND)
+                .unwrap()
+                .unwrap(),
+            &general,
+        );
+        assert_eq!(get_schema_version(&conn).unwrap(), 43);
+    }
+
+    #[test]
+    fn v43_rotates_every_wallet_and_legacy_namespace_independently() {
+        let conn = v42_address_book();
+        for wallet_id in ["wallet-a", "wallet-b", "legacy"] {
+            seed_v42_defaults(&conn, wallet_id);
+        }
+        let already_new = saved_contact(
+            &conn,
+            AddressBookEntry::new(
+                "new-address-only".into(),
+                IRONWOOD_DEV_FUND.into(),
+                "My existing Ironwood contact".into(),
+            ),
+        );
+
+        run_migrations(&conn).unwrap();
+
+        for wallet_id in ["wallet-a", "wallet-b", "legacy"] {
+            assert!(AddressBookStorage::exists(&conn, wallet_id, IRONWOOD_DEV_FUND).unwrap());
+            assert!(!AddressBookStorage::exists(&conn, wallet_id, OLD_DEV_FUND).unwrap());
+            assert_eq!(AddressBookStorage::count(&conn, wallet_id).unwrap(), 2);
+        }
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(&conn, "new-address-only", already_new.id)
+                .unwrap()
+                .unwrap(),
+            &already_new,
+        );
+    }
+
+    #[test]
+    fn v43_does_not_recreate_a_deleted_default_dev_contact() {
+        let conn = v42_address_book();
+        let dev = seed_v42_defaults(&conn, "wallet-a");
+        AddressBookStorage::delete(&conn, "wallet-a", dev.id).unwrap();
+
+        run_migrations(&conn).unwrap();
+        AddressBookStorage::ensure_default_contacts(&conn, "wallet-a").unwrap();
+        run_migrations(&conn).unwrap();
+        AddressBookStorage::ensure_default_contacts(&conn, "wallet-a").unwrap();
+
+        assert!(!AddressBookStorage::exists(&conn, "wallet-a", OLD_DEV_FUND).unwrap());
+        assert!(!AddressBookStorage::exists(&conn, "wallet-a", IRONWOOD_DEV_FUND).unwrap());
+        assert_eq!(AddressBookStorage::count(&conn, "wallet-a").unwrap(), 1);
+    }
+
+    #[test]
+    fn v43_keeps_a_preexisting_ironwood_contact_when_retiring_the_duplicate() {
+        let conn = v42_address_book();
+        let obsolete = seed_v42_defaults(&conn, "wallet-a");
+        let mut existing = AddressBookEntry::new(
+            "wallet-a".into(),
+            IRONWOOD_DEV_FUND.into(),
+            "Already saved development address".into(),
+        )
+        .with_notes("Preserve my Ironwood contact's notes".into())
+        .with_color_tag(ColorTag::Purple);
+        existing.created_at = "2025-01-02T03:04:05+00:00".into();
+        existing.updated_at = "2025-01-03T03:04:05+00:00".into();
+        existing.last_used_at = Some("2025-06-07T08:09:10+00:00".into());
+        existing.use_count = 29;
+        let existing = saved_contact(&conn, existing);
+
+        run_migrations(&conn).unwrap();
+
+        assert!(!AddressBookStorage::exists(&conn, "wallet-a", OLD_DEV_FUND).unwrap());
+        assert!(
+            AddressBookStorage::get_by_id(&conn, "wallet-a", obsolete.id)
+                .unwrap()
+                .is_none()
+        );
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(&conn, "wallet-a", existing.id)
+                .unwrap()
+                .unwrap(),
+            &existing,
+        );
+        assert_eq!(AddressBookStorage::count(&conn, "wallet-a").unwrap(), 2);
+    }
+
+    #[test]
+    fn v43_does_not_rewrite_a_legacy_address_deliberately_saved_after_upgrade() {
+        let conn = v42_address_book();
+        let original = seed_v42_defaults(&conn, "wallet-a");
+        run_migrations(&conn).unwrap();
+        let migrated = AddressBookStorage::get_by_id(&conn, "wallet-a", original.id)
+            .unwrap()
+            .unwrap();
+        let archived = saved_contact(
+            &conn,
+            AddressBookEntry::new(
+                "wallet-a".into(),
+                OLD_DEV_FUND.into(),
+                "Archived Sapling donation address".into(),
+            )
+            .with_notes("Added deliberately after the upgrade".into()),
+        );
+
+        run_migrations(&conn).unwrap();
+        AddressBookStorage::ensure_default_contacts(&conn, "wallet-a").unwrap();
+
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(&conn, "wallet-a", original.id)
+                .unwrap()
+                .unwrap(),
+            &migrated,
+        );
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(&conn, "wallet-a", archived.id)
+                .unwrap()
+                .unwrap(),
+            &archived,
+        );
+        assert_eq!(AddressBookStorage::count(&conn, "wallet-a").unwrap(), 3);
     }
 }

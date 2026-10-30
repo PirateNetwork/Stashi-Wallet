@@ -11,7 +11,7 @@ import '../../../core/i18n/arb_text_localizer.dart';
 // Match the default contact order in pirate-storage-sqlite/address_book.rs.
 const _donationAddresses = [
   'zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2',
-  'zs15v92wrnvuwlrdvsm88prkhazhthkeu3p4ts09jw73mnedlrxm7xydxwc2um4l28qan7n5ln95jk',
+  'pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf',
 ];
 
 int _compareContacts(AddressEntry a, AddressEntry b) {

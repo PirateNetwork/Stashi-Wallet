@@ -50,6 +50,14 @@ Qortal integration:
 - existing Qortal `wallet-<hash>.dat` blobs require one deterministic entropy-seed restore into encrypted SQLite; see `docs/qortal-handoff.md`
 - external spending-key recovery has a verified, retry-idempotent `invokeJson` prerequisite that atomically stores one pool key, its proven address, and a rescan-required gate; file-format parsing remains in the Qortal integration layer
 
+Default donation contacts
+-------------------------
+
+- schema v43 replaces the saved development donation fund's former Sapling address with `pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf` when a wallet database is opened
+- the upgrade updates existing contacts across wallet IDs, including legacy entries, while preserving each updated row's ID, label, notes, colour, favourite status and usage history; deleted defaults are not recreated
+- if the Ironwood address is already saved in the same wallet, that contact is retained unchanged and the obsolete Sapling duplicate is removed
+- new wallets use the Ironwood development fund address; the general donation fund address is unchanged
+
 Address derivation state
 ------------------------
 

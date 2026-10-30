@@ -21,7 +21,7 @@ pub const DONATION_CONTACTS: [(&str, &str, &str); 2] = [
         "The official address for the Pirate Chain general fund",
     ),
     (
-        "zs15v92wrnvuwlrdvsm88prkhazhthkeu3p4ts09jw73mnedlrxm7xydxwc2um4l28qan7n5ln95jk",
+        "pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf",
         "Pirate Chain's Development Donation Fund",
         "The official address for the Pirate Chain development fund",
     ),
