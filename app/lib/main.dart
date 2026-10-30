@@ -38,6 +38,7 @@ import 'features/settings/providers/transport_providers.dart';
 import 'routes/app_router.dart';
 import 'core/providers/rust_init_provider.dart';
 import 'ui/molecules/p_overlay_toast.dart';
+import 'ui/organisms/linux_window_resize_frame.dart';
 
 SingleInstanceLock? _singleInstanceLock;
 
@@ -467,13 +468,15 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
         return AnimatedBuilder(
           animation: ArbTextLocalizer.instance,
           builder: (context, _) {
-            final content = POverlayToastHost(
-              key: rootOverlayToastHostKey,
-              child: DesktopUpdatePromptHost(
-                navigatorKey: router.routerDelegate.navigatorKey,
-                child: Theme(
-                  data: Theme.of(context),
-                  child: child ?? const SizedBox.shrink(),
+            final content = LinuxWindowResizeFrame(
+              child: POverlayToastHost(
+                key: rootOverlayToastHostKey,
+                child: DesktopUpdatePromptHost(
+                  navigatorKey: router.routerDelegate.navigatorKey,
+                  child: Theme(
+                    data: Theme.of(context),
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             );
