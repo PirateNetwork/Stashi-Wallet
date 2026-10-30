@@ -1451,7 +1451,7 @@ pub(super) fn address_book_color_to_ffi(tag: DbColorTag) -> AddressBookColorTag 
     }
 }
 
-/// List address book entries for a wallet
+/// List the app's shared contacts using a registered wallet as the access context.
 pub fn list_address_book(wallet_id: WalletId) -> Result<Vec<AddressBookEntryFfi>> {
     address_book::list_address_book(wallet_id)
 }

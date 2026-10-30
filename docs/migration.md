@@ -58,6 +58,18 @@ Default donation contacts
 - if the Ironwood address is already saved in the same wallet, that contact is retained unchanged and the obsolete Sapling duplicate is removed
 - new wallets use the Ironwood development fund address; the general donation fund address is unchanged
 
+Shared address book
+-------------------
+
+- contacts are shared by all wallets in this installation and stored in the existing SQLCipher-encrypted app registry; they are not synchronized to other devices or restored from a seed
+- first use imports contacts from every registered wallet database, including legacy entries, before accepting shared edits; deleting a wallet also performs this import before removing its database
+- imports receive new app-wide IDs; identical addresses with identical saved details are combined, retaining usage history, while different labels, notes, colours or favourite settings are retained as separate contacts
+- address-based lookups use the most recently updated contact, with the lowest app-wide ID breaking ties; usage tracking updates that contact
+- each source import and its completion marker commit together; retries do not resurrect contacts deleted from the shared book, and previously initialized donation defaults are not seeded again
+- edits, favourites, deletions and usage are shared across wallets; removing one wallet leaves contacts available to the others, while removing the last wallet keeps the existing full local reset behaviour
+- shared contacts remain protected by the app lock and are unavailable in decoy mode; changing the app passphrase rekeys the registry through the existing encrypted-storage flow
+- original per-wallet copies remain encrypted for migration recovery; opening an older app version uses those older copies and does not reflect subsequent shared edits
+
 Address derivation state
 ------------------------
 

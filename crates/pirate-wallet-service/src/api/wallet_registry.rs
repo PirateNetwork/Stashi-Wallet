@@ -330,6 +330,9 @@ pub(super) fn set_wallet_birthday_height(wallet_id: WalletId, birthday_height: u
 
 pub(super) fn delete_wallet(wallet_id: WalletId) -> Result<()> {
     ensure_wallet_registry_loaded()?;
+    // Contacts belong to the app now. Import them while the source wallet is
+    // still registered and its encrypted database is still available.
+    address_book::preserve_contacts_before_wallet_removal(&wallet_id)?;
 
     let mut wallets = WALLETS.write();
     let Some(index) = wallets.iter().position(|w| w.id == wallet_id) else {

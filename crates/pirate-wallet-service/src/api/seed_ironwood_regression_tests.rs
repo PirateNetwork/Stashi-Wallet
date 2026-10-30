@@ -1,7 +1,7 @@
 use super::*;
 
 fn remove_legacy_ironwood_material(wallet_id: &str) -> (WalletSecret, Vec<u8>, i64) {
-    let (_db, repo) = open_wallet_db_for(&wallet_id.to_string()).unwrap();
+    let (_db, repo) = open_wallet_db_for(wallet_id).unwrap();
     let mut secret = repo.get_wallet_secret(wallet_id).unwrap().unwrap();
     let primary_id = ensure_primary_account_key(&repo, wallet_id, &secret).unwrap();
     let expected = secret.orchard_extsk.take().unwrap();

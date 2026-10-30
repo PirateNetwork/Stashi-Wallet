@@ -4,6 +4,9 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 static WALLET_BASE_DIR_OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+// One guarded connection can be closed synchronously on lock/reset, including
+// on Windows where an idle SQLite handle prevents deleting the registry file.
+static SHARED_REGISTRY_CACHE: parking_lot::Mutex<Option<Database>> = parking_lot::Mutex::new(None);
 
 fn wallet_base_dir_override() -> &'static RwLock<Option<PathBuf>> {
     WALLET_BASE_DIR_OVERRIDE.get_or_init(|| RwLock::new(None))
@@ -447,10 +450,30 @@ pub(super) fn invalidate_wallet_db_cache_for(wallet_id: &str) {
 }
 
 pub(super) fn invalidate_all_wallet_db_caches() {
+    SHARED_REGISTRY_CACHE.lock().take();
     WALLET_DB_CACHE.with(|cache| {
         cache.borrow_mut().entries.clear();
     });
     invalidate_wallet_db_cache_epoch();
+}
+
+/// Reuse the encrypted registry for frequent shared-contact operations. The
+/// connection is closed by wallet cache invalidation on lock, storage changes
+/// and password rekeying. Its handle never escapes the guarded operation.
+pub(super) fn with_cached_wallet_registry<T>(
+    operation: impl FnOnce(&Database) -> Result<T>,
+) -> Result<T> {
+    app_passphrase()?;
+    let mut cache = SHARED_REGISTRY_CACHE.lock();
+    let passphrase = app_passphrase()?;
+    if cache.is_none() {
+        *cache = Some(open_wallet_registry_with_passphrase(&passphrase)?);
+    }
+    operation(
+        cache
+            .as_ref()
+            .ok_or_else(|| anyhow!("Registry database cache miss"))?,
+    )
 }
 
 pub(super) fn remove_wallet_storage_artifacts(wallet_id: &str) {
