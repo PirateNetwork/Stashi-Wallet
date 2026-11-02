@@ -330,7 +330,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ -d \"${PROJECT_DIR}/../tor-pt/macos\" ]; then\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/tor-pt\"\n  rsync -a \"${PROJECT_DIR}/../tor-pt/macos/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/tor-pt/\"\n  chmod +x \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/tor-pt/\"* 2>/dev/null || true\nfi\nif [ -d \"${PROJECT_DIR}/../i2p/macos\" ]; then\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/i2p\"\n  rsync -a \"${PROJECT_DIR}/../i2p/macos/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/i2p/\"\n  chmod +x \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/i2p/\"* 2>/dev/null || true\nfi\n";
+			shellScript = "if [ -d \"${PROJECT_DIR}/../tor-pt/macos\" ]; then\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/tor-pt\"\n  rsync -a \"${PROJECT_DIR}/../tor-pt/macos/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/tor-pt/\"\nfi\nif [ -d \"${PROJECT_DIR}/../i2p/macos\" ]; then\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/i2p\"\n  rsync -a \"${PROJECT_DIR}/../i2p/macos/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/i2p/\"\nfi\n";
 		};
 		33CC111E2044C6BF0003C045 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
