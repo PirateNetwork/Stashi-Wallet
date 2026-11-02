@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).parents[2]
 FETCH_ASSETS = PROJECT_ROOT / "scripts" / "fetch-tor-i2p-assets.sh"
 LINUX_BUILD = PROJECT_ROOT / "scripts" / "build-linux.sh"
 CI_WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "ci.yml"
+LINUX_CMAKE = PROJECT_ROOT / "app/linux/CMakeLists.txt"
 
 
 class LinuxPackagingPolicyTest(unittest.TestCase):
@@ -34,6 +35,7 @@ class LinuxPackagingPolicyTest(unittest.TestCase):
             r"make \\\s+USE_STATIC=yes",
         )
         self.assertIn("USE_UPNP=no", self.fetch_assets)
+        self.assertIn("TORRENTS=no", self.fetch_assets)
         self.assertIn("-static-libstdc++", self.fetch_assets)
         self.assertIn('"$I2P_DIR/linux/$dest_name" --version', self.fetch_assets)
 
@@ -167,6 +169,46 @@ class DebianRuntimeDependenciesTest(unittest.TestCase):
                     ).strip(),
                     architecture,
                 )
+
+
+@unittest.skipUnless(os.name != "nt" and shutil.which("cmake"),
+                     "Requires Unix file modes and CMake")
+class LinuxPrivacyAssetsInstallTest(unittest.TestCase):
+    def test_install_preserves_executables_and_non_executable_notices(self):
+        source = LINUX_CMAKE.read_text(encoding="utf-8")
+        start = source.index("# Bundle Tor pluggable transport binaries")
+        end = source.index("# Install the AOT library", start)
+        with tempfile.TemporaryDirectory(prefix="wallet linux install ") as temporary:
+            root = Path(temporary)
+            project = root / "app/linux"
+            project.mkdir(parents=True)
+            (project / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.14)\nproject(PrivacyAssets NONE)\n" + source[start:end]
+            )
+            for directory, name in (("tor-pt", "lyrebird-x86_64"), ("i2p", "i2pd-x86_64")):
+                assets = root / "app" / directory / "linux"
+                assets.mkdir(parents=True)
+                binary = assets / name
+                binary.write_bytes(b"fixture executable bytes, never executed")
+                binary.chmod(0o755)
+                for notice in ("LICENSE.txt", "SOURCE.txt"):
+                    file = assets / notice
+                    file.write_text("fixture notice")
+                    file.chmod(0o644)
+            build = root / "build"
+            bundle = root / "bundle"
+            for command in (
+                ["cmake", "-S", str(project), "-B", str(build), f"-DCMAKE_INSTALL_PREFIX={bundle}"],
+                ["cmake", "--install", str(build), "--component", "Runtime"],
+            ):
+                result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for directory, name in (("tor-pt", "lyrebird-x86_64"), ("i2p", "i2pd-x86_64")):
+                self.assertTrue(os.access(bundle / directory / name, os.X_OK))
+                for notice in ("LICENSE.txt", "SOURCE.txt"):
+                    target = bundle / directory / notice
+                    self.assertEqual(target.read_text(), "fixture notice")
+                    self.assertFalse(os.access(target, os.X_OK))
 
 
 if __name__ == "__main__":
