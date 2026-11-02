@@ -16,7 +16,7 @@ jest.mock('react-native-pirate-wallet', () => ({
 }));
 
 // Note: import explicitly to use the types shipped with jest.
-import {it} from '@jest/globals';
+import {it, jest} from '@jest/globals';
 
 // Note: test renderer must be required after react-native.
 import renderer, {act} from 'react-test-renderer';

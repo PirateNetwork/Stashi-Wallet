@@ -32,6 +32,7 @@
     "@types/react": "^18.2.6",
     "@types/react-test-renderer": "^18.0.0",
     "babel-jest": "^29.6.3",
+    "deepmerge": "file:packages/deepmerge-safe",
     "eslint": "^8.19.0",
     "image-size": "file:packages/metro-image-size-compat",
     "jest": "^29.6.3",
@@ -43,6 +44,7 @@
     "@react-native/dev-middleware": {
       "selfsigned": "5.5.0"
     },
+    "deepmerge": "$deepmerge",
     "fast-xml-parser": "^5.7.0",
     "image-size": "$image-size",
     "joi": "^18.2.9",

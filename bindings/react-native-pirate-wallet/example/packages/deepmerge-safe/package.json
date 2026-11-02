@@ -1,0 +1,12 @@
+{
+  "name": "@stashi/deepmerge-safe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Prototype-safe deepmerge 4 API for the React Native example tooling",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -5,6 +5,14 @@ This is a new [**React Native**](https://reactnative.dev) project, bootstrapped 
 Use Node.js 20 or newer for this example's development dependencies. Install the
 locked dependency tree with `npm ci` before starting Metro or running tests.
 
+The CLI and Jest resolve `deepmerge` to the private local package
+`@stashi/deepmerge-safe`. It preserves the MIT-licensed deepmerge 4 API while
+rejecting prototype keys in both merge inputs. This addresses
+[GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), for which
+upstream has not published a patched release. The override applies to every
+transitive copy; it does not change the wallet SDK or its native dependencies.
+Keep it until the example's CLI and Jest no longer require the affected package.
+
 >**Note**: Make sure you have completed the [React Native - Environment Setup](https://reactnative.dev/docs/environment-setup) instructions till "Creating a new application" step, before proceeding.
 
 ## Step 1: Start the Metro Server
