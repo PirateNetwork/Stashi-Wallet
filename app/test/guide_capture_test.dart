@@ -242,7 +242,7 @@ final _syncedStatus = SyncStatus(
 
 Widget _walletApp(
   Widget child, {
-  bool unlocked = false,
+  bool unlocked = true,
   bool includeReceiveState = false,
   String? receiveError,
   bool includeAppVersion = false,

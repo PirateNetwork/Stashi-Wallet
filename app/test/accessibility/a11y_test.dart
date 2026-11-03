@@ -166,19 +166,18 @@ void main() {
 
   group('Accessibility - Screen Reader Support', () {
     testWidgets('home screen - balance announced correctly', (tester) async {
-      final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       await tester.pumpWidget(
         const ProviderScope(child: MaterialApp(home: HomeScreen())),
       );
 
       await tester.pumpAndSettle();
 
-      // Look for Semantics widgets
-      final rootNode =
-          tester.binding.rootPipelineOwner.semanticsOwner?.rootSemanticsNode;
-
-      expect(rootNode, isNotNull);
+      // Each Flutter view has its own pipeline owner; the root pipeline does
+      // not own the app's semantics tree.
+      expect(
+        tester.semantics.simulatedAccessibilityTraversal(view: tester.view),
+        isNotEmpty,
+      );
 
       debugPrint('OK: Semantics tree generated');
       debugPrint('   Balance should be announced as "X.XX ARRR"');
