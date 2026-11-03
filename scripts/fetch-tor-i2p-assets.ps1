@@ -2,9 +2,9 @@ param(
     [string]$TorBundleVersion = $(if ($env:TOR_EXPERT_BUNDLE_VERSION) { $env:TOR_EXPERT_BUNDLE_VERSION } else { '15.0.21' }),
     [string]$TorBundleUrl = $env:TOR_EXPERT_BUNDLE_WINDOWS_URL,
     [string]$TorBundleSha256 = $(if ($env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256) { $env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256 } else { 'f22b8b17cb18c9fa775dfcf68acf6a2fe788336535fe94645204ca85158aa490' }),
-    [string]$I2pdVersion = $(if ($env:I2PD_VERSION) { $env:I2PD_VERSION } else { '2.61.0' }),
+    [string]$I2pdVersion = $(if ($env:I2PD_VERSION) { $env:I2PD_VERSION } else { '3.0.0' }),
     [string]$I2pdBaseUrl = $env:I2PD_BASE_URL,
-    [string]$I2pdSha512 = $(if ($env:I2PD_WINDOWS_SHA512) { $env:I2PD_WINDOWS_SHA512 } else { '874d002bb7e35d7a6ad78e08e151ed845a5c802eefa2e860e57e01fe652d8077489bc69e09ff9587698ca866abd31e90261fca2604798b79423ba990aebc2590' }),
+    [string]$I2pdSha512 = $(if ($env:I2PD_WINDOWS_SHA512) { $env:I2PD_WINDOWS_SHA512 } else { '433ad508e85c7d8babee4fed81f2a55fc31f47ad261089d0a796ba5fed8f5bc5f78ff945ec7d5ada4a9d1d584d28181fe958b172fe64cc5100886d536794ed11' }),
     [ValidateSet('i2p', 'bridges')][string[]]$Components = @('i2p', 'bridges')
 )
 $ErrorActionPreference = 'Stop'
