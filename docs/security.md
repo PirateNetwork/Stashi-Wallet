@@ -50,6 +50,8 @@ The application can make outbound requests to third-party services for release c
 
 The Rust HTTPS and gRPC dependency graph requires Rustls 0.23.46 or newer. These connections verify certificate chains and hostnames against webPKI roots; configured SPKI pins supplement those checks. The minimum version includes the upstream fixes for rejected ECH handshakes, unauthenticated key-exchange hints, session-secret debug formatting, and Brotli certificate decompression.
 
+Flutter builds require Flutter 3.47.9 and Dart 3.13.7 or newer, including the Dart TLS certificate-chain validation fix.
+
 Current release and update verification behavior:
 
 - The Verify Build screen downloads published release checksums from GitHub and compares them against local artifacts.
