@@ -6,6 +6,30 @@ use pirate_storage_sqlite::migrations;
 use rusqlite::Connection;
 use tempfile::NamedTempFile;
 
+const EXPECTED_SCHEMA_VERSION: i32 = 43;
+
+// Focused legacy snapshots still include the existing wallet address-book table.
+// Later migrations update its contacts even when the test targets another table.
+fn create_legacy_address_book(conn: &Connection) {
+    conn.execute_batch(
+        "CREATE TABLE address_book (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             wallet_id TEXT NOT NULL,
+             address TEXT NOT NULL,
+             label TEXT NOT NULL,
+             notes TEXT,
+             color_tag INTEGER NOT NULL DEFAULT 0,
+             is_favorite INTEGER NOT NULL DEFAULT 0,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL,
+             last_used_at TEXT,
+             use_count INTEGER NOT NULL DEFAULT 0,
+             UNIQUE(wallet_id, address)
+         );",
+    )
+    .unwrap();
+}
+
 #[test]
 fn schema_read_failure_does_not_start_fresh_migrations() {
     let conn = Connection::open_in_memory().unwrap();
@@ -66,7 +90,7 @@ fn test_schema_version_tracking() {
         )
         .unwrap();
 
-    assert!(version > 0, "Schema version should be tracked");
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
 }
 
 #[test]
@@ -121,7 +145,7 @@ fn test_v32_adds_retained_checkpoint_tables_without_resetting_trees() {
         )
         .unwrap();
 
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(sapling_checkpoint, 12345);
     assert_eq!(orchard_checkpoint, 67890);
     assert_eq!(retained_tables, 2);
@@ -156,7 +180,7 @@ fn test_v33_adds_durable_outgoing_transaction_intents() {
         )
         .unwrap();
 
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(table_count, 1);
 }
 
@@ -165,6 +189,7 @@ fn test_v34_adds_ironwood_activation_height_to_sync_state() {
     let file = NamedTempFile::new().unwrap();
     let conn = Connection::open(file.path()).unwrap();
 
+    create_legacy_address_book(&conn);
     conn.execute_batch(
         "CREATE TABLE schema_version (version INTEGER PRIMARY KEY);
          INSERT INTO schema_version (version) VALUES (33);
@@ -231,7 +256,7 @@ fn test_v34_adds_ironwood_activation_height_to_sync_state() {
         )
         .unwrap();
 
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(activation_height, None);
     assert_eq!(migration_marker, "completed");
 }
@@ -346,6 +371,7 @@ fn test_v37_adds_durable_verified_key_rescan_requirement() {
 fn test_v38_adds_ordered_full_diversifier_indices() {
     let file = NamedTempFile::new().unwrap();
     let conn = Connection::open(file.path()).unwrap();
+    create_legacy_address_book(&conn);
     conn.execute_batch(
         "CREATE TABLE schema_version (version INTEGER PRIMARY KEY);
          INSERT INTO schema_version (version) VALUES (37);
@@ -380,7 +406,7 @@ fn test_v38_adds_ordered_full_diversifier_indices() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(marker, "completed");
 
     let lower = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
@@ -474,7 +500,7 @@ fn test_v39_adds_outgoing_transaction_expiry_height() {
         )
         .unwrap();
 
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(expiry_column_count, 1);
     assert_eq!(marker, "completed");
 }
@@ -536,7 +562,7 @@ fn test_v41_adds_the_durable_sync_interruption_latch() {
         .unwrap();
 
     assert_eq!(latch, 1);
-    assert_eq!(version, 42);
+    assert_eq!(version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(marker, "completed");
 
     // The CHECK constraint keeps the column boolean.

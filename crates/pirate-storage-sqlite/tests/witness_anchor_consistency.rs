@@ -11,16 +11,6 @@ fn repo_root() -> PathBuf {
 }
 
 #[test]
-fn requires_current_schema_target() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/migrations.rs");
-    let src = fs::read_to_string(path).expect("read migrations");
-    assert!(
-        src.contains("const SCHEMA_VERSION: i32 = 42;"),
-        "schema target must remain v42"
-    );
-}
-
-#[test]
 fn requires_canonical_shard_views_in_migrations() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/migrations.rs");
     let src = fs::read_to_string(path).expect("read migrations");
