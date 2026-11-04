@@ -67,8 +67,11 @@ Privacy-related controls
 
 Network transport defaults to Tor. The application also supports direct connections, SOCKS5 proxies, and I2P. The default configuration is intended to protect privacy, but the effective privacy level depends on the transport mode selected by the user.
 
-Desktop builds bundle i2pd 3.0.0. Linux builds omit the unused torrent
-tunnel feature to retain the Ubuntu 22.04 build baseline.
+Desktop builds bundle i2pd 3.0.0. The wallet-managed I2P configuration enables
+the local SOCKS proxy and disables the HTTP proxy, web console, SAM, BOB, I2CP,
+I2PControl, UPnP, and SOCKS outproxy. Linux builds also omit the unused torrent
+tunnel feature to retain the Ubuntu 22.04 build baseline. These settings do not
+change an independently configured external I2P proxy.
 
 Reporting vulnerabilities
 -------------------------

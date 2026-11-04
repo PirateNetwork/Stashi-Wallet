@@ -595,12 +595,28 @@ fn write_config(path: &PathBuf, config: &I2pConfig) -> Result<()> {
         "[http]\n\
 enabled = false\n\
 \n\
+[httpproxy]\n\
+enabled = false\n\
+\n\
 [socksproxy]\n\
 enabled = true\n\
 address = {}\n\
 port = {}\n\
+outproxy.enabled = false\n\
 \n\
 [sam]\n\
+enabled = false\n\
+\n\
+[bob]\n\
+enabled = false\n\
+\n\
+[i2cp]\n\
+enabled = false\n\
+\n\
+[i2pcontrol]\n\
+enabled = false\n\
+\n\
+[upnp]\n\
 enabled = false\n",
         config.address, config.socks_port
     );
@@ -618,6 +634,38 @@ mod tests {
         let config = I2pConfig::default();
         assert!(!config.enabled);
         assert!(!config.ephemeral);
+    }
+
+    #[test]
+    fn router_config_exposes_only_the_wallet_socks_proxy() {
+        let config = I2pConfig {
+            socks_port: 19447,
+            ephemeral: true,
+            ..I2pConfig::default()
+        };
+        let directory = prepare_data_dir(&config).expect("temporary config directory");
+        let path = directory.join("i2pd.conf");
+        write_config(&path, &config).expect("write router configuration");
+        let contents = std::fs::read_to_string(path).expect("read router configuration");
+        std::fs::remove_dir_all(directory).expect("remove temporary config directory");
+
+        assert!(contents.contains(
+            "[socksproxy]\nenabled = true\naddress = 127.0.0.1\nport = 19447\noutproxy.enabled = false\n"
+        ));
+        for interface in [
+            "http",
+            "httpproxy",
+            "sam",
+            "bob",
+            "i2cp",
+            "i2pcontrol",
+            "upnp",
+        ] {
+            assert!(
+                contents.contains(&format!("[{interface}]\nenabled = false\n")),
+                "unused router interface {interface} must be disabled"
+            );
+        }
     }
 
     #[tokio::test]
