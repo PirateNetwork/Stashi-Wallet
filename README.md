@@ -105,6 +105,7 @@ The project is built and tested in CI with these pinned versions:
 - Flutter `3.47.9`
 - Dart `3.13.7` (bundled with Flutter)
 - `flutter_rust_bridge_codegen` `2.13.0`
+- Go `1.26.10` for desktop Tor bridge transports and macOS 12 compatibility
 - CocoaPods `1.17.0` for macOS and iOS builds
 
 The Rust pin is defined in `rust-toolchain.toml`. CI pins are defined in `.github/workflows/ci.yml`.
@@ -242,7 +243,7 @@ iOS:
 bash scripts/build-ios.sh false
 ```
 
-The desktop build scripts fetch and verify the pinned Tor Browser and i2pd assets before packaging. If you intentionally want to skip that step for a local build, set `SKIP_TOR_I2P_FETCH=1`.
+The desktop build scripts build or fetch the pinned Tor bridge and i2pd helpers before packaging, checking source revisions and archive checksums. If you intentionally want to skip that step for a local build, set `SKIP_TOR_I2P_FETCH=1`.
 
 Development notes
 -----------------

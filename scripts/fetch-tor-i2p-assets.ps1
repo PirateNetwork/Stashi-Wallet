@@ -1,7 +1,7 @@
 param(
-    [string]$TorBundleVersion = $(if ($env:TOR_EXPERT_BUNDLE_VERSION) { $env:TOR_EXPERT_BUNDLE_VERSION } else { '15.0.21' }),
+    [string]$TorBundleVersion = $(if ($env:TOR_EXPERT_BUNDLE_VERSION) { $env:TOR_EXPERT_BUNDLE_VERSION } else { '16.0' }),
     [string]$TorBundleUrl = $env:TOR_EXPERT_BUNDLE_WINDOWS_URL,
-    [string]$TorBundleSha256 = $(if ($env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256) { $env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256 } else { 'f22b8b17cb18c9fa775dfcf68acf6a2fe788336535fe94645204ca85158aa490' }),
+    [string]$TorBundleSha256 = $(if ($env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256) { $env:TOR_EXPERT_BUNDLE_WINDOWS_SHA256 } else { '2ee123e9167318a3742778ff704e75f01d4780f05a14522d451fe011011077c4' }),
     [string]$I2pdVersion = $(if ($env:I2PD_VERSION) { $env:I2PD_VERSION } else { '3.0.0' }),
     [string]$I2pdBaseUrl = $env:I2PD_BASE_URL,
     [string]$I2pdSha512 = $(if ($env:I2PD_WINDOWS_SHA512) { $env:I2PD_WINDOWS_SHA512 } else { '433ad508e85c7d8babee4fed81f2a55fc31f47ad261089d0a796ba5fed8f5bc5f78ff945ec7d5ada4a9d1d584d28181fe958b172fe64cc5100886d536794ed11' }),

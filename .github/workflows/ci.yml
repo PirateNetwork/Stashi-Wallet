@@ -13,7 +13,8 @@ env:
   FLUTTER_VERSION: "3.47.9"
   DART_VERSION: "3.13.7"
   FRB_CODEGEN_VERSION: "2.13.0"
-  GO_VERSION: "1.21.13"
+  # Go 1.26 is the last release supporting our macOS 12 deployment target.
+  GO_VERSION: "1.26.10"
   JAVA_VERSION: "25"
   NODE_VERSION: "24"
   NPM_VERSION: "12.0.2"

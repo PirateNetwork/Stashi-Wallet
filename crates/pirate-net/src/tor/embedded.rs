@@ -1014,10 +1014,8 @@ fn apply_bridge_config(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn find_default_bridge_binary(legacy_name: &str) -> Option<PathBuf> {
-    // The official Windows Tor Expert Bundle provides both protocols through
-    // Lyrebird. Keep its upstream filename and bytes, with legacy support for
-    // existing installations and the other desktop distributions.
-    #[cfg(target_os = "windows")]
+    // Tor's current desktop bundles provide both protocols through Lyrebird.
+    // Keep legacy helper discovery for existing installations.
     if matches!(legacy_name, "obfs4proxy" | "snowflake-client") {
         if let Some(path) = find_transport_binary("lyrebird") {
             return Some(path);

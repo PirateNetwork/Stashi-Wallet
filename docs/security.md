@@ -11,6 +11,7 @@ The repository includes build and release controls intended to make shipped arti
 - `scripts/generate-sbom.sh` generates SBOM outputs for the Rust and Flutter dependency sets.
 - `scripts/generate-provenance.sh` generates provenance metadata and optional Sigstore bundles when `cosign` is available.
 - Desktop Tor assets and non-Linux i2pd binaries are fetched through project scripts that verify pinned hashes before bundling.
+- Linux and macOS Tor bridge transports use Lyrebird from an immutable source revision and its locked Go dependencies. If a source build is unavailable, packaging verifies the matching Tor Expert Bundle checksum before extracting Lyrebird and its license notices. Windows uses the verified upstream bundle without modifying its executable.
 - Linux i2pd is compiled with its native dependencies from an immutable upstream source commit on the Ubuntu 22.04 ABI baseline.
 - CI rejects any published Linux ELF that imports a glibc symbol newer than 2.35.
 - The checked-in Nix flake exposes native build shells and native package targets for Linux and macOS hosts.
