@@ -53,6 +53,8 @@ The Rust HTTPS and gRPC dependency graph requires Rustls 0.23.46 or newer. These
 
 Flutter builds require Flutter 3.47.9 and Dart 3.13.7 or newer, including the Dart TLS certificate-chain validation fix.
 
+The embedded Tor client uses Arti 0.48.0 with upstream time arithmetic fixes; the former local `saturating-time` override is no longer needed. Tor connections retain hostname and certificate verification and do not fall back to a direct connection when Tor is unavailable.
+
 Current release and update verification behavior:
 
 - The Verify Build screen downloads published release checksums from GitHub and compares them against local artifacts.

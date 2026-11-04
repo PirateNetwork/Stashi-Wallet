@@ -9,7 +9,7 @@ on:
     branches: [main, develop]
 
 env:
-  RUST_VERSION: "1.91.1"
+  RUST_VERSION: "1.92.0"
   FLUTTER_VERSION: "3.47.9"
   DART_VERSION: "3.13.7"
   FRB_CODEGEN_VERSION: "2.13.0"
@@ -602,10 +602,12 @@ jobs:
 
       - name: Test Windows Tor time arithmetic
         if: matrix.platform == 'Windows'
+        # Allow a cold dependency build; the arithmetic test itself has a 5s deadline.
+        timeout-minutes: 30
         shell: bash
         run: |
           cd crates
-          cargo test -p saturating-time --locked
+          cargo test -p pirate-net --test tor_time_regression --no-default-features --locked
 
       - name: Setup Java
         if: matrix.platform == 'Android'
