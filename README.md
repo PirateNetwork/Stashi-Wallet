@@ -10,6 +10,8 @@ User guide
 
 The [Stashi Wallet User Guide](https://piratenetwork.github.io/Stashi-Wallet/) covers installation, recovery, payments, privacy, key management, release verification, and troubleshooting for desktop and mobile. Its source is maintained under [`docs/user-guide/`](docs/user-guide/), and GitHub Actions publishes the approved PDF after guide changes reach `main`.
 
+The [Terms of Use](https://piratenetwork.github.io/Stashi-Wallet/terms-of-use.html) and [Privacy Policy](https://piratenetwork.github.io/Stashi-Wallet/privacy-policy.html) are available on the same site.
+
 Repository layout
 -----------------
 

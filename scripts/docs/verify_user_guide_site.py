@@ -87,6 +87,10 @@ def validate_site(site: Path) -> None:
     if not privacy_policy.is_file():
         raise ValueError(f"Missing public privacy policy: {privacy_policy}")
 
+    terms_of_use = site / "terms-of-use.html"
+    if not terms_of_use.is_file():
+        raise ValueError(f"Missing public terms of use: {terms_of_use}")
+
     for page in sorted(site.rglob("*.html")):
         validate_page(site, page)
 

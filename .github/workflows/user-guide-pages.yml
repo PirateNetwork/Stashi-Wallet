@@ -56,6 +56,9 @@ jobs:
           cp docs/user-guide/pages/index.html _site/index.html
           cp docs/user-guide/pages/privacy-policy.html \
             _site/privacy-policy.html
+          cp docs/user-guide/pages/terms-of-use.html \
+            _site/terms-of-use.html
+          cp docs/user-guide/pages/assets/legal.css _site/assets/legal.css
           cp docs/user-guide/pages/robots.txt _site/robots.txt
           cp docs/user-guide/pages/.nojekyll _site/.nojekyll
           cp app/assets/icons/stashi-wallet-logo.svg \
