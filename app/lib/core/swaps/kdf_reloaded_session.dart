@@ -1,0 +1,248 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi' show Abi;
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+
+import 'kdf_orderbook_parser.dart';
+import 'kdf_reloaded_rpc.dart';
+import 'swap_models.dart';
+
+// SHA-256 of the separately distributed upstream v0.3.0-beta.1 executables.
+// Commit 6ea85986e1ec7f1eda1910b756ccea963397e4a7.
+const _releaseDigests = {
+  'windows_x64':
+      'a19a3268008f14b79e703779d129b07121036ce94d91d2322d24e9456f5d4b99',
+  'linux_x64':
+      '8bf94b0b756f1489ca9acbcb2d641959526976c67abb10bfa1d992514f462d5b',
+  'macos_x64':
+      '0353afec28912050dc7cdf938712cd93043afb70eb48cfcc86f630195a9d86ba',
+  'macos_arm64':
+      'b145c7d404de62fff25cd411b2a8399cedb0576a58f209e82c017b62333aed49',
+};
+
+/// Owns a short-lived KDF process and never supplies a Stashi wallet identity.
+/// Even its local RPC credentials belong to the disposable preview session.
+class KdfReloadedSession {
+  KdfReloadedSession({required this._executable, required List<String> relays})
+    : _relays = List.unmodifiable(relays.toSet());
+
+  factory KdfReloadedSession.fromEnvironment() {
+    final relays = (Platform.environment['STASHI_KDF_RELOADED_RELAYS'] ?? '')
+        .split(',')
+        .map((relay) => relay.trim())
+        .where((relay) => relay.isNotEmpty)
+        .toList();
+    if (relays.isEmpty) {
+      throw const KdfReloadedException(
+        'Set a KDF Reloaded relay to connect to the market.',
+      );
+    }
+    return KdfReloadedSession(
+      executable: File(
+        Platform.environment['STASHI_KDF_RELOADED_EXECUTABLE'] ?? '',
+      ),
+      relays: relays,
+    );
+  }
+
+  final File _executable;
+  final List<String> _relays;
+  Future<KdfReloadedRpc>? _startup;
+  Process? _process;
+  Directory? _workspace;
+  KdfReloadedRpc? _rpc;
+  bool _closed = false;
+
+  Future<KdfOrderbook> loadOrderbook(SwapPair pair) async {
+    return (await connect()).loadOrderbook(pair);
+  }
+
+  Future<KdfReloadedRpc> connect() async {
+    _checkOpen();
+    final startup = _startup ??= _start();
+    final KdfReloadedRpc rpc;
+    try {
+      rpc = await startup;
+    } catch (_) {
+      if (identical(startup, _startup)) _startup = null;
+      rethrow;
+    }
+    return rpc;
+  }
+
+  Future<KdfReloadedRpc> _start() async {
+    try {
+      final expected = _releaseDigests[Abi.current().toString()];
+      if (expected == null) {
+        throw const KdfReloadedException(
+          'The KDF beta has no build for this device.',
+        );
+      }
+      if (!_executable.isAbsolute || !_executable.existsSync()) {
+        throw const KdfReloadedException(
+          'Set the path to the KDF Reloaded beta executable.',
+        );
+      }
+      final digest = await sha256.bind(_executable.openRead()).first;
+      if (digest.toString() != expected) {
+        throw const KdfReloadedException(
+          'This executable does not match KDF Reloaded beta 1.',
+        );
+      }
+      _checkOpen();
+
+      // A fresh directory also prevents Reloaded from opening or resuming any
+      // old engine's wallet, open orders or swap journals.
+      final workspace = _workspace = await Directory.systemTemp.createTemp(
+        'stashi-kdf-beta-',
+      );
+      final reservation = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = reservation.port;
+      await reservation.close();
+      final password = _randomRpcPassword();
+      final coins = await _coinDefinitions();
+      _checkOpen();
+      final config = File('${workspace.path}${Platform.pathSeparator}MM2.json');
+      await config.writeAsString(
+        jsonEncode({
+          'rpcip': '127.0.0.1',
+          'rpcport': port,
+          'rpc_local_only': true,
+          'rpc_password': password,
+          'rpccors': 'http://127.0.0.1:$port',
+          'passphrase': _randomSecret(),
+          'dbdir': '${workspace.path}${Platform.pathSeparator}DB',
+          'netid': kdfReloadedNetId,
+          'seednodes': _relays,
+          'coins': coins,
+        }),
+      );
+      _checkOpen();
+      final process = _process = await Process.start(
+        _executable.path,
+        const [],
+        workingDirectory: workspace.path,
+        includeParentEnvironment: false,
+        environment: {
+          'MM_CONF_PATH': config.path,
+          if (Platform.isWindows && Platform.environment['SystemRoot'] != null)
+            'SystemRoot': Platform.environment['SystemRoot']!,
+        },
+      );
+      unawaited(process.stdout.drain<void>());
+      unawaited(process.stderr.drain<void>());
+      unawaited(process.stdin.close());
+      unawaited(
+        process.exitCode.then((_) {
+          if (identical(_process, process)) {
+            _process = null;
+            _rpc?.close();
+          }
+        }),
+      );
+      _checkOpen();
+      final rpc = _rpc = KdfReloadedRpc(port: port, password: password);
+      final clock = Stopwatch()..start();
+      while (true) {
+        try {
+          await rpc.verifySession();
+          break;
+        } on KdfReloadedException {
+          _checkOpen();
+          if (_process == null ||
+              clock.elapsed >= const Duration(seconds: 20)) {
+            throw const KdfReloadedException('KDF Reloaded could not start.');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+      // Only the disposable process needs these values, and only at startup.
+      await config.delete();
+      _checkOpen();
+      return rpc;
+    } catch (error) {
+      await _stop();
+      if (error is KdfReloadedException) rethrow;
+      throw const KdfReloadedException('Could not open the KDF Reloaded beta.');
+    }
+  }
+
+  void _checkOpen() {
+    if (_closed) {
+      throw const KdfReloadedException('The KDF session has ended.');
+    }
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    // Cancel outstanding RPCs and stop networking before awaiting startup.
+    _rpc?.close();
+    _process?.kill(ProcessSignal.sigkill);
+    try {
+      await _startup;
+    } catch (_) {
+      // Startup already stopped its own resources.
+    }
+    await _stop();
+  }
+
+  Future<void> _stop() async {
+    _rpc?.close();
+    final process = _process;
+    _process = null;
+    if (process != null) {
+      process.kill(ProcessSignal.sigkill);
+      await process.exitCode;
+    }
+    final workspace = _workspace;
+    _workspace = null;
+    try {
+      await workspace?.delete(recursive: true);
+    } on FileSystemException {
+      // The directory contains a throwaway identity and public market data.
+    }
+  }
+}
+
+Future<List<Map<String, dynamic>>> _coinDefinitions() async {
+  // Use the same coin definitions as the existing integration. Reloaded's
+  // order book needs the protocol and address encoding even without activation.
+  final encoded = await rootBundle.loadString(
+    'packages/komodo_defi_framework/assets/config/coins.json',
+  );
+  final decoded = jsonDecode(encoded) as List;
+  const tickers = {'ARRR', 'LTC', 'vARRR'};
+  final coins = decoded
+      .whereType<Map<String, dynamic>>()
+      .where((coin) => tickers.contains(coin['coin']))
+      .toList(growable: false);
+  if (coins.length != tickers.length) {
+    throw const KdfReloadedException(
+      'Could not load the swap market definitions.',
+    );
+  }
+  return coins;
+}
+
+String _randomRpcPassword() {
+  // The beta requires at most 32 characters, all four character classes,
+  // and rejects three identical consecutive characters.
+  final disallowed = RegExp(r'password|(.)\1\1', caseSensitive: false);
+  String password;
+  do {
+    password = 'Aa1!${_randomSecret(21)}';
+  } while (disallowed.hasMatch(password));
+  return password;
+}
+
+String _randomSecret([int bytes = 32]) {
+  final random = Random.secure();
+  return base64UrlEncode(List.generate(bytes, (_) => random.nextInt(256)));
+}
