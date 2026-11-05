@@ -26,7 +26,7 @@ class SwapOrderBookPanel extends StatefulWidget {
     required this.asks,
     required this.bids,
     required this.isLoading,
-    required this.onDepthSelected,
+    this.onDepthSelected,
     this.relUsdPrice,
     this.updatedAt,
     this.error,
@@ -39,7 +39,7 @@ class SwapOrderBookPanel extends StatefulWidget {
   final List<SwapOrderbookLevel> asks;
   final List<SwapOrderbookLevel> bids;
   final bool isLoading;
-  final OrderbookDepthSelectionCallback onDepthSelected;
+  final OrderbookDepthSelectionCallback? onDepthSelected;
   final double? relUsdPrice;
   final DateTime? updatedAt;
   final String? error;
@@ -186,42 +186,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
               ),
             ),
           const SizedBox(height: 8),
-          if (MediaQuery.textScalerOf(context).scale(1) <= 1.3)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Price ({ticker})'.trArgs({
-                      'ticker': widget.pair.relTicker,
-                    }),
-                    textAlign: TextAlign.right,
-                    style: PTypography.labelSmall(
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'ARRR'.tr,
-                    textAlign: TextAlign.right,
-                    style: PTypography.labelSmall(
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'Total ({ticker})'.trArgs({
-                      'ticker': widget.pair.relTicker,
-                    }),
-                    textAlign: TextAlign.right,
-                    style: PTypography.labelSmall(
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          _columnHeaders(),
           const SizedBox(height: 8),
           if (asks.isEmpty && bids.isEmpty)
             Padding(
@@ -462,7 +427,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     ? null
                     : () {
                         setState(() => _selectedDepth = (row: row, bid: bid));
-                        widget.onDepthSelected(
+                        widget.onDepthSelected?.call(
                           side: bid ? SwapSide.sellArrr : SwapSide.buyArrr,
                           priceRelPerArrr: row.price,
                           payAmount: bid
@@ -529,6 +494,36 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       ],
     ),
   );
+
+  Widget _columnHeaders() {
+    final labels = _bookColumnLabels(widget.pair);
+    final style = PTypography.labelSmall(color: AppColors.textTertiary);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columnWidth = (constraints.maxWidth - 12) / 3;
+          if (!_bookLabelsFit(context, labels, columnWidth)) {
+            return const SizedBox.shrink();
+          }
+          return Row(
+            children: [
+              for (var i = 0; i < labels.length; i++) ...[
+                if (i != 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    labels[i],
+                    textAlign: TextAlign.end,
+                    style: style,
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Widget _depthDetails(SwapDepthLevel row, bool bid, bool stale) {
     final average = row.cumulativeAveragePrice;
@@ -634,7 +629,9 @@ class _BookRowValues extends StatelessWidget {
           _marketTextWidth(context, values[i], styles[i]),
       ];
       final columnWidth = (constraints.maxWidth - 12) / 3;
-      if (widths.every((width) => width <= columnWidth)) {
+      final labels = _bookColumnLabels(pair);
+      if (widths.every((width) => width <= columnWidth) &&
+          _bookLabelsFit(context, labels, columnWidth)) {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -653,11 +650,6 @@ class _BookRowValues extends StatelessWidget {
           ],
         );
       }
-      final labels = [
-        'Price ({ticker})'.trArgs({'ticker': pair.relTicker}),
-        'ARRR'.tr,
-        'Total ({ticker})'.trArgs({'ticker': pair.relTicker}),
-      ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -724,6 +716,19 @@ class _BookStackedValue extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+List<String> _bookColumnLabels(SwapPair pair) => [
+  'Price ({ticker})'.trArgs({'ticker': pair.relTicker}),
+  'ARRR'.tr,
+  'Total ({ticker})'.trArgs({'ticker': pair.relTicker}),
+];
+
+bool _bookLabelsFit(BuildContext context, List<String> labels, double width) {
+  final style = PTypography.labelSmall(color: AppColors.textTertiary);
+  return labels.every(
+    (label) => _marketTextWidth(context, label, style) <= width,
   );
 }
 
