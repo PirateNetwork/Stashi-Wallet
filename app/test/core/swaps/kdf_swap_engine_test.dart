@@ -624,6 +624,69 @@ void main() {
     );
 
     test(
+      'uses the 1000-arrrtoshi miner fee only for the pinned Reloaded profile',
+      () async {
+        final response = completed();
+        final events =
+            ((response['result'] as Map)['data'] as Map)['events'] as List;
+        final started = ((events.first as Map)['event'] as Map)['data'] as Map;
+        started.addAll(<String, String>{
+          'maker_coin': 'LTC',
+          'maker_amount': '0.25',
+          'taker_coin': 'ARRR',
+          'taker_amount': '100',
+        });
+        for (final (version, amount, expected) in [
+          ('6ea8598', '0.00001', Decimal.parse('0.000335')),
+          ('6ea8598', '0.0001', null),
+          ('legacy', '0.00001', null),
+        ]) {
+          var feeChecks = 0;
+          final engine = KdfSwapEngine(
+            rpcForTesting: (request) async {
+              switch (request['method']) {
+                case 'my_swap_status':
+                  return response;
+                case 'version':
+                  expect(request['userpass'], isNotEmpty);
+                  return {'result': version};
+                case 'get_trade_fee':
+                  feeChecks += 1;
+                  return {
+                    'result': {'coin': 'ARRR', 'amount': amount},
+                  };
+                default:
+                  return {
+                    'result': {
+                      'current_block': 100,
+                      'transactions': [
+                        if (request['method'] == 'z_coin_tx_history')
+                          {
+                            ...feePayment(),
+                            'coin': 'ARRR',
+                            'transaction_fee': '0',
+                          }..remove('fee_details')
+                        else
+                          {
+                            ...credit(),
+                            'coin': 'LTC',
+                            'received_by_me': '0.2499',
+                            'my_balance_change': '0.2499',
+                          },
+                      ],
+                    },
+                  };
+              }
+            },
+          );
+          expect((await engine.inspectSwap('s')).protocolFee, expected);
+          expect((await engine.inspectSwap('s')).protocolFee, expected);
+          expect(feeChecks, version == '6ea8598' ? 1 : 0);
+        }
+      },
+    );
+
+    test(
       'missing, inconsistent or wrong-coin history never becomes actual fees',
       () async {
         for (final invalidCredit in <Map<String, dynamic>>[
