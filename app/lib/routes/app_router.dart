@@ -14,6 +14,7 @@ import '../features/activity/transaction_detail_screen.dart';
 import '../features/wallet_shell/wallet_shell_screen.dart';
 import '../features/receive/receive_screen.dart';
 import '../features/swap/swap_screen.dart';
+import '../features/swap/kdf_reloaded_market_screen.dart';
 import '../features/keys/keys_screen.dart';
 import '../features/keys/key_detail_screen.dart';
 import '../features/keys/import_spending_key_screen.dart';
@@ -72,7 +73,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshListenable: authenticationChanges,
     debugLogDiagnostics: false,
     redirect: (context, state) {
-      if (!kAtomicSwapsEnabled && state.uri.path == '/swap') {
+      if (!kAtomicSwapsEnabled &&
+          !kKdfReloadedPreviewEnabled &&
+          state.uri.path == '/swap') {
         return '/pay';
       }
 
@@ -380,7 +383,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const SwapScreen(),
+          child: kKdfReloadedPreviewEnabled
+              ? const KdfReloadedMarketScreen()
+              : const SwapScreen(),
         ),
       ),
 

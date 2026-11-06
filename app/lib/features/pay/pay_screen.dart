@@ -77,11 +77,15 @@ class PayScreen extends ConsumerWidget {
           ),
           PaymentToolRow(
             title: 'Swap'.tr,
-            detail: kAtomicSwapsEnabled
+            detail: kKdfReloadedPreviewEnabled
+                ? 'Browse swap markets'.tr
+                : kAtomicSwapsEnabled
                 ? 'Swap ARRR'.tr
                 : 'Unavailable in this release'.tr,
             icon: Icons.swap_horiz,
-            onTap: kAtomicSwapsEnabled ? () => context.push('/swap') : null,
+            onTap: kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled
+                ? () => context.push('/swap')
+                : null,
           ),
         ],
       ),
@@ -175,11 +179,15 @@ class PaySheet extends StatelessWidget {
               ),
               PaymentToolRow(
                 title: 'Swap'.tr,
-                detail: kAtomicSwapsEnabled
+                detail: kKdfReloadedPreviewEnabled
+                    ? 'Browse swap markets'.tr
+                    : kAtomicSwapsEnabled
                     ? 'Swap ARRR'.tr
                     : 'Unavailable in this release'.tr,
                 icon: Icons.swap_horiz,
-                onTap: kAtomicSwapsEnabled ? onSwap : null,
+                onTap: kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled
+                    ? onSwap
+                    : null,
               ),
             ],
           ),

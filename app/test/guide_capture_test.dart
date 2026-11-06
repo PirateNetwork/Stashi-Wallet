@@ -39,6 +39,7 @@ import 'package:pirate_wallet/features/settings/screens/seed_phrase_language_scr
 import 'package:pirate_wallet/features/settings/screens/swap_interface_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/terms_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/licenses_screen.dart';
+import 'package:pirate_wallet/features/swap/kdf_reloaded_market_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 
@@ -61,6 +62,10 @@ import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/services/address_rotation_service.dart';
 import 'package:pirate_wallet/core/security/decoy_data.dart';
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/kdf_reloaded_market_providers.dart';
+import 'package:pirate_wallet/core/swaps/swap_availability.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
@@ -1024,6 +1029,93 @@ void main() {
       ),
       platform: TargetPlatform.windows,
     );
+  });
+
+  testWidgets('captures the read-only Reloaded market', (tester) async {
+    final book = parseKdfOrderbook({
+      'asks': [
+        {'price': '0.002501', 'base_max_volume': '155'},
+        {'price': '0.002505', 'base_max_volume': '480'},
+        {'price': '0.002512', 'base_max_volume': '310'},
+        {'price': '0.002521', 'base_max_volume': '1220'},
+        {'price': '0.002537', 'base_max_volume': '765'},
+        {'price': '0.002552', 'base_max_volume': '1100'},
+      ],
+      'bids': [
+        {'price': '0.002493', 'base_max_volume': '325'},
+        {'price': '0.002490', 'base_max_volume': '710'},
+        {'price': '0.002483', 'base_max_volume': '495'},
+        {'price': '0.002475', 'base_max_volume': '610'},
+        {'price': '0.002460', 'base_max_volume': '1190'},
+        {'price': '0.002447', 'base_max_volume': '865'},
+      ],
+    });
+    for (final (size, textScale, file) in [
+      (const Size(1440, 960), 1.0, 'reloaded-market-desktop.png'),
+      (const Size(680, 860), 1.35, 'reloaded-market-compact.png'),
+    ]) {
+      await _capture(
+        tester,
+        size: size,
+        filename: file,
+        platform: TargetPlatform.windows,
+        widget: _walletApp(
+          ProviderScope(
+            overrides: [
+              kdfReloadedBlockReasonProvider.overrideWithValue(null),
+              kdfReloadedMarketProvider(SwapPair.arrrLtc).overrideWith(
+                (ref) async => (book: book, updatedAt: DateTime.now()),
+              ),
+            ],
+            child: const KdfReloadedMarketScreen(),
+          ),
+          includeAppVersion: true,
+          textScale: textScale,
+        ),
+        verify: (tester) {
+          expect(find.text('View only'), findsOneWidget);
+          expect(find.text('Order book'), findsOneWidget);
+          expect(find.text('Price (LTC)'), findsOneWidget);
+          expect(find.text('Buy ARRR'), findsNothing);
+          expect(find.text('Sell ARRR'), findsNothing);
+          expect(find.text('Deposit'), findsNothing);
+        },
+      );
+    }
+  });
+
+  testWidgets('captures the Reloaded beta entry points', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    if (!kKdfReloadedPreviewEnabled) return;
+    for (final (file, widget) in [
+      ('reloaded-wallets.png', const PayScreen()),
+      (
+        'reloaded-wallet-tools.png',
+        Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 540,
+              child: PaySheet(
+                onSend: () {},
+                onReceive: () {},
+                onVerify: () {},
+                onSwap: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]) {
+      await _capture(
+        tester,
+        size: const Size(1280, 850),
+        filename: file,
+        widget: _walletApp(widget, includeAppVersion: true),
+        platform: TargetPlatform.windows,
+        verify: (tester) =>
+            expect(find.text('Browse swap markets'), findsOneWidget),
+      );
+    }
   });
 
   testWidgets('captures send on phone and desktop', (tester) async {

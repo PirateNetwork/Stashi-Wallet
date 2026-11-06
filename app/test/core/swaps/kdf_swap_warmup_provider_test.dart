@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/swaps/kdf_reloaded_market_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
@@ -27,6 +28,29 @@ void main() {
     _TestTorStatusNotifier.initialStatus = const TorStatusDetails(
       status: 'ready',
     );
+  });
+
+  test('Reloaded market access follows the wallet privacy settings', () {
+    final container = _buildContainer(_FakeKdfSwapEngine());
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      kdfReloadedBlockReasonProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    expect(subscription.read(), isNull);
+
+    final tunnel =
+        container.read(tunnelModeProvider.notifier) as _TestTunnelModeNotifier;
+    tunnel.setModeForTest(const TunnelMode.tor());
+    expect(subscription.read(), contains('Direct networking'));
+    tunnel.setModeForTest(const TunnelMode.direct());
+    expect(subscription.read(), isNull);
+
+    final unlocked =
+        container.read(appUnlockedProvider.notifier) as _UnlockedNotifier;
+    unlocked.lockForTest();
+    expect(subscription.read(), contains('unavailable in this session'));
   });
 
   test('retries KDF warmup and activates supported swap pairs', () async {
@@ -340,6 +364,8 @@ class _TestTunnelModeNotifier extends TunnelModeNotifier {
 
   @override
   TunnelMode build() => mode;
+
+  void setModeForTest(TunnelMode value) => state = value;
 }
 
 class _TestTorStatusNotifier extends TorStatusNotifier {
