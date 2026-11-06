@@ -1,4 +1,6 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
+
+import '../ffi/generated/models.dart' show WalletMeta;
 
 const _saplingActivationHeight = 152855;
 
@@ -6,14 +8,34 @@ const _saplingActivationHeight = 152855;
 /// retries: Reloaded re-creates the scan state when the requested height changes.
 class KdfReloadedArrrScan {
   KdfReloadedArrrScan({required int? birthdayHeight})
-    : _birthdayHeight = birthdayHeight == 0 ? null : birthdayHeight {
+    : requestedHeight = birthdayHeight == 0 ? null : birthdayHeight {
     if (birthdayHeight != null &&
         (birthdayHeight < 0 || birthdayHeight > 0xffffffff)) {
       throw ArgumentError.value(birthdayHeight, 'birthdayHeight');
     }
   }
 
-  final int? _birthdayHeight;
+  factory KdfReloadedArrrScan.forWallet(
+    WalletMeta wallet, {
+    int? previousStartHeight,
+  }) {
+    if (wallet.watchOnly ||
+        (wallet.networkType != null && wallet.networkType != 'mainnet')) {
+      throw const FormatException(
+        'ARRR swaps require a mainnet spending wallet.',
+      );
+    }
+    final birthday = wallet.birthdayHeight;
+    final start = min(birthday, previousStartHeight ?? birthday);
+    return KdfReloadedArrrScan(
+      birthdayHeight: start >= 0 && start < _saplingActivationHeight
+          ? null
+          : start,
+    );
+  }
+
+  /// Null means start at Sapling activation.
+  final int? requestedHeight;
 
   Map<String, Object> activationParams({
     required Iterable<Uri> lightwalletdServers,
@@ -40,7 +62,7 @@ class KdfReloadedArrrScan {
         'Set the ARRR servers and Sapling parameter directory.',
       );
     }
-    final birthday = _birthdayHeight;
+    final birthday = requestedHeight;
     return {
       'ticker': 'ARRR',
       'activation_params': {
@@ -62,7 +84,7 @@ class KdfReloadedArrrScan {
   /// Validate the completed task's scan report. The fields describe the
   /// requested anchor; they are not independent evidence of chain validity.
   int verifyResult(Object? details) {
-    final requested = _birthdayHeight ?? _saplingActivationHeight;
+    final requested = requestedHeight ?? _saplingActivationHeight;
     final expected = max(requested, _saplingActivationHeight);
     if (details
         case {

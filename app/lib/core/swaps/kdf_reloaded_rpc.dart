@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../ffi/generated/models.dart' show WalletMeta;
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'swap_models.dart';
@@ -65,11 +66,16 @@ class KdfReloadedRpc {
   /// Run a Sapling activation on a disposable engine during integration tests.
   /// The preview UI only calls [loadOrderbook].
   Future<int> scanArrr({
-    required KdfReloadedArrrScan scan,
+    required WalletMeta wallet,
+    int? previousStartHeight,
     required Iterable<Uri> lightwalletdServers,
     required String provingParamsDirectory,
     required Duration timeout,
   }) async {
+    final scan = KdfReloadedArrrScan.forWallet(
+      wallet,
+      previousStartHeight: previousStartHeight,
+    );
     final init = await _authenticated(
       'task::enable_z_coin::init',
       scan.activationParams(

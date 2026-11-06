@@ -11,6 +11,7 @@ import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import '../ffi/ffi_bridge.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_orderbook_parser.dart';
+import 'kdf_reloaded_arrr_scan.dart';
 import 'kdf_swap_payloads.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
@@ -154,6 +155,7 @@ class KdfSwapEngine {
   static const supportedRel = 'LTC';
   static const supportedVarrr = 'vARRR';
   static const _walletPasswordKeyPrefix = 'pirate_kdf_wallet_password_v1';
+  static const _walletScanStartKeyPrefix = 'pirate_kdf_wallet_scan_start_v1';
 
   final FlutterSecureStorage _storage;
   final KdfSwapNetworkPolicyReader? _networkPolicyReader;
@@ -162,6 +164,7 @@ class KdfSwapEngine {
   KomodoDefiSdk? _sdk;
   String? _walletId;
   String? _rpcPassword;
+  KdfReloadedArrrScan? _arrrScan;
   KdfSwapNetworkPolicy? _networkPolicy;
   Future<void>? _startup;
   String? _startupWalletId;
@@ -1082,6 +1085,7 @@ class KdfSwapEngine {
     _sdk = null;
     _walletId = null;
     _rpcPassword = null;
+    _arrrScan = null;
     _networkPolicy = null;
     if (sdk == null) return;
     try {
@@ -1105,6 +1109,7 @@ class KdfSwapEngine {
     // Wallet by restoring that same seed.
     var seed = await FfiBridge.exportSeedForKdf(walletId);
     var originalSeed = await FfiBridge.exportSeedRaw(walletId);
+    final arrrScan = await _loadArrrScan(walletId);
     final walletPassword = await _getOrCreateKdfWalletPassword(walletId);
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
@@ -1178,6 +1183,7 @@ class KdfSwapEngine {
       _sdk = sdk;
       _walletId = walletId;
       _rpcPassword = rpcPassword;
+      _arrrScan = arrrScan;
       _networkPolicy = policy;
     } catch (error) {
       await sdk.dispose();
@@ -1243,11 +1249,12 @@ class KdfSwapEngine {
 
   Future<void> _configureArrrActivation(KomodoDefiSdk sdk) async {
     final arrr = _findAsset(sdk, supportedBase);
-    // A restored seed can hold old Sapling funds. The engine's recent-window
-    // default is never an acceptable implicit birthday for this wallet.
+    final birthday = _arrrScan?.requestedHeight;
     await sdk.activationConfigService.setOneShotSyncParams(
       arrr.id,
-      ZhtlcSyncParams.earliest(),
+      birthday == null
+          ? ZhtlcSyncParams.earliest()
+          : ZhtlcSyncParams.height(birthday),
     );
     final paramsPath =
         await ZcashParamsDownloaderFactory.getDefaultParamsPath();
@@ -1260,6 +1267,36 @@ class KdfSwapEngine {
       arrr.id,
       ZhtlcUserConfig(zcashParamsPath: paramsPath),
     );
+  }
+
+  Future<KdfReloadedArrrScan> _loadArrrScan(String walletId) async {
+    final wallets = await FfiBridge.listWallets();
+    final wallet = wallets.where((meta) => meta.id == walletId).firstOrNull;
+    if (wallet == null) {
+      throw const KdfSwapEngineException(
+        'The swap wallet is no longer available.',
+      );
+    }
+
+    final key = '$_walletScanStartKeyPrefix.$walletId';
+    final storedStart = await _storage.read(key: key);
+    // Existing KDF wallets used the earliest Sapling block. Keep that history
+    // even when Stashi's own birthday was set later.
+    var previousStart = storedStart == null
+        ? null
+        : int.tryParse(storedStart) ?? 0;
+    if (storedStart == null &&
+        await _storage.read(key: '$_walletPasswordKeyPrefix.$walletId') !=
+            null) {
+      previousStart = 0;
+    }
+    final scan = KdfReloadedArrrScan.forWallet(
+      wallet,
+      previousStartHeight: previousStart,
+    );
+    final start = (scan.requestedHeight ?? 0).toString();
+    if (start != storedStart) await _storage.write(key: key, value: start);
+    return scan;
   }
 
   Future<String> _getOrCreateKdfWalletPassword(String walletId) async {

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pirate_wallet/core/swaps/kdf_reloaded_arrr_scan.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart' show WalletMeta;
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_rpc.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_session.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -84,7 +84,14 @@ void main() {
         addTearDown(session.close);
         final rpc = await session.connect();
         final start = await rpc.scanArrr(
-          scan: KdfReloadedArrrScan(birthdayHeight: birthday),
+          wallet: WalletMeta(
+            id: 'reload-smoke',
+            name: 'Reloaded Smoke',
+            createdAt: 0,
+            watchOnly: false,
+            birthdayHeight: birthday!,
+            networkType: 'mainnet',
+          ),
           lightwalletdServers: lightwalletd!.split(',').map(Uri.parse),
           provingParamsDirectory: params!,
           timeout: const Duration(minutes: 2),

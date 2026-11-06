@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart' show WalletMeta;
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_arrr_scan.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_rpc.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -82,6 +83,32 @@ void main() {
       152855,
     );
   });
+
+  test(
+    'uses the wallet birthday and preserves an earlier saved scan start',
+    () {
+      const wallet = WalletMeta(
+        id: 'selected-wallet',
+        name: 'Selected Wallet',
+        createdAt: 0,
+        watchOnly: false,
+        birthdayHeight: 3000000,
+        networkType: 'mainnet',
+      );
+      for (final (saved, expected) in <(int?, int?)>[
+        (null, 3000000),
+        (3100000, 3000000),
+        (2800000, 2800000),
+        (0, null),
+      ]) {
+        final scan = KdfReloadedArrrScan.forWallet(
+          wallet,
+          previousStartHeight: saved,
+        );
+        expect(scan.requestedHeight, expected);
+      }
+    },
+  );
 
   test(
     'requires a peer and verifies the market before returning prices',
