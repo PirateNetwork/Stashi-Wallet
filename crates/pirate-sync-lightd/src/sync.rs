@@ -2683,6 +2683,11 @@ impl SyncEngine {
             .validate_resume_chain(effective_start_height, end, resume_chain_policy)
             .await?;
 
+        effective_start_height = self
+            .align_durable_resume(effective_start_height, resume_chain_policy)
+            .await?;
+        self.record_verified_chain_tip(info.block_height)?;
+
         self.ensure_nullifier_cache()?;
 
         // Initialize progress
@@ -2770,6 +2775,59 @@ impl SyncEngine {
         }
 
         result
+    }
+
+    /// Tree and note jobs can commit before the scan cursor. Restore one common
+    /// boundary before deriving positions or loading the nullifier cache. An old
+    /// cursor without an exact checkpoint must never replace usable witnesses
+    /// with a server frontier at that cursor.
+    async fn align_durable_resume(
+        &mut self,
+        requested_start: u64,
+        policy: ResumeChainPolicy,
+    ) -> Result<u64> {
+        if policy == ResumeChainPolicy::PreserveHistoricalBootstrap {
+            return Ok(requested_start);
+        }
+        let Some(sink) = self.storage.clone() else {
+            return Ok(requested_start);
+        };
+        let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
+        let state = SyncStateStorage::new(&db).load_sync_state()?;
+        if state.local_height == 0 {
+            return Ok(requested_start);
+        }
+        let ceiling = requested_start.saturating_sub(1).min(state.local_height);
+        let checkpoint: Option<u32> = db
+            .conn()
+            .query_row(
+                "SELECT MAX(s.checkpoint_id)
+             FROM sapling_tree_checkpoints s
+             INNER JOIN orchard_tree_checkpoints o ON o.checkpoint_id = s.checkpoint_id
+             WHERE s.checkpoint_id <= ?1",
+                [height_to_u32(ceiling)?],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::Sync(format!("Failed to find a durable sync checkpoint: {e}")))?;
+        drop(db);
+        let birthday_floor = u64::from(self.birthday_height).saturating_sub(1);
+        let rewind_height = checkpoint.map(u64::from).unwrap_or(birthday_floor);
+        let retained = self.rollback_to_checkpoint(rewind_height, None).await?;
+        let resume = if checkpoint.is_some() {
+            retained.saturating_add(1).max(1)
+        } else {
+            // A legacy database with no usable checkpoint needs one rebuild.
+            // Bootstrap at the effective birthday, never at a later scan cursor
+            // that would erase the authentication paths of existing payments.
+            u64::from(self.birthday_height).max(1)
+        };
+        tracing::info!(
+            "Aligned durable sync resume: requested={} checkpoint={} next={}",
+            requested_start,
+            retained,
+            resume
+        );
+        Ok(resume)
     }
 
     /// Check whether both ShardTrees have the exact checkpoint required by the
@@ -5477,9 +5535,24 @@ impl SyncEngine {
                 }
 
                 // Save sync state periodically
-                let should_flush_sync_state =
-                    checkpoint_written_this_batch || periodic_sync_state_flush_due;
+                let should_flush_sync_state = common_checkpoint_safe
+                    && (checkpoint_written_this_batch || periodic_sync_state_flush_due);
                 let sync_state_ms = if should_flush_sync_state {
+                    // A cursor is resumable only when both pools have the same
+                    // checkpoint. Deferred historical leaves cannot be crossed
+                    // by a durable cursor until they have been materialized.
+                    if !checkpoint_written_this_batch {
+                        self.create_checkpoint(
+                            batch_end,
+                            warm_trees.as_mut(),
+                            run_db.as_ref(),
+                            persistence_worker.as_deref(),
+                        )
+                        .await?;
+                        checkpoint_written_this_batch = true;
+                        last_checkpoint_height = batch_end;
+                        self.progress.write().await.set_checkpoint(batch_end);
+                    }
                     if let (Some(db), Some(trees)) = (run_db.as_ref(), warm_trees.take()) {
                         warm_trees = Some(trees.flush_and_reload(db.conn())?);
                     }
@@ -10209,6 +10282,23 @@ impl SyncEngine {
         include_aux_state_update: bool,
         db: &Database,
     ) -> Result<(u128, u128)> {
+        let resumable: bool = db
+            .conn()
+            .query_row(
+                "SELECT EXISTS(
+                SELECT 1 FROM sapling_tree_checkpoints s
+                INNER JOIN orchard_tree_checkpoints o ON o.checkpoint_id = s.checkpoint_id
+                WHERE s.checkpoint_id = ?1
+             )",
+                [height_to_u32(local_height)?],
+                |row| row.get(0),
+            )
+            .map_err(|e| Error::Storage(format!("Failed to verify the scan checkpoint: {e}")))?;
+        if !resumable {
+            return Err(Error::Sync(format!(
+                "Cannot save scan progress at {local_height} without a checkpoint in both shielded pools"
+            )));
+        }
         let progress_start = Instant::now();
         sink.save_sync_progress_with_db(
             db,
@@ -10701,7 +10791,6 @@ impl StorageSink {
         position_mappings: &PositionMaps,
     ) -> Result<PersistNotesResult> {
         let repo = Repository::new(db);
-        let sync_state = SyncStateStorage::new(db);
         let mut inserted: Vec<([u8; 32], i64)> = Vec::new();
         let mut remove_from_cache: Vec<[u8; 32]> = Vec::new();
         let mut shard_metadata_updates: Vec<(StorageNoteType, Option<i64>, i64)> =
@@ -11131,14 +11220,15 @@ impl StorageSink {
                         });
                     }
                     // #endregion
+                    return Err(Error::Storage(format!(
+                        "Failed to save a discovered note: {e}"
+                    )));
                 }
             }
         }
         repo.upsert_note_shard_metadata_batch(shard_metadata_updates.into_iter())?;
-        // Optionally update sync state height
-        if let Some(max_h) = notes.iter().map(|n| n.height).max() {
-            let _ = sync_state.save_sync_state(max_h, max_h, max_h);
-        }
+        // Only the batch coordinator may advance the scan cursor, after tree,
+        // note, spend and canonical-block writes have all been acknowledged.
         Ok(PersistNotesResult {
             inserted,
             remove_from_cache,
@@ -12218,6 +12308,8 @@ fn trial_decrypt_block(
 mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
+
+    mod resume_regressions;
 
     fn engine_with_storage(sink: StorageSink) -> SyncEngine {
         let mut engine = SyncEngine::new("http://127.0.0.1:1".to_string(), 152_855);
