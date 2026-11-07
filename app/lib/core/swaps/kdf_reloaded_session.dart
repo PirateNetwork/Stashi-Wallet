@@ -24,6 +24,7 @@ const _releaseDigests = {
       'b145c7d404de62fff25cd411b2a8399cedb0576a58f209e82c017b62333aed49',
 };
 const _registryAssets = 'packages/komodo_defi_framework/assets/config';
+const _relayTcpPort = 42845; // KDF's TCP port for netid 8762.
 
 /// Owns a short-lived KDF process and never supplies a Stashi wallet identity.
 /// Even its local RPC credentials belong to the disposable preview session.
@@ -242,7 +243,27 @@ Future<List<String>> _relayHosts() async {
   if (hosts.isEmpty) {
     throw const KdfReloadedException('No netid 8762 relays are configured.');
   }
-  return hosts;
+  // Reloaded initially dials just four random seeds. An outdated registry can
+  // leave every slot occupied by an offline server. Prefer hosts accepting TCP
+  // now, then let Reloaded negotiate and verify the actual P2P connection.
+  final results = await Future.wait(
+    hosts.map((host) async {
+      try {
+        final socket = await Socket.connect(
+          host,
+          _relayTcpPort,
+          timeout: const Duration(seconds: 3),
+        );
+        socket.destroy();
+        return host;
+      } on SocketException {
+        return null;
+      }
+    }),
+  );
+  final reachable = results.nonNulls.toList(growable: false);
+  // A slow connection can miss the probe deadline. Give KDF its own chance.
+  return reachable.isEmpty ? hosts : reachable;
 }
 
 String _randomRpcPassword() {
