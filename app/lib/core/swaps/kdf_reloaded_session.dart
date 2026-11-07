@@ -23,12 +23,13 @@ const _releaseDigests = {
   'macos_arm64':
       'b145c7d404de62fff25cd411b2a8399cedb0576a58f209e82c017b62333aed49',
 };
+const _registryAssets = 'packages/komodo_defi_framework/assets/config';
 
 /// Owns a short-lived KDF process and never supplies a Stashi wallet identity.
 /// Even its local RPC credentials belong to the disposable preview session.
 class KdfReloadedSession {
-  KdfReloadedSession({required this._executable, required List<String> relays})
-    : _relays = List.unmodifiable(relays.toSet());
+  KdfReloadedSession({required this._executable, List<String>? relays})
+    : _relays = relays == null ? null : List.unmodifiable(relays.toSet());
 
   factory KdfReloadedSession.fromEnvironment() {
     final relays = (Platform.environment['STASHI_KDF_RELOADED_RELAYS'] ?? '')
@@ -36,21 +37,16 @@ class KdfReloadedSession {
         .map((relay) => relay.trim())
         .where((relay) => relay.isNotEmpty)
         .toList();
-    if (relays.isEmpty) {
-      throw const KdfReloadedException(
-        'Set a KDF Reloaded relay to connect to the market.',
-      );
-    }
     return KdfReloadedSession(
       executable: File(
         Platform.environment['STASHI_KDF_RELOADED_EXECUTABLE'] ?? '',
       ),
-      relays: relays,
+      relays: relays.isEmpty ? null : relays,
     );
   }
 
   final File _executable;
-  final List<String> _relays;
+  final List<String>? _relays;
   Future<KdfReloadedRpc>? _startup;
   Process? _process;
   Directory? _workspace;
@@ -94,6 +90,8 @@ class KdfReloadedSession {
         );
       }
       _checkOpen();
+      final relays = _relays ?? await _relayHosts();
+      _checkOpen();
 
       // A fresh directory also prevents Reloaded from opening or resuming any
       // old engine's wallet, open orders or swap journals.
@@ -120,7 +118,7 @@ class KdfReloadedSession {
           'passphrase': _randomSecret(),
           'dbdir': '${workspace.path}${Platform.pathSeparator}DB',
           'netid': kdfReloadedNetId,
-          'seednodes': _relays,
+          'seednodes': relays,
           'coins': coins,
         }),
       );
@@ -214,9 +212,7 @@ class KdfReloadedSession {
 Future<List<Map<String, dynamic>>> _coinDefinitions() async {
   // Use the same coin definitions as the existing integration. Reloaded's
   // order book needs the protocol and address encoding even without activation.
-  final encoded = await rootBundle.loadString(
-    'packages/komodo_defi_framework/assets/config/coins.json',
-  );
+  final encoded = await rootBundle.loadString('$_registryAssets/coins.json');
   final decoded = jsonDecode(encoded) as List;
   const tickers = {'ARRR', 'LTC', 'vARRR'};
   final coins = decoded
@@ -229,6 +225,24 @@ Future<List<Map<String, dynamic>>> _coinDefinitions() async {
     );
   }
   return coins;
+}
+
+Future<List<String>> _relayHosts() async {
+  final encoded = await rootBundle.loadString(
+    '$_registryAssets/seed_nodes.json',
+  );
+  final entries = jsonDecode(encoded) as List;
+  final hosts = entries
+      .whereType<Map<String, dynamic>>()
+      .where((entry) => entry['netid'] == kdfReloadedNetId)
+      .map((entry) => entry['host'])
+      .whereType<String>()
+      .toSet()
+      .toList(growable: false);
+  if (hosts.isEmpty) {
+    throw const KdfReloadedException('No netid 8762 relays are configured.');
+  }
+  return hosts;
 }
 
 String _randomRpcPassword() {

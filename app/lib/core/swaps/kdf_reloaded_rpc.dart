@@ -41,13 +41,42 @@ class KdfReloadedRpc {
   }
 
   Future<KdfOrderbook> loadOrderbook(SwapPair pair) async {
+    // The HTTP server can be ready before libp2p finishes dialing. Give the
+    // relay time to connect before requesting the pair's first snapshot.
+    final clock = Stopwatch()..start();
+    while (!await _hasPeers()) {
+      if (clock.elapsed >= const Duration(seconds: 8)) {
+        throw const KdfReloadedException('Waiting for a KDF Reloaded peer.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+
+    // The first request subscribes to the pair. A relay can deliver its orders
+    // just after that request returns an empty book.
+    const attempts = 4;
+    for (var attempt = 1; ; attempt += 1) {
+      final book = await _readOrderbook(pair);
+      if (!book.isEmpty) return book;
+      if (!await _hasPeers()) {
+        throw const KdfReloadedException('Waiting for a KDF Reloaded peer.');
+      }
+      if (attempt == attempts) return book;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+  }
+
+  Future<bool> _hasPeers() async {
     final peers = (await _request({
       'method': 'get_directly_connected_peers',
       'userpass': _password,
     }))['result'];
-    if (peers is! Map || peers.isEmpty) {
-      throw const KdfReloadedException('Waiting for a KDF Reloaded peer.');
+    if (peers is! Map) {
+      throw const KdfReloadedException('KDF returned an invalid peer list.');
     }
+    return peers.isNotEmpty;
+  }
+
+  Future<KdfOrderbook> _readOrderbook(SwapPair pair) async {
     final response = await _request({
       'method': 'orderbook',
       'base': pair.baseTicker,

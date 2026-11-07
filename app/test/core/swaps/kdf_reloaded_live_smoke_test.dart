@@ -10,6 +10,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final executable = Platform.environment['STASHI_KDF_RELOADED_EXECUTABLE'];
   final relay = Platform.environment['STASHI_KDF_RELOADED_RELAYS'];
+  final checkPublicBook =
+      Platform.environment['STASHI_KDF_RELOADED_SMOKE_PUBLIC_BOOK'] == 'true';
   final params = Platform.environment['STASHI_KDF_RELOADED_SMOKE_PARAMS'];
   final birthday = int.tryParse(
     Platform.environment['STASHI_KDF_RELOADED_SMOKE_HEIGHT'] ?? '',
@@ -56,7 +58,14 @@ void main() {
         for (final pair in SwapPair.values) {
           while (true) {
             try {
-              await session.loadOrderbook(pair);
+              final book = await session.loadOrderbook(pair);
+              if (checkPublicBook && pair == SwapPair.arrrLtc) {
+                expect(
+                  book.isEmpty,
+                  isFalse,
+                  reason: 'Expected live ARRR/LTC liquidity.',
+                );
+              }
               break;
             } on KdfReloadedException catch (error) {
               if (error.message != 'Waiting for a KDF Reloaded peer.' ||
@@ -70,7 +79,7 @@ void main() {
       }, _LiveHttpOverrides());
     },
     timeout: const Timeout(Duration(seconds: 45)),
-    skip: executable == null || relay == null,
+    skip: executable == null || (relay == null && !checkPublicBook),
   );
 
   test(

@@ -110,68 +110,65 @@ void main() {
     },
   );
 
-  test(
-    'requires a peer and verifies the market before returning prices',
-    () async {
-      final requests = <Map<String, dynamic>>[];
-      var hasPeer = false;
-      var netId = kdfReloadedNetId;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
-      server.listen((request) async {
-        final payload = jsonDecode(
-          await utf8.decoder.bind(request).join(),
-        ) as Map<String, dynamic>;
-        requests.add(payload);
-        request.response.write(
-          jsonEncode(switch (payload['method']) {
-            'get_public_key_hash' => {
-              'result': {'public_key_hash': 'fixture'},
+  test('waits for a relay and retries the first empty order book', () async {
+    final requests = <Map<String, dynamic>>[];
+    var peerQueries = 0;
+    var bookQueries = 0;
+    var netId = kdfReloadedNetId;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final payload = jsonDecode(
+        await utf8.decoder.bind(request).join(),
+      ) as Map<String, dynamic>;
+      requests.add(payload);
+      request.response.write(
+        jsonEncode(switch (payload['method']) {
+          'get_public_key_hash' => {
+            'result': {'public_key_hash': 'fixture'},
+          },
+          'get_directly_connected_peers' => {
+            'result': {
+              if (peerQueries++ > 0) 'peer': ['/dns4/example.test/tcp/1234'],
             },
-            'get_directly_connected_peers' => {
-              'result': {
-                if (hasPeer) 'peer': ['/dns4/example.test/tcp/1234'],
-              },
-            },
-            'orderbook' => {
-              'base': 'ARRR',
-              'rel': 'vARRR',
-              'netid': netId,
-              'asks': [
-                {'price': '1.01', 'base_max_volume': '25'},
-              ],
-              'bids': <Object>[],
-            },
-            _ => throw StateError('Unexpected RPC'),
-          }),
-        );
-        await request.response.close();
-      });
-      final rpc = KdfReloadedRpc(port: server.port, password: 'disposable');
-      addTearDown(rpc.close);
-      await rpc.verifySession();
-      await expectLater(
-        rpc.loadOrderbook(SwapPair.arrrVarrr),
-        throwsA(isA<KdfReloadedException>()),
+          },
+          'orderbook' => {
+            'base': 'ARRR',
+            'rel': 'vARRR',
+            'netid': netId,
+            'asks': [
+              if (bookQueries++ > 0) {'price': '1.01', 'base_max_volume': '25'},
+            ],
+            'bids': <Object>[],
+          },
+          _ => throw StateError('Unexpected RPC'),
+        }),
       );
-      expect(requests.map((request) => request['method']), [
-        'get_public_key_hash',
-        'get_directly_connected_peers',
-      ]);
-      hasPeer = true;
-      final book = await rpc.loadOrderbook(SwapPair.arrrVarrr);
-      expect(book.asks.single.arrrAmount.toString(), '25');
-      expect(book.asks.single.priceRelPerArrr.toString(), '1.01');
-      expect(requests.last, {
-        'method': 'orderbook',
-        'base': 'ARRR',
-        'rel': 'vARRR',
-      });
-      netId = 6133;
-      await expectLater(
-        rpc.loadOrderbook(SwapPair.arrrVarrr),
-        throwsA(isA<KdfReloadedException>()),
-      );
-    },
-  );
+      await request.response.close();
+    });
+    final rpc = KdfReloadedRpc(port: server.port, password: 'disposable');
+    addTearDown(rpc.close);
+    await rpc.verifySession();
+    final book = await rpc.loadOrderbook(SwapPair.arrrVarrr);
+    expect(requests.map((request) => request['method']), [
+      'get_public_key_hash',
+      'get_directly_connected_peers',
+      'get_directly_connected_peers',
+      'orderbook',
+      'get_directly_connected_peers',
+      'orderbook',
+    ]);
+    expect(book.asks.single.arrrAmount.toString(), '25');
+    expect(book.asks.single.priceRelPerArrr.toString(), '1.01');
+    expect(requests.last, {
+      'method': 'orderbook',
+      'base': 'ARRR',
+      'rel': 'vARRR',
+    });
+    netId = 6133;
+    await expectLater(
+      rpc.loadOrderbook(SwapPair.arrrVarrr),
+      throwsA(isA<KdfReloadedException>()),
+    );
+  });
 }
