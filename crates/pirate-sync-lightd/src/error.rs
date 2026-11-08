@@ -18,6 +18,10 @@ pub enum Error {
     #[error("Sync error: {0}")]
     Sync(String),
 
+    /// A full local repair failed validation; automatic retries must stop.
+    #[error("Wallet data repair could not be completed. Rescan the wallet from Settings.")]
+    WitnessRepairFailed,
+
     /// Operation cancelled
     #[error("Cancelled")]
     Cancelled,

@@ -58,8 +58,9 @@ use pirate_storage_sqlite::shardtree_store::{
     put_shard_roots, PersistedSubtreeRoot, SqliteShardStore,
 };
 use pirate_storage_sqlite::{
-    truncate_above_height, ChainBlockRow, Database, EncryptionKey, NoteRecord, Repository,
-    ScanQueueStorage, SpendabilityStateStorage, SyncStateStorage,
+    rewind_to_sync_checkpoint, truncate_above_height, ChainBlockRow, Database, EncryptionKey,
+    NoteRecord, Repository, ScanQueueStorage, ScanRangeRow, SpendabilityStateStorage,
+    SyncStateStorage,
 };
 use rayon::prelude::*;
 use sapling::keys::{OutgoingViewingKey as SaplingOutgoingViewingKey, PreparedIncomingViewingKey};
@@ -350,7 +351,6 @@ fn canonical_block_window(blocks: &[CompactBlockData]) -> &[CompactBlockData] {
 enum TipWitnessValidationOutcome {
     Clean,
     RepairQueued { start: u64, end_exclusive: u64 },
-    Error,
 }
 
 struct WitnessCheckDbOutcome {
@@ -2064,7 +2064,21 @@ impl SyncEngine {
         let mut start_height = self.birthday_height as u64;
 
         if let Some(ref sink) = self.storage {
-            let stored_height = sink.load_sync_state()?.local_height;
+            let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
+            let queue = ScanQueueStorage::new(&db);
+            if queue.repair_is_blocked()? {
+                return Err(Error::WitnessRepairFailed);
+            }
+            if let Some(next_height) = queue
+                .next_found_note_range()?
+                .and_then(|repair| repair.resume_height)
+            {
+                let activation = u64::from(
+                    PirateParamsNetwork::from_type(self.network_type).sapling_activation_height,
+                );
+                return Ok(next_height.max(activation).max(1));
+            }
+            let stored_height = SyncStateStorage::new(&db).load_sync_state()?.local_height;
             if stored_height > 0 {
                 start_height = stored_height.saturating_add(1);
             }
@@ -2180,25 +2194,7 @@ impl SyncEngine {
     /// local height to know where to resume. Position counters are recovered
     /// in `initialize_shardtrees_for_sync`.
     pub async fn sync_from_birthday(&mut self) -> Result<()> {
-        let mut start_height = self.birthday_height as u64;
-
-        if let Some(ref sink) = self.storage {
-            let stored_height = {
-                let db =
-                    Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
-                let sync_state = SyncStateStorage::new(&db).load_sync_state()?;
-                sync_state.local_height
-            };
-
-            if stored_height > 0 {
-                start_height = stored_height.saturating_add(1);
-            }
-        }
-
-        if start_height < self.birthday_height as u64 {
-            start_height = self.birthday_height as u64;
-        }
-
+        let start_height = self.background_resume_height()?;
         self.sync_range(start_height, None).await
     }
 
@@ -2207,6 +2203,7 @@ impl SyncEngine {
         requested_start_height: u64,
         remote_tip_height: u64,
         policy: ResumeChainPolicy,
+        persistence_worker: Option<&PersistenceWorker>,
     ) -> Result<u64> {
         let Some(sink) = self.storage.clone() else {
             return Ok(requested_start_height);
@@ -2270,8 +2267,11 @@ impl SyncEngine {
                 policy,
             );
             if resume_height != requested_start_height {
-                self.rollback_to_checkpoint(local_tip.height, None).await?;
+                let retained = self
+                    .rewind_local_checkpoint(local_tip.height, None, persistence_worker)
+                    .await?;
                 self.invalidate_block_cache_above(local_tip.height);
+                return Ok(retained.saturating_add(1).max(1));
             } else if metadata_gap {
                 tracing::info!(
                     "Preserving intentional historical bootstrap at {} after validating retained chain tip {}",
@@ -2297,7 +2297,7 @@ impl SyncEngine {
             hex::encode(&local_tip.hash),
             hex::encode(&remote_tip_block.hash)
         );
-        self.rollback_to_common_ancestor(local_tip.height, None)
+        self.rollback_to_common_ancestor(local_tip.height, persistence_worker)
             .await
     }
 
@@ -2311,11 +2311,12 @@ impl SyncEngine {
             .await?
             .unwrap_or_else(|| (self.birthday_height as u64).saturating_sub(1));
 
-        self.rollback_to_checkpoint(rollback_height, persistence_worker)
+        let retained = self
+            .rollback_to_checkpoint(rollback_height, persistence_worker)
             .await?;
         self.invalidate_block_cache_above(rollback_height);
 
-        Ok(rollback_height.saturating_add(1).max(1))
+        Ok(retained.saturating_add(1).max(1))
     }
 
     async fn find_common_ancestor(&self, divergent_height: u64) -> Result<Option<u64>> {
@@ -2632,7 +2633,6 @@ impl SyncEngine {
         // user-supplied birthday) before any server contact, which
         // `validate_import_birthday` then trusted even when the connection
         // failed outright.
-        self.record_verified_chain_tip(info.block_height)?;
         let end = select_sync_target(start_height, end_height, info.block_height, follow_tip);
         tracing::debug!(
             "Using sync target {} from validated server height {}",
@@ -2680,7 +2680,7 @@ impl SyncEngine {
         }
 
         effective_start_height = self
-            .validate_resume_chain(effective_start_height, end, resume_chain_policy)
+            .validate_resume_chain(effective_start_height, end, resume_chain_policy, None)
             .await?;
 
         effective_start_height = self
@@ -2794,10 +2794,18 @@ impl SyncEngine {
         };
         let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
         let state = SyncStateStorage::new(&db).load_sync_state()?;
-        if state.local_height == 0 {
-            return Ok(requested_start);
+        if ScanQueueStorage::new(&db).repair_is_blocked()? {
+            return Err(Error::WitnessRepairFailed);
         }
-        let ceiling = requested_start.saturating_sub(1).min(state.local_height);
+        let requested_checkpoint = requested_start.saturating_sub(1);
+        // An interrupted first batch can have committed tree writes even when
+        // the durable scan cursor is still zero. The birthday frontier is the
+        // highest valid boundary in that case.
+        let ceiling = if state.local_height == 0 {
+            requested_checkpoint
+        } else {
+            requested_checkpoint.min(state.local_height)
+        };
         let checkpoint: Option<u32> = db
             .conn()
             .query_row(
@@ -2810,16 +2818,26 @@ impl SyncEngine {
             )
             .map_err(|e| Error::Sync(format!("Failed to find a durable sync checkpoint: {e}")))?;
         drop(db);
+        if !state.scan_writes_pending
+            && state.local_height == requested_checkpoint
+            && checkpoint.map(u64::from) == Some(requested_checkpoint)
+        {
+            return Ok(requested_start);
+        }
         let birthday_floor = u64::from(self.birthday_height).saturating_sub(1);
-        let rewind_height = checkpoint.map(u64::from).unwrap_or(birthday_floor);
-        let retained = self.rollback_to_checkpoint(rewind_height, None).await?;
+        let rewind_height = checkpoint
+            .map(u64::from)
+            .unwrap_or(birthday_floor.min(ceiling));
+        let retained = self
+            .rewind_local_checkpoint(rewind_height, None, None)
+            .await?;
         let resume = if checkpoint.is_some() {
             retained.saturating_add(1).max(1)
         } else {
             // A legacy database with no usable checkpoint needs one rebuild.
             // Bootstrap at the effective birthday, never at a later scan cursor
             // that would erase the authentication paths of existing payments.
-            u64::from(self.birthday_height).max(1)
+            u64::from(self.birthday_height).min(requested_start).max(1)
         };
         tracing::info!(
             "Aligned durable sync resume: requested={} checkpoint={} next={}",
@@ -3500,6 +3518,9 @@ impl SyncEngine {
         let repo = Repository::new(db);
         let spendability = SpendabilityStateStorage::new(db);
         let scan_queue = ScanQueueStorage::new(db);
+        if scan_queue.repair_is_blocked()? {
+            return Err(Error::WitnessRepairFailed);
+        }
         let wallet_birthday = repo
             .get_wallet_birthday_height(sink.account_id)?
             .unwrap_or(1)
@@ -3564,7 +3585,14 @@ impl SyncEngine {
                     SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED,
                 )?;
             } else {
+                let tx = db.unchecked_immediate_transaction().map_err(|e| {
+                    Error::Storage(format!("Failed to finalize witness validation: {e}"))
+                })?;
                 spendability.mark_validated(target_height, computed_anchor_height)?;
+                scan_queue.clear_completed_repair_attempts()?;
+                tx.commit().map_err(|e| {
+                    Error::Storage(format!("Failed to commit witness validation: {e}"))
+                })?;
             }
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3609,6 +3637,9 @@ impl SyncEngine {
                 SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED,
             )?;
         }
+        if scan_queue.repair_is_blocked()? {
+            return Err(Error::WitnessRepairFailed);
+        }
         let queued_start = if queued_start == u64::MAX {
             wallet_birthday.max(1)
         } else {
@@ -3650,7 +3681,7 @@ impl SyncEngine {
         })
     }
 
-    /// Run a tip-level witness validation pass without failing the sync task.
+    /// Validate the tip, retaining errors instead of announcing completion.
     ///
     /// This is used when sync exits without entering the follow-tip monitoring
     /// loop (for example bounded rescans). In those cases we still need one
@@ -3661,7 +3692,7 @@ impl SyncEngine {
         tip_height: u64,
         context: &'static str,
         persistence_worker: Option<&PersistenceWorker>,
-    ) -> TipWitnessValidationOutcome {
+    ) -> Result<TipWitnessValidationOutcome> {
         let mut queued_start = 0u64;
         let mut queued_end_exclusive = 0u64;
         let outcome: &'static str;
@@ -3675,10 +3706,10 @@ impl SyncEngine {
                 queued_start = repair_from_height;
                 queued_end_exclusive = repair_end_exclusive;
                 outcome = "repair_queued";
-                result = TipWitnessValidationOutcome::RepairQueued {
+                result = Ok(TipWitnessValidationOutcome::RepairQueued {
                     start: repair_from_height,
                     end_exclusive: repair_end_exclusive,
-                };
+                });
                 tracing::warn!(
                     "Tip witness validation queued FoundNote repair range {}..{} at tip {} (context={})",
                     repair_from_height,
@@ -3689,18 +3720,18 @@ impl SyncEngine {
             }
             Ok(None) => {
                 outcome = "clean";
-                result = TipWitnessValidationOutcome::Clean;
+                result = Ok(TipWitnessValidationOutcome::Clean);
             }
             Err(e) => {
                 outcome = "error";
                 error_detail = e.to_string();
-                result = TipWitnessValidationOutcome::Error;
                 tracing::warn!(
                     "Tip witness validation failed at {} (context={}): {}",
                     tip_height,
                     context,
                     e
                 );
+                result = Err(e);
             }
         }
         let ts = std::time::SystemTime::now()
@@ -3723,7 +3754,7 @@ impl SyncEngine {
     async fn activate_queued_found_note_range(
         &self,
         persistence_worker: Option<&PersistenceWorker>,
-    ) -> Result<Option<(u64, u64)>> {
+    ) -> Result<Option<ScanRangeRow>> {
         let sink = match self.storage.as_ref() {
             Some(s) => s.clone(),
             None => return Ok(None),
@@ -3736,12 +3767,12 @@ impl SyncEngine {
             let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
             Self::activate_queued_found_note_range_with_db(&db)?
         };
-        if let Some((range_start, _)) = range {
+        if let Some(ref row) = range {
             // Force one post-repair integrity pass at the same tip after replay
             // finishes, so spendability can return to validated without waiting for
             // a new block.
             let mut last = self.last_witness_check_height.write().await;
-            let force_height = range_start.saturating_sub(1);
+            let force_height = row.range_start.saturating_sub(1);
             if *last > force_height {
                 *last = force_height;
             }
@@ -3749,8 +3780,11 @@ impl SyncEngine {
         Ok(range)
     }
 
-    fn activate_queued_found_note_range_with_db(db: &Database) -> Result<Option<(u64, u64)>> {
+    fn activate_queued_found_note_range_with_db(db: &Database) -> Result<Option<ScanRangeRow>> {
         let scan_queue = ScanQueueStorage::new(db);
+        if scan_queue.repair_is_blocked()? {
+            return Err(Error::WitnessRepairFailed);
+        }
         let spendability = SpendabilityStateStorage::new(db);
         let Some(row) = scan_queue.next_found_note_range()? else {
             return Ok(None);
@@ -3772,7 +3806,32 @@ impl SyncEngine {
             r#"{{"id":"log_activate_repair_range","timestamp":{},"location":"sync.rs:activate_queued_found_note_range","message":"activated witness repair range","data":{{"range_start":{},"range_end_exclusive":{},"row_status":"{}","row_id":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"B"}}"#,
             ts, range_start, range_end_exclusive, row.status, row.id
         ));
-        Ok(Some((range_start, range_end_exclusive)))
+        Ok(Some(row))
+    }
+
+    async fn prepare_found_note_replay(
+        &mut self,
+        repair: &ScanRangeRow,
+        persistence_worker: Option<&PersistenceWorker>,
+    ) -> Result<u64> {
+        let next = if let Some(next_height) = repair.resume_height {
+            next_height
+        } else {
+            self.rewind_local_checkpoint(
+                repair.range_start.saturating_sub(1),
+                Some(repair.id),
+                persistence_worker,
+            )
+            .await?
+            .saturating_add(1)
+        };
+        // There are no shielded commitments before Sapling activation. A repair
+        // below the wallet birthday still rebuilds the complete active prefix.
+        Ok(next
+            .max(u64::from(
+                PirateParamsNetwork::from_type(self.network_type).sapling_activation_height,
+            ))
+            .max(1))
     }
 
     fn tree_state_retry_profile(&self) -> TreeStateRetryProfile {
@@ -4274,31 +4333,7 @@ impl SyncEngine {
         let mut previous_processed_hash: Option<Vec<u8>> = None;
         let mut batches_since_sync_state_flush: u32 = 0;
         let mut last_sync_state_flush = Instant::now();
-        // Resume deterministic FoundNote repairs queued by previous runs.
-        if follow_tip {
-            if let Some(db) = run_db.as_ref() {
-                let scan_queue = ScanQueueStorage::new(db);
-                if let Ok(Some(row)) = scan_queue.next_found_note_range() {
-                    if row.status == "pending" {
-                        let _ = scan_queue.mark_in_progress(row.id);
-                    }
-                    let queued_start = row.range_start.max(1);
-                    if queued_start < current_height {
-                        tracing::info!(
-                            "Resuming queued FoundNote repair range from {} (requested start={})",
-                            queued_start,
-                            start
-                        );
-                        current_height = queued_start;
-                    }
-                    let spendability = SpendabilityStateStorage::new(db);
-                    let _ = spendability.mark_repair_pending_without_enqueue(
-                        queued_start,
-                        SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED,
-                    );
-                }
-            }
-        }
+        let mut scan_writes_pending = false;
 
         // Reset perf counters
         self.perf.reset();
@@ -4551,51 +4586,32 @@ impl SyncEngine {
         });
         // #endregion
 
-        let mut repair_attempts: HashMap<(u64, u64), u8> = HashMap::new();
-
         // Outer loop: Keep syncing until we're fully caught up with no new blocks
         'sync_outer: loop {
-            if let Some((repair_start, repair_end_exclusive)) = self
+            if let Some(repair) = self
                 .activate_queued_found_note_range(persistence_worker.as_deref())
                 .await?
             {
-                let attempts = repair_attempts
-                    .entry((repair_start, repair_end_exclusive))
-                    .or_default();
-                *attempts = attempts.saturating_add(1);
-                if *attempts > 1 {
-                    append_debug_log_line(&format!(
-                        r#"{{"id":"log_repair_repeat_guard","timestamp":{},"location":"sync.rs:sync_range_internal","message":"stopped repeated witness repair loop","data":{{"repair_start":{},"repair_end_exclusive":{},"attempts":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"B"}}"#,
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_millis(),
-                        repair_start,
-                        repair_end_exclusive,
-                        attempts
-                    ));
-                    return Err(Error::Sync(format!(
-                        "Witness repair range {}..{} remained unresolved after a complete replay",
-                        repair_start, repair_end_exclusive
-                    )));
-                }
+                let repair_start = repair.range_start.max(1);
+                let repair_end_exclusive = repair.range_end;
                 let repair_end_height = repair_end_exclusive.saturating_sub(1).max(repair_start);
                 let rollback_target = repair_start.saturating_sub(1);
-                let rollback_height = self
-                    .rollback_to_checkpoint(rollback_target, persistence_worker.as_deref())
+                let replay_start = self
+                    .prepare_found_note_replay(&repair, persistence_worker.as_deref())
                     .await?;
+                let rollback_height = replay_start.saturating_sub(1);
                 // IMPORTANT:
                 // Repairs must replay deterministically from the rollback point, regardless
                 // of wallet birthday / resume height heuristics. Skipping blocks here will
                 // corrupt shardtree state (missing commitments) and can lead to
                 // "unknown-anchor" rejections at broadcast time.
-                let replay_start = rollback_height.saturating_add(1).max(1);
 
                 // A FoundNote repair must expand compact subtree roots into
                 // their underlying leaves so the owned position is marked and
                 // witnessable. Reusing the historical graft/skip state would
                 // skip the same subtree again and queue the same repair forever.
                 historical_prefill_state = None;
+                historical_prefill_task = None;
 
                 tracing::info!(
                     "Activating queued FoundNote repair range {}..{} with rollback_target={} rollback_height={} replay_start={}",
@@ -4625,6 +4641,7 @@ impl SyncEngine {
                 batches_since_mini_checkpoint = 0;
                 batches_since_sync_state_flush = 0;
                 last_sync_state_flush = Instant::now();
+                scan_writes_pending = false;
                 previous_processed_hash = None;
                 {
                     let progress = self.progress.write().await;
@@ -4894,6 +4911,9 @@ impl SyncEngine {
                     last_major_checkpoint_height = resume_height.saturating_sub(1);
                     batches_since_mini_checkpoint = 0;
                     batches_since_sync_state_flush = 0;
+                    scan_writes_pending = false;
+                    historical_prefill_state = None;
+                    historical_prefill_task = None;
                     Self::abort_prefetch_queue(&mut prefetch_queue);
                     validated_cache_range = None;
                     previous_processed_hash = None;
@@ -5055,6 +5075,19 @@ impl SyncEngine {
 
                 // Stage 3: Update frontier (witness tree) - MUST happen before persisting notes
                 // so we can store positions in the database
+                if !scan_writes_pending {
+                    if let Some(worker) = persistence_worker.as_ref() {
+                        worker
+                            .execute(|db| {
+                                SyncStateStorage::new(db).mark_scan_writes_pending()?;
+                                Ok(())
+                            })
+                            .await?;
+                    } else if let Some(db) = run_db.as_ref() {
+                        SyncStateStorage::new(db).mark_scan_writes_pending()?;
+                    }
+                    scan_writes_pending = true;
+                }
                 self.progress.write().await.set_stage(SyncStage::Witness);
                 // #region agent log
                 if verbose_sync_batch_logging_enabled() {
@@ -5578,6 +5611,7 @@ impl SyncEngine {
                     chain_blocks_ms = chain_elapsed_ms;
                     batches_since_sync_state_flush = 0;
                     last_sync_state_flush = Instant::now();
+                    scan_writes_pending = false;
                     if include_aux_state_update {
                         if let Some(aux) = aux_state.as_mut() {
                             aux.mark_flushed(batch_end);
@@ -5843,6 +5877,7 @@ impl SyncEngine {
                                 tip_height,
                                 e
                             );
+                            return Err(e);
                         }
                     }
                 }
@@ -5876,21 +5911,14 @@ impl SyncEngine {
             // periodic mini/major checkpoint thresholds are met, leaving send
             // selection with stale snapshot coverage.
             if !follow_tip {
-                if let Err(e) = self
-                    .create_checkpoint(
-                        end,
-                        warm_trees.as_mut(),
-                        run_db.as_ref(),
-                        persistence_worker.as_deref(),
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        "Failed to persist bounded-range final checkpoint at {}: {}",
-                        end,
-                        e
-                    );
-                } else if let (Some(db), Some(trees)) = (run_db.as_ref(), warm_trees.take()) {
+                self.create_checkpoint(
+                    end,
+                    warm_trees.as_mut(),
+                    run_db.as_ref(),
+                    persistence_worker.as_deref(),
+                )
+                .await?;
+                if let (Some(db), Some(trees)) = (run_db.as_ref(), warm_trees.take()) {
                     warm_trees = Some(trees.flush_and_reload(db.conn())?);
                 }
                 match self
@@ -5899,7 +5927,7 @@ impl SyncEngine {
                         "bounded_sync_complete",
                         persistence_worker.as_deref(),
                     )
-                    .await
+                    .await?
                 {
                     TipWitnessValidationOutcome::RepairQueued {
                         start,
@@ -5913,7 +5941,7 @@ impl SyncEngine {
                         );
                         continue 'sync_outer;
                     }
-                    TipWitnessValidationOutcome::Clean | TipWitnessValidationOutcome::Error => {}
+                    TipWitnessValidationOutcome::Clean => {}
                 }
                 Self::abort_prefetch_queue(&mut prefetch_queue);
                 return Ok(());
@@ -5993,6 +6021,7 @@ impl SyncEngine {
                 Ok(None) => {}
                 Err(e) => {
                     tracing::warn!("Witness integrity check failed at tip {}: {}", current, e);
+                    return Err(e);
                 }
             }
 
@@ -6003,6 +6032,7 @@ impl SyncEngine {
                             current.saturating_add(1),
                             latest_height,
                             ResumeChainPolicy::RepairMetadataGap,
+                            persistence_worker.as_deref(),
                         )
                         .await?;
                     if validated_start <= current {
@@ -6017,6 +6047,9 @@ impl SyncEngine {
                         last_major_checkpoint_height = validated_start.saturating_sub(1);
                         batches_since_mini_checkpoint = 0;
                         batches_since_sync_state_flush = 0;
+                        scan_writes_pending = false;
+                        historical_prefill_state = None;
+                        historical_prefill_task = None;
                         Self::abort_prefetch_queue(&mut prefetch_queue);
                         continue 'sync_outer;
                     }
@@ -10382,6 +10415,27 @@ impl SyncEngine {
         checkpoint_height: u64,
         persistence_worker: Option<&PersistenceWorker>,
     ) -> Result<u64> {
+        self.rewind_checkpoint(checkpoint_height, false, None, persistence_worker)
+            .await
+    }
+
+    async fn rewind_local_checkpoint(
+        &mut self,
+        checkpoint_height: u64,
+        starting_repair: Option<i64>,
+        persistence_worker: Option<&PersistenceWorker>,
+    ) -> Result<u64> {
+        self.rewind_checkpoint(checkpoint_height, true, starting_repair, persistence_worker)
+            .await
+    }
+
+    async fn rewind_checkpoint(
+        &mut self,
+        checkpoint_height: u64,
+        preserve_repairs: bool,
+        starting_repair: Option<i64>,
+        persistence_worker: Option<&PersistenceWorker>,
+    ) -> Result<u64> {
         let Some(ref sink) = self.storage else {
             *self.sapling_tree_position.write().await = 0;
             *self.orchard_tree_position.write().await = 0;
@@ -10391,18 +10445,28 @@ impl SyncEngine {
         let tree_replay_height = if let Some(worker) = persistence_worker {
             worker
                 .execute_invalidating_shardtrees(move |db| {
-                    truncate_above_height(db, checkpoint_height).map_err(Into::into)
+                    if preserve_repairs {
+                        rewind_to_sync_checkpoint(db, checkpoint_height, starting_repair)
+                            .map_err(Into::into)
+                    } else {
+                        truncate_above_height(db, checkpoint_height).map_err(Into::into)
+                    }
                 })
                 .await?
         } else {
             let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
-            truncate_above_height(&db, checkpoint_height)?
+            if preserve_repairs {
+                rewind_to_sync_checkpoint(&db, checkpoint_height, starting_repair)?
+            } else {
+                truncate_above_height(&db, checkpoint_height)?
+            }
         };
 
         self.nullifier_cache.clear();
         self.nullifier_cache_loaded = false;
         self.tracked_wallet_txids.clear();
         self.recover_position_counters_from_shardtree().await?;
+        self.ensure_nullifier_cache()?;
 
         tracing::info!(
             "Rolled back wallet data to {} and commitment trees to {} (sapling_pos={}, orchard_pos={})",
@@ -10430,7 +10494,9 @@ impl SyncEngine {
             self.birthday_height as u64
         };
 
-        let rollback_height = self.rollback_to_checkpoint(checkpoint_height, None).await?;
+        let rollback_height = self
+            .rewind_local_checkpoint(checkpoint_height, None, None)
+            .await?;
         // Resume must be contiguous from the rollback point; clamping to a later "birthday"
         // can skip commitments and corrupt anchor roots.
         let resume_height = rollback_height.saturating_add(1).max(1);
@@ -12309,6 +12375,7 @@ mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
 
+    mod repair_regressions;
     mod resume_regressions;
 
     fn engine_with_storage(sink: StorageSink) -> SyncEngine {

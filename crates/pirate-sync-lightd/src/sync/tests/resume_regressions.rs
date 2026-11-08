@@ -1,6 +1,6 @@
 use super::*;
 
-fn checkpoint_batches(count: u32) -> Vec<ShardtreeBatch> {
+pub(super) fn checkpoint_batches(count: u32) -> Vec<ShardtreeBatch> {
     persistence_test_batches_with_count(count)
         .into_iter()
         .map(|mut batch| {
@@ -176,9 +176,10 @@ async fn aligned_resume_keeps_the_next_block_and_witness() {
         Some(&db),
     )
     .unwrap();
-    SyncStateStorage::new(&db)
-        .save_sync_state(152_903, 160_000, 152_903)
+    SyncEngine::save_sync_state_with_db(&sink, 152_855, 152_903, 152_903, 152_903, &[], true, &db)
         .unwrap();
+    let spendability = SpendabilityStateStorage::new(&db);
+    spendability.mark_validated(152_904, 152_903).unwrap();
     let mut engine = engine_with_storage(sink);
     assert_eq!(
         engine
@@ -187,9 +188,50 @@ async fn aligned_resume_keeps_the_next_block_and_witness() {
             .unwrap(),
         152_904
     );
+    assert!(spendability.load_state().unwrap().spendable);
+    engine
+        .initialize_shardtrees_for_sync(152_904)
+        .await
+        .unwrap();
     assert!(first_sapling_witness_exists(&db));
     assert_eq!(*engine.sapling_tree_position.read().await, 4);
     assert_eq!(*engine.orchard_tree_position.read().await, 4);
+}
+
+#[tokio::test]
+async fn interrupted_first_batch_rewinds_even_with_a_zero_scan_cursor() {
+    let (_file, db, sink) = shardtree_test_database("resume-first-batch", 132);
+    SyncEngine::create_checkpoint_with_db(&db, 152_899).unwrap();
+    SyncStateStorage::new(&db)
+        .mark_scan_writes_pending()
+        .unwrap();
+    SyncEngine::persist_shardtree_batches_for_storage(
+        Some(&sink),
+        &checkpoint_batches(4),
+        Some(152_903),
+        Some(&db),
+    )
+    .unwrap();
+    assert_eq!(
+        SyncStateStorage::new(&db)
+            .load_sync_state()
+            .unwrap()
+            .local_height,
+        0
+    );
+    let mut engine = engine_with_storage(sink);
+    engine.set_birthday_height(152_900);
+    let start = engine.background_resume_height().unwrap();
+    assert_eq!(
+        engine
+            .align_durable_resume(start, ResumeChainPolicy::RepairMetadataGap)
+            .await
+            .unwrap(),
+        152_900
+    );
+    assert!(!engine.shardtrees_have_checkpoint(152_903).unwrap());
+    assert_eq!(*engine.sapling_tree_position.read().await, 0);
+    assert_eq!(*engine.orchard_tree_position.read().await, 0);
 }
 
 #[test]
