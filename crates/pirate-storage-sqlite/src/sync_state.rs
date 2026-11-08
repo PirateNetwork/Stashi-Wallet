@@ -35,6 +35,8 @@ pub struct SyncStateRow {
     pub last_checkpoint_height: u64,
     /// Chain-derived Ironwood activation height, when resolved.
     pub ironwood_activation_height: Option<u32>,
+    /// Tree or note writes may have committed after the durable scan cursor.
+    pub scan_writes_pending: bool,
     /// Last update timestamp (ISO 8601)
     pub updated_at: String,
 }
@@ -59,6 +61,7 @@ impl Default for SyncStateRow {
             target_height: 0,
             last_checkpoint_height: 0,
             ironwood_activation_height: None,
+            scan_writes_pending: true,
             updated_at: chrono::Utc::now().to_rfc3339(),
         }
     }
@@ -149,7 +152,7 @@ impl<'a> SyncStateStorage<'a> {
                 .query_row(
                     r#"
                     SELECT local_height, target_height, last_checkpoint_height,
-                           ironwood_activation_height, updated_at
+                           ironwood_activation_height, updated_at, scan_writes_pending
                     FROM sync_state
                     WHERE id = 1
                     "#,
@@ -181,6 +184,7 @@ impl<'a> SyncStateStorage<'a> {
                                 })
                                 .transpose()?,
                             updated_at: row.get(4)?,
+                            scan_writes_pending: row.get(5)?,
                         })
                     },
                 )
@@ -293,6 +297,14 @@ impl<'a> SyncStateStorage<'a> {
             let tx = self.db.conn().unchecked_transaction()?;
             Self::save_chain_blocks_tx(&tx, blocks)?;
             Self::save_sync_state_tx(&tx, local_height, target_height, last_checkpoint_height)?;
+            tx.execute(
+                "UPDATE sync_state SET scan_writes_pending = 0 WHERE id = 1",
+                [],
+            )?;
+            crate::scan_queue::ScanQueueStorage::record_found_note_progress_tx(
+                &tx,
+                local_height.saturating_add(1),
+            )?;
 
             if let Some(tip_height) = blocks.last().map(|block| block.height) {
                 let retain_from = to_sql_i64(tip_height.saturating_sub(reorg_window))?;
@@ -300,6 +312,17 @@ impl<'a> SyncStateStorage<'a> {
             }
 
             tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Record the write window before committing any tree, note or spend changes.
+    pub fn mark_scan_writes_pending(&self) -> Result<()> {
+        self.execute_with_retry(|| {
+            self.db.conn().execute(
+                "UPDATE sync_state SET scan_writes_pending = 1 WHERE id = 1 AND scan_writes_pending = 0",
+                [],
+            )?;
             Ok(())
         })
     }
@@ -535,6 +558,25 @@ pub fn atomic_sync_update(
 /// must resume compact-block processing at `returned_height + 1` so that tree
 /// state and the persisted sync cursor cannot diverge.
 pub fn truncate_above_height(db: &Database, height: u64) -> Result<u64> {
+    truncate_above_height_internal(db, height, false, None)
+}
+
+/// Rewind a valid chain's local checkpoint while retaining queued witness repairs.
+/// When starting a repair, its replay cursor is committed with the tree rewind.
+pub fn rewind_to_sync_checkpoint(
+    db: &Database,
+    height: u64,
+    starting_repair: Option<i64>,
+) -> Result<u64> {
+    truncate_above_height_internal(db, height, true, starting_repair)
+}
+
+fn truncate_above_height_internal(
+    db: &Database,
+    height: u64,
+    preserve_repairs: bool,
+    starting_repair: Option<i64>,
+) -> Result<u64> {
     let total_start = Instant::now();
     let requested_height = height;
     let height = to_sql_i64(requested_height)?;
@@ -689,8 +731,12 @@ pub fn truncate_above_height(db: &Database, height: u64) -> Result<u64> {
     // Drop stale repair ranges that point into rolled-back chain history. The
     // replay after rollback will rebuild any still-needed witness repair ranges.
     tx.execute(
-        "DELETE FROM scan_queue WHERE range_end > ?1",
-        [queue_end_exclusive],
+        "DELETE FROM scan_queue WHERE range_end > ?1 AND (?2 = 0 OR priority != ?3)",
+        params![
+            queue_end_exclusive,
+            preserve_repairs,
+            crate::scan_queue::SCAN_PRIORITY_FOUND_NOTE
+        ],
     )?;
     let relational_delete_ms = relational_delete_start.elapsed().as_millis();
 
@@ -861,11 +907,51 @@ pub fn truncate_above_height(db: &Database, height: u64) -> Result<u64> {
         UPDATE sync_state SET
             local_height = ?1,
             last_checkpoint_height = ?1,
+            scan_writes_pending = 0,
             updated_at = ?2
         WHERE id = 1
         "#,
         params![tree_replay_height_sql, updated_at],
     )?;
+
+    if preserve_repairs {
+        // An older client can have a scan cursor beyond its last checkpoint.
+        // Never let a repair cursor claim progress beyond the retained trees.
+        tx.execute(
+            "UPDATE scan_queue SET resume_height = MIN(resume_height, ?1),
+                status = CASE WHEN resume_height > ?1 THEN 'in_progress' ELSE status END
+             WHERE priority = ?2 AND resume_height IS NOT NULL AND failure_reason IS NULL",
+            params![
+                tree_replay_height_sql + 1,
+                crate::scan_queue::SCAN_PRIORITY_FOUND_NOTE
+            ],
+        )?;
+        if let Some(id) = starting_repair {
+            let changed = tx.execute(
+                "UPDATE scan_queue SET resume_height = ?1, status = 'in_progress',
+                 updated_at = datetime('now') WHERE id = ?2 AND priority = ?3
+                   AND status IN ('pending', 'in_progress') AND failure_reason IS NULL",
+                params![
+                    tree_replay_height_sql + 1,
+                    id,
+                    crate::scan_queue::SCAN_PRIORITY_FOUND_NOTE
+                ],
+            )?;
+            if changed != 1 {
+                return Err(Error::Storage(
+                    "Witness repair range changed before its rewind".into(),
+                ));
+            }
+        }
+    } else {
+        // Reorg validation concerns a different chain state, not a failed
+        // repeat of a completed repair on the previous canonical chain.
+        tx.execute(
+            "UPDATE scan_queue SET resume_height = NULL, failure_reason = NULL
+             WHERE priority = ?1 AND status = 'done'",
+            [crate::scan_queue::SCAN_PRIORITY_FOUND_NOTE],
+        )?;
+    }
 
     tx.execute(
         r#"
@@ -881,8 +967,14 @@ pub fn truncate_above_height(db: &Database, height: u64) -> Result<u64> {
                 WHEN validated_anchor_height > ?1 THEN ?1
                 ELSE validated_anchor_height
             END,
-            repair_queued = 0,
-            repair_from_height = 0,
+            repair_queued = CASE WHEN ?3 THEN EXISTS(
+                SELECT 1 FROM scan_queue WHERE priority = ?4
+                AND (status IN ('pending', 'in_progress') OR failure_reason IS NOT NULL)
+            ) ELSE 0 END,
+            repair_from_height = CASE WHEN ?3 THEN IFNULL((
+                SELECT MIN(range_start) FROM scan_queue WHERE priority = ?4
+                AND (status IN ('pending', 'in_progress') OR failure_reason IS NOT NULL)
+            ), 0) ELSE 0 END,
             reason_code = CASE
                 WHEN rescan_required != 0 THEN reason_code
                 ELSE 'ERR_SYNC_FINALIZING'
@@ -890,7 +982,12 @@ pub fn truncate_above_height(db: &Database, height: u64) -> Result<u64> {
             updated_at = ?2
         WHERE id = 1
         "#,
-        params![height, updated_at],
+        params![
+            height,
+            updated_at,
+            preserve_repairs,
+            crate::scan_queue::SCAN_PRIORITY_FOUND_NOTE
+        ],
     )?;
     let derived_state_ms = derived_state_start.elapsed().as_millis();
 

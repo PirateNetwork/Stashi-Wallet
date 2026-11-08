@@ -4,7 +4,7 @@
 //! with deterministic wallet scheduling.
 
 use crate::{Database, Error, Result};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Transaction};
 
 /// Priority used for normal historic scanning.
 pub const SCAN_PRIORITY_HISTORIC: i64 = 10;
@@ -28,6 +28,8 @@ pub struct ScanRangeRow {
     pub priority: i64,
     /// Status (`pending`, `in_progress`, `done`).
     pub status: String,
+    /// Next height covered by a durable replay checkpoint, if replay started.
+    pub resume_height: Option<u64>,
     /// Optional reason metadata.
     pub reason: Option<String>,
     /// Last update timestamp.
@@ -54,7 +56,77 @@ impl<'a> ScanQueueStorage<'a> {
         range_end: u64,
         reason: Option<&str>,
     ) -> Result<()> {
+        // A full replay that still fails validation must not be repeated by a
+        // new engine after every automatic restart. Clean validation clears
+        // these attempt markers; an explicit rescan clears the repair queue.
+        let unfinished: bool = self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM scan_queue
+             WHERE priority = ?1 AND status IN ('pending', 'in_progress'))",
+            [SCAN_PRIORITY_FOUND_NOTE],
+            |row| row.get(0),
+        )?;
+        if !unfinished {
+            let completed: Option<i64> = self
+                .db
+                .conn()
+                .query_row(
+                    "SELECT id FROM scan_queue
+                 WHERE priority = ?1 AND status = 'done' AND resume_height >= range_end
+                   AND range_start < ?3 AND range_end > ?2
+                 ORDER BY id DESC LIMIT 1",
+                    params![
+                        SCAN_PRIORITY_FOUND_NOTE,
+                        to_sql_i64(range_start)?,
+                        to_sql_i64(range_end)?
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = completed {
+                self.db.conn().execute(
+                    "UPDATE scan_queue SET failure_reason = 'ERR_WITNESS_REPAIR_FAILED',
+                     updated_at = datetime('now') WHERE id = ?1",
+                    [id],
+                )?;
+                return Ok(());
+            }
+        }
         self.queue_range(range_start, range_end, SCAN_PRIORITY_FOUND_NOTE, reason)
+    }
+
+    /// Whether a completed replay failed its subsequent integrity check.
+    pub fn repair_is_blocked(&self) -> Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM scan_queue WHERE priority = ?1 AND failure_reason IS NOT NULL)",
+            [SCAN_PRIORITY_FOUND_NOTE], |row| row.get(0),
+        )?)
+    }
+
+    /// Forget successful repair attempts only after witness validation succeeds.
+    pub fn clear_completed_repair_attempts(&self) -> Result<()> {
+        self.db.conn().execute(
+            "UPDATE scan_queue SET resume_height = NULL
+             WHERE priority = ?1 AND status = 'done' AND failure_reason IS NULL",
+            [SCAN_PRIORITY_FOUND_NOTE],
+        )?;
+        Ok(())
+    }
+
+    /// Advance repair progress in the same transaction as the scan cursor.
+    pub(crate) fn record_found_note_progress_tx(
+        tx: &Transaction<'_>,
+        next_height: u64,
+    ) -> Result<()> {
+        tx.execute(
+            "UPDATE scan_queue SET
+                resume_height = MIN(?1, range_end),
+                status = CASE WHEN ?1 >= range_end THEN 'done' ELSE status END,
+                updated_at = datetime('now')
+             WHERE priority = ?2 AND status = 'in_progress' AND resume_height IS NOT NULL
+               AND failure_reason IS NULL AND ?1 > resume_height",
+            params![to_sql_i64(next_height)?, SCAN_PRIORITY_FOUND_NOTE],
+        )?;
+        Ok(())
     }
 
     /// Queue any range with merge-overlap semantics for pending rows.
@@ -244,7 +316,8 @@ impl<'a> ScanQueueStorage<'a> {
                     priority,
                     status,
                     reason,
-                    updated_at
+                    updated_at,
+                    resume_height
                 FROM scan_queue
                 WHERE priority = ?1
                   AND status IN ('in_progress', 'pending')
@@ -266,6 +339,10 @@ impl<'a> ScanQueueStorage<'a> {
                         range_end: to_u64(2, range_end_i64)?,
                         priority: row.get(3)?,
                         status: row.get(4)?,
+                        resume_height: row
+                            .get::<_, Option<i64>>(7)?
+                            .map(|height| to_u64(7, height))
+                            .transpose()?,
                         reason: row.get(5)?,
                         updated_at: row.get(6)?,
                     })

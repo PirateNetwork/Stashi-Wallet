@@ -4,7 +4,7 @@ use crate::{Error, Result};
 use rusqlite::Connection;
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i32 = 43;
+const SCHEMA_VERSION: i32 = 44;
 
 // Wallet activation and UI reads can open separate connections concurrently.
 // Serialize the whole upgrade, including its initial schema-version read:
@@ -169,6 +169,9 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     if current_version < 43 {
         migrate_v43(conn)?;
     }
+    if current_version < 44 {
+        migrate_v44(conn)?;
+    }
 
     // Only set schema version if it changed (to avoid UNIQUE constraint errors)
     let final_version = get_schema_version(conn)?;
@@ -181,6 +184,21 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         );
     }
 
+    Ok(())
+}
+
+fn migrate_v44(conn: &Connection) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    // NULL distinguishes old/never-started repairs from a replay whose
+    // checkpoint and next height were committed together.
+    tx.execute_batch(
+        "ALTER TABLE scan_queue ADD COLUMN resume_height INTEGER CHECK (resume_height > 0);
+         ALTER TABLE scan_queue ADD COLUMN failure_reason TEXT;
+         ALTER TABLE sync_state ADD COLUMN scan_writes_pending INTEGER NOT NULL DEFAULT 1
+            CHECK (scan_writes_pending IN (0, 1));",
+    )?;
+    set_schema_version(&tx, 44)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -2526,7 +2544,12 @@ mod donation_contact_upgrade_tests {
         let conn = Connection::open_in_memory().unwrap();
         AddressBookStorage::create_table(&conn).unwrap();
         conn.execute_batch(
-            "CREATE TABLE address_book_defaults (wallet_id TEXT PRIMARY KEY NOT NULL)",
+            "CREATE TABLE address_book_defaults (wallet_id TEXT PRIMARY KEY NOT NULL);
+             CREATE TABLE scan_queue (
+                id INTEGER PRIMARY KEY, range_start INTEGER, range_end INTEGER,
+                priority INTEGER, status TEXT, reason TEXT, created_at TEXT, updated_at TEXT
+             );
+             CREATE TABLE sync_state (id INTEGER PRIMARY KEY);",
         )
         .unwrap();
         set_schema_version(&conn, 42).unwrap();
@@ -2623,7 +2646,7 @@ mod donation_contact_upgrade_tests {
                 .unwrap(),
             &general,
         );
-        assert_eq!(get_schema_version(&conn).unwrap(), 43);
+        assert_eq!(get_schema_version(&conn).unwrap(), SCHEMA_VERSION);
     }
 
     #[test]
