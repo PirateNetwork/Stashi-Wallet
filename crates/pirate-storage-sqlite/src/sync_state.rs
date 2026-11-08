@@ -551,7 +551,7 @@ pub fn atomic_sync_update(
 }
 
 /// Truncate wallet data above `height` and rewind both commitment trees to their
-/// newest common checkpoint at or below it.
+/// newest usable common checkpoint at or below it.
 ///
 /// The returned height is the commitment-tree replay point. It can be lower
 /// than `height` because ShardTree intentionally prunes old checkpoints. Callers
@@ -583,19 +583,6 @@ fn truncate_above_height_internal(
     let queue_end_exclusive = to_sql_i64(requested_height.saturating_add(1))?;
     let master_key = db.master_key().clone();
     let tx = db.unchecked_immediate_transaction()?;
-    let common_tree_checkpoint: Option<u32> = tx.query_row(
-        r#"
-        SELECT MAX(s.checkpoint_id)
-        FROM sapling_tree_checkpoints s
-        INNER JOIN orchard_tree_checkpoints o
-            ON o.checkpoint_id = s.checkpoint_id
-        WHERE s.checkpoint_id <= ?1
-        "#,
-        [height],
-        |row| row.get(0),
-    )?;
-    let tree_replay_height = common_tree_checkpoint.map(u64::from).unwrap_or(0);
-    let tree_replay_height_sql = to_sql_i64(tree_replay_height)?;
     let orphaned_spend_txids = collect_transaction_txids_above_height(&tx, height)?;
     let reset_spent_notes = reset_notes_spent_by_txids(&tx, &master_key, &orphaned_spend_txids)?;
     let deleted_unlinked_spends =
@@ -740,82 +727,9 @@ fn truncate_above_height_internal(
     )?;
     let relational_delete_ms = relational_delete_start.elapsed().as_millis();
 
-    // Rewind commitment trees (Sapling + Orchard) using shardtree truncation.
-    // This prevents stale/invalid anchors after rollback.
     let tree_rewind_start = Instant::now();
-    {
-        use crate::shardtree_store::SqliteShardStore;
-        use orchard::tree::MerkleHashOrchard;
-        use sapling::{Node as SaplingNode, NOTE_COMMITMENT_TREE_DEPTH};
-        use shardtree::ShardTree;
-        use zcash_protocol::consensus::BlockHeight;
-
-        const PRUNING_DEPTH: usize = 100;
-        const SAPLING_TABLE_PREFIX: &str = "sapling";
-        const ORCHARD_TABLE_PREFIX: &str = "orchard";
-        const SAPLING_SHARD_HEIGHT: u8 = NOTE_COMMITMENT_TREE_DEPTH / 2;
-        const ORCHARD_SHARD_HEIGHT: u8 = NOTE_COMMITMENT_TREE_DEPTH / 2;
-
-        type SaplingTree<'a, 'conn> = ShardTree<
-            SqliteShardStore<&'a rusqlite::Transaction<'conn>, SaplingNode, SAPLING_SHARD_HEIGHT>,
-            { NOTE_COMMITMENT_TREE_DEPTH },
-            SAPLING_SHARD_HEIGHT,
-        >;
-        type OrchardTree<'a, 'conn> = ShardTree<
-            SqliteShardStore<
-                &'a rusqlite::Transaction<'conn>,
-                MerkleHashOrchard,
-                ORCHARD_SHARD_HEIGHT,
-            >,
-            { NOTE_COMMITMENT_TREE_DEPTH },
-            ORCHARD_SHARD_HEIGHT,
-        >;
-
-        let clear_shardtree = |table_prefix: &'static str| -> Result<()> {
-            tx.execute(
-                &format!("DELETE FROM {}_tree_checkpoint_marks_removed", table_prefix),
-                [],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM {}_tree_checkpoints", table_prefix),
-                [],
-            )?;
-            tx.execute(&format!("DELETE FROM {}_tree_shards", table_prefix), [])?;
-            tx.execute(&format!("DELETE FROM {}_tree_cap", table_prefix), [])?;
-            tx.execute(
-                &format!("DELETE FROM {}_tree_retained_checkpoints", table_prefix),
-                [],
-            )?;
-            Ok(())
-        };
-
-        if let Some(checkpoint_id) = common_tree_checkpoint.map(BlockHeight::from) {
-            let store = SqliteShardStore::<_, SaplingNode, SAPLING_SHARD_HEIGHT>::from_connection(
-                &tx,
-                SAPLING_TABLE_PREFIX,
-            )?;
-            let mut tree: SaplingTree<'_, '_> = ShardTree::new(store, PRUNING_DEPTH);
-            let _ = tree.truncate_to_checkpoint(&checkpoint_id).map_err(|e| {
-                Error::Storage(format!("Failed to truncate Sapling shardtree: {}", e))
-            })?;
-        } else {
-            clear_shardtree(SAPLING_TABLE_PREFIX)?;
-        }
-
-        if let Some(checkpoint_id) = common_tree_checkpoint.map(BlockHeight::from) {
-            let store =
-                SqliteShardStore::<_, MerkleHashOrchard, ORCHARD_SHARD_HEIGHT>::from_connection(
-                    &tx,
-                    ORCHARD_TABLE_PREFIX,
-                )?;
-            let mut tree: OrchardTree<'_, '_> = ShardTree::new(store, PRUNING_DEPTH);
-            let _ = tree.truncate_to_checkpoint(&checkpoint_id).map_err(|e| {
-                Error::Storage(format!("Failed to truncate Orchard shardtree: {}", e))
-            })?;
-        } else {
-            clear_shardtree(ORCHARD_TABLE_PREFIX)?;
-        }
-    }
+    let tree_replay_height = rewind_commitment_trees(&tx, height)?;
+    let tree_replay_height_sql = to_sql_i64(tree_replay_height)?;
     let tree_rewind_ms = tree_rewind_start.elapsed().as_millis();
 
     // Rebuild derived shard metadata from remaining notes (used for deterministic
@@ -1023,6 +937,86 @@ fn truncate_above_height_internal(
         deleted_unlinked_spends
     );
     Ok(tree_replay_height)
+}
+
+fn rewind_commitment_trees(tx: &Transaction<'_>, mut ceiling: i64) -> Result<u64> {
+    use crate::shardtree_store::SqliteShardStore;
+    use orchard::tree::MerkleHashOrchard;
+    use sapling::{Node as SaplingNode, NOTE_COMMITMENT_TREE_DEPTH};
+    use shardtree::{error::QueryError, error::ShardTreeError, ShardTree};
+    use zcash_protocol::consensus::BlockHeight;
+
+    const PRUNING_DEPTH: usize = 100;
+    const SHARD_HEIGHT: u8 = NOTE_COMMITMENT_TREE_DEPTH / 2;
+
+    loop {
+        let checkpoint: Option<u32> = tx.query_row(
+            "SELECT MAX(s.checkpoint_id) FROM sapling_tree_checkpoints s
+             INNER JOIN orchard_tree_checkpoints o ON o.checkpoint_id = s.checkpoint_id
+             WHERE s.checkpoint_id <= ?1",
+            [ceiling],
+            |row| row.get(0),
+        )?;
+        let Some(height) = checkpoint else {
+            break;
+        };
+        let checkpoint_id = BlockHeight::from(height);
+        tx.execute_batch("SAVEPOINT rewind_trees")?;
+        let sapling =
+            SqliteShardStore::<_, SaplingNode, SHARD_HEIGHT>::from_connection(tx, "sapling")?;
+        let ironwood =
+            SqliteShardStore::<_, MerkleHashOrchard, SHARD_HEIGHT>::from_connection(tx, "orchard")?;
+        let mut sapling: ShardTree<_, NOTE_COMMITMENT_TREE_DEPTH, SHARD_HEIGHT> =
+            ShardTree::new(sapling, PRUNING_DEPTH);
+        let mut ironwood: ShardTree<_, NOTE_COMMITMENT_TREE_DEPTH, SHARD_HEIGHT> =
+            ShardTree::new(ironwood, PRUNING_DEPTH);
+        let rewound = sapling
+            .truncate_to_checkpoint(&checkpoint_id)
+            .and_then(|found| {
+                if found {
+                    ironwood.truncate_to_checkpoint(&checkpoint_id)
+                } else {
+                    Ok(false)
+                }
+            });
+        match rewound {
+            Ok(true) => {
+                tx.execute_batch("RELEASE SAVEPOINT rewind_trees")?;
+                return Ok(u64::from(height));
+            }
+            Err(ShardTreeError::Query(QueryError::CheckpointPruned)) => {
+                // The other pool may already have rewound. Restore both before
+                // trying an older checkpoint.
+                tx.execute_batch(
+                    "ROLLBACK TO SAVEPOINT rewind_trees; RELEASE SAVEPOINT rewind_trees",
+                )?;
+                ceiling = i64::from(height) - 1;
+            }
+            Ok(false) => {
+                return Err(Error::Storage(format!(
+                    "Common tree checkpoint {height} disappeared during rewind"
+                )));
+            }
+            Err(error) => {
+                return Err(Error::Storage(format!(
+                    "Failed to rewind commitment trees at {height}: {error}"
+                )));
+            }
+        }
+    }
+
+    for pool in ["sapling", "orchard"] {
+        for table in [
+            "checkpoint_marks_removed",
+            "retained_checkpoints",
+            "checkpoints",
+            "shards",
+            "cap",
+        ] {
+            tx.execute(&format!("DELETE FROM {pool}_tree_{table}"), [])?;
+        }
+    }
+    Ok(0)
 }
 
 fn collect_transaction_txids_above_height(
@@ -1342,6 +1336,35 @@ mod tests {
         let state = SyncStateStorage::new(&db).load_sync_state().unwrap();
         assert_eq!(state.local_height, 90);
         assert_eq!(state.last_checkpoint_height, 90);
+    }
+
+    #[test]
+    fn rewind_uses_an_older_checkpoint_when_one_pool_boundary_is_pruned() {
+        let db = test_db();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO sapling_tree_checkpoints (checkpoint_id, position)
+                    VALUES (90, NULL), (100, NULL), (110, NULL);
+                 INSERT INTO orchard_tree_checkpoints (checkpoint_id, position)
+                    VALUES (90, NULL), (100, 10), (110, 20);",
+            )
+            .unwrap();
+
+        assert_eq!(rewind_to_sync_checkpoint(&db, 100, None).unwrap(), 90);
+        let state = SyncStateStorage::new(&db).load_sync_state().unwrap();
+        assert_eq!(state.local_height, 90);
+        assert_eq!(state.last_checkpoint_height, 90);
+        for pool in ["sapling", "orchard"] {
+            let heights = db
+                .conn()
+                .query_row(
+                    &format!("SELECT GROUP_CONCAT(checkpoint_id) FROM {pool}_tree_checkpoints"),
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap();
+            assert_eq!(heights, "90");
+        }
     }
 
     #[test]
