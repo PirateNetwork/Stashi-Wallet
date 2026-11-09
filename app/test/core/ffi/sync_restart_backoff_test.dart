@@ -2,6 +2,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 
 void main() {
+  test('a paused repair does not restart until the pause is cleared', () {
+    final policy = SyncRestartBackoff();
+    final now = DateTime.utc(2026, 8, 24);
+
+    for (var poll = 0; poll < 4; poll++) {
+      expect(
+        policy.shouldRestart(
+          isRunning: false,
+          now: now.add(Duration(minutes: poll)),
+          repairBlocked: true,
+        ),
+        isFalse,
+      );
+    }
+    expect(policy.shouldRestart(isRunning: false, now: now), isFalse);
+    expect(
+      policy.shouldRestart(
+        isRunning: false,
+        now: now.add(const Duration(seconds: 1)),
+      ),
+      isTrue,
+    );
+  });
+
   test('restarts only after confirming the sync task stopped', () {
     final policy = SyncRestartBackoff();
     final now = DateTime.utc(2026, 8, 24);

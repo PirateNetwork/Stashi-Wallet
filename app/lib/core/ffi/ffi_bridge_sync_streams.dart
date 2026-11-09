@@ -22,7 +22,12 @@ class SyncRestartBackoff {
     required bool isRunning,
     required DateTime now,
     bool madeProgress = false,
+    bool repairBlocked = false,
   }) {
+    if (repairBlocked) {
+      reset();
+      return false;
+    }
     if (madeProgress) {
       _restartAttempts = 0;
       _lastRestartAttempt = null;
@@ -72,17 +77,20 @@ class _SyncProgressPollState {
   int idleCount = 0;
   int lastHeight = 0;
   int lastTargetHeight = 0;
+  int _furthestHeight = 0;
   final SyncRestartBackoff restartBackoff = SyncRestartBackoff();
 
   bool recordProgress(SyncStatus status) {
     final currentHeight = status.localHeight.toInt();
     final targetHeight = status.targetHeight.toInt();
-    final localHeightChanged = currentHeight != lastHeight;
+    // Replaying the same interval after an error should not clear backoff.
+    final localHeightAdvanced = currentHeight > _furthestHeight;
+    if (localHeightAdvanced) _furthestHeight = currentHeight;
     if (currentHeight != lastHeight || targetHeight != lastTargetHeight) {
       lastHeight = currentHeight;
       lastTargetHeight = targetHeight;
       idleCount = 0;
-      return localHeightChanged;
+      return localHeightAdvanced;
     }
     idleCount++;
     return false;
@@ -159,6 +167,7 @@ class _FfiBridgeSyncStreamHelper {
           isRunning: isRunning,
           now: now,
           madeProgress: madeProgress,
+          repairBlocked: status.isRepairPaused,
         )) {
           state.restartBackoff.recordRestartAttempt(now);
           if (!await FfiBridge.isDecoyMode()) {
@@ -177,9 +186,7 @@ class _FfiBridgeSyncStreamHelper {
           state.nextInterval(status: status, isRunning: isRunning),
         );
       } catch (_) {
-        // If sync status fails, yield a default status instead of crashing the
-        // stream so the UI can continue polling.
-        yield _defaultSyncStatus();
+        // Keep the last status through a transient read failure.
         await Future<void>.delayed(const Duration(seconds: 5));
       }
     }
@@ -224,18 +231,5 @@ class _FfiBridgeSyncStreamHelper {
         await Future<void>.delayed(const Duration(seconds: 5));
       }
     }
-  }
-
-  static SyncStatus _defaultSyncStatus() {
-    return SyncStatus(
-      localHeight: BigInt.zero,
-      targetHeight: BigInt.zero,
-      percent: 0.0,
-      stage: SyncStage.verify,
-      eta: null,
-      blocksPerSecond: 0.0,
-      notesDecrypted: BigInt.zero,
-      lastBatchMs: BigInt.zero,
-    );
   }
 }
