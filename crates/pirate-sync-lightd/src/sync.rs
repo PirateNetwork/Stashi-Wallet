@@ -2865,7 +2865,11 @@ impl SyncEngine {
             return Ok(false);
         };
         let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
-        let height_u32 = u32::try_from(height).unwrap_or(u32::MAX);
+        Self::has_common_tree_checkpoint(&db, height)
+    }
+
+    fn has_common_tree_checkpoint(db: &Database, height: u64) -> Result<bool> {
+        let height_u32 = height_to_u32(height)?;
         let has: bool = db
             .conn()
             .query_row(
@@ -2881,7 +2885,7 @@ impl SyncEngine {
                 [height_u32],
                 |row| row.get(0),
             )
-            .unwrap_or(false);
+            .map_err(|e| Error::Storage(format!("Failed to verify the scan checkpoint: {e}")))?;
         Ok(has)
     }
 
@@ -4556,12 +4560,9 @@ impl SyncEngine {
             if let Some(db) = run_db.as_ref() {
                 let scan_queue = ScanQueueStorage::new(db);
                 let historic_start = (self.birthday_height as u64).max(1);
-                let historic_end = current_height
-                    .saturating_add(1)
-                    .max(historic_start.saturating_add(1));
                 let _ = scan_queue.record_historic_scanned_range(
                     historic_start,
-                    historic_end,
+                    current_height,
                     Some("historic_sync_bootstrap"),
                 );
                 if let Some(aux) = aux_state.as_mut() {
@@ -5158,6 +5159,19 @@ impl SyncEngine {
                         persistence_worker.as_deref(),
                     )
                     .await?;
+                let reached_replay_checkpoint =
+                    tree_replay_target.is_some_and(|target| batch_end >= target);
+                // A saved cursor needs all commitments through its height,
+                // including leaves buffered by historical subtree sampling.
+                if batch_end >= end || reached_replay_checkpoint {
+                    self.flush_historical_prefill_buffers(
+                        &mut historical_prefill_state,
+                        &mut warm_trees,
+                        run_db.as_ref(),
+                        persistence_worker.as_deref(),
+                    )
+                    .await?;
+                }
                 let common_checkpoint_safe = historical_prefill_state
                     .as_ref()
                     .is_none_or(HistoricalPrefillState::common_checkpoint_safe);
@@ -5575,7 +5589,7 @@ impl SyncEngine {
                     self.progress.write().await.set_checkpoint(batch_end);
                 }
 
-                if tree_replay_target.is_some_and(|target| batch_end >= target) {
+                if reached_replay_checkpoint {
                     self.retain_checkpoint(
                         batch_end,
                         warm_trees.as_mut(),
@@ -5825,17 +5839,6 @@ impl SyncEngine {
                 // window after percent=100.
                 if follow_tip && current_height > end {
                     let tip_height = current_height.saturating_sub(1);
-
-                    // A sampled subtree can end beyond the historical grafting
-                    // ceiling. Materialize any remaining leaves before creating
-                    // the tip checkpoint or validating owned-note witnesses.
-                    self.flush_historical_prefill_buffers(
-                        &mut historical_prefill_state,
-                        &mut warm_trees,
-                        run_db.as_ref(),
-                        persistence_worker.as_deref(),
-                    )
-                    .await?;
 
                     if tip_height > last_checkpoint_height {
                         match self
@@ -10344,19 +10347,7 @@ impl SyncEngine {
         include_aux_state_update: bool,
         db: &Database,
     ) -> Result<(u128, u128)> {
-        let resumable: bool = db
-            .conn()
-            .query_row(
-                "SELECT EXISTS(
-                SELECT 1 FROM sapling_tree_checkpoints s
-                INNER JOIN orchard_tree_checkpoints o ON o.checkpoint_id = s.checkpoint_id
-                WHERE s.checkpoint_id = ?1
-             )",
-                [height_to_u32(local_height)?],
-                |row| row.get(0),
-            )
-            .map_err(|e| Error::Storage(format!("Failed to verify the scan checkpoint: {e}")))?;
-        if !resumable {
+        if !Self::has_common_tree_checkpoint(db, local_height)? {
             return Err(Error::Sync(format!(
                 "Cannot save scan progress at {local_height} without a checkpoint in both shielded pools"
             )));
@@ -10379,7 +10370,7 @@ impl SyncEngine {
         let historic_end = local_height.saturating_add(1);
         scan_queue.record_historic_scanned_range(
             historic_start,
-            historic_end.max(historic_start.saturating_add(1)),
+            historic_end,
             Some("historic_sync_progress"),
         )?;
         let _ = scan_queue.mark_found_note_done_through(local_height.saturating_add(1));
