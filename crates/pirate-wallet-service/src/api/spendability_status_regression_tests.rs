@@ -52,6 +52,54 @@ fn record_verified_tip(wallet_id: &str, tip_height: u64) {
 }
 
 #[test]
+fn sync_status_keeps_a_failed_repair_paused_after_reopening() {
+    let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+    reset_global_wallet_state_for_tests();
+    let temp_dir = tempdir().unwrap();
+    configure_wallet_storage(
+        temp_dir.path().to_string_lossy().to_string(),
+        "test-passphrase-123".into(),
+    )
+    .unwrap();
+    let tip = 4_100_000;
+    let wallet_id = create_wallet("Repair recovery".into(), None, Some(3_000_000), None).unwrap();
+    {
+        let (db, _) = open_wallet_db_for(&wallet_id).unwrap();
+        let sync = pirate_storage_sqlite::SyncStateStorage::new(&db);
+        sync.save_sync_progress(&[], tip, tip, tip, 100).unwrap();
+    }
+    let status = sync_status(wallet_id.clone()).unwrap();
+    assert!(matches!(status.stage, SyncStage::Verify));
+    assert!(!status.is_complete());
+
+    mark_previously_validated(&wallet_id, tip);
+    sync_control::clear_wallet_data_caches(&wallet_id);
+    assert!(sync_status(wallet_id.clone()).unwrap().is_complete());
+
+    {
+        let (db, _) = open_wallet_db_for(&wallet_id).unwrap();
+        let queue = ScanQueueStorage::new(&db);
+        queue.queue_found_note_range(tip, tip + 1, None).unwrap();
+        let row = queue.next_found_note_range().unwrap().unwrap();
+        pirate_storage_sqlite::rewind_to_sync_checkpoint(&db, tip - 1, Some(row.id)).unwrap();
+        pirate_storage_sqlite::SyncStateStorage::new(&db)
+            .save_sync_progress(&[], tip, tip, tip, 100)
+            .unwrap();
+        queue.queue_found_note_range(tip, tip + 1, None).unwrap();
+    }
+    sync_control::clear_wallet_data_caches(&wallet_id);
+    encrypted_db::invalidate_wallet_db_cache_for(&wallet_id);
+    let status = sync_status(wallet_id.clone()).unwrap();
+    assert!(matches!(status.stage, SyncStage::RepairBlocked));
+    assert!(!status.is_syncing());
+    assert!(!status.is_complete());
+    let spendability = get_spendability_status(wallet_id).unwrap();
+    assert!(spendability.rescan_required);
+    assert!(!spendability.spendable);
+    reset_global_wallet_state_for_tests();
+}
+
+#[test]
 fn opening_a_legacy_wallet_gates_notes_hidden_by_a_later_birthday() {
     let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
     reset_global_wallet_state_for_tests();

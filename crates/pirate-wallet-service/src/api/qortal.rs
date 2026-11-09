@@ -50,7 +50,8 @@ fn update_sync_session(session: &mut SyncSession, status: &SyncStatus) -> Qortal
         return QortalSyncStatus {
             sync_id: session.sync_id,
             in_progress: false,
-            last_error: None,
+            last_error: matches!(status.stage, SyncStage::RepairBlocked)
+                .then(|| pirate_sync_lightd::Error::WitnessRepairFailed.to_string()),
             start_block: None,
             end_block: None,
             synced_blocks: None,
@@ -1520,13 +1521,23 @@ mod tests {
         assert_eq!(progress.txn_scan_blocks, Some(40));
 
         status.local_height = 200;
+        status.stage = SyncStage::Verify;
+        assert!(update_sync_session(&mut session, &status).in_progress);
+
+        status.stage = SyncStage::Complete;
         let idle = update_sync_session(&mut session, &status);
         assert!(!idle.in_progress);
         assert_eq!(idle.scanned_height, Some(200));
         assert!(idle.start_block.is_none());
 
+        status.stage = SyncStage::RepairBlocked;
+        let paused = update_sync_session(&mut session, &status);
+        assert!(!paused.in_progress);
+        assert!(paused.last_error.is_some());
+
         status.local_height = 200;
         status.target_height = 250;
+        status.stage = SyncStage::Notes;
         let next = update_sync_session(&mut session, &status);
         assert_eq!(next.sync_id, 2);
     }

@@ -37,8 +37,10 @@ class DesktopStatusBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final connectionLevel = ref.watch(connectionStatusLevelProvider);
     final transportMode = ref.watch(transportConfigProvider).mode;
-    final syncStatus = ref.watch(syncProgressStreamProvider).asData?.value;
     final isDecoy = ref.watch(decoyModeProvider);
+    final syncStatus = isDecoy
+        ? null
+        : ref.watch(syncProgressStreamProvider).asData?.value;
     final decoyHeight = isDecoy
         ? ref
               .watch(decoySyncHeightProvider)
@@ -48,9 +50,13 @@ class DesktopStatusBar extends ConsumerWidget {
     final complete = isDecoy
         ? decoyHeight > 0
         : (syncStatus?.isComplete ?? false);
-    final percent = complete
-        ? 100.0
-        : (syncStatus?.percent ?? 0.0).clamp(0.0, 99.9);
+    final percent =
+        syncStatus != null &&
+            syncStatus.isSyncing &&
+            !syncStatus.hasReachedTip &&
+            syncStatus.targetHeight > BigInt.zero
+        ? syncStatus.percent.clamp(0.0, 99.9)
+        : null;
     final syncLabel = complete
         ? 'Synced'.tr
         : syncStatus?.stageName ?? 'Not synced'.tr;
@@ -167,7 +173,7 @@ class _RuntimeStatus extends StatelessWidget {
   final ConnectionStatusLevel connectionLevel;
   final String transportLabel;
   final String syncLabel;
-  final double percent;
+  final double? percent;
   final VoidCallback onConnectionTap;
 
   @override
@@ -281,22 +287,25 @@ class _SyncSummary extends StatelessWidget {
   const _SyncSummary({required this.label, required this.percent});
 
   final String label;
-  final double percent;
+  final double? percent;
 
   @override
   Widget build(BuildContext context) {
-    final percentLabel = '${percent.round()}%';
-    if (percent >= 100) {
+    final progress = percent;
+    if (progress == null) {
       return Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: PTypography.caption(
             color: AppColors.of(context).textSecondary,
           ),
         ),
       );
     }
+    final percentLabel = '${progress.floor()}%';
     return Row(
       children: [
         SizedBox(
@@ -316,7 +325,7 @@ class _SyncSummary extends StatelessWidget {
             borderRadius: BorderRadius.circular(PSpacing.radiusFull),
             child: LinearProgressIndicator(
               key: DesktopStatusBar.progressKey,
-              value: percent / 100,
+              value: progress / 100,
               minHeight: 3,
               color: AppColors.of(context).focusRing,
               backgroundColor: AppColors.of(context).backgroundElevated,

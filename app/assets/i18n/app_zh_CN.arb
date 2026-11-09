@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "正在检查钱包",
+  "Repairing wallet": "正在修复钱包",
+  "Repair paused": "修复已暂停",
+  "Open settings": "打开设置",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "在设置中打开“高级”，然后选择“重新扫描区块链”。"
 }

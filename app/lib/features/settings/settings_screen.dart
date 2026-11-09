@@ -480,19 +480,27 @@ class SettingsScreen extends ConsumerWidget {
         return;
       }
       final controller = TextEditingController(text: '1');
-      final suggestedFuture = ref
-          .read(lastCheckpointProvider.future)
-          .timeout(
-            const Duration(seconds: 2),
-            onTimeout: () {
-              debugPrint('Checkpoint loading timed out');
-              return null;
-            },
-          )
-          .catchError((Object e) {
-            debugPrint('Error loading checkpoint: $e');
-            return null;
-          });
+      final repairPaused =
+          ref.read(syncProgressStreamProvider).asData?.value?.isRepairPaused ??
+          false;
+      final suggestedFuture = repairPaused
+          ? Future<int?>.value(
+              ref.read(activeWalletMetaProvider)?.birthdayHeight,
+            )
+          : ref
+                .read(lastCheckpointProvider.future)
+                .then((checkpoint) => checkpoint?.height)
+                .timeout(
+                  const Duration(seconds: 2),
+                  onTimeout: () {
+                    debugPrint('Checkpoint loading timed out');
+                    return null;
+                  },
+                )
+                .catchError((Object e) {
+                  debugPrint('Error loading checkpoint: $e');
+                  return null;
+                });
 
       debugPrint('Showing rescan dialog');
       final confirmed = await showDialog<bool>(
@@ -507,7 +515,7 @@ class SettingsScreen extends ConsumerWidget {
               final isLoading =
                   snapshot.connectionState == ConnectionState.waiting;
               if (!isLoading && snapshot.hasData) {
-                suggestedHeight = snapshot.data?.height;
+                suggestedHeight = snapshot.data;
                 if (!appliedSuggested &&
                     suggestedHeight != null &&
                     (controller.text.trim().isEmpty ||

@@ -1716,5 +1716,10 @@
   "{ticker} receiving address": "{ticker} receiving address",
   "{type} | Birthday {height}": "{type} | Birthday {height}",
   "{used}/{maximum} bytes": "{used}/{maximum} bytes",
-  "⚠️ Security Warning": "⚠️ Security Warning"
+  "⚠️ Security Warning": "⚠️ Security Warning",
+  "Checking wallet": "Checking wallet",
+  "Repairing wallet": "Repairing wallet",
+  "Repair paused": "Repair paused",
+  "Open settings": "Open settings",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "In Settings, go to Advanced and choose Rescan blockchain."
 }

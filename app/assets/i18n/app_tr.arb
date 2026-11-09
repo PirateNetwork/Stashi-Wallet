@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "Cüzdan kontrol ediliyor",
+  "Repairing wallet": "Cüzdan onarılıyor",
+  "Repair paused": "Onarım duraklatıldı",
+  "Open settings": "Ayarları aç",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "Ayarlarda Gelişmiş bölümüne gidin ve “Blok zincirini yeniden tarayın” seçeneğini seçin."
 }

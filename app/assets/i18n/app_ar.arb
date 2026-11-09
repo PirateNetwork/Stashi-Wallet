@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "جارٍ التحقق من المحفظة",
+  "Repairing wallet": "جارٍ إصلاح المحفظة",
+  "Repair paused": "تم إيقاف الإصلاح مؤقتًا",
+  "Open settings": "فتح الإعدادات",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "في الإعدادات، انتقل إلى «متقدم» واختر «إعادة فحص سلسلة الكتل»."
 }

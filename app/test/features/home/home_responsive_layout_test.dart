@@ -78,7 +78,7 @@ Widget _testApp({
     targetHeight: BigInt.from(4100000),
     percent: 100,
     eta: null,
-    stage: SyncStage.verify,
+    stage: SyncStage.complete,
     lastCheckpoint: null,
     blocksPerSecond: 0,
     notesDecrypted: BigInt.zero,

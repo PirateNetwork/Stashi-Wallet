@@ -7,6 +7,10 @@ Widget _testApp({
   double width = 328,
   double textScale = 1,
   double blocksPerSecond = 0,
+  int currentHeight = 2426013,
+  String stage = 'Fetching headers',
+  bool isSyncing = true,
+  VoidCallback? onOpenSettings,
 }) {
   return MaterialApp(
     theme: PTheme.dark(),
@@ -23,14 +27,15 @@ Widget _testApp({
             width: width,
             child: HomeSyncIndicator(
               progress: 0,
-              currentHeight: 2426013,
+              currentHeight: currentHeight,
               targetHeight: 4081234,
-              stage: 'Fetching headers',
+              stage: stage,
               eta: 'Calculating...',
               blocksPerSecond: blocksPerSecond,
-              isSyncing: true,
+              isSyncing: isSyncing,
               isComplete: false,
               reduceMotion: true,
+              onOpenSettings: onOpenSettings,
             ),
           ),
         ),
@@ -51,7 +56,7 @@ void main() {
             progress: 1,
             currentHeight: 4081234,
             targetHeight: 4081234,
-            stage: 'Monitoring',
+            stage: 'Synced',
             blocksPerSecond: 0,
             isSyncing: false,
             isComplete: true,
@@ -68,6 +73,41 @@ void main() {
     expect(find.byKey(HomeSyncIndicator.targetHeightKey), findsOneWidget);
     expect(find.text('4,081,234'), findsNWidgets(2));
     expect(find.byTooltip('Current chain tip'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reaching the tip still shows wallet checks', (tester) async {
+    await tester.pumpWidget(
+      _testApp(currentHeight: 4081234, stage: 'Checking wallet'),
+    );
+
+    expect(find.text('Checking wallet'), findsOneWidget);
+    expect(find.text('Up to date'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byKey(HomeSyncIndicator.etaKey), findsNothing);
+  });
+
+  testWidgets('paused repair has a settings action on a large-text phone', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var settingsOpened = false;
+    await tester.pumpWidget(
+      _testApp(
+        width: 288,
+        textScale: 2,
+        stage: 'Repair paused',
+        isSyncing: false,
+        onOpenSettings: () => settingsOpened = true,
+      ),
+    );
+
+    expect(find.text('Repair paused'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byKey(HomeSyncIndicator.etaKey), findsNothing);
+    await tester.tap(find.text('Open settings'));
+    expect(settingsOpened, isTrue);
     expect(tester.takeException(), isNull);
   });
 

@@ -1,6 +1,52 @@
 use super::resume_regressions::checkpoint_batches;
 use super::*;
 
+#[tokio::test]
+async fn reaching_tip_requires_committed_scan_and_completed_key_replay() {
+    let (_file, db, sink) = shardtree_test_database("validation-phase", 132);
+    let tip = 152_903u64;
+    SyncEngine::create_checkpoint_with_db(&db, u32::try_from(tip).unwrap()).unwrap();
+    SyncEngine::save_sync_state_with_db(&sink, 152_855, tip, tip, tip, &[], true, &db).unwrap();
+    let engine = engine_with_storage(sink);
+    {
+        let progress = engine.progress.write().await;
+        progress.set_current(tip);
+        progress.set_target(tip);
+    }
+
+    let storage = SyncStateStorage::new(&db);
+    storage.mark_scan_writes_pending().unwrap();
+    assert!(engine
+        .check_witnesses_and_queue_rescans(tip, Some(&db), None)
+        .await
+        .is_err());
+    assert_eq!(engine.progress.read().await.stage(), SyncStage::Verify);
+    storage.save_sync_progress(&[], tip, tip, tip, 100).unwrap();
+
+    let spendability = SpendabilityStateStorage::new(&db);
+    let mut state = spendability.load_state().unwrap();
+    state.rescan_required = true;
+    state.required_rescan_from_height = 152_855;
+    spendability.save_state(&state).unwrap();
+    assert!(engine
+        .check_witnesses_and_queue_rescans(tip, Some(&db), None)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(engine.progress.read().await.stage(), SyncStage::Verify);
+
+    state.rescan_required = false;
+    state.required_rescan_from_height = 0;
+    spendability.save_state(&state).unwrap();
+    assert!(engine
+        .check_witnesses_and_queue_rescans(tip, Some(&db), None)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(engine.progress.read().await.stage(), SyncStage::Complete);
+    assert!(spendability.load_state().unwrap().spendable);
+}
+
 fn queue_repair(db: &Database, end: u64) -> ScanRangeRow {
     SyncEngine::create_checkpoint_with_db(db, 152_899).unwrap();
     ScanQueueStorage::new(db)

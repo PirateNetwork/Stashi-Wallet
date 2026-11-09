@@ -356,6 +356,7 @@ enum TipWitnessValidationOutcome {
 struct WitnessCheckDbOutcome {
     repair_range: Option<(u64, u64)>,
     checked: bool,
+    validated: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2756,10 +2757,10 @@ impl SyncEngine {
         });
         // #endregion
 
-        // Mark complete or failed
+        // The witness check publishes completion after validating the durable
+        // wallet state. Reaching the end of a bounded range is not sufficient.
         if result.is_ok() {
-            self.progress.write().await.complete();
-            tracing::info!("Sync completed successfully");
+            tracing::info!("Sync range finished");
         } else {
             let durable_state = self
                 .storage
@@ -2770,7 +2771,11 @@ impl SyncEngine {
                 progress.set_current(state.local_height);
                 progress.set_checkpoint(state.last_checkpoint_height);
             }
-            progress.set_stage(SyncStage::Verify);
+            progress.set_stage(if matches!(result, Err(Error::WitnessRepairFailed)) {
+                SyncStage::RepairBlocked
+            } else {
+                SyncStage::Verify
+            });
             tracing::error!("Sync failed: {:?}", result);
         }
 
@@ -3479,13 +3484,19 @@ impl SyncEngine {
     ) -> Result<Option<(u64, u64)>> {
         let sink = match self.storage.as_ref() {
             Some(s) => s.clone(),
-            None => return Ok(None),
+            None => {
+                self.progress.write().await.complete();
+                return Ok(None);
+            }
         };
 
         let already_checked = {
             let last = self.last_witness_check_height.read().await;
             *last >= current_height
         };
+        if !already_checked {
+            self.progress.write().await.set_stage(SyncStage::Verify);
+        }
 
         let outcome = if let Some(worker) = persistence_worker {
             worker
@@ -3507,6 +3518,14 @@ impl SyncEngine {
         if outcome.checked {
             let mut last = self.last_witness_check_height.write().await;
             *last = (*last).max(current_height);
+        }
+        let progress = self.progress.write().await;
+        if outcome.validated {
+            progress.complete();
+        } else if outcome.repair_range.is_some() {
+            progress.set_repairing();
+        } else {
+            progress.set_stage(SyncStage::Verify);
         }
         Ok(outcome.repair_range)
     }
@@ -3539,6 +3558,14 @@ impl SyncEngine {
         if scan_queue.repair_is_blocked()? {
             return Err(Error::WitnessRepairFailed);
         }
+        if SyncStateStorage::new(db)
+            .load_sync_state()?
+            .scan_writes_pending
+        {
+            return Err(Error::Sync(
+                "Cannot validate witnesses before scan writes are checkpointed".into(),
+            ));
+        }
         let wallet_birthday = repo
             .get_wallet_birthday_height(sink.account_id)?
             .unwrap_or(1)
@@ -3551,6 +3578,24 @@ impl SyncEngine {
             )?
             .map(|(target, anchor_height)| (target.max(1), anchor_height.max(1)))
         else {
+            let state = spendability.load_state()?;
+            // A newly created wallet can start immediately after the tip.
+            // There is no wallet history to scan in that case.
+            if current_height > 0
+                && wallet_birthday == current_height.saturating_add(1)
+                && state.target_height == current_height
+                && state.required_rescan_from_height == 0
+                && !state.repair_queued
+                && Self::has_common_tree_checkpoint(db, current_height)?
+                && repo.get_unspent_notes(sink.account_id)?.is_empty()
+            {
+                spendability.mark_validated(current_height, current_height)?;
+                return Ok(WitnessCheckDbOutcome {
+                    repair_range: None,
+                    checked: true,
+                    validated: true,
+                });
+            }
             Self::mark_sync_finalizing_without_scan_extrema(&spendability)?;
             tracing::debug!(
                 "Skipping witness integrity check at tip {}: scan queue extrema not available yet",
@@ -3559,14 +3604,16 @@ impl SyncEngine {
             return Ok(WitnessCheckDbOutcome {
                 repair_range: None,
                 checked: false,
+                validated: false,
             });
         };
 
-        let state = spendability.load_state().unwrap_or_default();
-        if state.rescan_required {
+        let state = spendability.load_state()?;
+        if state.rescan_required || computed_anchor_height > current_height {
             return Ok(WitnessCheckDbOutcome {
                 repair_range: None,
                 checked: false,
+                validated: false,
             });
         }
 
@@ -3576,12 +3623,14 @@ impl SyncEngine {
             let state_ok = state.spendable
                 && !state.rescan_required
                 && !state.repair_queued
+                && !state.sync_interrupted
                 && state.reason_code == "OK"
                 && state.validated_anchor_height >= computed_anchor_height;
             if state_ok {
                 return Ok(WitnessCheckDbOutcome {
                     repair_range: None,
                     checked: false,
+                    validated: true,
                 });
             }
         }
@@ -3593,25 +3642,26 @@ impl SyncEngine {
         let witness_check =
             repo.check_witnesses(sink.account_id, computed_anchor_height, wallet_birthday)?;
         if witness_check.repair_ranges.is_empty() {
+            let tx = db.unchecked_immediate_transaction().map_err(|e| {
+                Error::Storage(format!("Failed to finalize witness validation: {e}"))
+            })?;
             let done_through = computed_anchor_height
                 .saturating_add(1)
                 .max(current_height.saturating_add(1));
-            let _ = scan_queue.mark_found_note_done_through(done_through);
-            if let Some(next_row) = scan_queue.next_found_note_range()? {
+            scan_queue.mark_found_note_done_through(done_through)?;
+            let next_repair = scan_queue.next_found_note_range()?;
+            if let Some(ref next_row) = next_repair {
                 spendability.mark_repair_pending_without_enqueue(
                     next_row.range_start.max(1),
                     SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED,
                 )?;
             } else {
-                let tx = db.unchecked_immediate_transaction().map_err(|e| {
-                    Error::Storage(format!("Failed to finalize witness validation: {e}"))
-                })?;
                 spendability.mark_validated(target_height, computed_anchor_height)?;
                 scan_queue.clear_completed_repair_attempts()?;
-                tx.commit().map_err(|e| {
-                    Error::Storage(format!("Failed to commit witness validation: {e}"))
-                })?;
             }
+            let validated = next_repair.is_none() && spendability.load_state()?.spendable;
+            tx.commit()
+                .map_err(|e| Error::Storage(format!("Failed to commit witness validation: {e}")))?;
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
@@ -3639,6 +3689,7 @@ impl SyncEngine {
             return Ok(WitnessCheckDbOutcome {
                 repair_range: None,
                 checked: true,
+                validated,
             });
         }
 
@@ -3696,6 +3747,7 @@ impl SyncEngine {
         Ok(WitnessCheckDbOutcome {
             repair_range: Some((queued_start, queued_end)),
             checked: true,
+            validated: false,
         })
     }
 
@@ -4661,8 +4713,11 @@ impl SyncEngine {
                 {
                     let progress = self.progress.write().await;
                     progress.set_current(rollback_height);
+                    progress.set_target(end);
                     progress.set_checkpoint(rollback_height);
                     progress.set_stage(SyncStage::Headers);
+                    progress.set_repairing();
+                    progress.start();
                 }
                 Self::abort_prefetch_queue(&mut prefetch_queue);
             }
@@ -5866,6 +5921,7 @@ impl SyncEngine {
                                     tip_height,
                                     e
                                 );
+                                return Err(e);
                             }
                         }
                     }
@@ -5887,12 +5943,7 @@ impl SyncEngine {
                             );
                             continue 'sync_outer;
                         }
-                        Ok(None) => {
-                            let progress = self.progress.write().await;
-                            if progress.current_height() >= progress.target_height() {
-                                progress.set_stage(SyncStage::Verify);
-                            }
-                        }
+                        Ok(None) => {}
                         Err(e) => {
                             tracing::warn!(
                                 "Immediate tip witness integrity check failed at tip {}: {}",
@@ -5933,19 +5984,22 @@ impl SyncEngine {
             // periodic mini/major checkpoint thresholds are met, leaving send
             // selection with stale snapshot coverage.
             if !follow_tip {
-                self.create_checkpoint(
-                    end,
-                    warm_trees.as_mut(),
-                    run_db.as_ref(),
-                    persistence_worker.as_deref(),
-                )
-                .await?;
+                let scanned_tip = self.progress.read().await.current_height();
+                if scanned_tip > 0 && !self.shardtrees_have_checkpoint(scanned_tip)? {
+                    self.create_checkpoint(
+                        scanned_tip,
+                        warm_trees.as_mut(),
+                        run_db.as_ref(),
+                        persistence_worker.as_deref(),
+                    )
+                    .await?;
+                }
                 if let (Some(db), Some(trees)) = (run_db.as_ref(), warm_trees.take()) {
                     warm_trees = Some(trees.flush_and_reload(db.conn())?);
                 }
                 match self
                     .run_tip_witness_validation(
-                        end,
+                        scanned_tip,
                         "bounded_sync_complete",
                         persistence_worker.as_deref(),
                     )
@@ -6019,6 +6073,7 @@ impl SyncEngine {
                             current,
                             e
                         );
+                        return Err(e);
                     }
                 }
             }
@@ -6115,18 +6170,6 @@ impl SyncEngine {
 
                     // Caught up - wait a bit then check again for new blocks
                     // This keeps sync running continuously instead of stopping
-                    // Set stage to Complete to indicate we're monitoring
-                    // When monitoring, current_height == target_height, so complete() is safe
-                    {
-                        let progress = self.progress.read().await;
-                        if progress.stage() != SyncStage::Complete {
-                            drop(progress);
-                            let progress = self.progress.write().await;
-                            // Use complete() to set stage and ETA correctly
-                            // This is safe because when monitoring, current_height == target_height
-                            progress.complete();
-                        }
-                    }
                     tracing::debug!(
                         "Caught up to blockchain tip ({}), waiting for new blocks...",
                         current

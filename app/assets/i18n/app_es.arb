@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "Comprobando la cartera",
+  "Repairing wallet": "Reparando la cartera",
+  "Repair paused": "Reparación en pausa",
+  "Open settings": "Abrir configuración",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "En Configuración, ve a Avanzado y selecciona «Volver a escanear la cadena de bloques»."
 }

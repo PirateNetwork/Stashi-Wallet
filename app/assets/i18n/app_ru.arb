@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "Проверка кошелька",
+  "Repairing wallet": "Восстановление кошелька",
+  "Repair paused": "Восстановление приостановлено",
+  "Open settings": "Открыть настройки",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "В настройках откройте раздел «Расширенный» и выберите «Повторное сканирование блокчейна»."
 }

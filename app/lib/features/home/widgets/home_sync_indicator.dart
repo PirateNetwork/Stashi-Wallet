@@ -6,6 +6,7 @@ import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
+import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/atoms/p_icon.dart';
 
@@ -20,6 +21,7 @@ class HomeSyncIndicator extends StatelessWidget {
     required this.isComplete,
     required this.reduceMotion,
     this.eta,
+    this.onOpenSettings,
     super.key,
   });
 
@@ -32,6 +34,7 @@ class HomeSyncIndicator extends StatelessWidget {
   final bool isSyncing;
   final bool isComplete;
   final bool reduceMotion;
+  final VoidCallback? onOpenSettings;
 
   static const Key currentHeightKey = Key('sync-current-height');
   static const Key targetHeightKey = Key('sync-target-height');
@@ -40,26 +43,19 @@ class HomeSyncIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = isSyncing
+    final colors = AppColors.of(context);
+    final showProgress = isSyncing && targetHeight > currentHeight;
+    final repairPaused = onOpenSettings != null;
+    final icon = repairPaused
+        ? Icons.info_outline
+        : isSyncing
         ? Icons.sync
-        : isComplete
-        ? Icons.check_circle
         : Icons.sync_disabled;
-    final iconColor = isSyncing
-        ? AppColors.of(context).gradientAStart
-        : isComplete
-        ? AppColors.of(context).success
-        : AppColors.of(context).textSecondary;
-    final statusText =
-        eta ??
-        (isComplete
-            ? (stage == 'Monitoring'.tr ? 'Up to date'.tr : 'Synced'.tr)
-            : isSyncing
-            ? 'Calculating...'.tr
-            : null);
-    final statusColor = isComplete && eta == null
-        ? AppColors.of(context).success
-        : AppColors.of(context).textSecondary;
+    final iconColor = repairPaused
+        ? colors.highlight
+        : isSyncing
+        ? colors.gradientAStart
+        : colors.textSecondary;
     final blockProgressText = (targetHeight > 0 && currentHeight > 0)
         ? 'Block {currentHeight} / {targetHeight}'.trArgs({
             'currentHeight': currentHeight,
@@ -94,9 +90,8 @@ class HomeSyncIndicator extends StatelessWidget {
           _SyncMetrics(
             currentHeight: currentHeight,
             targetHeight: targetHeight,
-            statusText: statusText,
-            statusColor: statusColor,
-            blocksPerSecond: blocksPerSecond,
+            statusText: null,
+            blocksPerSecond: 0,
           ),
         ],
       );
@@ -140,7 +135,7 @@ class HomeSyncIndicator extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (targetHeight > 0) ...[
+                if (showProgress) ...[
                   const SizedBox(width: PSpacing.sm),
                   Text(
                     '${(progress * 100).toStringAsFixed(1)}%',
@@ -152,7 +147,7 @@ class HomeSyncIndicator extends StatelessWidget {
                 ],
               ],
             ),
-            if (isSyncing || isComplete) ...[
+            if (showProgress) ...[
               const SizedBox(height: PSpacing.sm),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
@@ -168,13 +163,25 @@ class HomeSyncIndicator extends StatelessWidget {
               ),
             ],
             const SizedBox(height: PSpacing.sm),
-            _SyncMetrics(
-              currentHeight: currentHeight,
-              targetHeight: targetHeight,
-              statusText: statusText,
-              statusColor: statusColor,
-              blocksPerSecond: blocksPerSecond,
-            ),
+            if (repairPaused) ...[
+              Text(
+                'In Settings, go to Advanced and choose Rescan blockchain.'.tr,
+                style: PTypography.bodySmall(color: colors.textSecondary),
+              ),
+              const SizedBox(height: PSpacing.sm),
+              PButton(
+                onPressed: onOpenSettings,
+                variant: PButtonVariant.outline,
+                size: PButtonSize.small,
+                text: 'Open settings'.tr,
+              ),
+            ] else
+              _SyncMetrics(
+                currentHeight: currentHeight,
+                targetHeight: targetHeight,
+                statusText: showProgress ? eta ?? 'Calculating...'.tr : null,
+                blocksPerSecond: showProgress ? blocksPerSecond : 0,
+              ),
           ],
         ),
       ),
@@ -187,14 +194,12 @@ class _SyncMetrics extends StatelessWidget {
     required this.currentHeight,
     required this.targetHeight,
     required this.statusText,
-    required this.statusColor,
     required this.blocksPerSecond,
   });
 
   final int currentHeight;
   final int targetHeight;
   final String? statusText;
-  final Color statusColor;
   final double blocksPerSecond;
 
   @override
@@ -219,7 +224,6 @@ class _SyncMetrics extends StatelessWidget {
           label: 'ETA'.tr,
           tooltip: 'Estimated time remaining'.tr,
           value: statusText!,
-          valueColor: statusColor,
           valueKey: HomeSyncIndicator.etaKey,
         ),
       if (blocksPerSecond > 0)
@@ -273,14 +277,12 @@ class _SyncMetric extends StatelessWidget {
     required this.tooltip,
     required this.value,
     required this.valueKey,
-    this.valueColor,
   });
 
   final String label;
   final String tooltip;
   final String value;
   final Key valueKey;
-  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -303,7 +305,7 @@ class _SyncMetric extends StatelessWidget {
             value,
             key: valueKey,
             style: PTypography.codeSmall(
-              color: valueColor ?? AppColors.of(context).textSecondary,
+              color: AppColors.of(context).textSecondary,
             ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ],

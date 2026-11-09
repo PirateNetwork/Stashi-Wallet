@@ -1074,6 +1074,15 @@ enum SyncStage {
 
   /// Fetching the birthday commitment-tree state
   treeState,
+
+  /// Caught up and wallet checks passed
+  complete,
+
+  /// Rebuilding local witness data
+  repair,
+
+  /// Repair could not restore valid witnesses
+  repairBlocked,
 }
 
 /// Sync status with full performance metrics

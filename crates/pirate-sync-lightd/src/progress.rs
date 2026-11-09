@@ -21,6 +21,10 @@ pub enum SyncStage {
     TreeState,
     /// Complete
     Complete,
+    /// Rebuilding local witness data
+    Repair,
+    /// A completed repair failed validation
+    RepairBlocked,
 }
 
 impl SyncStage {
@@ -34,6 +38,8 @@ impl SyncStage {
             Self::Preparing => "Preparing Sync",
             Self::TreeState => "Fetching Commitment Tree State",
             Self::Complete => "Synced",
+            Self::Repair => "Repairing wallet",
+            Self::RepairBlocked => "Repair paused",
         }
     }
 }
@@ -63,6 +69,7 @@ struct ProgressInner {
     target_height: u64,
     start_height: u64,
     stage: SyncStage,
+    repairing: bool,
     start_time: Option<Instant>,
     last_update: Option<Instant>,
     eta_last_update: Option<Instant>,
@@ -87,6 +94,7 @@ impl SyncProgress {
                 target_height: 0,
                 start_height: 0,
                 stage: SyncStage::Headers,
+                repairing: false,
                 start_time: None,
                 last_update: None,
                 eta_last_update: None,
@@ -135,6 +143,11 @@ impl SyncProgress {
     /// Set stage
     pub fn set_stage(&self, stage: SyncStage) {
         self.inner.write().stage = stage;
+    }
+
+    /// Keep repair visible while individual batches fetch, scan, and persist.
+    pub(crate) fn set_repairing(&self) {
+        self.inner.write().repairing = true;
     }
 
     /// Set last checkpoint
@@ -219,7 +232,12 @@ impl SyncProgress {
 
     /// Get current stage
     pub fn stage(&self) -> SyncStage {
-        self.inner.read().stage
+        let inner = self.inner.read();
+        if inner.repairing && inner.stage != SyncStage::RepairBlocked {
+            SyncStage::Repair
+        } else {
+            inner.stage
+        }
     }
 
     /// Get ETA in seconds
@@ -295,18 +313,20 @@ impl SyncProgress {
         }
     }
 
-    /// Mark as complete
+    /// Publish successful validation at the target without changing the scan cursor.
     pub fn complete(&self) {
         let mut inner = self.inner.write();
+        if inner.target_height == 0 || inner.current_height < inner.target_height {
+            return;
+        }
         inner.stage = SyncStage::Complete;
-        inner.current_height = inner.target_height;
+        inner.repairing = false;
         inner.eta_seconds = Some(0);
     }
 
     /// Check if complete
     pub fn is_complete(&self) -> bool {
-        let inner = self.inner.read();
-        inner.stage == SyncStage::Complete || inner.current_height >= inner.target_height
+        self.stage() == SyncStage::Complete
     }
 
     /// Get summary string
@@ -387,6 +407,11 @@ mod tests {
 
         assert!(!progress.is_complete());
 
+        progress.complete();
+        assert_eq!(progress.current_height(), 0);
+        assert!(!progress.is_complete());
+        progress.set_current(100);
+        assert!(!progress.is_complete());
         progress.complete();
         assert!(progress.is_complete());
         assert_eq!(progress.stage(), SyncStage::Complete);

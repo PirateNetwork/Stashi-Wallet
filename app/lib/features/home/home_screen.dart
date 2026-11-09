@@ -284,7 +284,7 @@ SyncStatus _buildDecoySyncStatus(int height) {
     targetHeight: blockHeight,
     percent: 100.0,
     eta: null,
-    stage: SyncStage.verify,
+    stage: SyncStage.complete,
     lastCheckpoint: null,
     blocksPerSecond: 0.0,
     notesDecrypted: BigInt.zero,
@@ -479,10 +479,11 @@ class _HomeSyncIndicator extends ConsumerWidget {
         (tunnelMode is! TunnelMode_Tor || torStatus.isReady) &&
         i2pEndpointReady;
     final tunnelBlocked = !isDecoy && usesPrivacyTunnel && !tunnelReady;
+    final repairBlocked = !isDecoy && (syncStatus?.isRepairPaused ?? false);
 
     final displaySyncStatus = isDecoy
         ? decoySyncStatus
-        : (tunnelBlocked ? null : syncStatus);
+        : (tunnelBlocked && !repairBlocked ? null : syncStatus);
     final currentHeight = displaySyncStatus?.localHeight ?? BigInt.zero;
     final targetHeight = displaySyncStatus?.targetHeight ?? BigInt.zero;
     final isSyncing = !tunnelBlocked && (displaySyncStatus?.isSyncing ?? false);
@@ -496,14 +497,7 @@ class _HomeSyncIndicator extends ConsumerWidget {
               : rawPercent.clamp(0.0, 99.9))
         : 0.0;
     final syncProgress = displayPercent / 100.0;
-    final stage = isComplete
-        ? 'Synced'.tr
-        : displaySyncStatus?.stageName ??
-              (displaySyncStatus != null ? 'Syncing'.tr : 'Not synced'.tr);
-    final eta = isComplete
-        ? null
-        : displaySyncStatus?.etaFormatted ??
-              (isSyncing ? 'Calculating...'.tr : null);
+    final stage = displaySyncStatus?.stageName ?? 'Not synced'.tr;
 
     return RepaintBoundary(
       child: HomeSyncIndicator(
@@ -511,11 +505,12 @@ class _HomeSyncIndicator extends ConsumerWidget {
         currentHeight: currentHeight.toInt(),
         targetHeight: targetHeight.toInt(),
         stage: stage,
-        eta: eta,
+        eta: displaySyncStatus?.etaFormatted,
         blocksPerSecond: displaySyncStatus?.blocksPerSecond ?? 0.0,
         isSyncing: isSyncing,
         isComplete: isComplete,
         reduceMotion: reduceMotion,
+        onOpenSettings: repairBlocked ? () => context.go('/settings') : null,
       ),
     );
   }

@@ -4180,6 +4180,9 @@ impl CstDecode<crate::models::SyncStage> for i32 {
             3 => crate::models::SyncStage::Verify,
             4 => crate::models::SyncStage::Preparing,
             5 => crate::models::SyncStage::TreeState,
+            6 => crate::models::SyncStage::Complete,
+            7 => crate::models::SyncStage::Repair,
+            8 => crate::models::SyncStage::RepairBlocked,
             _ => unreachable!("Invalid variant for SyncStage: {}", self),
         }
     }
@@ -5147,6 +5150,9 @@ impl SseDecode for crate::models::SyncStage {
             3 => crate::models::SyncStage::Verify,
             4 => crate::models::SyncStage::Preparing,
             5 => crate::models::SyncStage::TreeState,
+            6 => crate::models::SyncStage::Complete,
+            7 => crate::models::SyncStage::Repair,
+            8 => crate::models::SyncStage::RepairBlocked,
             _ => unreachable!("Invalid variant for SyncStage: {}", inner),
         };
     }
@@ -6076,6 +6082,9 @@ impl flutter_rust_bridge::IntoDart for crate::models::SyncStage {
             Self::Verify => 3.into_dart(),
             Self::Preparing => 4.into_dart(),
             Self::TreeState => 5.into_dart(),
+            Self::Complete => 6.into_dart(),
+            Self::Repair => 7.into_dart(),
+            Self::RepairBlocked => 8.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -7020,6 +7029,9 @@ impl SseEncode for crate::models::SyncStage {
                 crate::models::SyncStage::Verify => 3,
                 crate::models::SyncStage::Preparing => 4,
                 crate::models::SyncStage::TreeState => 5,
+                crate::models::SyncStage::Complete => 6,
+                crate::models::SyncStage::Repair => 7,
+                crate::models::SyncStage::RepairBlocked => 8,
                 _ => {
                     unimplemented!("");
                 }

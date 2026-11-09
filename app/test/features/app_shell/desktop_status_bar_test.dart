@@ -49,6 +49,7 @@ Widget _testApp({
   required VoidCallback onSettingsTap,
   required VoidCallback onConnectionTap,
   double textScale = 1,
+  SyncStatus? syncStatus,
 }) {
   return ProviderScope(
     overrides: [
@@ -56,7 +57,7 @@ Widget _testApp({
         ConnectionStatusLevel.secure,
       ),
       syncProgressStreamProvider.overrideWith(
-        (ref) => Stream.value(_syncStatus),
+        (ref) => Stream.value(syncStatus ?? _syncStatus),
       ),
       transportConfigProvider.overrideWith(_TestTransportConfigNotifier.new),
       appThemeModeProvider.overrideWith(_TestThemeModeNotifier.new),
@@ -81,6 +82,32 @@ Widget _testApp({
 }
 
 void main() {
+  testWidgets('shows repair status without a misleading progress bar', (
+    tester,
+  ) async {
+    final status = SyncStatus(
+      localHeight: BigInt.from(1000),
+      targetHeight: BigInt.from(1000),
+      percent: 100,
+      stage: SyncStage.repairBlocked,
+      blocksPerSecond: 0,
+      notesDecrypted: BigInt.zero,
+      lastBatchMs: BigInt.zero,
+    );
+    await tester.pumpWidget(
+      _testApp(
+        onSettingsTap: () {},
+        onConnectionTap: () {},
+        syncStatus: status,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Repair paused'), findsOneWidget);
+    expect(find.text('Synced'), findsNothing);
+    expect(find.byKey(DesktopStatusBar.progressKey), findsNothing);
+  });
+
   testWidgets('shows live desktop state without crowding the header', (
     tester,
   ) async {

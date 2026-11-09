@@ -86,7 +86,7 @@ final _syncedStatus = SyncStatus(
   targetHeight: BigInt.from(4111871),
   percent: 100,
   eta: null,
-  stage: SyncStage.verify,
+  stage: SyncStage.complete,
   lastCheckpoint: null,
   blocksPerSecond: 0,
   notesDecrypted: BigInt.from(8),

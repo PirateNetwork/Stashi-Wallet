@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "ウォレットを確認中",
+  "Repairing wallet": "ウォレットを修復中",
+  "Repair paused": "修復を一時停止",
+  "Open settings": "設定を開く",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "設定の「上級者向け」で「ブロックチェーンを再スキャンする」を選んでください。"
 }

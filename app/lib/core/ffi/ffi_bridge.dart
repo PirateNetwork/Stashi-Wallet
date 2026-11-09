@@ -5,6 +5,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show Int64List;
@@ -116,9 +117,8 @@ class FfiBridgeStatus {
 String get kWatchOnlyLabel => 'View only'.tr;
 
 /// Watch-only wallet banner message
-String get kWatchOnlyBannerMessage =>
-    'This wallet can only view incoming transactions. Spending is not available.'
-        .tr;
+String get kWatchOnlyBannerMessage => 'This wallet can only view incoming transactions. Spending is not available.'
+    .tr;
 
 /// Lightwalletd endpoint configuration
 class LightdEndpointConfig {
@@ -2496,30 +2496,26 @@ extension TunnelModeExtension on TunnelMode {
 
 /// Extension to add helper methods to SyncStatus
 extension SyncStatusExtension on SyncStatus {
-  /// Check if sync is currently running
-  /// Note: This only checks if behind target. Use isSyncRunning() to check if sync engine is active.
+  /// Whether a scan or wallet check is still needed.
   bool get isSyncing {
-    return stage == SyncStage.preparing ||
-        stage == SyncStage.treeState ||
-        (localHeight < targetHeight && targetHeight > BigInt.zero);
+    return stage != SyncStage.complete &&
+        !isRepairPaused &&
+        (targetHeight > BigInt.zero ||
+            stage == SyncStage.preparing ||
+            stage == SyncStage.treeState ||
+            stage == SyncStage.repair);
   }
 
-  /// Check if sync is complete (caught up to target)
-  /// Note: Sync may still be monitoring for new blocks even when "complete"
-  bool get isComplete {
-    return stage != SyncStage.preparing &&
-        stage != SyncStage.treeState &&
-        localHeight >= targetHeight &&
-        targetHeight > BigInt.zero;
-  }
+  bool get hasReachedTip =>
+      targetHeight > BigInt.zero && localHeight >= targetHeight;
+
+  bool get isRepairPaused => stage == SyncStage.repairBlocked;
+
+  /// Whether the engine has caught up and validated the wallet state.
+  bool get isComplete => stage == SyncStage.complete && hasReachedTip;
 
   /// Get stage name as string with user-friendly labels
   String get stageName {
-    // When caught up, show "Monitoring" instead of "Verify"
-    if (isComplete) {
-      return 'Monitoring'.tr;
-    }
-    // Map stage enum to user-friendly names
     switch (stage) {
       case SyncStage.headers:
         return 'Fetching headers'.tr;
@@ -2528,19 +2524,24 @@ extension SyncStatusExtension on SyncStatus {
       case SyncStage.witness:
         return 'Building witnesses'.tr;
       case SyncStage.verify:
-        return 'Syncing chain'.tr;
+        return hasReachedTip ? 'Checking wallet'.tr : 'Syncing chain'.tr;
       case SyncStage.preparing:
         return 'Preparing sync'.tr;
       case SyncStage.treeState:
         return 'Fetching commitment tree state'.tr;
+      case SyncStage.complete:
+        return 'Synced'.tr;
+      case SyncStage.repair:
+        return 'Repairing wallet'.tr;
+      case SyncStage.repairBlocked:
+        return 'Repair paused'.tr;
     }
   }
 
   /// Get formatted ETA string
   /// Returns null when caught up (no ETA needed) or when ETA is not available
   String? get etaFormatted {
-    // When caught up, return null (no ETA needed)
-    if (isComplete) {
+    if (hasReachedTip || isRepairPaused) {
       return null;
     }
     // When syncing but ETA not available, return null (UI will show "Calculating..." if needed)

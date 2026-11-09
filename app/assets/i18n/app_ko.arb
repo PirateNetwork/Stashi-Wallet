@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "지갑 확인 중",
+  "Repairing wallet": "지갑 복구 중",
+  "Repair paused": "복구 일시 중지",
+  "Open settings": "설정 열기",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "설정에서 고급으로 이동한 다음 ‘블록체인 재스캔’을 선택하세요."
 }

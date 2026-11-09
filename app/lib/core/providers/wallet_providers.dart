@@ -834,17 +834,17 @@ final transactionWatcherProvider = Provider<void>((ref) {
 /// Refresh transactions/balance when a sync run completes (e.g., after rescan).
 final syncCompletionWatcherProvider = Provider<void>((ref) {
   ref.watch(activeWalletProvider);
-  var wasSyncing = false;
+  var wasComplete = false;
   ref.listen<AsyncValue<SyncStatus?>>(syncProgressStreamProvider, (_, next) {
     next.whenData((status) {
-      final isSyncing = status?.isSyncing ?? false;
-      if (wasSyncing && !isSyncing) {
+      final isComplete = status?.isComplete ?? false;
+      if (!wasComplete && isComplete) {
         ref
           ..invalidate(transactionsProvider)
           ..invalidate(activityHistoryProvider)
           ..invalidate(balanceProvider);
       }
-      wasSyncing = isSyncing;
+      wasComplete = isComplete;
     });
   });
 });

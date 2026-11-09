@@ -130,6 +130,13 @@ fn is_cancelled_sync_error(error: &anyhow::Error) -> bool {
         .is_some_and(|inner| matches!(inner, pirate_sync_lightd::Error::Cancelled))
 }
 
+fn is_blocked_repair_error(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<pirate_sync_lightd::Error>(),
+        Some(pirate_sync_lightd::Error::WitnessRepairFailed)
+    )
+}
+
 #[derive(Clone)]
 struct SyncRuntimeHandles {
     progress: Arc<tokio::sync::RwLock<SyncProgress>>,
@@ -152,8 +159,48 @@ fn map_stage(stage: pirate_sync_lightd::SyncStage) -> crate::models::SyncStage {
         pirate_sync_lightd::SyncStage::Verify => crate::models::SyncStage::Verify,
         pirate_sync_lightd::SyncStage::Preparing => crate::models::SyncStage::Preparing,
         pirate_sync_lightd::SyncStage::TreeState => crate::models::SyncStage::TreeState,
-        pirate_sync_lightd::SyncStage::Complete => crate::models::SyncStage::Verify,
+        pirate_sync_lightd::SyncStage::Complete => crate::models::SyncStage::Complete,
+        pirate_sync_lightd::SyncStage::Repair => crate::models::SyncStage::Repair,
+        pirate_sync_lightd::SyncStage::RepairBlocked => crate::models::SyncStage::RepairBlocked,
     }
+}
+
+fn stored_sync_stage(
+    db: &Database,
+    state: &pirate_storage_sqlite::sync_state::SyncStateRow,
+) -> Result<SyncStage> {
+    let queue = ScanQueueStorage::new(db);
+    if queue.repair_is_blocked()? {
+        return Ok(SyncStage::RepairBlocked);
+    }
+    let spendability = SpendabilityStateStorage::new(db).load_state()?;
+    if spendability.repair_queued || queue.next_found_note_range()?.is_some() {
+        return Ok(SyncStage::Repair);
+    }
+    if state.local_height < state.target_height || state.target_height == 0 {
+        return Ok(SyncStage::Headers);
+    }
+    if !state.scan_writes_pending
+        && spendability.spendable
+        && !spendability.rescan_required
+        && !spendability.sync_interrupted
+        && spendability.anchor_height > 0
+        && spendability.validated_anchor_height >= spendability.anchor_height
+    {
+        return Ok(SyncStage::Complete);
+    }
+    Ok(SyncStage::Verify)
+}
+
+async fn publish_sync_error(progress: &tokio::sync::RwLock<SyncProgress>, error: &anyhow::Error) {
+    progress
+        .write()
+        .await
+        .set_stage(if is_blocked_repair_error(error) {
+            pirate_sync_lightd::SyncStage::RepairBlocked
+        } else {
+            pirate_sync_lightd::SyncStage::Verify
+        });
 }
 
 pub(super) fn get_cached_transactions(
@@ -338,6 +385,7 @@ fn load_spendability_status_internal(wallet_id: &str) -> Result<SpendabilityStat
     let storage = SpendabilityStateStorage::new(&db);
     let state = storage.load_state()?;
     let scan_queue = ScanQueueStorage::new(&db);
+    let rescan_required = state.rescan_required || scan_queue.repair_is_blocked()?;
     let queue_has_work = scan_queue.next_found_note_range()?.is_some();
     // Queue rows may be consumed before witness reconstruction and anchor
     // validation finish. The persisted flag is therefore a durable latch, not
@@ -353,10 +401,10 @@ fn load_spendability_status_internal(wallet_id: &str) -> Result<SpendabilityStat
     let sync_interrupted = state.sync_interrupted;
 
     let epoch_ok = state.anchor_height != 0 && state.validated_anchor_height >= state.anchor_height;
-    let spendable = !state.rescan_required && !repair_pending && !sync_interrupted && epoch_ok;
+    let spendable = !rescan_required && !repair_pending && !sync_interrupted && epoch_ok;
     // Ordering is significant: the rescan and repair gates keep precedence over
     // the interruption latch so their more specific reason codes still win.
-    let reason_code = if state.rescan_required {
+    let reason_code = if rescan_required {
         SPENDABILITY_REASON_ERR_RESCAN_REQUIRED.to_string()
     } else if repair_pending {
         SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED.to_string()
@@ -370,7 +418,7 @@ fn load_spendability_status_internal(wallet_id: &str) -> Result<SpendabilityStat
 
     Ok(SpendabilityStatus {
         spendable,
-        rescan_required: state.rescan_required,
+        rescan_required,
         target_height: state.target_height,
         anchor_height: state.anchor_height,
         validated_anchor_height: state.validated_anchor_height,
@@ -466,8 +514,8 @@ fn sync_mutation_snapshot(wallet_id: &WalletId) -> (bool, SyncMutationSnapshot) 
                 let local_height = progress.current_height();
                 let target_height = progress.target_height();
                 let stage = map_stage(progress.stage());
-                let mutating = local_height < target_height
-                    || !matches!(stage, crate::models::SyncStage::Verify);
+                let mutating =
+                    local_height < target_height || !matches!(stage, SyncStage::Complete);
                 return (
                     mutating,
                     SyncMutationSnapshot {
@@ -886,6 +934,9 @@ pub(super) async fn start_sync_with_guard(
     // for a key that was absent from the previous engine's key snapshot.
     let pending_replay = {
         let (db, repo) = open_wallet_db_for(&wallet_id)?;
+        if ScanQueueStorage::new(&db).repair_is_blocked()? {
+            return Err(pirate_sync_lightd::Error::WitnessRepairFailed.into());
+        }
         repo.ensure_imported_key_replay_migration()?;
         required_key_replay(&SpendabilityStateStorage::new(&db).load_state()?)?
     };
@@ -1217,11 +1268,8 @@ pub(super) async fn start_sync_with_guard(
             let engine = sync_for_task.clone().lock_owned().await;
             (engine.progress(), engine.perf_counters().snapshot())
         };
-        if result.is_err() {
-            progress_arc
-                .write()
-                .await
-                .set_stage(pirate_sync_lightd::progress::SyncStage::Verify);
+        if let Err(error) = &result {
+            publish_sync_error(&progress_arc, error).await;
         }
         if result.is_ok() {
             profile_session_for_task.record_success();
@@ -1440,7 +1488,7 @@ fn sync_status_inner(wallet_id: WalletId) -> Result<SyncStatus> {
                         target_height: state.target_height,
                         percent,
                         eta: None,
-                        stage: crate::models::SyncStage::Verify,
+                        stage: stored_sync_stage(&db, &state).unwrap_or(SyncStage::Verify),
                         last_checkpoint: Some(state.last_checkpoint_height),
                         blocks_per_second: 0.0,
                         notes_decrypted: 0,
@@ -1550,7 +1598,7 @@ fn sync_status_inner(wallet_id: WalletId) -> Result<SyncStatus> {
                     target_height: state.target_height,
                     percent,
                     eta: None,
-                    stage: crate::models::SyncStage::Verify,
+                    stage: stored_sync_stage(&db, &state).unwrap_or(SyncStage::Verify),
                     last_checkpoint: Some(state.last_checkpoint_height),
                     blocks_per_second: 0.0,
                     notes_decrypted: 0,
@@ -2312,6 +2360,12 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                 }
             }
         }
+        // A recent checkpoint can be later than the missing witness material.
+        // A manual rescan that clears a blocked repair must cover wallet history.
+        if ScanQueueStorage::new(&db).repair_is_blocked()? {
+            let birthday = get_wallet_meta(&wallet_id)?.birthday_height.max(1);
+            effective_from_height = effective_from_height.min(birthday);
+        }
         truncate_height = effective_from_height.saturating_sub(1) as u64;
         let (spendability_target, spendability_anchor) =
             rescan_spendability_heights(truncate_height, prior_target_height);
@@ -2692,11 +2746,8 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                 let engine = sync.clone().lock_owned().await;
                 (engine.progress(), engine.perf_counters().snapshot())
             };
-            if result.is_err() {
-                progress_arc
-                    .write()
-                    .await
-                    .set_stage(pirate_sync_lightd::progress::SyncStage::Verify);
+            if let Err(error) = &result {
+                publish_sync_error(&progress_arc, error).await;
             }
             let status_opt = {
                 let progress = progress_arc.read().await;
@@ -2898,11 +2949,7 @@ async fn cancel_sync_session(wallet_id: WalletId, clear_engine_handle: bool) -> 
                         target_height,
                         percent,
                         eta: None,
-                        stage: if target_height > 0 && state.local_height >= target_height {
-                            crate::models::SyncStage::Verify
-                        } else {
-                            crate::models::SyncStage::Headers
-                        },
+                        stage: stored_sync_stage(&db, &state).unwrap_or(SyncStage::Verify),
                         last_checkpoint: Some(state.last_checkpoint_height),
                         blocks_per_second: 0.0,
                         notes_decrypted: 0,

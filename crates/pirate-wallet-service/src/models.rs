@@ -314,6 +314,12 @@ pub enum SyncStage {
     Preparing,
     /// Fetching the birthday commitment-tree state
     TreeState,
+    /// Caught up and wallet checks passed
+    Complete,
+    /// Rebuilding local witness data
+    Repair,
+    /// Repair could not restore valid witnesses
+    RepairBlocked,
 }
 
 /// Sync status with full performance metrics
@@ -342,13 +348,17 @@ pub struct SyncStatus {
 impl SyncStatus {
     /// Check if sync is actively running
     pub fn is_syncing(&self) -> bool {
-        matches!(self.stage, SyncStage::Preparing | SyncStage::TreeState)
-            || (self.local_height < self.target_height && self.target_height > 0)
+        !matches!(self.stage, SyncStage::Complete | SyncStage::RepairBlocked)
+            && (self.target_height > 0
+                || matches!(
+                    self.stage,
+                    SyncStage::Preparing | SyncStage::TreeState | SyncStage::Repair
+                ))
     }
 
     /// Check if sync is complete
     pub fn is_complete(&self) -> bool {
-        !matches!(self.stage, SyncStage::Preparing | SyncStage::TreeState)
+        matches!(self.stage, SyncStage::Complete)
             && self.local_height >= self.target_height
             && self.target_height > 0
     }
@@ -369,9 +379,12 @@ impl SyncStatus {
             SyncStage::Headers => "Fetching Headers",
             SyncStage::Notes => "Scanning Notes",
             SyncStage::Witness => "Building Witnesses",
-            SyncStage::Verify => "Synching Chain",
+            SyncStage::Verify => "Checking wallet",
             SyncStage::Preparing => "Preparing Sync",
             SyncStage::TreeState => "Fetching Commitment Tree State",
+            SyncStage::Complete => "Synced",
+            SyncStage::Repair => "Repairing wallet",
+            SyncStage::RepairBlocked => "Repair paused",
         }
     }
 }

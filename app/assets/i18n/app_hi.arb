@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "वॉलेट की जाँच हो रही है",
+  "Repairing wallet": "वॉलेट की मरम्मत हो रही है",
+  "Repair paused": "मरम्मत रुकी हुई है",
+  "Open settings": "सेटिंग्स खोलें",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "सेटिंग्स में उन्नत पर जाएँ और «ब्लॉकचेन को दोबारा स्कैन करें» चुनें।"
 }

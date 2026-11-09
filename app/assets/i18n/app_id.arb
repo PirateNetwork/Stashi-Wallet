@@ -1716,5 +1716,10 @@
   "Sum {ticker}": "Sum {ticker}",
   "Balance copied": "Balance copied",
   "Copy balance": "Copy balance",
-  "Could not copy. Please try again.": "Could not copy. Please try again."
+  "Could not copy. Please try again.": "Could not copy. Please try again.",
+  "Checking wallet": "Memeriksa dompet",
+  "Repairing wallet": "Memperbaiki dompet",
+  "Repair paused": "Perbaikan dijeda",
+  "Open settings": "Buka pengaturan",
+  "In Settings, go to Advanced and choose Rescan blockchain.": "Di Pengaturan, buka Lanjutan dan pilih “Pindai ulang blockchain”."
 }
