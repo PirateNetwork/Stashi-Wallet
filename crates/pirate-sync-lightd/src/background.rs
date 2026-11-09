@@ -101,13 +101,14 @@ impl BackgroundSyncOrchestrator {
             engine.prepare_background_sync().await?
         };
 
-        if target_height <= start_height {
-            info!("Already synced to latest height: {}", start_height);
+        if target_height < start_height {
+            let end_height = start_height.saturating_sub(1);
+            info!("Already synced to latest height: {}", end_height);
             return Ok(BackgroundSyncResult {
                 mode,
                 blocks_synced: 0,
                 start_height,
-                end_height: start_height,
+                end_height,
                 duration_secs: 0,
                 errors: vec![],
                 new_balance: None,
@@ -116,7 +117,7 @@ impl BackgroundSyncOrchestrator {
         }
 
         // Execute sync with timeout
-        let blocks_to_sync = target_height - start_height;
+        let blocks_to_sync = target_height - start_height + 1;
         debug!(
             "Syncing blocks {} to {} ({} blocks)",
             start_height, target_height, blocks_to_sync
@@ -133,17 +134,19 @@ impl BackgroundSyncOrchestrator {
 
         match sync_result {
             Ok((end_height, new_txs)) => {
+                // An interrupted repair can stop below the original start.
+                let blocks_synced = end_height.saturating_add(1).saturating_sub(start_height);
                 info!(
                     "Background sync completed: mode={:?}, blocks_synced={}, duration={}s, new_txs={}",
                     mode,
-                    end_height - start_height,
+                    blocks_synced,
                     duration_secs,
                     new_txs
                 );
 
                 Ok(BackgroundSyncResult {
                     mode,
-                    blocks_synced: end_height - start_height,
+                    blocks_synced,
                     start_height,
                     end_height,
                     duration_secs,
@@ -163,7 +166,7 @@ impl BackgroundSyncOrchestrator {
                     mode,
                     blocks_synced: 0,
                     start_height,
-                    end_height: start_height,
+                    end_height: start_height.saturating_sub(1),
                     duration_secs,
                     errors: vec![e.to_string()],
                     new_balance: None,
@@ -274,7 +277,7 @@ impl BackgroundSyncOrchestrator {
     pub async fn is_sync_needed(&self) -> Result<bool> {
         let engine = self.sync_engine.clone().lock_owned().await;
         let (start_height, target_height) = engine.prepare_background_sync().await?;
-        Ok(start_height < target_height)
+        Ok(start_height <= target_height)
     }
 
     /// Get recommended sync mode based on time since last sync
