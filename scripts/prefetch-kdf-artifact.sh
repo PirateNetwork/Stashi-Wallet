@@ -349,6 +349,13 @@ def find_in_directory_listing(source_url, branch, pattern, preferences, full_has
 
 
 root = package_root("komodo_defi_framework")
+if platform in {"windows", "linux", "macos"}:
+    subprocess.run(
+        [sys.executable, str(pathlib.Path.cwd().parent / "scripts" / "prefetch-kdf-reloaded.py"),
+         platform, "--sdk-root", str(root)],
+        check=True,
+    )
+    sys.exit(0)
 config_path = root / "app_build" / "build_config.json"
 config = json.loads(config_path.read_text(encoding="utf-8"))
 api = config["api"]

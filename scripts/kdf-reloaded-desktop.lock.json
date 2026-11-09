@@ -1,0 +1,28 @@
+{
+  "release": "v0.3.0-beta.1",
+  "commit": "6ea85986e1ec7f1eda1910b756ccea963397e4a7",
+  "base_url": "https://github.com/kdf-reloaded/kdf/releases/download/v0.3.0-beta.1/",
+  "artifacts": {
+    "windows": {
+      "name": "kdf-v0.3.0-beta.1-x86_64-pc-windows-msvc.exe",
+      "sha256": "a19a3268008f14b79e703779d129b07121036ce94d91d2322d24e9456f5d4b99"
+    },
+    "linux": {
+      "name": "kdf-v0.3.0-beta.1-x86_64-unknown-linux-gnu",
+      "sha256": "8bf94b0b756f1489ca9acbcb2d641959526976c67abb10bfa1d992514f462d5b"
+    },
+    "macos-x64": {
+      "name": "kdf-v0.3.0-beta.1-x86_64-apple-darwin",
+      "sha256": "0353afec28912050dc7cdf938712cd93043afb70eb48cfcc86f630195a9d86ba"
+    },
+    "macos-arm64": {
+      "name": "kdf-v0.3.0-beta.1-aarch64-apple-darwin",
+      "sha256": "b145c7d404de62fff25cd411b2a8399cedb0576a58f209e82c017b62333aed49"
+    }
+  },
+  "licenses": {
+    "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "LICENSE": "b26838854a965aa44e8081e6a6201d786bdad0c66477d0691d0608db015b4898",
+    "THIRDPARTY-LICENSES": "36c04067c4a34203ca25a6f81da1fc04792199d2da2634a63a41cbc3b6b70e1a"
+  }
+}

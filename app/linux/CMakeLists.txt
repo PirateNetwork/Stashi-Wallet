@@ -138,6 +138,16 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
 endforeach(bundled_library)
 
 # Copy the native assets provided by the build.dart from all packages.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+  install(DIRECTORY
+    "${CMAKE_CURRENT_SOURCE_DIR}/flutter/ephemeral/.plugin_symlinks/komodo_defi_framework/linux/bin/"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime
+    FILES_MATCHING PATTERN "KDF-Reloaded-*" PATTERN "kdf-runtime.json")
+  # An incremental build must not retain a previous engine's native library.
+  install(CODE "file(REMOVE \"${INSTALL_BUNDLE_LIB_DIR}/libkdflib.so\" \"${INSTALL_BUNDLE_LIB_DIR}/libkdflib_static.so\")" COMPONENT Runtime)
+endif()
+
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

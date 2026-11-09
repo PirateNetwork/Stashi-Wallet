@@ -98,6 +98,14 @@ if(PLUGIN_BUNDLED_LIBRARIES)
 endif()
 
 # Copy the native assets provided by the build.dart from all packages.
+# Preserve the engine's pinned source metadata and license files alongside it.
+install(DIRECTORY
+  "${CMAKE_CURRENT_SOURCE_DIR}/flutter/ephemeral/.plugin_symlinks/komodo_defi_framework/windows/bin/"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime
+  FILES_MATCHING PATTERN "KDF-Reloaded-*" PATTERN "kdf-runtime.json")
+install(CODE "file(REMOVE \"${INSTALL_BUNDLE_LIB_DIR}/kdflib.dll\" \"${INSTALL_BUNDLE_LIB_DIR}/mm2.dll\")" COMPONENT Runtime)
+
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

@@ -44,6 +44,11 @@ flutter_build_macos_release() {
       FLUTTER_XCODE_CODE_SIGNING_REQUIRED=NO \
       flutter build macos --release \
         --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"; then
+      # Keep license/source metadata with the finished app before signing it.
+      python3 "$SCRIPT_DIR/prefetch-kdf-reloaded.py" macos --copy-notices-to \
+        "$APP_DIR/build/macos/Build/Products/Release/Stashi Wallet.app/Contents/Resources/kdf" || return $?
+      # Incremental builds can retain a library copied by an earlier SDK.
+      rm -f "$APP_DIR/build/macos/Build/Products/Release/Stashi Wallet.app/Contents/Frameworks/libkdflib.dylib"
       return 0
     else
       status=$?

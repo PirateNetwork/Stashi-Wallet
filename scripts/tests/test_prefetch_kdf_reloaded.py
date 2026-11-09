@@ -1,0 +1,112 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+SCRIPT = Path(__file__).parents[1] / "prefetch-kdf-reloaded.py"
+SPEC = importlib.util.spec_from_file_location("prefetch_kdf_reloaded", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class ReloadedPrefetchTest(unittest.TestCase):
+    def fixture(self, root):
+        cache = root / "cache"
+        cache.mkdir()
+        binary = cache / "reviewed.exe"
+        binary.write_bytes(b"reviewed engine")
+        lock = {
+            "release": "fixture", "commit": "a" * 40,
+            "base_url": "https://example.invalid/",
+            "artifacts": {"windows": {"name": binary.name, "sha256": MODULE.digest(binary)}},
+            "licenses": {},
+        }
+        return cache, lock
+
+    def test_existing_legacy_binary_is_replaced_from_verified_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            sdk = root / "sdk"
+            destination = sdk / "windows/bin"
+            destination.mkdir(parents=True)
+            for name in ("kdf.exe", "mm2.exe"):
+                (destination / name).write_bytes(b"old engine")
+            with patch.object(MODULE.subprocess, "run", side_effect=AssertionError("unexpected download")):
+                MODULE.stage("windows", sdk, cache, lock)
+            for name in ("kdf.exe", "mm2.exe"):
+                self.assertEqual(MODULE.digest(destination / name), lock["artifacts"]["windows"]["sha256"])
+            self.assertEqual(json.loads((destination / "kdf-runtime.json").read_text())["commit"], "a" * 40)
+
+    def test_valid_installed_binary_can_repair_alias_without_redownload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            sdk = root / "sdk"
+            destination = sdk / "windows/bin"
+            destination.mkdir(parents=True)
+            (destination / "mm2.exe").write_bytes(b"reviewed engine")
+            (cache / "reviewed.exe").unlink()
+            with patch.object(MODULE, "obtain", side_effect=AssertionError("unexpected download")):
+                MODULE.stage("windows", sdk, cache, lock)
+            self.assertEqual((destination / "kdf.exe").read_bytes(), b"reviewed engine")
+
+    def test_staging_removes_desktop_engine_library_but_preserves_mobile_and_plugin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            sdk = root / "sdk"
+            for name in ("windows/bin/kdflib.dll", "windows/bin/komodo_defi_framework_plugin.dll",
+                         "android/src/main/jniLibs/arm64-v8a/libkdflib.so"):
+                path = sdk / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"existing library")
+            MODULE.stage("windows", sdk, cache, lock)
+            self.assertFalse((sdk / "windows/bin/kdflib.dll").exists())
+            self.assertTrue((sdk / "windows/bin/komodo_defi_framework_plugin.dll").exists())
+            self.assertTrue((sdk / "android/src/main/jniLibs/arm64-v8a/libkdflib.so").exists())
+
+    def test_notice_copy_checks_licenses_before_writing_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            license_file = cache / "LICENSE"
+            license_file.write_bytes(b"license notice")
+            lock["licenses"] = {"LICENSE": MODULE.digest(license_file)}
+            sdk, bundle = root / "sdk", root / "bundle"
+            MODULE.stage("windows", sdk, cache, lock)
+            MODULE.copy_notices("windows", sdk, bundle, lock)
+            self.assertEqual((bundle / "KDF-Reloaded-LICENSE").read_bytes(), b"license notice")
+            (sdk / "windows/bin/KDF-Reloaded-LICENSE").write_bytes(b"corrupt notice")
+            with self.assertRaisesRegex(RuntimeError, "license checksum mismatch"):
+                MODULE.copy_notices("windows", sdk, root / "other-bundle", lock)
+            self.assertFalse((root / "other-bundle").exists())
+
+    def test_download_with_wrong_checksum_never_replaces_cached_release(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            spec = lock["artifacts"]["windows"]
+            (cache / spec["name"]).write_bytes(b"corrupt old cache")
+
+            def fake_download(command, **kwargs):
+                Path(command[command.index("--output") + 1]).write_bytes(b"unverified download")
+
+            with patch.object(MODULE.subprocess, "run", side_effect=fake_download):
+                with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                    MODULE.obtain(spec, lock["base_url"], cache)
+            self.assertEqual((cache / spec["name"]).read_bytes(), b"corrupt old cache")
+
+    def test_desktop_lock_matches_runtime_preview_pins(self):
+        lock = json.loads(SCRIPT.with_name("kdf-reloaded-desktop.lock.json").read_text())
+        source = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_reloaded_session.dart").read_text()
+        for spec in lock["artifacts"].values():
+            self.assertIn(spec["sha256"], source)
+        self.assertIn(lock["commit"], source)
+
+
+if __name__ == "__main__":
+    unittest.main()
