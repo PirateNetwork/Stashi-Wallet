@@ -73,6 +73,47 @@ async fn interrupted_repair_resumes_its_saved_checkpoint() {
 }
 
 #[tokio::test]
+async fn interrupted_repair_without_a_checkpoint_rebuilds_an_empty_tree() {
+    let (_file, db, sink) = shardtree_test_database("repair-lost-checkpoint", 133);
+    let repair = queue_repair(&db, 153_000);
+    let mut engine = engine_with_storage(sink);
+    engine.set_birthday_height(152_855);
+    engine
+        .prepare_found_note_replay(&repair, None)
+        .await
+        .unwrap();
+    db.conn()
+        .execute_batch(
+            "DELETE FROM sapling_tree_checkpoints; DELETE FROM orchard_tree_checkpoints;",
+        )
+        .unwrap();
+
+    let start = engine.background_resume_height().unwrap();
+    assert_eq!(start, 152_900);
+    let activation =
+        u64::from(PirateParamsNetwork::from_type(engine.network_type).sapling_activation_height);
+    assert_eq!(
+        engine
+            .align_durable_resume(start, ResumeChainPolicy::RepairMetadataGap)
+            .await
+            .unwrap(),
+        activation,
+    );
+    let resumed = ScanQueueStorage::new(&db)
+        .next_found_note_range()
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.resume_height, Some(1));
+    assert_eq!(
+        engine
+            .prepare_found_note_replay(&resumed, None)
+            .await
+            .unwrap(),
+        activation
+    );
+}
+
+#[tokio::test]
 async fn old_in_progress_row_does_not_trust_the_previous_tip() {
     let (_file, db, sink) = shardtree_test_database("repair-legacy", 127);
     let repair = queue_repair(&db, 153_000);

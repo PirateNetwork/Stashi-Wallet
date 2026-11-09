@@ -2794,9 +2794,13 @@ impl SyncEngine {
         };
         let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
         let state = SyncStateStorage::new(&db).load_sync_state()?;
-        if ScanQueueStorage::new(&db).repair_is_blocked()? {
+        let queue = ScanQueueStorage::new(&db);
+        if queue.repair_is_blocked()? {
             return Err(Error::WitnessRepairFailed);
         }
+        let resuming_repair = queue
+            .next_found_note_range()?
+            .is_some_and(|range| range.resume_height.is_some());
         let requested_checkpoint = requested_start.saturating_sub(1);
         // An interrupted first batch can have committed tree writes even when
         // the durable scan cursor is still zero. The birthday frontier is the
@@ -2831,8 +2835,14 @@ impl SyncEngine {
         let retained = self
             .rewind_local_checkpoint(rewind_height, None, None)
             .await?;
-        let resume = if checkpoint.is_some() {
-            retained.saturating_add(1).max(1)
+        let resume = if retained > 0 {
+            retained.saturating_add(1)
+        } else if resuming_repair {
+            // With no checkpoint, the repair cursor was reset to an empty tree.
+            // Initializing at the wallet birthday would seed a later frontier
+            // before the repair replays the earlier shielded commitments.
+            u64::from(PirateParamsNetwork::from_type(self.network_type).sapling_activation_height)
+                .max(1)
         } else {
             // A legacy database with no usable checkpoint needs one rebuild.
             // Bootstrap at the effective birthday, never at a later scan cursor
@@ -3013,8 +3023,12 @@ impl SyncEngine {
         });
 
         if self.shardtrees_have_checkpoint(tree_height)? {
-            self.retain_checkpoint(tree_height, None, None, None)
-                .await?;
+            // Keep the birthday boundary, but let ordinary resume checkpoints
+            // age out under the same pruning policy as live checkpoints.
+            if start_height == u64::from(self.birthday_height) {
+                self.retain_checkpoint(tree_height, None, None, None)
+                    .await?;
+            }
             self.recover_position_counters_from_shardtree().await?;
             tracing::debug!(
                 "ShardTree already has checkpoints at height {}; reusing existing state",
@@ -4917,6 +4931,11 @@ impl SyncEngine {
                     Self::abort_prefetch_queue(&mut prefetch_queue);
                     validated_cache_range = None;
                     previous_processed_hash = None;
+                    {
+                        let progress = self.progress.write().await;
+                        progress.set_current(last_checkpoint_height);
+                        progress.set_checkpoint(last_checkpoint_height);
+                    }
                     continue 'sync_main;
                 }
                 consecutive_fetch_failures = 0;
@@ -6042,7 +6061,7 @@ impl SyncEngine {
                             validated_start
                         );
                         current_height = validated_start;
-                        end = latest_height.max(validated_start);
+                        end = latest_height;
                         last_checkpoint_height = validated_start.saturating_sub(1);
                         last_major_checkpoint_height = validated_start.saturating_sub(1);
                         batches_since_mini_checkpoint = 0;
@@ -6050,6 +6069,16 @@ impl SyncEngine {
                         scan_writes_pending = false;
                         historical_prefill_state = None;
                         historical_prefill_task = None;
+                        validated_cache_range = None;
+                        previous_processed_hash = None;
+                        {
+                            let progress = self.progress.write().await;
+                            progress.set_current(last_checkpoint_height);
+                            progress.set_checkpoint(last_checkpoint_height);
+                            progress.set_target(end);
+                            progress.set_stage(SyncStage::Headers);
+                            progress.start();
+                        }
                         Self::abort_prefetch_queue(&mut prefetch_queue);
                         continue 'sync_outer;
                     }
