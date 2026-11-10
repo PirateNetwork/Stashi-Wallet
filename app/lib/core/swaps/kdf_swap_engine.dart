@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -293,7 +294,10 @@ class KdfSwapEngine {
   }
 
   Future<void> _ensureSupportedRuntime() async {
-    final verification = _runtimeVerification ??= _verifySupportedRuntime();
+    final verification = _runtimeVerification ??= _verifySupportedRuntime(
+      _rpc,
+      _requireRpcPass(),
+    );
     try {
       await verification;
     } catch (_) {
@@ -304,10 +308,13 @@ class KdfSwapEngine {
     }
   }
 
-  Future<void> _verifySupportedRuntime() async {
-    final version = await _rpc({
+  Future<void> _verifySupportedRuntime(
+    FutureOr<Map<String, dynamic>> Function(Map<String, dynamic>) request,
+    String rpcPassword,
+  ) async {
+    final version = await request({
       'method': 'version',
-      'userpass': _requireRpcPass(),
+      'userpass': rpcPassword,
     });
     if (version['result'] != _reloadedBeta1Version) {
       throw const KdfSwapEngineException(
@@ -316,9 +323,9 @@ class KdfSwapEngine {
     }
     // Version alone does not identify a process's network. This public RPC is
     // available before coin activation, including when the market is empty.
-    final book = await _rpc(
+    final book = await request(
       KdfSwapPayloads.orderbook(
-        rpcPass: _requireRpcPass(),
+        rpcPass: rpcPassword,
         base: SwapPair.arrrLtc.baseTicker,
         rel: SwapPair.arrrLtc.relTicker,
       ),
@@ -1368,6 +1375,8 @@ class KdfSwapEngine {
     if (generation != _lifecycleGeneration) return;
 
     policy.assertSupported();
+    await _assertDesktopRpcPortAvailable();
+    if (generation != _lifecycleGeneration) return;
     // KDF is registered with the same seed as the active Stashi Wallet. If a
     // swap gets interrupted, the KDF balances remain recoverable in Komodo
     // Wallet by restoring that same seed.
@@ -1449,18 +1458,49 @@ class KdfSwapEngine {
         await sdk.dispose();
         return;
       }
+      final verification = _verifySupportedRuntime(
+        sdk.client.executeRpc,
+        rpcPassword,
+      );
+      await verification;
+      if (generation != _lifecycleGeneration) {
+        await sdk.dispose();
+        return;
+      }
       _sdk = sdk;
       _walletId = walletId;
       _rpcPassword = rpcPassword;
       _arrrScan = arrrScan;
       _networkPolicy = policy;
+      _runtimeVerification = verification;
     } catch (error) {
       await sdk.dispose();
+      if (error is KdfSwapEngineException) rethrow;
       throw KdfSwapEngineException('Failed to start KDF swap engine', error);
     } finally {
       seed = '';
       originalSeed = '';
     }
+  }
+
+  Future<void> _assertDesktopRpcPortAvailable() async {
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
+    final Socket listener;
+    try {
+      // The SDK uses this fixed loopback port and treats any responding
+      // version RPC as its own engine. Check before exporting a wallet seed.
+      listener = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        7783,
+        timeout: const Duration(milliseconds: 500),
+      );
+    } on SocketException {
+      return;
+    }
+    listener.destroy();
+    throw const KdfSwapEngineException(
+      'Another swap engine is still running. Close the other wallet and try again. If the previous Stashi session did not shut down, restart your device.',
+    );
   }
 
   Future<void> _registerOrSignIn({

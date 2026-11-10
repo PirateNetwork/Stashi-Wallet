@@ -30,7 +30,6 @@ import 'core/security/screenshot_protection.dart';
 import 'core/providers/wallet_providers.dart';
 import 'core/swaps/swap_availability.dart';
 import 'core/swaps/kdf_reloaded_market_providers.dart';
-import 'core/swaps/kdf_reloaded_rpc.dart' show KdfReloadedException;
 import 'core/swaps/swap_providers.dart';
 import 'design/theme.dart';
 import 'design/tokens/colors.dart';
@@ -373,12 +372,16 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   Future<void> _cleanUpDesktopRuntime() async {
     disposeBackgroundSyncHandler();
     try {
-      if (kKdfReloadedPreviewEnabled &&
-          ref.exists(kdfReloadedSessionProvider)) {
-        await ref.read(kdfReloadedSessionProvider).close();
+      if (ref.exists(swapOrchestratorProvider)) {
+        ref.read(swapOrchestratorProvider).dispose();
       }
-    } on KdfReloadedException {
-      // A preview blocked before startup has no process to close.
+      await Future.wait([
+        if (ref.exists(kdfSwapEngineProvider))
+          ref.read(kdfSwapEngineProvider).shutdown(),
+        if (kKdfReloadedPreviewEnabled &&
+            ref.exists(kdfReloadedSessionProvider))
+          ref.read(kdfReloadedSessionProvider).close(),
+      ]);
     } finally {
       await _shutdownTransports();
     }

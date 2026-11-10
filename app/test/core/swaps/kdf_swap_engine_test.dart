@@ -52,6 +52,39 @@ void main() {
     });
 
     test(
+      'desktop shutdown waits for superseded startups and blocks new ones',
+      () async {
+        final starter = _StartupRecorder();
+        final engine = KdfSwapEngine(startupForTesting: starter.start);
+        final first = engine.ensureStarted('wallet-a');
+        final second = engine.ensureStarted('wallet-b');
+
+        var shutdownComplete = false;
+        final closing = engine.shutdown().then((_) {
+          shutdownComplete = true;
+        });
+        await expectLater(
+          engine.ensureStarted('wallet-c'),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
+        expect(starter.starts.map((call) => call.walletId), [
+          'wallet-a',
+          'wallet-b',
+        ]);
+
+        starter.complete(1);
+        await second;
+        await Future<void>.delayed(Duration.zero);
+        expect(shutdownComplete, isFalse);
+
+        starter.complete(0);
+        await first;
+        await closing;
+        expect(shutdownComplete, isTrue);
+      },
+    );
+
+    test(
       'refuses Tor startup without silently falling back to direct',
       () async {
         var policy = const KdfSwapNetworkPolicy.direct();
