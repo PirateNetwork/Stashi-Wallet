@@ -14,6 +14,59 @@ Decimal _sumCost(List<SwapDepthLevel> rows) =>
     rows.fold(Decimal.zero, (sum, row) => sum + row.cost);
 
 void main() {
+  test(
+    'near-market depth excludes disclosed outliers without erasing orders',
+    () {
+      final asks = [
+        _level('1.01', '3'),
+        _level('1.02', '5'),
+        _level('1000', '1000000'),
+      ];
+      final bids = [
+        _level('1', '2'),
+        _level('0.99', '4'),
+        _level('0.001', '2000000'),
+      ];
+      final near = SwapDepthChartData.fromLevels(asks: asks, bids: bids);
+      expect(near.ordersOutsideView, 2);
+      expect(near.minimumPrice, Decimal.parse('0.99'));
+      expect(near.maximumPrice, Decimal.parse('1.02'));
+      expect(near.asks.last.cumulativeAmount, Decimal.fromInt(8));
+      expect(near.asks.last.cumulativeCost, Decimal.parse('8.13'));
+      final full = SwapDepthChartData.fromLevels(
+        asks: asks,
+        bids: bids,
+        fullRange: true,
+      );
+      expect(full.ordersOutsideView, 0);
+      expect(full.minimumPrice, Decimal.parse('0.001'));
+      expect(full.maximumPrice, Decimal.fromInt(1000));
+      expect(full.bids.last.cumulativeAmount, Decimal.fromInt(2000006));
+      expect(asks, hasLength(3));
+      expect(bids, hasLength(3));
+    },
+  );
+
+  test(
+    'chart depth aggregates identical prices and preserves crossed quotes',
+    () {
+      final data = SwapDepthChartData.fromLevels(
+        asks: [_level('1', '3'), _level('1', '5')],
+        bids: [_level('1.01', '7'), _level('0', '1000000')],
+      );
+      expect(data.asks.single.amount, Decimal.fromInt(8));
+      expect(data.asks.single.cost, Decimal.fromInt(8));
+      expect(data.bids.single.price, Decimal.parse('1.01'));
+      expect(data.ordersOutsideView, 0);
+      expect(data.maximumAmount, Decimal.fromInt(8));
+      final empty = SwapDepthChartData.fromLevels(
+        asks: const [],
+        bids: const [],
+      );
+      expect(empty.maximumAmount, Decimal.zero);
+      expect(empty.minimumPrice, isNull);
+    },
+  );
   test('all groupings conserve original amounts and exact order costs', () {
     final raw = [
       _level('0.00250001', '17.12345678'),

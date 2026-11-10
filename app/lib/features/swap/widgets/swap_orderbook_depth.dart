@@ -1,7 +1,119 @@
 import 'package:decimal/decimal.dart';
 
 import '../../../core/swaps/swap_amount_utils.dart';
+import '../../../core/swaps/swap_market_snapshot.dart';
 import '../../../core/swaps/swap_models.dart';
+
+/// Exact depth within the chosen price window. Outlying orders remain in the
+/// order book and in the full-range view; they do not flatten the near view.
+class SwapDepthChartData {
+  const SwapDepthChartData._({
+    required this.asks,
+    required this.bids,
+    required this.ordersOutsideView,
+  });
+
+  factory SwapDepthChartData.fromLevels({
+    required List<SwapOrderbookLevel> asks,
+    required List<SwapOrderbookLevel> bids,
+    bool fullRange = false,
+  }) {
+    bool valid(SwapOrderbookLevel row) =>
+        row.priceRelPerArrr > Decimal.zero && row.arrrAmount > Decimal.zero;
+    final validAsks = asks.where(valid).toList();
+    final validBids = bids.where(valid).toList();
+    final market = SwapMarketSnapshot.fromLevels(
+      asks: validAsks,
+      bids: validBids,
+    );
+    final anchors = [
+      market.bestAsk,
+      market.bestBid,
+    ].whereType<Decimal>().toList()..sort();
+    Decimal? minimum;
+    Decimal? maximum;
+    if (!fullRange && anchors.isNotEmpty) {
+      minimum = anchors.first * Decimal.parse('0.8');
+      maximum = anchors.last * Decimal.parse('1.2');
+    }
+    bool visible(SwapOrderbookLevel row) =>
+        minimum == null ||
+        (row.priceRelPerArrr >= minimum && row.priceRelPerArrr <= maximum!);
+    final shownAsks = validAsks.where(visible).toList();
+    final shownBids = validBids.where(visible).toList();
+    return SwapDepthChartData._(
+      asks: _exactDepth(shownAsks, isBid: false),
+      bids: _exactDepth(shownBids, isBid: true),
+      ordersOutsideView:
+          validAsks.length +
+          validBids.length -
+          shownAsks.length -
+          shownBids.length,
+    );
+  }
+
+  final List<SwapDepthLevel> asks;
+  final List<SwapDepthLevel> bids;
+  final int ordersOutsideView;
+
+  bool get hasOrders => asks.isNotEmpty || bids.isNotEmpty;
+
+  Decimal? get minimumPrice {
+    final ask = asks.firstOrNull?.price;
+    final bid = bids.lastOrNull?.price;
+    return ask == null || (bid != null && bid < ask) ? bid : ask;
+  }
+
+  Decimal? get maximumPrice {
+    final ask = asks.lastOrNull?.price;
+    final bid = bids.firstOrNull?.price;
+    return ask == null || (bid != null && bid > ask) ? bid : ask;
+  }
+
+  Decimal get maximumAmount {
+    final ask = asks.lastOrNull?.cumulativeAmount ?? Decimal.zero;
+    final bid = bids.lastOrNull?.cumulativeAmount ?? Decimal.zero;
+    return ask > bid ? ask : bid;
+  }
+}
+
+List<SwapDepthLevel> _exactDepth(
+  List<SwapOrderbookLevel> raw, {
+  required bool isBid,
+}) {
+  final sorted = raw.toList()
+    ..sort(
+      (a, b) => isBid
+          ? b.priceRelPerArrr.compareTo(a.priceRelPerArrr)
+          : a.priceRelPerArrr.compareTo(b.priceRelPerArrr),
+    );
+  final amounts = <Decimal, Decimal>{};
+  for (final row in sorted) {
+    amounts.update(
+      row.priceRelPerArrr,
+      (amount) => amount + row.arrrAmount,
+      ifAbsent: () => row.arrrAmount,
+    );
+  }
+  var amount = Decimal.zero;
+  var cost = Decimal.zero;
+  final result = <SwapDepthLevel>[];
+  for (final entry in amounts.entries) {
+    amount += entry.value;
+    final orderCost = entry.key * entry.value;
+    cost += orderCost;
+    result.add(
+      SwapDepthLevel(
+        price: entry.key,
+        amount: entry.value,
+        cost: orderCost,
+        cumulativeAmount: amount,
+        cumulativeCost: cost,
+      ),
+    );
+  }
+  return List.unmodifiable(result);
+}
 
 /// A display bucket whose accounting always uses the original order prices.
 class SwapDepthLevel {
