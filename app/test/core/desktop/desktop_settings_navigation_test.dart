@@ -178,30 +178,30 @@ Future<_Fixture> _pumpApp(
     ],
   );
   addTearDown(router.dispose);
-  final container = ProviderContainer(
-    overrides: [
-      appRouterProvider.overrideWithValue(router),
-      appThemeModeProvider.overrideWith(_MemoryMode.new),
-      walletThemeProvider.overrideWith(_MemoryTheme.new),
-      localeProvider.overrideWithValue(const Locale('en')),
-      appVersionProvider.overrideWith((ref) async => 'v2.0.0'),
-      allowDesktopUpdateApisProvider.overrideWithValue(false),
-      rustInitProvider.overrideWith((ref) => Completer<void>().future),
-    ],
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appRouterProvider.overrideWithValue(router),
+        appThemeModeProvider.overrideWith(_MemoryMode.new),
+        walletThemeProvider.overrideWith(_MemoryTheme.new),
+        localeProvider.overrideWithValue(const Locale('en')),
+        appVersionProvider.overrideWith((ref) async => 'v2.0.0'),
+        allowDesktopUpdateApisProvider.overrideWithValue(false),
+        rustInitProvider.overrideWith((ref) => Completer<void>().future),
+      ],
+      child: const StashiWalletApp(),
+    ),
   );
-  addTearDown(container.dispose);
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(StashiWalletApp)),
+    listen: false,
+  );
   final fixture = _Fixture(router, container, tester);
   fixture.bridge.initialize();
   addTearDown(fixture.bridge.dispose);
   addTearDown(disposeBackgroundSyncHandler);
-  // Dispose app timers and listeners before the router/provider containers.
+  // Unmount the app and its providers before disposing the test router.
   addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: const StashiWalletApp(),
-    ),
-  );
   await tester.pumpAndSettle();
   return fixture;
 }
