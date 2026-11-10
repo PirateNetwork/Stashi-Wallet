@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_models.dart';
+import '../../../core/swaps/swap_market_snapshot.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/typography.dart';
-import '../../../ui/atoms/p_icon.dart';
 import 'swap_orderbook_depth.dart';
+import 'swap_book_format.dart';
+import 'swap_dropdown.dart';
 import 'swap_orderbook_preferences.dart';
 
 enum OrderBookViewMode { both, bidsOnly, asksOnly }
@@ -30,6 +32,7 @@ class SwapOrderBookPanel extends StatefulWidget {
     this.relUsdPrice,
     this.updatedAt,
     this.error,
+    this.onRefresh,
     this.onUseDepthAmount,
     this.embedded = false,
     this.preferenceStore,
@@ -43,6 +46,7 @@ class SwapOrderBookPanel extends StatefulWidget {
   final double? relUsdPrice;
   final DateTime? updatedAt;
   final String? error;
+  final VoidCallback? onRefresh;
   final OrderbookDepthSelectionCallback? onUseDepthAmount;
   final bool embedded;
   final SwapOrderbookPreferenceStore? preferenceStore;
@@ -51,6 +55,7 @@ class SwapOrderBookPanel extends StatefulWidget {
 }
 
 class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
+  final _tableScrollController = ScrollController();
   Decimal? _preferredTick;
   late SwapOrderbookPreferenceStore _preferences;
   var _preferenceGeneration = 0;
@@ -62,6 +67,12 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
     super.initState();
     _preferences = widget.preferenceStore ?? swapOrderbookPreferenceStore;
     unawaited(_restoreGrouping());
+  }
+
+  @override
+  void dispose() {
+    _tableScrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _restoreGrouping() async {
@@ -140,35 +151,11 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       (value, row) =>
           row.cumulativeAmount > value ? row.cumulativeAmount : value,
     );
-    final bestAsk = widget.asks
-        .where(
-          (level) =>
-              level.priceRelPerArrr > Decimal.zero &&
-              level.arrrAmount > Decimal.zero,
-        )
-        .fold<Decimal?>(
-          null,
-          (price, row) => price == null || row.priceRelPerArrr < price
-              ? row.priceRelPerArrr
-              : price,
-        );
-    final bestBid = widget.bids
-        .where(
-          (level) =>
-              level.priceRelPerArrr > Decimal.zero &&
-              level.arrrAmount > Decimal.zero,
-        )
-        .fold<Decimal?>(
-          null,
-          (price, row) => price == null || row.priceRelPerArrr > price
-              ? row.priceRelPerArrr
-              : price,
-        );
-    final mid = bestAsk != null && bestBid != null
-        ? ((bestAsk + bestBid) / Decimal.fromInt(2)).toDecimal(
-            scaleOnInfinitePrecision: 16,
-          )
-        : null;
+    final market = SwapMarketSnapshot.fromLevels(
+      asks: widget.asks,
+      bids: widget.bids,
+    );
+    final mid = market.midPrice;
     return _OrderBookSurface(
       embedded: widget.embedded,
       padding: const EdgeInsets.all(20),
@@ -180,72 +167,130 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
           if (widget.error != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                widget.error!,
-                style: PTypography.bodySmall(color: AppColors.warning),
-              ),
-            ),
-          const SizedBox(height: 8),
-          _columnHeaders(),
-          const SizedBox(height: 8),
-          if (asks.isEmpty && bids.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Text(
-                widget.isLoading
-                    ? 'Loading orders…'.tr
-                    : 'No available orders'.tr,
-                textAlign: TextAlign.center,
-                style: PTypography.bodyMedium(color: AppColors.textSecondary),
-              ),
-            )
-          else ...[
-            if (_mode != OrderBookViewMode.bidsOnly)
-              _rows(visibleAsks, false, maxDepth, stale),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        mid == null ? '—' : swapMarketNumber(mid),
-                        style:
-                            PTypography.titleMedium(
-                              color: AppColors.textPrimary,
-                            ).copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                      ),
-                      Text(
-                        'Mid-price'.tr,
-                        style: PTypography.bodySmall(
-                          color: AppColors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (bestAsk != null && bestBid != null)
-                    Text(
-                      'Spread {amount} {ticker}'.trArgs({
-                        'amount': swapMarketNumber(bestAsk - bestBid),
-                        'ticker': widget.pair.relTicker,
-                      }),
+                  Expanded(
+                    child: Text(
+                      widget.error!,
                       style: PTypography.bodySmall(
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).warning,
                       ),
+                    ),
+                  ),
+                  if (widget.onRefresh != null)
+                    TextButton(
+                      onPressed: widget.isLoading ? null : widget.onRefresh,
+                      child: Text('Retry'.tr),
                     ),
                 ],
               ),
             ),
-            if (_mode != OrderBookViewMode.asksOnly)
-              _rows(visibleBids, true, maxDepth, stale),
-          ],
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final minWidth = 300 * MediaQuery.textScalerOf(context).scale(1);
+              final table = SingleChildScrollView(
+                controller: _tableScrollController,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: math.max(constraints.maxWidth, minWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _columnHeaders(),
+                      const SizedBox(height: 8),
+                      if (asks.isEmpty && bids.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 48),
+                          child: Text(
+                            widget.isLoading
+                                ? 'Loading orders…'.tr
+                                : widget.error != null
+                                ? 'Orders unavailable'.tr
+                                : widget.updatedAt == null
+                                ? 'Waiting for orders…'.tr
+                                : 'No available orders'.tr,
+                            textAlign: TextAlign.center,
+                            style: PTypography.bodyMedium(
+                              color: AppColors.of(context).textSecondary,
+                            ),
+                          ),
+                        )
+                      else ...[
+                        if (_mode != OrderBookViewMode.bidsOnly)
+                          _rows(visibleAsks, false, maxDepth, stale),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (mid != null)
+                                    Text(
+                                      swapMarketNumber(mid),
+                                      style:
+                                          PTypography.titleMedium(
+                                            color: AppColors.of(context)
+                                                .textPrimary,
+                                          ).copyWith(
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  Text(
+                                    market.isCrossed
+                                        ? 'Crossed book'.tr
+                                        : mid == null
+                                        ? 'One-sided book'.tr
+                                        : 'Mid-price'.tr,
+                                    style: PTypography.bodySmall(
+                                      color: market.isCrossed
+                                          ? AppColors.of(context).warning
+                                          : AppColors.of(context).textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (market.spread != null)
+                                Text(
+                                  'Spread {amount} {ticker}'.trArgs({
+                                    'amount': swapMarketNumber(market.spread!),
+                                    'ticker': widget.pair.relTicker,
+                                  }),
+                                  style: PTypography.bodySmall(
+                                    color: AppColors.of(context).textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (_mode != OrderBookViewMode.asksOnly)
+                          _rows(visibleBids, true, maxDepth, stale),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+              if (constraints.maxWidth >= minWidth ||
+                  (asks.isEmpty && bids.isEmpty)) {
+                return table;
+              }
+              return Scrollbar(
+                controller: _tableScrollController,
+                scrollbarOrientation: ScrollbarOrientation.top,
+                thumbVisibility: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: table,
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 8),
           if (_selectedDepth != null) ...[
             const SizedBox(height: 12),
@@ -268,30 +313,34 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
           MediaQuery.textScalerOf(context).scale(1) > 1.3;
       final title = Text(
         'Order book'.tr,
-        style: PTypography.titleMedium(color: AppColors.textPrimary),
+        style: PTypography.titleMedium(
+          color: AppColors.of(context).textPrimary,
+        ),
       );
       final status = Text(
-        stale
+        widget.error != null && widget.updatedAt == null
+            ? 'Market unavailable'.tr
+            : stale
             ? 'Market data is stale'.tr
             : widget.isLoading
             ? 'Refreshing…'.tr
             : widget.updatedAt == null
-            ? 'Snapshot'.tr
+            ? 'Connecting'.tr
             : 'Updated {time}'.trArgs({
                 'time': TimeOfDay.fromDateTime(widget.updatedAt!.toLocal())
                     .format(context),
               }),
         style: PTypography.bodySmall(
-          color: stale ? AppColors.warning : AppColors.textTertiary,
+          color: stale
+              ? AppColors.of(context).warning
+              : AppColors.of(context).textTertiary,
         ),
       );
       final sides = Tooltip(
         message: 'Order book sides'.tr,
-        child: DropdownButton<OrderBookViewMode>(
+        child: SwapDropdown<OrderBookViewMode>(
+          label: 'Order book sides'.tr,
           value: _mode,
-          isExpanded: true,
-          underline: const SizedBox.shrink(),
-          icon: const PIcon(Icons.expand_more, size: 16),
           items: [
             for (final mode in OrderBookViewMode.values)
               DropdownMenuItem(
@@ -304,7 +353,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
               ),
           ],
           onChanged: (mode) {
-            if (mode == null) return;
             Tooltip.dismissAllToolTips();
             setState(() {
               _mode = mode;
@@ -319,16 +367,16 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
         children: [
           Text(
             'Price grouping'.tr,
-            style: PTypography.labelSmall(color: AppColors.textSecondary),
+            style: PTypography.labelSmall(
+              color: AppColors.of(context).textSecondary,
+            ),
           ),
           Semantics(
             label: 'Price grouping'.tr,
-            child: DropdownButton<Decimal>(
+            child: SwapDropdown<Decimal>(
+              label: 'Price grouping'.tr,
               key: const ValueKey('swap-orderbook-grouping'),
               value: tick,
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              icon: const PIcon(Icons.expand_more, size: 16),
               items: [
                 for (final step in steps)
                   DropdownMenuItem(
@@ -341,9 +389,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     ),
                   ),
               ],
-              onChanged: (step) {
-                if (step != null) _selectGrouping(step);
-              },
+              onChanged: _selectGrouping,
             ),
           ),
         ],
@@ -369,7 +415,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
             children: [
               Expanded(child: title),
               const SizedBox(width: 12),
-              SizedBox(width: 104, child: sides),
+              SizedBox(width: 132, child: sides),
             ],
           ),
           const SizedBox(height: 8),
@@ -449,14 +495,18 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                         child: Align(
                           alignment: Alignment.centerRight,
                           child: FractionallySizedBox(
+                            heightFactor: 1,
                             widthFactor: maxDepth > Decimal.zero
                                 ? (row.cumulativeAmount / maxDepth)
                                       .toDouble()
                                       .clamp(0, 1)
                                 : 0,
                             child: ColoredBox(
-                              color: (bid ? AppColors.success : AppColors.error)
-                                  .withValues(alpha: 0.08),
+                              color:
+                                  (bid
+                                          ? AppColors.of(context).success
+                                          : AppColors.of(context).error)
+                                      .withValues(alpha: 0.08),
                             ),
                           ),
                         ),
@@ -479,7 +529,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                           ),
                           child: _BookRowValues(
                             row: row,
-                            pair: widget.pair,
                             bid: bid,
                             price: _rowPrice(row),
                           ),
@@ -497,15 +546,13 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
 
   Widget _columnHeaders() {
     final labels = _bookColumnLabels(widget.pair);
-    final style = PTypography.labelSmall(color: AppColors.textTertiary);
+    final style = PTypography.labelSmall(
+      color: AppColors.of(context).textTertiary,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final columnWidth = (constraints.maxWidth - 12) / 3;
-          if (!_bookLabelsFit(context, labels, columnWidth)) {
-            return const SizedBox.shrink();
-          }
           return Row(
             children: [
               for (var i = 0; i < labels.length; i++) ...[
@@ -529,7 +576,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
     final average = row.cumulativeAveragePrice;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.backgroundElevated,
+        color: AppColors.of(context).backgroundElevated,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
@@ -539,14 +586,18 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
           children: [
             Text(
               'Selected depth'.tr,
-              style: PTypography.labelMedium(color: AppColors.textPrimary),
+              style: PTypography.labelMedium(
+                color: AppColors.of(context).textPrimary,
+              ),
             ),
             const SizedBox(height: 8),
             _OrderDepthSummary(row: row, pair: widget.pair),
             if (widget.relUsdPrice != null && widget.relUsdPrice! > 0)
               Text(
                 '≈ USD ${(average.toDouble() * widget.relUsdPrice!).toStringAsFixed(6)} / ARRR',
-                style: PTypography.bodySmall(color: AppColors.textTertiary),
+                style: PTypography.bodySmall(
+                  color: AppColors.of(context).textTertiary,
+                ),
               ),
             if (widget.onUseDepthAmount != null)
               TextButton(
@@ -597,126 +648,44 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
 class _BookRowValues extends StatelessWidget {
   const _BookRowValues({
     required this.row,
-    required this.pair,
     required this.bid,
     required this.price,
   });
   final SwapDepthLevel row;
-  final SwapPair pair;
   final bool bid;
   final String price;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final values = [
-        price,
-        swapMarketNumber(row.amount),
-        swapMarketNumber(row.cumulativeCost),
-      ];
-      final colors = [
-        if (bid) AppColors.success else AppColors.error,
-        AppColors.textPrimary,
-        AppColors.textSecondary,
-      ];
-      final styles = [
-        for (final color in colors)
-          PTypography.labelSmall(color: color)
-              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-      ];
-      final widths = [
-        for (var i = 0; i < values.length; i++)
-          _marketTextWidth(context, values[i], styles[i]),
-      ];
-      final columnWidth = (constraints.maxWidth - 12) / 3;
-      final labels = _bookColumnLabels(pair);
-      if (widths.every((width) => width <= columnWidth) &&
-          _bookLabelsFit(context, labels, columnWidth)) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < values.length; i++) ...[
-              if (i != 0) const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  values[i],
-                  maxLines: 1,
-                  softWrap: false,
-                  textAlign: TextAlign.end,
-                  style: styles[i],
-                ),
-              ),
-            ],
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < values.length; i++) ...[
-            if (i != 0) const SizedBox(height: 10),
-            _BookStackedValue(
-              label: labels[i],
-              value: values[i],
-              style: styles[i],
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final values = [
+      price,
+      swapBookQuantity(row.amount),
+      swapBookQuantity(row.cumulativeCost),
+    ];
+    return Row(
+      children: [
+        for (var i = 0; i < values.length; i++) ...[
+          if (i != 0) const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              values[i],
+              maxLines: 1,
+              softWrap: false,
+              textAlign: TextAlign.end,
+              style: PTypography.labelSmall(
+                color: i == 0
+                    ? (bid ? colors.success : colors.error)
+                    : i == 1
+                    ? colors.textPrimary
+                    : colors.textSecondary,
+              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
             ),
-          ],
+          ),
         ],
-      );
-    },
-  );
-}
-
-class _BookStackedValue extends StatelessWidget {
-  const _BookStackedValue({
-    required this.label,
-    required this.value,
-    required this.style,
-  });
-  final String label;
-  final String value;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final labelStyle = PTypography.labelSmall(color: AppColors.textTertiary);
-      final valueWidth = _marketTextWidth(context, value, style);
-      final labelText = Text(label, style: labelStyle);
-      final valueText = Text(
-        value,
-        maxLines: 1,
-        softWrap: false,
-        textAlign: TextAlign.end,
-        style: style,
-      );
-      if (_marketTextWidth(context, label, labelStyle) + valueWidth + 12 <=
-          constraints.maxWidth) {
-        return Row(
-          children: [
-            Expanded(child: labelText),
-            const SizedBox(width: 12),
-            valueText,
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          labelText,
-          const SizedBox(height: 3),
-          if (valueWidth > constraints.maxWidth)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              child: valueText,
-            )
-          else
-            valueText,
-        ],
-      );
-    },
-  );
+      ],
+    );
+  }
 }
 
 List<String> _bookColumnLabels(SwapPair pair) => [
@@ -724,24 +693,6 @@ List<String> _bookColumnLabels(SwapPair pair) => [
   'ARRR'.tr,
   'Total ({ticker})'.trArgs({'ticker': pair.relTicker}),
 ];
-
-bool _bookLabelsFit(BuildContext context, List<String> labels, double width) {
-  final style = PTypography.labelSmall(color: AppColors.textTertiary);
-  return labels.every(
-    (label) => _marketTextWidth(context, label, style) <= width,
-  );
-}
-
-double _marketTextWidth(BuildContext context, String value, TextStyle style) {
-  final painter = TextPainter(
-    text: TextSpan(text: value, style: style),
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return width;
-}
 
 class _OrderDepthTooltip extends StatefulWidget {
   const _OrderDepthTooltip({
@@ -838,13 +789,15 @@ class _DepthValue extends StatelessWidget {
     builder: (context, constraints) {
       final labelText = Text(
         label,
-        style: PTypography.bodySmall(color: AppColors.textSecondary),
+        style: PTypography.bodySmall(
+          color: AppColors.of(context).textSecondary,
+        ),
       );
       final valueText = Text(
         value,
         key: ValueKey(valueKey),
         textAlign: TextAlign.end,
-        style: PTypography.bodySmall(color: AppColors.textPrimary)
+        style: PTypography.bodySmall(color: AppColors.of(context).textPrimary)
             .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
       );
       if (MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
@@ -878,10 +831,10 @@ class _OrderBookSurface extends StatelessWidget {
   Widget build(BuildContext context) => embedded
       ? Padding(padding: padding, child: child)
       : Material(
-          color: AppColors.backgroundSurface,
+          color: AppColors.of(context).backgroundSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: AppColors.borderSubtle),
+            side: BorderSide(color: AppColors.of(context).borderSubtle),
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(padding: padding, child: child),

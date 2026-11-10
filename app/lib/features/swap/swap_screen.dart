@@ -24,6 +24,8 @@ import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/organisms/primary_action_dock.dart';
 import 'swap_viewmodel.dart';
 import 'widgets/swap_advanced_panel.dart';
+import 'widgets/swap_asset_icon.dart';
+import 'widgets/swap_dropdown.dart';
 import 'widgets/swap_compose_card.dart';
 import 'widgets/swap_deposit_panel.dart';
 import 'widgets/swap_funding_balance_card.dart';
@@ -112,6 +114,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       title: 'Swap'.tr,
       appBar: PAppBar(
         title: 'Swap'.tr,
+        preserveLayout:
+            isMobile && MediaQuery.textScalerOf(context).scale(1) > 1.3,
         subtitle: isAdvanced
             ? 'Advanced ARRR Atomic Swaps'.tr
             : 'Simple ARRR Atomic Swaps'.tr,
@@ -207,9 +211,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                     ),
                   ),
                 ),
-                if (_showDock(state) &&
-                    (!isAdvanced || state.step == SwapUiStep.review))
+                if (state.step == SwapUiStep.review)
                   Center(
+                    heightFactor: 1,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 600),
                       child: _buildDock(state, vm, isAdvanced),
@@ -413,9 +417,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                     unawaited(vm.usePayBalancePortion(percent)),
                 updatedAt: state.orderbookUpdatedAt,
                 marketError: state.orderbookError,
+                onRefreshMarket: () => unawaited(vm.refreshOrderbook()),
                 feeLabel: feeLabel,
                 tradeAction: _composeAction(state, vm, true),
                 fundingControl: _fundingSource(state, vm, compact: true),
+                fundingStatus: _fundingStatus(state, vm),
                 totalDebitLabel: _totalDebitLabel(state),
               ),
               const SizedBox(height: PSpacing.lg),
@@ -478,6 +484,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               totalDebitLabel: _totalDebitLabel(state),
               fundingControl: _fundingSource(state, vm, compact: true),
             ),
+            ?_fundingStatus(state, vm),
+            const SizedBox(height: PSpacing.lg),
+            _composeAction(state, vm, false),
             if (state.incompleteIntents.isNotEmpty) ...[
               const SizedBox(height: PSpacing.lg),
               SwapOpenOrdersPanel(
@@ -492,10 +501,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           ],
         );
     }
-  }
-
-  bool _showDock(SwapViewModelState state) {
-    return state.step == SwapUiStep.compose || state.step == SwapUiStep.review;
   }
 
   String? _totalDebitLabel(SwapViewModelState state) {
@@ -677,10 +682,37 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     );
   }
 
+  Widget? _fundingStatus(SwapViewModelState state, SwapViewModel vm) {
+    final error = state.fundingBalanceError;
+    if (error == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: PSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              error,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+          const SizedBox(width: PSpacing.sm),
+          TextButton(
+            key: const ValueKey('swap-funding-retry'),
+            onPressed: state.isLoadingFundingBalance
+                ? null
+                : () => unawaited(vm.refreshFundingBalances()),
+            child: Text('Retry'.tr),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _modeHeader(bool advanced, SwapViewModel vm) => Align(
     alignment: Alignment.centerLeft,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
+    child: Wrap(
       children: [
         for (final entry in [(false, 'Swap'.tr), (true, 'Trade'.tr)])
           Semantics(
@@ -723,7 +755,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 child: Text(
                   entry.$2,
                   style: TextStyle(
-                    fontSize: 20,
+                    fontSize: 18,
                     fontWeight: advanced == entry.$1
                         ? FontWeight.w600
                         : FontWeight.w400,
@@ -896,36 +928,26 @@ class _PairDropdown extends StatelessWidget {
   final ValueChanged<SwapPair> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PSpacing.md),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<SwapPair>(
-              value: state.pair,
-              borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-              items: [
-                for (final pair in SwapPair.values)
-                  DropdownMenuItem(value: pair, child: Text(pair.displayName)),
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: SwapDropdown<SwapPair>(
+      label: 'Trading pair'.tr,
+      value: state.pair,
+      items: [
+        for (final pair in SwapPair.values)
+          DropdownMenuItem(
+            value: pair,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwapPairIcons(pair: pair),
+                const SizedBox(width: PSpacing.sm),
+                Flexible(child: Text(pair.displayName)),
               ],
-              onChanged: state.step == SwapUiStep.compose
-                  ? (pair) {
-                      if (pair != null) onChanged(pair);
-                    }
-                  : null,
             ),
           ),
-        ),
-      ),
-    );
-  }
+      ],
+      onChanged: state.step == SwapUiStep.compose ? onChanged : null,
+    ),
+  );
 }

@@ -14,7 +14,9 @@ import '../../ui/molecules/p_card.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
-import 'widgets/swap_advanced_panel.dart' show SwapDepthChart;
+import 'widgets/swap_asset_icon.dart';
+import 'widgets/swap_dropdown.dart';
+import 'widgets/swap_market_chart.dart';
 import 'widgets/swap_orderbook_panel.dart';
 
 class KdfReloadedMarketScreen extends ConsumerStatefulWidget {
@@ -54,9 +56,9 @@ class _KdfReloadedMarketScreenState
               runSpacing: PSpacing.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                DropdownButton<SwapPair>(
+                SwapDropdown<SwapPair>(
+                  label: 'Trading pair'.tr,
                   value: _pair,
-                  underline: const SizedBox.shrink(),
                   items: [
                     for (final pair in SwapPair.values)
                       DropdownMenuItem(
@@ -66,9 +68,7 @@ class _KdfReloadedMarketScreenState
                   ],
                   onChanged: market == null
                       ? null
-                      : (pair) {
-                          if (pair != null) setState(() => _pair = pair);
-                        },
+                      : (pair) => setState(() => _pair = pair),
                 ),
                 PBadge(label: 'View only'.tr),
                 if (market != null)
@@ -117,7 +117,12 @@ class _KdfReloadedMarketScreenState
 
   Widget _buildMarket(KdfMarketSnapshot snapshot) {
     final book = snapshot.book;
-    final chart = SwapDepthChart(pair: _pair, asks: book.asks, bids: book.bids);
+    final chart = SwapMarketChart(
+      pair: _pair,
+      asks: book.asks,
+      bids: book.bids,
+      updatedAt: snapshot.updatedAt,
+    );
     final orders = SwapOrderBookPanel(
       pair: _pair,
       asks: book.asks,
@@ -160,17 +165,9 @@ class _MarketPairLabel extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      for (final asset in [pair.baseAsset, pair.relAsset])
-        Image.asset(
-          'assets/coin_icons/png/${asset.ticker.toLowerCase()}.png',
-          package: 'komodo_defi_framework',
-          width: 20,
-          height: 20,
-          fit: BoxFit.contain,
-          excludeFromSemantics: true,
-        ),
+      SwapPairIcons(pair: pair),
       const SizedBox(width: PSpacing.sm),
-      Text(pair.displayName),
+      Flexible(child: Text(pair.displayName)),
     ],
   );
 }

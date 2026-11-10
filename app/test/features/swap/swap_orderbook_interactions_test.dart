@@ -10,6 +10,7 @@ import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_panel.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_preferences.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_dropdown.dart';
 
 class _MemoryGrouping extends SwapOrderbookPreferenceStore {
   _MemoryGrouping([Map<SwapPair, Decimal>? initial]) : values = initial ?? {};
@@ -99,6 +100,58 @@ Future<void> _chooseGrouping(WidgetTester tester, String value) async {
 }
 
 void main() {
+  testWidgets('a failed first snapshot offers retry without calling it stale', (
+    tester,
+  ) async {
+    var retries = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SwapOrderBookPanel(
+            pair: SwapPair.arrrLtc,
+            asks: const [],
+            bids: const [],
+            isLoading: false,
+            error: 'Could not load the market.',
+            onRefresh: () => retries++,
+            preferenceStore: _MemoryGrouping(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Market unavailable'), findsOneWidget);
+    expect(find.text('Market data is stale'), findsNothing);
+    expect(find.text('No available orders'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    expect(retries, 1);
+  });
+
+  testWidgets('failed refresh keeps the old snapshot visibly stale', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SwapOrderBookPanel(
+            pair: SwapPair.arrrLtc,
+            asks: _asks(SwapPair.arrrLtc),
+            bids: _bids(SwapPair.arrrLtc),
+            isLoading: false,
+            error: 'Refresh failed.',
+            updatedAt: DateTime.now().toUtc(),
+            preferenceStore: _MemoryGrouping(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Market data is stale'), findsOneWidget);
+    expect(find.text('Market unavailable'), findsNothing);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
@@ -194,7 +247,7 @@ void main() {
         _app(pair: pair, preferences: store, onSelected: _ignoreSelection),
       );
       await tester.pumpAndSettle();
-      final dropdown = tester.widget<DropdownButton<Decimal>>(
+      final dropdown = tester.widget<SwapDropdown<Decimal>>(
         find.byKey(const ValueKey('swap-orderbook-grouping')),
       );
       expect(dropdown.value, store.values[pair]);
@@ -257,7 +310,7 @@ void main() {
       await tester.pumpAndSettle();
       store.firstMarket.complete(Decimal.parse('0.0001'));
       await tester.pumpAndSettle();
-      final dropdown = tester.widget<DropdownButton<Decimal>>(
+      final dropdown = tester.widget<SwapDropdown<Decimal>>(
         find.byKey(const ValueKey('swap-orderbook-grouping')),
       );
       expect(dropdown.value, Decimal.parse('0.01'));
@@ -312,7 +365,8 @@ void main() {
             reason: 'A monetary value must not split across lines.',
           );
         }
-        await tester.tap(row);
+        final rowRect = tester.getRect(row);
+        await tester.tapAt(Offset(rowRect.left + 24, rowRect.center.dy));
         await tester.pumpAndSettle();
         expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
         expect(_stat(tester, 'orderbook-sum-LTC'), Decimal.parse('0.465111'));

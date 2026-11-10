@@ -235,7 +235,7 @@ void main() {
           await tester.ensureVisible(bookTab.first);
           await tester.tap(bookTab.first);
           await tester.pumpAndSettle();
-          final depthTab = find.text('Depth').first;
+          final depthTab = find.text('Chart').first;
           await tester.ensureVisible(depthTab);
           await tester.tap(depthTab);
           await tester.pumpAndSettle();
