@@ -3,6 +3,23 @@ import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('cumulative volume never substitutes for an individual order', () {
+    final book = parseKdfOrderbook({
+      'asks': [
+        {
+          'price': '0.0025',
+          'base_max_volume': '3',
+          'base_max_volume_aggr': '100',
+        },
+        {'price': '0.0026', 'base_max_volume_aggr': '200'},
+      ],
+      'bids': [
+        {'price': '0.0024', 'base_max_volume': '4', 'maxvolume': '0.0096'},
+      ],
+    });
+    expect(book.asks.single.arrrAmount, Decimal.fromInt(3));
+    expect(book.bids.single.arrrAmount, Decimal.fromInt(4));
+  });
   test('parses KDF v2 orderbook entries with multi-representation values', () {
     final book = parseKdfOrderbook({
       'result': {

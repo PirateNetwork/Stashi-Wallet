@@ -35,11 +35,11 @@ SwapOrderbookLevel? parseKdfOrderbookLevel(Object? value) {
   final raw = Map<String, dynamic>.from(value);
   final entry = _mapOrNull(raw['entry']) ?? raw;
   final price = _decimal(entry['price'] ?? raw['price']);
+  // KDF's *_aggr fields already include preceding orders. They cannot stand
+  // in for this order's volume without counting that liquidity again.
   final volume = _decimal(
     entry['base_max_volume'] ??
         raw['base_max_volume'] ??
-        entry['base_max_volume_aggr'] ??
-        raw['base_max_volume_aggr'] ??
         entry['max_volume'] ??
         raw['max_volume'] ??
         entry['maxvolume'] ??
@@ -95,7 +95,6 @@ Decimal _decimal(Object? value) {
     'amount',
     'price',
     'base_max_volume',
-    'base_max_volume_aggr',
     'max_volume',
     'maxvolume',
     'volume',
