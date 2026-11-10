@@ -1,0 +1,518 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:decimal/decimal.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
+import 'package:pirate_wallet/core/providers/price_providers.dart';
+import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/features/swap/swap_screen.dart';
+import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_asset_icon.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
+import 'package:pirate_wallet/ui/atoms/p_button.dart';
+
+import '../../support/test_font_loader.dart';
+
+SwapQuote _fundedQuote(SwapPair pair, Decimal price) {
+  final principal = price * Decimal.fromInt(100);
+  final fees = const SwapFeePolicy().assessExecuted(
+    pair: pair,
+    payAsset: pair.relAsset,
+    executedPayAmount: principal,
+    protocolFee: SwapFeeAmount(
+      asset: pair.relAsset,
+      amount: (principal * Decimal.parse('0.0013')).floor(scale: 8),
+      kind: SwapFeeKind.protocol,
+    ),
+    networkFees: [
+      SwapFeeAmount(asset: pair.relAsset, amount: Decimal.parse('0.00003')),
+      SwapFeeAmount(
+        asset: SwapAsset.arrr,
+        amount: Decimal.parse('0.00001'),
+        paidFromTradingVolume: true,
+      ),
+    ],
+  );
+  return SwapQuote(
+    walletId: 'layout-test-wallet',
+    side: SwapSide.buyArrr,
+    pair: pair,
+    baseAsset: SwapAsset.arrr,
+    relAsset: pair.relAsset,
+    requestedLtcAmount: fees.requiredPayAmount,
+    fees: SwapFeeBreakdown.fromAssessment(fees, pair: pair),
+    createdAt: DateTime.now().toUtc(),
+    plan: SwapPlan(
+      side: SwapSide.buyArrr,
+      pair: pair,
+      referencePriceLtcPerArrr: price,
+      marketArrrAmount: Decimal.fromInt(100),
+      marketLtcAmount: principal,
+      remainderLtcAmount: Decimal.zero,
+      remainderArrrAmount: Decimal.zero,
+      slippageCap: Decimal.parse('0.01'),
+      realizedSlippage: Decimal.zero,
+      fills: const [],
+      appFeeArrrAmount: Decimal.zero,
+      feeAssessment: fees,
+    ),
+  );
+}
+
+SwapViewModelState _fundedState(SwapQuote quote) => SwapViewModelState(
+  pair: quote.pair,
+  quote: quote,
+  payAmountText: quote.plan.requestedPayAmount.toString(),
+  receiveAmountText: quote.plan.expectedReceiveAmount.toString(),
+  minReceiveAmountText:
+      (quote.plan.expectedReceiveAmount * Decimal.parse('0.99'))
+          .floor(scale: 8)
+          .toString(),
+  fundingSource: SwapFundingSource.swapBalance,
+  fundingLtcBalance: Decimal.fromInt(2),
+  fundingArrrBalance: Decimal.one,
+  fundingVarrrBalance: Decimal.fromInt(1000),
+);
+
+class _PreviewSwap extends SwapViewModel {
+  _PreviewSwap(this.initial, this.onFundingRefresh);
+  final SwapViewModelState initial;
+  final VoidCallback? onFundingRefresh;
+  @override
+  SwapViewModelState build() => initial;
+  @override
+  Future<void> refreshFundingBalances({bool clearMessages = true}) async {
+    onFundingRefresh?.call();
+  }
+
+  @override
+  Future<void> refreshOrderbook() async {}
+
+  void displayBook(KdfOrderbook book, DateTime observedAt) {
+    state = state.copyWith(
+      orderbookAsks: book.asks,
+      orderbookBids: book.bids,
+      orderbookUpdatedAt: observedAt,
+    );
+  }
+}
+
+Widget _app(
+  SwapViewModelState state, {
+  required bool advanced,
+  double scale = 1,
+  Brightness brightness = Brightness.dark,
+  VoidCallback? onFundingRefresh,
+}) => ProviderScope(
+  overrides: [
+    swapViewModelProvider.overrideWith(
+      () => _PreviewSwap(state, onFundingRefresh),
+    ),
+    swapUsesAdvancedUiProvider.overrideWithValue(advanced),
+    swapWalletBalanceProvider.overrideWithValue('250'),
+    activeWalletMetaProvider.overrideWithValue(null),
+    arrrUsdPriceQuoteProvider.overrideWith((ref) => const Stream.empty()),
+    ltcUsdPriceQuoteProvider.overrideWith((ref) => const Stream.empty()),
+    connectionStatusLevelProvider.overrideWithValue(
+      ConnectionStatusLevel.secure,
+    ),
+  ],
+  child: MaterialApp(
+    theme: brightness == Brightness.light ? PTheme.light() : PTheme.dark(),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: RepaintBoundary(key: const ValueKey('swap-capture'), child: child),
+    ),
+    home: const SwapScreen(),
+  ),
+);
+
+Future<void> _capture(WidgetTester tester, String name) async {
+  final output = Platform.environment['PIRATE_SWAP_CAPTURE_DIR'];
+  if (output == null) return;
+  final images = tester.widgetList<Image>(find.byType(Image)).toList();
+  if (images.isNotEmpty) {
+    final context = tester.element(find.byType(Image).first);
+    await tester.runAsync(() async {
+      for (final image in images) {
+        await precacheImage(image.image, context);
+      }
+    });
+    await tester.pump();
+  }
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('swap-capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$output/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+void main() {
+  setUpAll(() async {
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
+  for (final entry in [
+    ('desktop', const Size(1600, 1000), 1.0),
+    ('tablet', const Size(900, 1000), 1.0),
+    ('phone', const Size(390, 844), 1.0),
+    ('phone-large-text', const Size(320, 844), 1.6),
+  ]) {
+    for (final advanced in [false, true]) {
+      testWidgets('${advanced ? 'Trade' : 'Swap'} fits ${entry.$1}', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = entry.$2;
+        addTearDown(tester.view.reset);
+        final state = SwapViewModelState(
+          payAmountText: '0.25',
+          receiveAmountText: '99.9999',
+          fundingLtcBalance: Decimal.zero,
+          fundingArrrBalance: Decimal.zero,
+          fundingVarrrBalance: Decimal.zero,
+          orderbookError: 'Could not load the market. Try again.',
+          fundingBalanceError: 'ARRR swap activation failed.',
+        );
+        var fundingRefreshes = 0;
+        await tester.pumpWidget(
+          _app(
+            state,
+            advanced: advanced,
+            scale: entry.$3,
+            onFundingRefresh: () => fundingRefreshes++,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await _capture(tester, '${advanced ? 'trade' : 'swap'}-${entry.$1}');
+        final action = find.widgetWithText(PButton, 'Add LTC');
+        if (!advanced) {
+          expect(action, findsOneWidget);
+          final form = tester.getRect(find.byType(SwapComposeCard));
+          final button = tester.getRect(action);
+          expect(button.width, closeTo(form.width, 0.1));
+          expect(button.height, lessThanOrEqualTo(68));
+          final error = tester.getRect(
+            find.text('ARRR swap activation failed.').first,
+          );
+          expect(error.top, greaterThanOrEqualTo(form.bottom));
+          final retry = tester.getRect(
+            find.byKey(const ValueKey('swap-funding-retry')),
+          );
+          final statusBottom = error.bottom > retry.bottom
+              ? error.bottom
+              : retry.bottom;
+          expect(button.top - statusBottom, lessThanOrEqualTo(28));
+          expect(find.byType(SwapAssetIcon), findsAtLeastNWidgets(2));
+        } else if (entry.$1 == 'desktop') {
+          expect(find.text('Market unavailable'), findsAtLeastNWidgets(1));
+          expect(find.text('Market data is stale'), findsNothing);
+          expect(find.text('No available orders'), findsNothing);
+          expect(find.text('Retry'), findsNWidgets(2));
+          expect(find.text('0 ARRR'), findsNothing);
+          expect(find.byType(SwapPairIcons), findsAtLeastNWidgets(2));
+        }
+        final fundingRetry = find.byKey(const ValueKey('swap-funding-retry'));
+        expect(fundingRetry, findsOneWidget);
+        await tester.ensureVisible(fundingRetry);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('ARRR swap activation failed.').first.hitTestable(),
+          findsOneWidget,
+        );
+        final beforeRetry = fundingRefreshes;
+        await tester.tap(fundingRetry);
+        await tester.pump();
+        expect(fundingRefreshes, beforeRetry + 1);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
+  for (final size in [const Size(1600, 1000), const Size(390, 844)]) {
+    testWidgets('funded simple quote fits $size', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.002502'));
+      expect(quote.plan.hasCurrentFeeAssessment, isTrue);
+      await tester.pumpWidget(_app(_fundedState(quote), advanced: false));
+      await tester.pump(const Duration(milliseconds: 500));
+      await _capture(
+        tester,
+        'swap-${size.width > 600 ? 'desktop' : 'phone'}-ready',
+      );
+      final action = find.widgetWithText(PButton, 'Review swap');
+      expect(tester.widget<PButton>(action).onPressed, isNotNull);
+      expect(find.text('ARRR swap activation failed.'), findsNothing);
+      await tester.ensureVisible(action);
+      expect(action.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('moving ARRR explains its destination and fee before consent', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.002502'));
+    await tester.pumpWidget(
+      _app(_fundedState(quote), advanced: false, brightness: Brightness.light),
+    );
+    final manage = find.text('Manage swap funds');
+    await tester.ensureVisible(manage);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    final move = find.widgetWithText(PButton, 'Move ARRR to Stashi');
+    await tester.ensureVisible(move);
+    await tester.pumpAndSettle();
+    await _capture(tester, 'swap-phone-manage-funds');
+    await tester.tap(move);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('your current Stashi wallet'), findsOneWidget);
+    expect(
+      find.textContaining('Finish or cancel open orders first'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('The network fee comes out of the amount'),
+      findsOneWidget,
+    );
+    await _capture(tester, 'swap-phone-move-arrr-confirmation');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move ARRR'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final pair in SwapPair.values) {
+    for (final size in [const Size(1600, 1000), const Size(390, 844)]) {
+      testWidgets('loaded ${pair.displayName} retains coin artwork at $size', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final center = pair == SwapPair.arrrLtc
+            ? Decimal.parse('0.0025')
+            : Decimal.one;
+        final tick = pair == SwapPair.arrrLtc
+            ? Decimal.parse('0.000001')
+            : Decimal.parse('0.0001');
+        List<SwapOrderbookLevel> levels({required bool bids}) => [
+          for (var i = 1; i <= 12; i++)
+            SwapOrderbookLevel(
+              priceLtcPerArrr: bids
+                  ? center - tick * Decimal.fromInt(i)
+                  : center + tick * Decimal.fromInt(i),
+              arrrAmount: Decimal.fromInt(40 + i * 7),
+            ),
+        ];
+        final quote = _fundedQuote(pair, center + tick * Decimal.fromInt(2));
+        await tester.pumpWidget(
+          _app(
+            _fundedState(quote).copyWith(
+              orderbookAsks: levels(bids: false),
+              orderbookBids: levels(bids: true),
+              orderbookUpdatedAt: DateTime.now().toUtc(),
+            ),
+            advanced: true,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await _capture(
+          tester,
+          'trade-${pair.name}-${size.width > 600 ? 'desktop' : 'phone'}-loaded',
+        );
+        final pairIcon = tester.widget<SwapPairIcons>(
+          find.byType(SwapPairIcons).first,
+        );
+        expect(pairIcon.pair.relAsset, pair.relAsset);
+        expect(find.text('Market data is stale'), findsNothing);
+        expect(find.text('Market unavailable'), findsNothing);
+        final action = find.widgetWithText(PButton, 'Buy ARRR');
+        expect(tester.widget<PButton>(action).onPressed, isNotNull);
+        if (size.width < 600) {
+          await tester.tap(find.text('Order book').first);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'trade-${pair.name}-phone-orderbook-loaded');
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.text('Chart').first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Depth').first);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'trade-${pair.name}-phone-depth-loaded');
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
+  final marketReplayDir = Platform.environment['PIRATE_SWAP_MARKET_REPLAY_DIR'];
+  if (marketReplayDir != null) {
+    Map<String, dynamic> readCapture(String file) =>
+        jsonDecode(File('$marketReplayDir/$file').readAsStringSync())
+            as Map<String, dynamic>;
+
+    for (final (label, size, brightness, scale, pair) in [
+      (
+        'desktop-light',
+        const Size(1600, 1000),
+        Brightness.light,
+        1.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'desktop-dark',
+        const Size(1600, 1000),
+        Brightness.dark,
+        1.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'tablet-light',
+        const Size(1024, 1000),
+        Brightness.light,
+        1.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'phone-light',
+        const Size(390, 844),
+        Brightness.light,
+        1.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'phone-dark',
+        const Size(390, 844),
+        Brightness.dark,
+        1.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'phone-large-text',
+        const Size(320, 900),
+        Brightness.light,
+        2.0,
+        SwapPair.arrrLtc,
+      ),
+      (
+        'varrr-empty',
+        const Size(1600, 1000),
+        Brightness.light,
+        1.0,
+        SwapPair.arrrVarrr,
+      ),
+    ]) {
+      testWidgets('replays captured public orders at $label', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(
+            SwapViewModelState(pair: pair),
+            advanced: true,
+            scale: scale,
+            brightness: brightness,
+          ),
+        );
+        await tester.pump();
+        final provider = ProviderScope.containerOf(
+          tester.element(find.byType(SwapScreen)),
+          listen: false,
+        );
+        final viewModel =
+            provider.read(swapViewModelProvider.notifier) as _PreviewSwap;
+        final samples =
+            readCapture('quote-observations.json')['samples']
+                as Map<String, dynamic>;
+        for (final sample
+            in (samples[pair.relTicker] as List).cast<Map<String, dynamic>>()) {
+          List<SwapOrderbookLevel> level(String field) => [
+            if (sample[field] case final String value)
+              SwapOrderbookLevel(
+                priceLtcPerArrr: Decimal.parse(value),
+                arrrAmount: Decimal.one,
+              ),
+          ];
+          viewModel.displayBook(
+            KdfOrderbook(asks: level('best_ask'), bids: level('best_bid')),
+            DateTime.parse(sample['observed_at'] as String),
+          );
+          await tester.pump();
+        }
+        final capture = readCapture('ARRR-${pair.relTicker}-latest.json');
+        final book = parseKdfOrderbook(capture);
+        viewModel.displayBook(
+          book,
+          DateTime.parse(capture['observed_at'] as String),
+        );
+        await tester.pumpAndSettle();
+
+        final bookTab = find.text('Order book');
+        final chartTab = find.text('Chart');
+        if (chartTab.evaluate().isNotEmpty) {
+          await tester.tap(bookTab.first);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'public-$label-orderbook');
+          expect(tester.takeException(), isNull);
+          if (scale > 1.3) {
+            await tester.ensureVisible(find.text('Price (LTC)').first);
+            await tester.pumpAndSettle();
+            await _capture(tester, 'public-$label-rows');
+            await tester.dragFrom(
+              Offset(size.width - 60, 220),
+              const Offset(-440, 0),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('Total (LTC)').hitTestable(), findsOneWidget);
+            await _capture(tester, 'public-$label-totals');
+            await tester.ensureVisible(chartTab);
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(chartTab);
+          await tester.pumpAndSettle();
+        }
+        await _capture(tester, 'public-$label-price');
+        expect(tester.takeException(), isNull);
+        final depth = find.text('Depth').first;
+        await tester.tap(depth);
+        await tester.pumpAndSettle();
+        await _capture(tester, 'public-$label-depth');
+        expect(tester.takeException(), isNull);
+        if (label == 'desktop-light') {
+          expect(find.text('Crossed book'), findsAtLeastNWidgets(1));
+          expect(find.textContaining(RegExp(r'Spread -')), findsNothing);
+          await tester.tap(find.text('Market').first);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'public-desktop-light-order-type');
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+}
