@@ -51,8 +51,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\i2p\*,\tor-pt\*,*.lib,*.
 Type: files; Name: "{app}\app.exe"
 
 [Icons]
-Name: "{autoprograms}\Stashi Wallet"; Filename: "{app}\Stashi Wallet.exe"
-Name: "{autodesktop}\Stashi Wallet"; Filename: "{app}\Stashi Wallet.exe"
+Name: "{autoprograms}\Stashi Wallet"; Filename: "{app}\Stashi Wallet.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Stashi Wallet"; Filename: "{app}\Stashi Wallet.exe"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\Stashi Wallet.exe"; Description: "Launch Stashi Wallet"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Stashi Wallet.exe"; WorkingDir: "{app}"; Description: "Launch Stashi Wallet"; Flags: nowait postinstall skipifsilent
