@@ -10,6 +10,7 @@ import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 
 import '../ffi/ffi_bridge.dart';
 import '../security/app_secure_storage.dart';
+import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'kdf_swap_payloads.dart';
@@ -37,6 +38,8 @@ typedef KdfSwapStartupForTesting = Future<void> Function(
 typedef KdfSwapRpcForTesting = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> request,
 );
+typedef KdfSwapAssetActivationForTesting =
+    Stream<kdf_types.ActivationProgress> Function(String ticker);
 
 /// SDK activation failures are emitted as progress values, not necessarily
 /// thrown. Draining this stream without checking them can report a ready coin
@@ -149,6 +152,7 @@ class KdfSwapEngine {
     this._networkPolicyReader,
     this._startupForTesting,
     this._rpcForTesting,
+    this._assetActivationForTesting,
   }) : _storage = storage ?? appSecureStorage;
 
   static const supportedBase = 'ARRR';
@@ -163,6 +167,10 @@ class KdfSwapEngine {
   final KdfSwapNetworkPolicyReader? _networkPolicyReader;
   final KdfSwapStartupForTesting? _startupForTesting;
   final KdfSwapRpcForTesting? _rpcForTesting;
+  final KdfSwapAssetActivationForTesting? _assetActivationForTesting;
+  final _assetActivations = <String, Future<void>>{};
+  final _subscribedOrderbooks = <SwapPair>{};
+  Future<void>? _runtimeVerification;
   KomodoDefiSdk? _sdk;
   String? _walletId;
   String? _rpcPassword;
@@ -172,6 +180,10 @@ class KdfSwapEngine {
   Future<void>? _startup;
   String? _startupWalletId;
   KdfSwapNetworkPolicy? _startupNetworkPolicy;
+  final _pendingStartups = <Future<void>>{};
+  Future<void>? _sdkDisposal;
+  Future<void>? _shutdown;
+  bool _closing = false;
   int _lifecycleGeneration = 0;
   String? _leasedWalletId;
   int _walletLeaseCount = 0;
@@ -179,6 +191,16 @@ class KdfSwapEngine {
   bool get isRunning => _sdk != null && _walletId != null;
 
   Future<void> ensureStarted(String walletId) async {
+    if (_closing) {
+      throw const KdfSwapEngineException('The swap engine is shutting down.');
+    }
+    // The pinned SDK filters its remote seed registry to this compiled default.
+    // Refuse a future dependency change before it can launch another network.
+    if (kdf_types.kDefaultNetId != kdfReloadedNetId) {
+      throw const KdfSwapEngineException(
+        'The swap SDK is configured for an unsupported network.',
+      );
+    }
     if (_leasedWalletId != null && _leasedWalletId != walletId) {
       throw const KdfSwapEngineException(
         'Another wallet has an active swap operation. Wait for it to pause before switching the swap engine.',
@@ -200,12 +222,14 @@ class KdfSwapEngine {
     final startup =
         _startupForTesting?.call(walletId, policy, generation) ??
         _start(walletId, policy, generation);
+    _pendingStartups.add(startup);
     _startup = startup;
     _startupWalletId = walletId;
     _startupNetworkPolicy = policy;
     try {
       await startup;
     } finally {
+      _pendingStartups.remove(startup);
       if (identical(_startup, startup)) {
         _startup = null;
         _startupWalletId = null;
@@ -259,28 +283,125 @@ class KdfSwapEngine {
 
   Future<void> activatePair(SwapPair pair) async {
     _currentNetworkPolicy().assertSupported();
-    final sdk = _requireSdk();
+    final sdk = _assetActivationForTesting == null ? _requireSdk() : null;
     final generation = _lifecycleGeneration;
-    await _configureArrrActivation(sdk);
+    await _ensureSupportedRuntime();
     for (final ticker in [pair.relTicker, pair.baseTicker]) {
-      _currentNetworkPolicy().assertSupported();
-      if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
-        throw const KdfSwapEngineException(
-          'The swap engine changed during asset activation.',
-        );
+      _assertActivationEpoch(sdk, generation);
+      await _activateAsset(ticker, sdk, generation);
+    }
+  }
+
+  Future<void> _ensureSupportedRuntime() async {
+    final verification = _runtimeVerification ??= _verifySupportedRuntime();
+    try {
+      await verification;
+    } catch (_) {
+      if (identical(_runtimeVerification, verification)) {
+        _runtimeVerification = null;
       }
-      final asset = _findAsset(sdk, ticker);
-      await ensureKdfAssetActivated(
-        sdk.assets.activateAsset(asset).map((progress) {
-          _currentNetworkPolicy().assertSupported();
-          if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
-            throw const KdfSwapEngineException(
-              'The swap engine changed during asset activation.',
-            );
-          }
-          return progress;
-        }),
-        ticker: ticker,
+      rethrow;
+    }
+  }
+
+  Future<void> _verifySupportedRuntime() async {
+    final version = await _rpc({
+      'method': 'version',
+      'userpass': _requireRpcPass(),
+    });
+    if (version['result'] != _reloadedBeta1Version) {
+      throw const KdfSwapEngineException(
+        'The bundled swap engine is incompatible. Install the current Stashi testing build with KDF Reloaded before adding swap funds.',
+      );
+    }
+    // Version alone does not identify a process's network. This public RPC is
+    // available before coin activation, including when the market is empty.
+    final book = await _rpc(
+      KdfSwapPayloads.orderbook(
+        rpcPass: _requireRpcPass(),
+        base: SwapPair.arrrLtc.baseTicker,
+        rel: SwapPair.arrrLtc.relTicker,
+      ),
+    );
+    _assertMarketNetwork(book, SwapPair.arrrLtc);
+  }
+
+  void _assertMarketNetwork(Map<String, dynamic> response, SwapPair pair) {
+    final result = response['result'] is Map
+        ? response['result'] as Map
+        : response;
+    // V2 names this net_id; the legacy response uses netid. Reject missing,
+    // malformed or conflicting identities rather than guessing the network.
+    final networks = [
+      if (result.containsKey('net_id')) result['net_id'],
+      if (result.containsKey('netid')) result['netid'],
+    ];
+    if (networks.isEmpty ||
+        networks.any((id) => id is! int || id != kdfReloadedNetId)) {
+      throw const KdfSwapEngineException(
+        'The swap engine network could not be verified. Stashi only supports network 8762.',
+      );
+    }
+    if (result['base'] != pair.baseTicker || result['rel'] != pair.relTicker) {
+      throw const KdfSwapEngineException(
+        'The swap engine returned a different market. Refresh before continuing.',
+      );
+    }
+    if (result['asks'] is! List || result['bids'] is! List) {
+      throw const KdfSwapEngineException(
+        'The swap engine returned invalid market data. Try refreshing.',
+      );
+    }
+  }
+
+  Future<void> _activateAsset(
+    String ticker,
+    KomodoDefiSdk? sdk,
+    int generation,
+  ) async {
+    // Warmup, balance polling and a quote may request the same coin together.
+    // Share the result instead of starting duplicate native activation tasks.
+    final existing = _assetActivations[ticker];
+    if (existing != null) return existing;
+    final activation = _runAssetActivation(ticker, sdk, generation);
+    _assetActivations[ticker] = activation;
+    try {
+      await activation;
+    } finally {
+      _assetActivations.removeWhere(
+        (asset, pending) => asset == ticker && identical(pending, activation),
+      );
+    }
+  }
+
+  Future<void> _runAssetActivation(
+    String ticker,
+    KomodoDefiSdk? sdk,
+    int generation,
+  ) async {
+    _assertActivationEpoch(sdk, generation);
+    if (sdk != null && ticker == supportedBase) {
+      await _configureArrrActivation(sdk);
+      _assertActivationEpoch(sdk, generation);
+    }
+    final progress =
+        _assetActivationForTesting?.call(ticker) ??
+        sdk!.assets.activateAsset(_findAsset(sdk, ticker));
+    await ensureKdfAssetActivated(
+      progress.map((step) {
+        _assertActivationEpoch(sdk, generation);
+        return step;
+      }),
+      ticker: ticker,
+    );
+    _assertActivationEpoch(sdk, generation);
+  }
+
+  void _assertActivationEpoch(KomodoDefiSdk? sdk, int generation) {
+    _currentNetworkPolicy().assertSupported();
+    if (generation != _lifecycleGeneration || !identical(sdk, _sdk)) {
+      throw const KdfSwapEngineException(
+        'The swap engine changed during asset activation.',
       );
     }
   }
@@ -367,22 +488,102 @@ class KdfSwapEngine {
   }
 
   Future<KdfOrderbook> loadOrderbook(SwapPair pair) async {
-    const attempts = 4;
-    KdfOrderbook? lastBook;
-    for (var attempt = 0; attempt < attempts; attempt += 1) {
-      final response = await _rpc(
+    final generation = _lifecycleGeneration;
+    final walletId = _walletId;
+    final clock = Stopwatch()..start();
+    const budget = Duration(seconds: 12);
+
+    void checkSession() {
+      _currentNetworkPolicy().assertSupported();
+      if (generation != _lifecycleGeneration || walletId != _walletId) {
+        throw const KdfSwapEngineException(
+          'The swap engine changed while loading the market.',
+        );
+      }
+    }
+
+    Future<Map<String, dynamic>> marketRpc(Map<String, dynamic> payload) async {
+      checkSession();
+      final remaining = budget - clock.elapsed;
+      if (remaining <= Duration.zero) {
+        throw const KdfSwapEngineException(
+          'The swap network is still connecting. Try refreshing the market.',
+        );
+      }
+      final response = await _rpc(payload).timeout(
+        remaining,
+        onTimeout: () => throw const KdfSwapEngineException(
+          'The swap engine did not respond. Try refreshing the market.',
+        ),
+      );
+      checkSession();
+      return response;
+    }
+
+    Future<bool> hasPeers() async {
+      final response = await marketRpc({
+        'method': 'get_directly_connected_peers',
+        'userpass': _requireRpcPass(),
+      });
+      final peers = response['result'];
+      if (peers is! Map) {
+        throw const KdfSwapEngineException(
+          'The swap engine returned an invalid peer list.',
+        );
+      }
+      return peers.isNotEmpty;
+    }
+
+    Future<void> pause(Duration delay) async {
+      final remaining = budget - clock.elapsed;
+      if (remaining > Duration.zero) {
+        await Future<void>.delayed(delay < remaining ? delay : remaining);
+      }
+      checkSession();
+    }
+
+    // A running local RPC server is not evidence that a market relay connected.
+    // Never label a disconnected engine's empty cache as an empty market.
+    var connected = false;
+    for (var attempt = 0; attempt < 16; attempt += 1) {
+      if (await hasPeers()) {
+        connected = true;
+        break;
+      }
+      _subscribedOrderbooks.remove(pair);
+      if (attempt < 15) {
+        await pause(const Duration(milliseconds: 500));
+      }
+    }
+    if (!connected) {
+      throw const KdfSwapEngineException(
+        'The swap network is still connecting. Try refreshing the market.',
+      );
+    }
+
+    // The first request subscribes to this pair. Allow the first relay snapshot
+    // to arrive; later refreshes of a connected empty market return promptly.
+    final attempts = _subscribedOrderbooks.contains(pair) ? 1 : 4;
+    for (var attempt = 0; ; attempt += 1) {
+      final response = await marketRpc(
         KdfSwapPayloads.orderbook(
           rpcPass: _requireRpcPass(),
           base: pair.baseTicker,
           rel: pair.relTicker,
         ),
       );
+      _assertMarketNetwork(response, pair);
       final book = parseKdfOrderbook(response);
+      _subscribedOrderbooks.add(pair);
+      if (!await hasPeers()) {
+        _subscribedOrderbooks.remove(pair);
+        throw const KdfSwapEngineException(
+          'The swap network disconnected. Try refreshing the market.',
+        );
+      }
       if (!book.isEmpty || attempt == attempts - 1) return book;
-      lastBook = book;
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      await pause(const Duration(milliseconds: 1500));
     }
-    return lastBook ?? const KdfOrderbook(asks: [], bids: []);
   }
 
   Future<Map<String, dynamic>> tradePreimageForBuy(SwapPlan plan) {
@@ -1112,6 +1313,19 @@ class KdfSwapEngine {
     await _disposeSdk();
   }
 
+  /// Close the engine before the desktop process exits. A warmup that has
+  /// already started must finish cancelling its SDK before the window closes.
+  Future<void> shutdown() => _shutdown ??= _shutdownForExit();
+
+  Future<void> _shutdownForExit() async {
+    _closing = true;
+    final pending = _pendingStartups.toList();
+    await Future.wait([
+      dispose(),
+      for (final startup in pending) startup.catchError((Object _) {}),
+    ]);
+  }
+
   Future<void> _disposeSdk() async {
     final sdk = _sdk;
     _sdk = null;
@@ -1120,7 +1334,23 @@ class KdfSwapEngine {
     _arrrScan = null;
     _hasFixedReloadedArrrFee = null;
     _networkPolicy = null;
-    if (sdk == null) return;
+    _assetActivations.clear();
+    _subscribedOrderbooks.clear();
+    _runtimeVerification = null;
+    if (sdk == null) {
+      await _sdkDisposal;
+      return;
+    }
+    final disposal = _signOutAndDispose(sdk);
+    _sdkDisposal = disposal;
+    try {
+      await disposal;
+    } finally {
+      if (identical(_sdkDisposal, disposal)) _sdkDisposal = null;
+    }
+  }
+
+  Future<void> _signOutAndDispose(KomodoDefiSdk sdk) async {
     try {
       await sdk.auth.signOut();
     } catch (_) {
@@ -1135,6 +1365,7 @@ class KdfSwapEngine {
     int generation,
   ) async {
     await _disposeSdk();
+    if (generation != _lifecycleGeneration) return;
 
     policy.assertSupported();
     // KDF is registered with the same seed as the active Stashi Wallet. If a
@@ -1144,6 +1375,7 @@ class KdfSwapEngine {
     var originalSeed = await FfiBridge.exportSeedRaw(walletId);
     final arrrScan = await _loadArrrScan(walletId);
     final walletPassword = await _getOrCreateKdfWalletPassword(walletId);
+    if (generation != _lifecycleGeneration) return;
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
     final sdk = KomodoDefiSdk(
@@ -1158,6 +1390,10 @@ class KdfSwapEngine {
 
     try {
       await sdk.initialize();
+      if (generation != _lifecycleGeneration) {
+        await sdk.dispose();
+        return;
+      }
       final options = kdf_types.AuthOptions(
         derivationMethod: kdf_types.DerivationMethod.hdWallet,
         allowWeakPassword: true,

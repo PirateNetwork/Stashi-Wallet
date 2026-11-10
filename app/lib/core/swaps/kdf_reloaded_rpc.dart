@@ -3,11 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../ffi/generated/models.dart' show WalletMeta;
+import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'swap_models.dart';
 
-const kdfReloadedNetId = 8762;
+export 'kdf_network.dart' show kdfReloadedNetId;
 
 class KdfReloadedException implements Exception {
   const KdfReloadedException(this.message);
