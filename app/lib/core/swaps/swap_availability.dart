@@ -2,8 +2,11 @@ import 'package:flutter/foundation.dart';
 
 /// Whether atomic swaps are exposed by this build.
 ///
-/// Keep disabled for release builds until the swap flow has been validated.
-const bool kAtomicSwapsEnabled = false;
+/// Enable the full Swap and Trade screens in a testing build with
+/// `--dart-define=STASHI_ENABLE_SWAPS=true`. Ordinary releases remain disabled
+/// until the swap flow has been validated. Runtime privacy checks still apply.
+// ignore: do_not_use_environment
+const bool kAtomicSwapsEnabled = bool.fromEnvironment('STASHI_ENABLE_SWAPS');
 
 bool get kKdfReloadedPreviewEnabled =>
     kDebugMode &&

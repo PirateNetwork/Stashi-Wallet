@@ -103,7 +103,7 @@ void main() {
   }
 
   testWidgets(
-    'tools retain every callback and unreleased swap is unavailable',
+    'tools retain every callback and respect swap build availability',
     (tester) async {
       final activated = <String>[];
       await tester.pumpWidget(
@@ -120,7 +120,6 @@ void main() {
         ),
       );
       expect(find.text('Wallet tools'), findsOneWidget);
-      expect(kAtomicSwapsEnabled, isFalse);
       for (final label in ['Send', 'Receive', 'Verify payment']) {
         await tester.ensureVisible(find.text(label));
         await tester.tap(find.text(label));
@@ -129,9 +128,16 @@ void main() {
       final swap = find
           .ancestor(of: find.text('Swap'), matching: find.byType(InkWell))
           .first;
-      expect(tester.widget<InkWell>(swap).onTap, isNull);
-      expect(find.text('Unavailable in this release'), findsOneWidget);
-      expect(activated, ['send', 'receive', 'verify']);
+      if (kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled) {
+        expect(tester.widget<InkWell>(swap).onTap, isNotNull);
+        await tester.tap(find.text('Swap'));
+        expect(activated, ['send', 'receive', 'verify', 'swap']);
+        expect(find.text('Unavailable in this release'), findsNothing);
+      } else {
+        expect(tester.widget<InkWell>(swap).onTap, isNull);
+        expect(find.text('Unavailable in this release'), findsOneWidget);
+        expect(activated, ['send', 'receive', 'verify']);
+      }
     },
   );
 
