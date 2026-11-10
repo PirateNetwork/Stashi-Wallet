@@ -145,6 +145,7 @@ flutter:
     - assets/bip39/
     - assets/security/
     - assets/icons/
+    - assets/icons/coins/
     - assets/fonts/Inter/OFL.txt
   
   # Fonts (local only)
