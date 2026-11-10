@@ -11,6 +11,7 @@ import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_input.dart';
 import 'swap_advanced_panel.dart';
+import 'swap_asset_icon.dart';
 
 typedef SwapAssetSelectionCallback = void Function({
   required bool isPayRow,
@@ -82,7 +83,7 @@ class SwapComposeCard extends StatelessWidget {
   }) async {
     final selected = await showModalBottomSheet<SwapAsset>(
       context: context,
-      backgroundColor: AppColors.backgroundSurface,
+      backgroundColor: AppColors.of(context).backgroundSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(PSpacing.radiusXL),
@@ -98,7 +99,9 @@ class SwapComposeCard extends StatelessWidget {
               children: [
                 Text(
                   'Select coin'.tr,
-                  style: PTypography.titleMedium(color: AppColors.textPrimary),
+                  style: PTypography.titleMedium(
+                    color: AppColors.of(context).textPrimary,
+                  ),
                 ),
                 const SizedBox(height: PSpacing.md),
                 for (final candidate in SwapAsset.values.where(
@@ -106,6 +109,7 @@ class SwapComposeCard extends StatelessWidget {
                 ))
                   ListTile(
                     contentPadding: EdgeInsets.zero,
+                    leading: SwapAssetIcon(asset: candidate, size: 36),
                     title: Text(candidate.ticker),
                     subtitle: Text(_assetPickerSubtitle(candidate)),
                     onTap: () => Navigator.of(sheetContext).pop(candidate),
@@ -136,7 +140,7 @@ class SwapComposeCard extends StatelessWidget {
     return check.isValid ? null : check.error;
   }
 
-  Widget _receivingAddressField() => PInput(
+  Widget _receivingAddressField(BuildContext context) => PInput(
     hint: '{ticker} receiving address'.trArgs({'ticker': pair.relTicker}),
     value: ltcPayoutAddress,
     onChanged: onLtcAddressChanged,
@@ -149,7 +153,7 @@ class SwapComposeCard extends StatelessWidget {
       icon: PIcon(
         Icons.content_paste,
         size: 18,
-        color: AppColors.textSecondary,
+        color: AppColors.of(context).textSecondary,
       ),
       onPressed: _pasteReceivingAddress,
     ),
@@ -170,9 +174,9 @@ class SwapComposeCard extends StatelessWidget {
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.backgroundSurface,
+            color: AppColors.of(context).backgroundSurface,
             borderRadius: BorderRadius.circular(PSpacing.radiusXL),
-            border: Border.all(color: AppColors.borderSubtle),
+            border: Border.all(color: AppColors.of(context).borderSubtle),
           ),
           child: Column(
             children: [
@@ -210,7 +214,10 @@ class SwapComposeCard extends StatelessWidget {
                       left: 0,
                       right: 0,
                       top: 22,
-                      child: Divider(height: 1, color: AppColors.borderSubtle),
+                      child: Divider(
+                        height: 1,
+                        color: AppColors.of(context).borderSubtle,
+                      ),
                     ),
                     Positioned(
                       top: 0,
@@ -218,14 +225,17 @@ class SwapComposeCard extends StatelessWidget {
                         tooltip: 'Swap direction'.tr,
                         onPressed: onFlip,
                         style: IconButton.styleFrom(
-                          backgroundColor: AppColors.backgroundElevated,
-                          side: BorderSide(color: AppColors.borderSubtle),
+                          backgroundColor: AppColors.of(context)
+                              .backgroundElevated,
+                          side: BorderSide(
+                            color: AppColors.of(context).borderSubtle,
+                          ),
                           fixedSize: const Size(44, 44),
                         ),
                         icon: PIcon(
                           Icons.swap_vert,
                           size: 20,
-                          color: AppColors.textPrimary,
+                          color: AppColors.of(context).textPrimary,
                         ),
                       ),
                     ),
@@ -249,7 +259,7 @@ class SwapComposeCard extends StatelessWidget {
                         currentAsset: isBuy ? SwapAsset.arrr : pair.relAsset,
                       ),
                 isTop: false,
-                fundingControl: isBuy ? null : _receivingAddressField(),
+                fundingControl: isBuy ? null : _receivingAddressField(context),
               ),
             ],
           ),
@@ -278,7 +288,7 @@ class SwapComposeCard extends StatelessWidget {
                   title: Text(
                     'Rate and fees'.tr,
                     style: PTypography.bodySmall(
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                   children: [
@@ -323,20 +333,26 @@ class SwapComposeCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(PSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.1),
+              color: AppColors.of(context).warning.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(PSpacing.radiusMD),
               border: Border.all(
-                color: AppColors.warning.withValues(alpha: 0.3),
+                color: AppColors.of(context).warning.withValues(alpha: 0.3),
               ),
             ),
             child: Row(
               children: [
-                PIcon(Icons.info_outline, color: AppColors.warning, size: 20),
+                PIcon(
+                  Icons.info_outline,
+                  color: AppColors.of(context).warning,
+                  size: 20,
+                ),
                 const SizedBox(width: PSpacing.sm),
                 Expanded(
                   child: Text(
                     capNotice!,
-                    style: PTypography.bodySmall(color: AppColors.warning),
+                    style: PTypography.bodySmall(
+                      color: AppColors.of(context).warning,
+                    ),
                   ),
                 ),
               ],
@@ -357,17 +373,23 @@ class SwapComposeCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(PSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.1),
+              color: AppColors.of(context).error.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(PSpacing.radiusMD),
             ),
             child: Row(
               children: [
-                PIcon(Icons.error_outline, color: AppColors.error, size: 20),
+                PIcon(
+                  Icons.error_outline,
+                  color: AppColors.of(context).error,
+                  size: 20,
+                ),
                 const SizedBox(width: PSpacing.sm),
                 Expanded(
                   child: Text(
                     quoteError!,
-                    style: PTypography.bodySmall(color: AppColors.error),
+                    style: PTypography.bodySmall(
+                      color: AppColors.of(context).error,
+                    ),
                   ),
                 ),
               ],
@@ -388,12 +410,14 @@ class _SwapDetailRow extends StatelessWidget {
     builder: (context, constraints) {
       final labelText = Text(
         label,
-        style: PTypography.bodySmall(color: AppColors.textSecondary),
+        style: PTypography.bodySmall(
+          color: AppColors.of(context).textSecondary,
+        ),
       );
       final valueText = Text(
         value,
         textAlign: TextAlign.end,
-        style: PTypography.bodySmall(color: AppColors.textPrimary),
+        style: PTypography.bodySmall(color: AppColors.of(context).textPrimary),
       );
       if (constraints.maxWidth < 280 ||
           MediaQuery.textScalerOf(context).scale(1) > 1.3) {
@@ -488,7 +512,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
       decoration: BoxDecoration(
         color: widget.isTop
             ? Colors.transparent
-            : AppColors.backgroundBase.withValues(alpha: 0.3),
+            : AppColors.of(context).backgroundBase.withValues(alpha: 0.3),
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(widget.isTop ? PSpacing.radiusXL : 0),
           bottom: Radius.circular(widget.isTop ? 0 : PSpacing.radiusXL),
@@ -503,7 +527,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                 child: Text(
                   widget.label,
                   style: PTypography.labelMedium(
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ),
@@ -549,7 +573,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                     style: TextStyle(
                       fontSize: widget.amount.length > 10 ? 24 : 34,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: AppColors.of(context).textPrimary,
                       letterSpacing: -1,
                       height: 1.2,
                     ),
@@ -558,7 +582,8 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                       hintStyle: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary.withValues(alpha: 0.3),
+                        color: AppColors.of(context).textSecondary
+                            .withValues(alpha: 0.3),
                         letterSpacing: -1,
                         height: 1.2,
                       ),
@@ -566,7 +591,9 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                       enabledBorder: InputBorder.none,
                       disabledBorder: InputBorder.none,
                       focusedBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppColors.focusRing),
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).focusRing,
+                        ),
                       ),
                       filled: false,
                       isDense: true,
@@ -598,17 +625,21 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                           vertical: PSpacing.sm,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.backgroundElevated,
+                          color: AppColors.of(context).backgroundElevated,
                           borderRadius: BorderRadius.circular(100),
-                          border: Border.all(color: AppColors.borderSubtle),
+                          border: Border.all(
+                            color: AppColors.of(context).borderSubtle,
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            SwapAssetIcon(asset: widget.asset),
+                            const SizedBox(width: PSpacing.sm),
                             Text(
                               widget.asset.ticker,
                               style: PTypography.titleMedium(
-                                color: AppColors.textPrimary,
+                                color: AppColors.of(context).textPrimary,
                               ),
                             ),
                             if (widget.onAssetTap != null) ...[
@@ -616,7 +647,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                               PIcon(
                                 Icons.keyboard_arrow_down,
                                 size: 18,
-                                color: AppColors.textSecondary,
+                                color: AppColors.of(context).textSecondary,
                               ),
                             ],
                           ],
@@ -638,14 +669,14 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                 PIcon(
                   Icons.account_balance_wallet_outlined,
                   size: 14,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     widget.balanceLabel,
                     style: PTypography.bodySmall(
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                 ),

@@ -14,6 +14,7 @@ import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/p_card.dart';
+import 'swap_asset_icon.dart';
 
 class SwapFundingBalanceCard extends StatelessWidget {
   const SwapFundingBalanceCard({
@@ -74,7 +75,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
     final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final description = Text(
       'Add funds, withdraw, or recover an interrupted swap.'.tr,
-      style: PTypography.bodySmall(color: AppColors.textSecondary),
+      style: PTypography.bodySmall(color: AppColors.of(context).textSecondary),
     );
 
     return ExpansionTile(
@@ -88,13 +89,15 @@ class SwapFundingBalanceCard extends StatelessWidget {
       ),
       title: Text(
         'Manage swap funds'.tr,
-        style: PTypography.titleSmall(color: AppColors.textPrimary),
+        style: PTypography.titleSmall(color: AppColors.of(context).textPrimary),
       ),
       subtitle: Text(
         _hasFunds
             ? 'Available balances and recovery'.tr
             : 'Deposit, withdraw, or recover funds'.tr,
-        style: PTypography.bodySmall(color: AppColors.textSecondary),
+        style: PTypography.bodySmall(
+          color: AppColors.of(context).textSecondary,
+        ),
       ),
       children: [
         PCard(
@@ -108,14 +111,15 @@ class SwapFundingBalanceCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(PSpacing.sm),
                     decoration: BoxDecoration(
-                      color: AppColors.accentPrimary.withValues(alpha: 0.08),
+                      color: AppColors.of(context).gradientAStart
+                          .withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(PSpacing.radiusMD),
                     ),
                     child: PIcon(
                       _hasFunds
                           ? Icons.account_balance_wallet_outlined
                           : Icons.account_balance_outlined,
-                      color: AppColors.accentPrimary,
+                      color: AppColors.of(context).gradientAStart,
                       size: 20,
                     ),
                   ),
@@ -127,7 +131,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                         Text(
                           'Swap balances'.tr,
                           style: PTypography.titleSmall(
-                            color: AppColors.textPrimary,
+                            color: AppColors.of(context).textPrimary,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -144,12 +148,12 @@ class SwapFundingBalanceCard extends StatelessWidget {
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppColors.accentPrimary,
+                              color: AppColors.of(context).gradientAStart,
                             ),
                           )
                         : PIcon(
                             Icons.refresh,
-                            color: AppColors.textSecondary,
+                            color: AppColors.of(context).textSecondary,
                             size: 20,
                           ),
                   ),
@@ -168,7 +172,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                 children: _assets
                     .map(
                       (asset) => _BalancePill(
-                        label: asset.ticker,
+                        asset: asset,
                         amount: _formatBalance(_balanceFor(asset)),
                         highlight:
                             (_balanceFor(asset) ?? Decimal.zero) > Decimal.zero,
@@ -181,14 +185,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
                 _Notice(
                   icon: Icons.warning_amber_outlined,
                   text: error!,
-                  color: AppColors.error,
+                  color: AppColors.of(context).error,
                 ),
               ] else if (message != null) ...[
                 const SizedBox(height: PSpacing.md),
                 _Notice(
                   icon: Icons.info_outline,
                   text: message!,
-                  color: AppColors.info,
+                  color: AppColors.of(context).info,
                 ),
               ],
               const SizedBox(height: PSpacing.md),
@@ -217,7 +221,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                         : () => _startWithdraw(context),
                   ),
                   PButton(
-                    text: 'Return ARRR'.tr,
+                    text: 'Move ARRR to Stashi'.tr,
                     size: PButtonSize.small,
                     variant: PButtonVariant.outline,
                     loading: isActionPending,
@@ -269,13 +273,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
               final balance = _balanceFor(asset);
               return ListTile(
                 contentPadding: EdgeInsets.zero,
+                leading: SwapAssetIcon(asset: asset),
                 title: Text(asset.ticker),
                 subtitle: Text(
                   '${'Balance'.tr}: ${_formatBalance(balance)} ${asset.ticker}',
                 ),
                 trailing: PIcon(
                   Icons.chevron_right,
-                  color: AppColors.textTertiary,
+                  color: AppColors.of(context).textTertiary,
                 ),
                 onTap: () => Navigator.of(dialogContext).pop(asset),
               );
@@ -312,15 +317,17 @@ class SwapFundingBalanceCard extends StatelessWidget {
               const SizedBox(height: PSpacing.md),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: AppColors.backgroundElevated,
+                  color: AppColors.of(context).backgroundElevated,
                   borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                  border: Border.all(color: AppColors.borderSubtle),
+                  border: Border.all(color: AppColors.of(context).borderSubtle),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(PSpacing.md),
                   child: SelectableText(
                     address,
-                    style: PTypography.codeMedium(color: AppColors.textPrimary),
+                    style: PTypography.codeMedium(
+                      color: AppColors.of(context).textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -328,7 +335,9 @@ class SwapFundingBalanceCard extends StatelessWidget {
               Text(
                 'Only send the selected coin to this address. Funding balances remain recoverable from the same wallet seed in Komodo Wallet.'
                     .tr,
-                style: PTypography.bodySmall(color: AppColors.textSecondary),
+                style: PTypography.bodySmall(
+                  color: AppColors.of(context).textSecondary,
+                ),
               ),
             ],
           ),
@@ -370,7 +379,9 @@ class SwapFundingBalanceCard extends StatelessWidget {
             children: [
               Text(
                 '${'Available'.tr}: ${_formatBalance(balance)} ${asset.ticker}',
-                style: PTypography.bodySmall(color: AppColors.textSecondary),
+                style: PTypography.bodySmall(
+                  color: AppColors.of(context).textSecondary,
+                ),
               ),
               const SizedBox(height: PSpacing.md),
               PInput(
@@ -480,9 +491,10 @@ class SwapFundingBalanceCard extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text('Sweep ARRR to wallet'.tr),
+          title: Text('Move ARRR to Stashi'.tr),
           content: Text(
-            '${'Send all available'.tr} ${_formatBalance(arrrBalance)} ARRR ${'from the KDF funding wallet back to your current Stashi Wallet receive address? Open maker-order funds cannot be swept until the order is cancelled or filled.'.tr}',
+            'Move all available ARRR from your swap balance to your current Stashi wallet? Finish or cancel open orders first. The network fee comes out of the amount.'
+                .tr,
           ),
           actions: [
             TextButton(
@@ -491,7 +503,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text('Sweep'.tr),
+              child: Text('Move ARRR'.tr),
             ),
           ],
         );
@@ -525,12 +537,12 @@ class _WithdrawRequest {
 
 class _BalancePill extends StatelessWidget {
   const _BalancePill({
-    required this.label,
+    required this.asset,
     required this.amount,
     required this.highlight,
   });
 
-  final String label;
+  final SwapAsset asset;
   final String amount;
   final bool highlight;
 
@@ -543,26 +555,32 @@ class _BalancePill extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: highlight
-            ? AppColors.warning.withValues(alpha: 0.1)
-            : AppColors.backgroundElevated,
+            ? AppColors.of(context).warning.withValues(alpha: 0.1)
+            : AppColors.of(context).backgroundElevated,
         borderRadius: BorderRadius.circular(PSpacing.radiusMD),
         border: Border.all(
           color: highlight
-              ? AppColors.warning.withValues(alpha: 0.28)
-              : AppColors.borderSubtle,
+              ? AppColors.of(context).warning.withValues(alpha: 0.28)
+              : AppColors.of(context).borderSubtle,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          SwapAssetIcon(asset: asset, size: 20),
+          const SizedBox(width: PSpacing.sm),
           Text(
             amount,
-            style: PTypography.labelMedium(color: AppColors.textPrimary),
+            style: PTypography.labelMedium(
+              color: AppColors.of(context).textPrimary,
+            ),
           ),
           const SizedBox(width: PSpacing.xs),
           Text(
-            label,
-            style: PTypography.labelSmall(color: AppColors.textSecondary),
+            asset.ticker,
+            style: PTypography.labelSmall(
+              color: AppColors.of(context).textSecondary,
+            ),
           ),
         ],
       ),
