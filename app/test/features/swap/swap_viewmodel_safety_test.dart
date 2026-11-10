@@ -16,6 +16,51 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:test/test.dart';
 
 void main() {
+  test('public market refresh does not wait for coin activation', () async {
+    final warmup = _Warmup(rejectPairActivation: true);
+    final harness = _Harness(_DepthOrchestrator(), warmup: warmup);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    await harness.vm.refreshOrderbook();
+    expect(harness.state.orderbookError, isNull);
+    expect(harness.state.orderbookBids, hasLength(2));
+    expect(harness.state.orderbookUpdatedAt, isNotNull);
+    expect(warmup.requestedPairs, everyElement(isNull));
+  });
+
+  test(
+    'failed refresh retains its snapshot but cannot prefill an order',
+    () async {
+      final engine = _DepthOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      await harness.vm.refreshOrderbook();
+      final snapshotTime = harness.state.orderbookUpdatedAt;
+      engine.marketUnavailable = true;
+      await harness.vm.refreshOrderbook();
+      expect(harness.state.orderbookUpdatedAt, snapshotTime);
+      expect(harness.state.orderbookBids, hasLength(2));
+      expect(harness.state.orderbookError, isNotNull);
+      harness.vm.selectAdvancedOrderbookDepth(
+        side: SwapSide.buyArrr,
+        priceRelPerArrr: Decimal.parse('0.002500001'),
+        payAmount: Decimal.one,
+      );
+      expect(harness.state.limitPriceText, isEmpty);
+      engine.marketUnavailable = false;
+      await harness.vm.refreshOrderbook();
+      expect(harness.state.orderbookError, isNull);
+      harness.vm.selectAdvancedOrderbookDepth(
+        side: SwapSide.buyArrr,
+        priceRelPerArrr: Decimal.parse('0.002500001'),
+        payAmount: Decimal.one,
+      );
+      expect(harness.state.limitPriceText, '0.002500001');
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test(
     'depth selection keeps exact positive prices without changing the trade',
     () async {
@@ -330,7 +375,11 @@ SwapIntent _intent({
 }
 
 class _Harness {
-  _Harness(this.engine, {Future<String?>? receivingAddress}) {
+  _Harness(
+    this.engine, {
+    Future<String?>? receivingAddress,
+    KdfSwapWarmupService? warmup,
+  }) {
     container = ProviderContainer(
       overrides: [
         activeWalletProvider.overrideWith(_Wallet.new),
@@ -340,7 +389,7 @@ class _Harness {
               : await receivingAddress,
         ),
         swapInterfacePreferenceProvider.overrideWith(_Interface.new),
-        kdfSwapWarmupServiceProvider.overrideWith((ref) => _Warmup()),
+        kdfSwapWarmupServiceProvider.overrideWith((ref) => warmup ?? _Warmup()),
         swapOrchestratorProvider.overrideWith((ref) => engine),
       ],
     );
@@ -377,9 +426,16 @@ class _Interface extends SwapInterfacePreferenceNotifier {
 }
 
 class _Warmup extends KdfSwapWarmupService {
-  _Warmup() : super(engine: KdfSwapEngine());
+  _Warmup({this.rejectPairActivation = false}) : super(engine: KdfSwapEngine());
+  final bool rejectPairActivation;
+  final requestedPairs = <SwapPair?>[];
   @override
-  Future<void> warm(String walletId, {SwapPair? pair}) async {}
+  Future<void> warm(String walletId, {SwapPair? pair}) async {
+    requestedPairs.add(pair);
+    if (rejectPairActivation && pair != null) {
+      throw const KdfSwapEngineException('ARRR swap activation failed.');
+    }
+  }
 }
 
 class _ControlledOrchestrator extends SwapOrchestrator {
@@ -489,18 +545,24 @@ class _ControlledOrchestrator extends SwapOrchestrator {
 }
 
 class _DepthOrchestrator extends _ControlledOrchestrator {
+  bool marketUnavailable = false;
   @override
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
-  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async => (
-    asks: const <SwapOrderbookLevel>[],
-    bids: [
-      for (final price in ['0.000000001', '0.002500001'])
-        SwapOrderbookLevel(
-          priceLtcPerArrr: Decimal.parse(price),
-          arrrAmount: Decimal.one,
-        ),
-    ],
-  );
+  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async {
+    if (marketUnavailable) {
+      throw const KdfSwapEngineException('Could not refresh the order book.');
+    }
+    return (
+      asks: const <SwapOrderbookLevel>[],
+      bids: [
+        for (final price in ['0.000000001', '0.002500001'])
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse(price),
+            arrrAmount: Decimal.one,
+          ),
+      ],
+    );
+  }
 }
 
 Future<void> _until(bool Function() ready) async {

@@ -363,7 +363,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     _bootstrapRetryTimer?.cancel();
 
     try {
-      await _warmup.warm(walletId, pair: state.pair);
+      // Opening the page and restoring its history only require the engine.
+      // Coin activation belongs to the funding and trading operations that use
+      // it; a failed wallet scan must not prevent reading the public market.
+      await _warmup.warm(walletId);
     } catch (_) {
       if (_sameWallet(walletId, generation)) {
         _scheduleBootstrapRetry(walletId, attempt);
@@ -464,9 +467,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     required Decimal payAmount,
   }) {
     if (priceRelPerArrr <= Decimal.zero ||
+        state.orderbookError != null ||
         state.orderbookUpdatedAt == null ||
-        DateTime.now().toUtc().difference(state.orderbookUpdatedAt!).inSeconds >
-            30) {
+        DateTime.now().toUtc().difference(state.orderbookUpdatedAt!.toUtc()) >
+            const Duration(seconds: 45)) {
       return;
     }
     _invalidateQuote();
@@ -771,7 +775,6 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     final pair = state.pair;
     state = state.copyWith(isLoadingOrderbook: true);
     try {
-      await _warmup.warm(walletId, pair: pair);
       final book = await _orchestrator.loadOrderbook(walletId, pair: pair);
       if (!_sameWallet(walletId, walletGeneration) ||
           generation != _bookGeneration ||

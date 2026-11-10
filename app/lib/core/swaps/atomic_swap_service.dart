@@ -1027,7 +1027,8 @@ class AtomicSwapService {
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
   loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) =>
       withWallet(walletId, () async {
-        await _engine.activatePair(pair);
+        // The public order book does not depend on a wallet's coin activation
+        // or scan. Funding, fee previews and execution still activate the pair.
         final book = await _engine.loadOrderbook(pair);
         return (asks: book.asks, bids: book.bids);
       });
