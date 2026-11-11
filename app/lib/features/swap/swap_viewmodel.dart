@@ -138,6 +138,11 @@ class SwapViewModelState {
 
   bool get isBuy => side == SwapSide.buyArrr;
   SwapAsset get payAsset => isBuy ? pair.relAsset : SwapAsset.arrr;
+  Decimal? get paySwapBalance => switch (payAsset) {
+    SwapAsset.arrr => fundingArrrBalance,
+    SwapAsset.ltc => fundingLtcBalance,
+    SwapAsset.varrr => fundingVarrrBalance,
+  };
   SwapAsset get receiveAsset => isBuy ? SwapAsset.arrr : pair.relAsset;
   String get relTicker => pair.relTicker;
   bool get isAdvanced =>
@@ -520,11 +525,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         state.isExecuting) {
       return;
     }
-    final balance = switch (state.payAsset) {
-      SwapAsset.arrr => state.fundingArrrBalance,
-      SwapAsset.ltc => state.fundingLtcBalance,
-      SwapAsset.varrr => state.fundingVarrrBalance,
-    };
+    final balance = state.paySwapBalance;
     if (balance == null ||
         balance <= Decimal.zero ||
         state.fundingSource == SwapFundingSource.swapBalance) {
@@ -1678,18 +1679,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     final snapshot = state;
     final limit = _limit;
     final pay = snapshot.payAsset;
-    final swapBalance =
-        switch (pay) {
-          SwapAsset.arrr => snapshot.fundingArrrBalance,
-          SwapAsset.ltc => snapshot.fundingLtcBalance,
-          SwapAsset.varrr => snapshot.fundingVarrrBalance,
-        } ??
-        Decimal.zero;
-    var available = swapBalance;
+    final Decimal available;
     if (snapshot.fundingSource == SwapFundingSource.wallet) {
       final native = ref.read(balanceStreamProvider).asData?.value;
       if (native == null) return;
-      available += arrrFromZatoshis(native.spendable);
+      // The two engines may see the same Sapling notes. Only the chosen
+      // balance is a sound budget for percentages and Max.
+      available = arrrFromZatoshis(native.spendable);
+    } else {
+      available = snapshot.paySwapBalance ?? Decimal.zero;
     }
     final budget = (available * Decimal.fromInt(percent) / Decimal.fromInt(100))
         .toDecimal(scaleOnInfinitePrecision: pay.decimals)

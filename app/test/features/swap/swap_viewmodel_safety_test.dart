@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart' show Balance;
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
@@ -316,35 +317,67 @@ void main() {
     );
     expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
   });
+
+  test('Max does not add two views of the same Sapling balance', () async {
+    final engine = _ControlledOrchestrator()
+      ..balanceOverride = Decimal.fromInt(78);
+    final harness = _Harness(engine, nativeSpendable: BigInt.from(7800000000));
+    addTearDown(harness.dispose);
+    await harness.ready();
+    final nativeBalance = harness.container.listen(
+      balanceStreamProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(nativeBalance.close);
+    await _until(() => nativeBalance.read().hasValue);
+    harness.vm.setSide(SwapSide.sellArrr);
+    expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
+    await harness.vm.usePayBalancePortion(100);
+    expect(harness.state.quoteError, isNull);
+    final swapMaximum = await engine.fundingRequirement(harness.state.quote!);
+
+    harness.vm.setFundingSource(SwapFundingSource.wallet);
+    await harness.vm.usePayBalancePortion(100);
+    expect(harness.state.quoteError, isNull);
+    final walletMaximum = await engine.fundingRequirement(harness.state.quote!);
+    expect(walletMaximum, swapMaximum);
+    expect(walletMaximum, lessThanOrEqualTo(Decimal.fromInt(78)));
+    expect(engine.executeCalls, 0);
+  });
 }
 
-SwapQuote _quote(Decimal principal, {String id = 'quote'}) {
+SwapQuote _quote(
+  Decimal principal, {
+  String id = 'quote',
+  SwapSide side = SwapSide.buyArrr,
+}) {
+  final buy = side == SwapSide.buyArrr;
+  final pay = buy ? SwapAsset.ltc : SwapAsset.arrr;
   final fees = const SwapFeePolicy().assessExecuted(
-    payAsset: SwapAsset.ltc,
+    payAsset: pay,
     executedPayAmount: principal,
     protocolFee: SwapFeeAmount(
-      asset: SwapAsset.ltc,
+      asset: pay,
       amount: (principal * Decimal.parse('0.0013')).floor(scale: 8),
       kind: SwapFeeKind.protocol,
     ),
-    networkFees: [
-      SwapFeeAmount(asset: SwapAsset.ltc, amount: Decimal.parse('0.00003')),
-    ],
+    networkFees: [SwapFeeAmount(asset: pay, amount: Decimal.parse('0.00003'))],
   );
   return SwapQuote(
     id: id,
     walletId: 'wallet-a',
-    side: SwapSide.buyArrr,
+    side: side,
     baseAsset: SwapAsset.arrr,
     relAsset: SwapAsset.ltc,
-    requestedLtcAmount: principal,
+    requestedLtcAmount: buy ? principal : principal * Decimal.parse('0.01'),
     fees: SwapFeeBreakdown(assessment: fees),
     createdAt: DateTime.now().toUtc(),
     plan: SwapPlan(
-      side: SwapSide.buyArrr,
+      side: side,
       referencePriceLtcPerArrr: Decimal.parse('0.01'),
-      marketArrrAmount: principal * Decimal.fromInt(100),
-      marketLtcAmount: principal,
+      marketArrrAmount: buy ? principal * Decimal.fromInt(100) : principal,
+      marketLtcAmount: buy ? principal : principal * Decimal.parse('0.01'),
       remainderLtcAmount: Decimal.zero,
       remainderArrrAmount: Decimal.zero,
       slippageCap: Decimal.parse('0.05'),
@@ -379,6 +412,7 @@ class _Harness {
     this.engine, {
     Future<String?>? receivingAddress,
     KdfSwapWarmupService? warmup,
+    BigInt? nativeSpendable,
   }) {
     container = ProviderContainer(
       overrides: [
@@ -388,6 +422,16 @@ class _Harness {
               ? 'current-wallet-receiving-address'
               : await receivingAddress,
         ),
+        if (nativeSpendable != null)
+          balanceStreamProvider.overrideWith(
+            (ref) => Stream.value(
+              Balance(
+                total: nativeSpendable,
+                spendable: nativeSpendable,
+                pending: BigInt.zero,
+              ),
+            ),
+          ),
         swapInterfacePreferenceProvider.overrideWith(_Interface.new),
         kdfSwapWarmupServiceProvider.overrideWith((ref) => warmup ?? _Warmup()),
         swapOrchestratorProvider.overrideWith((ref) => engine),
@@ -500,6 +544,17 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   @override
   Future<Decimal> fundingRequirement(SwapQuote quote) async =>
       quote.plan.requestedPayAmount;
+  @override
+  Future<SwapQuote> quoteSell({
+    required String walletId,
+    required Decimal arrrAmount,
+    Decimal? slippageCap,
+    SwapPair pair = SwapPair.arrrLtc,
+  }) async => _quote(arrrAmount, side: SwapSide.sellArrr);
+  @override
+  Future<({Decimal fundingAmount, Decimal networkFee})> previewNativeFunding(
+    SwapQuote quote,
+  ) async => (fundingAmount: Decimal.zero, networkFee: Decimal.zero);
   @override
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) async {
     refreshCalls += 1;
