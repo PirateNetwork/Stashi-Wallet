@@ -188,7 +188,7 @@ class SwapOrchestrator {
       asset: SwapAsset.arrr,
     );
     final required = await _service.fundingRequirement(quote);
-    final amount = required > balance ? required - balance : Decimal.zero;
+    final amount = _nativeFundingAmount(required, balance);
     if (amount == Decimal.zero) {
       return (fundingAmount: amount, networkFee: Decimal.zero);
     }
@@ -198,6 +198,19 @@ class SwapOrchestrator {
     ]);
     return (fundingAmount: amount, networkFee: arrrFromZatoshis(pending.fee));
   });
+
+  Decimal _nativeFundingAmount(Decimal required, Decimal swapBalance) {
+    if (swapBalance >= required) return Decimal.zero;
+    if (swapBalance > Decimal.zero) {
+      // Native note selection can spend the same Sapling notes that KDF
+      // counts here. Sending only the difference may reduce its balance.
+      throw SwapOrchestratorException(
+        'Choose a smaller trade or add ARRR separately before continuing.'.tr,
+      );
+    }
+    return required;
+  }
+
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) =>
       _service.refreshIntentQuote(intent);
   Future<Decimal> fundingRequirement(SwapQuote quote) =>
@@ -423,7 +436,7 @@ class SwapOrchestrator {
                 'Unlock the original wallet to approve its funding transaction.',
               );
             }
-            await _fundArrr(intent, required - current, signPending);
+            await _fundArrr(intent, required, signPending);
             _emit(
               onProgress,
               intent,
@@ -495,10 +508,9 @@ class SwapOrchestrator {
 
   Future<void> _fundArrr(
     SwapIntent intent,
-    Decimal amount,
+    Decimal required,
     SwapSignCallback sign,
   ) async {
-    final address = await _service.getArrrDepositAddress(intent.walletId);
     String? pendingAction;
     final latest = await _service.reload(intent);
     for (final entry in latest.journal.entries.where(
@@ -526,6 +538,19 @@ class SwapOrchestrator {
             beforeFunding.journal['orderDispatch'] != null) {
           throw StateError(
             'This swap was cancelled or changed before funding.',
+          );
+        }
+        // The journal invokes prepare only for new transactions. Keep
+        // reconciling and replaying previously signed funding unchanged.
+        final address = await _service.getArrrDepositAddress(intent.walletId);
+        final balance = await currentFundingBalance(
+          intent.walletId,
+          asset: SwapAsset.arrr,
+        );
+        final amount = _nativeFundingAmount(required, balance);
+        if (amount == Decimal.zero) {
+          throw SwapQuoteChanged(
+            await _service.refreshIntentQuote(beforeFunding),
           );
         }
         final pending = await _buildFunding(intent.walletId, [

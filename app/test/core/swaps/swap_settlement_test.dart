@@ -225,6 +225,105 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  test('shared ARRR is used directly or partial native funding stops before signing', () async {
+    final quote = await service.quoteSellArrr(
+      walletId: 'wallet',
+      arrrAmount: d('1'),
+    );
+    final intent = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'wallet',
+      destination: 'approved-ltc-destination',
+      fundingFeeLimit: d('0.0001'),
+    );
+    final fundingRunner = SwapOrchestrator(
+      service: service,
+      buildFunding: (_, _) async => fail('Unexpected native transfer'),
+    );
+    addTearDown(fundingRunner.dispose);
+    expect(await fundingRunner.previewNativeFunding(quote), (
+      fundingAmount: Decimal.zero,
+      networkFee: Decimal.zero,
+    ));
+
+    engine.balance = d('0.5');
+    final partialFundingRejected = isA<SwapOrchestratorException>().having(
+      (error) => error.message,
+      'message',
+      contains('smaller trade'),
+    );
+    await expectLater(
+      fundingRunner.previewNativeFunding(quote),
+      throwsA(partialFundingRejected),
+    );
+    await expectLater(
+      fundingRunner.executeSellFlow(
+        intent: intent,
+        arrrAmount: d('1'),
+        signPending: (_) async => fail('Unexpected native signature'),
+      ),
+      throwsA(partialFundingRejected),
+    );
+    expect(
+      (await store.find('wallet', intent.id))!.journal['orderDispatch'],
+      isNull,
+    );
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test(
+    'an existing signed funding receipt still replays with a partial balance',
+    () async {
+      final quote = await service.quoteSellArrr(
+        walletId: 'wallet',
+        arrrAmount: d('1'),
+      );
+      final intent = await service.prepareAcceptedQuote(
+        quote: quote,
+        source: 'wallet',
+        destination: 'approved-ltc-destination',
+        fundingFeeLimit: d('0.0001'),
+      );
+      final txid = 'a' * 64;
+      const action = 'funding-earlier-review';
+      await service.journal.patch(intent, action, {
+        'walletId': 'wallet',
+        'txHash': txid,
+        'raw': 'AQID',
+        'size': '3',
+        'broadcast': false,
+      });
+      engine.balance = d('0.5');
+      var replays = 0;
+      final fundingRunner = SwapOrchestrator(
+        service: service,
+        buildFunding: (_, _) async => fail('Do not replace signed funding'),
+        fundingConfirmed: (_, _) async => false,
+        fundingSeen: (_, _) async => false,
+        broadcastFunding: (tx) async {
+          replays++;
+          expect(tx.txid, txid);
+          expect(tx.raw, [1, 2, 3]);
+          engine.balance = d('10');
+          return tx.txid;
+        },
+      );
+      addTearDown(fundingRunner.dispose);
+      await expectLater(
+        fundingRunner.executeSellFlow(
+          intent: intent,
+          arrrAmount: d('1'),
+          signPending: (_) async => fail('Do not sign a replacement'),
+        ),
+        throwsA(isA<SwapQuoteChanged>()),
+      );
+      expect(replays, 1);
+      final latest = (await store.find('wallet', intent.id))!;
+      expect((latest.journal[action] as Map)['broadcast'], isTrue);
+      expect(latest.journal['orderDispatch'], isNull);
+    },
+  );
+
   test(
     'uncertain cancellation with no known children stays in recovery',
     () async {
