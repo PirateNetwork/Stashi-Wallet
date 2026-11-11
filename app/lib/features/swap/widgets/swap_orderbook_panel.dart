@@ -55,6 +55,9 @@ class SwapOrderBookPanel extends StatefulWidget {
 }
 
 class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
+  // The desktop scrollbar can grow to 6 px on hover and sits 4 px from
+  // the edge. Keep the remaining 4 px as breathing room for the table.
+  static const _scrollbarGutter = 14.0;
   final _tableScrollController = ScrollController();
   Decimal? _preferredTick;
   late SwapOrderbookPreferenceStore _preferences;
@@ -200,7 +203,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     children: [
                       _columnHeaders(),
                       const SizedBox(height: 8),
-                      if (asks.isEmpty && bids.isEmpty)
+                      if (selectedRows.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 48),
                           child: Text(
@@ -210,7 +213,14 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                                 ? 'Orders unavailable'.tr
                                 : widget.updatedAt == null
                                 ? 'Waiting for orders…'.tr
-                                : 'No available orders'.tr,
+                                : switch (_mode) {
+                                    OrderBookViewMode.both =>
+                                      'No available orders'.tr,
+                                    OrderBookViewMode.bidsOnly =>
+                                      'No buy orders'.tr,
+                                    OrderBookViewMode.asksOnly =>
+                                      'No sell orders'.tr,
+                                  },
                             textAlign: TextAlign.center,
                             style: PTypography.bodyMedium(
                               color: AppColors.of(context).textSecondary,
@@ -244,7 +254,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                                     ),
                                   Text(
                                     market.isCrossed
-                                        ? 'Crossed book'.tr
+                                        ? 'Buy and sell prices overlap'.tr
                                         : mid == null
                                         ? 'One-sided book'.tr
                                         : 'Mid-price'.tr,
@@ -336,30 +346,16 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
               : AppColors.of(context).textTertiary,
         ),
       );
-      final sides = Tooltip(
-        message: 'Order book sides'.tr,
-        child: SwapDropdown<OrderBookViewMode>(
-          label: 'Order book sides'.tr,
-          value: _mode,
-          items: [
-            for (final mode in OrderBookViewMode.values)
-              DropdownMenuItem(
-                value: mode,
-                child: Text(switch (mode) {
-                  OrderBookViewMode.both => 'Both sides'.tr,
-                  OrderBookViewMode.bidsOnly => 'Bids'.tr,
-                  OrderBookViewMode.asksOnly => 'Asks'.tr,
-                }, style: PTypography.labelSmall()),
-              ),
-          ],
-          onChanged: (mode) {
-            Tooltip.dismissAllToolTips();
-            setState(() {
-              _mode = mode;
-              _selectedDepth = null;
-            });
-          },
-        ),
+      final sides = _BookSideSelector(
+        selected: _mode,
+        onSelected: (mode) {
+          if (mode == _mode) return;
+          Tooltip.dismissAllToolTips();
+          setState(() {
+            _mode = mode;
+            _selectedDepth = null;
+          });
+        },
       );
       final grouping = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -400,7 +396,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
           children: [
             title,
             const SizedBox(height: 6),
-            sides,
+            Align(alignment: AlignmentDirectional.centerStart, child: sides),
             const SizedBox(height: 6),
             grouping,
             const SizedBox(height: 8),
@@ -415,7 +411,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
             children: [
               Expanded(child: title),
               const SizedBox(width: 12),
-              SizedBox(width: 132, child: sides),
+              sides,
             ],
           ),
           const SizedBox(height: 8),
@@ -458,6 +454,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       shrinkWrap: true,
       primary: false,
       reverse: !bid,
+      padding: const EdgeInsetsDirectional.only(end: _scrollbarGutter),
       children: [
         for (final row in (bid ? rows : rows.reversed))
           _OrderDepthTooltip(
@@ -550,24 +547,21 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       color: AppColors.of(context).textTertiary,
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return Row(
-            children: [
-              for (var i = 0; i < labels.length; i++) ...[
-                if (i != 0) const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    labels[i],
-                    textAlign: TextAlign.end,
-                    style: style,
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        4,
+        0,
+        4 + _scrollbarGutter,
+        0,
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i != 0) const SizedBox(width: 6),
+            Expanded(
+              child: Text(labels[i], textAlign: TextAlign.end, style: style),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -640,6 +634,82 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BookSideSelector extends StatelessWidget {
+  const _BookSideSelector({required this.selected, required this.onSelected});
+
+  final OrderBookViewMode selected;
+  final ValueChanged<OrderBookViewMode> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      container: true,
+      label: 'Order book sides'.tr,
+      explicitChildNodes: true,
+      child: Wrap(
+        spacing: 4,
+        children: [
+          for (final mode in OrderBookViewMode.values)
+            Semantics(
+              inMutuallyExclusiveGroup: true,
+              child: IconButton(
+                isSelected: mode == selected,
+                tooltip: switch (mode) {
+                  OrderBookViewMode.both => 'Both sides'.tr,
+                  OrderBookViewMode.bidsOnly => 'Buy orders'.tr,
+                  OrderBookViewMode.asksOnly => 'Sell orders'.tr,
+                },
+                onPressed: () => onSelected(mode),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(44),
+                  minimumSize: const Size.square(44),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: mode == selected
+                      ? colors.selectedBackground
+                      : Colors.transparent,
+                  side: BorderSide(
+                    color: mode == selected
+                        ? colors.borderSubtle
+                        : Colors.transparent,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: SizedBox(
+                  width: 16,
+                  height: 14,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var index = 0; index < 4; index++)
+                        Container(
+                          width: const [16.0, 12.0, 16.0, 12.0][index],
+                          height: 2,
+                          decoration: BoxDecoration(
+                            color: switch (mode) {
+                              OrderBookViewMode.both =>
+                                index < 2 ? colors.error : colors.success,
+                              OrderBookViewMode.bidsOnly => colors.success,
+                              OrderBookViewMode.asksOnly => colors.error,
+                            },
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

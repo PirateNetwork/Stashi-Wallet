@@ -11,6 +11,7 @@ import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_panel.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_orderbook_preferences.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_dropdown.dart';
+import 'package:pirate_wallet/main.dart' show PirateScrollBehavior;
 
 class _MemoryGrouping extends SwapOrderbookPreferenceStore {
   _MemoryGrouping([Map<SwapPair, Decimal>? initial]) : values = initial ?? {};
@@ -158,6 +159,97 @@ void main() {
     final font = FontLoader('Inter')
       ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
     await font.load();
+  });
+
+  testWidgets('side filters select immediately without filling an order', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var selections = 0;
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: _MemoryGrouping(),
+        onSelected: ({
+          required side,
+          required priceRelPerArrr,
+          required payAmount,
+        }) => selections++,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bid = find.byKey(const ValueKey('swap-orderbook-bid-0.002498'));
+    final ask = find.byKey(const ValueKey('swap-orderbook-ask-0.0025'));
+    Finder button(String label) => find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == label,
+    );
+
+    expect(bid, findsOneWidget);
+    expect(ask, findsOneWidget);
+    expect(tester.widget<IconButton>(button('Both sides')).isSelected, isTrue);
+    for (final (label, visible, hidden) in [
+      ('Buy orders', bid, ask),
+      ('Sell orders', ask, bid),
+    ]) {
+      final filter = button(label);
+      expect(tester.getSize(filter), const Size.square(44));
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(filter).isSelected, isTrue);
+      expect(visible, findsOneWidget);
+      expect(hidden, findsNothing);
+    }
+    await tester.tap(button('Both sides'));
+    await tester.pumpAndSettle();
+    expect(bid, findsOneWidget);
+    expect(ask, findsOneWidget);
+    expect(selections, 0);
+  });
+
+  testWidgets('desktop book reserves a gutter beside the scrolling values', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PTheme.dark().copyWith(platform: TargetPlatform.windows),
+        scrollBehavior: const PirateScrollBehavior(),
+        home: Scaffold(
+          body: SwapOrderBookPanel(
+            pair: SwapPair.arrrLtc,
+            asks: _asks(SwapPair.arrrLtc),
+            bids: [
+              for (var index = 0; index < 8; index++)
+                _level('0.00249$index', '600.23456789'),
+            ],
+            isLoading: false,
+            preferenceStore: _MemoryGrouping(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bid = find.byKey(const ValueKey('swap-orderbook-bid-0.002497'));
+    final list = find.ancestor(of: bid, matching: find.byType(ListView));
+    final scrollable = find.descendant(
+      of: list,
+      matching: find.byType(Scrollable),
+    );
+    expect(
+      tester.state<ScrollableState>(scrollable).position.maxScrollExtent,
+      greaterThan(0),
+    );
+    expect(
+      tester.getRect(list).right - tester.getRect(bid).right,
+      greaterThan(10),
+    );
+    final totalHeader = find.text('Total (LTC)');
+    final bidTotal = find.descendant(of: bid, matching: find.byType(Text)).last;
+    expect(tester.getRect(totalHeader).right, tester.getRect(bidTotal).right);
   });
 
   testWidgets('grouping clears old inspection without selecting an order', (
