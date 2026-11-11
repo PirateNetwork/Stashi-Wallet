@@ -466,8 +466,11 @@ class StashiIconPainter extends CustomPainter {
     }
 
     void refresh() {
-      canvas.drawArc(const Rect.fromLTWH(4, 4, 16, 16), -.7, 5.1, false, p);
-      path([20, 3, 20, 8, 15, 8]);
+      const arc = Rect.fromLTWH(4, 4, 16, 16);
+      const gap = math.pi / 6;
+      final tip = Offset(12 + 8 * math.cos(gap), 12 - 8 * math.sin(gap));
+      canvas.drawArc(arc, gap, 2 * math.pi - 2 * gap, false, p);
+      path([tip.dx, tip.dy - 4, tip.dx, tip.dy, tip.dx - 4, tip.dy]);
     }
 
     switch (glyph) {
