@@ -966,34 +966,6 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
-  Future<void> withdrawFundingArrrToWallet() async {
-    final walletId = ref.read(activeWalletProvider);
-    final generation = _walletGeneration;
-    final balance = state.fundingArrrBalance;
-    if (walletId == null || balance == null || balance <= Decimal.zero) return;
-
-    state = state.copyWith(
-      isFundingActionPending: true,
-      clearFundingMessages: true,
-    );
-    try {
-      await _orchestrator.withdrawAllFundingArrrToWallet(walletId);
-      if (!_sameWallet(walletId, generation)) return;
-      state = state.copyWith(
-        isFundingActionPending: false,
-        fundingActionMessage:
-            'Sending ${formatSwapAmount(balance, fractionDigits: 8)} ARRR back to your wallet. It will appear after the network confirms it.',
-      );
-      await refreshFundingBalances(clearMessages: false);
-    } catch (error) {
-      if (!_sameWallet(walletId, generation)) return;
-      state = state.copyWith(
-        isFundingActionPending: false,
-        fundingBalanceError: friendlySwapError(error),
-      );
-    }
-  }
-
   /// Validates that a sell has a usable payout address. Returns true when
   /// OK; otherwise sets [SwapViewModelState.quoteError] and returns false.
   bool _validateSellAddressOrReport() {

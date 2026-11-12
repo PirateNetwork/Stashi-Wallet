@@ -102,13 +102,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     );
 
     final quote = state.quote;
-    final rateLabel = quote == null
-        ? null
-        : '1 ARRR ≈ ${formatSwapAmount(quote.plan.referencePriceLtcPerArrr, fractionDigits: 6)} ${state.pair.relTicker}';
+    final rateLabel = quote == null ? null : _tradeRateLabel(quote);
     final feeLabel = quote == null ? null : _feeLabel(quote, state);
-    final averageArrrUsdPriceLabel = quote == null
-        ? null
-        : _averageArrrUsdPriceLabel(quote, relUsdPrice);
 
     return PScaffold(
       title: 'Swap'.tr,
@@ -206,7 +201,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                         rateLabel: rateLabel,
                         feeLabel: feeLabel,
                         relUsdPrice: relUsdPrice,
-                        averageArrrUsdPriceLabel: averageArrrUsdPriceLabel,
                       ),
                     ),
                   ),
@@ -252,18 +246,17 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     return costs.join('\n');
   }
 
-  String? _averageArrrUsdPriceLabel(SwapQuote quote, double? relUsdPrice) {
-    if (relUsdPrice == null || relUsdPrice <= 0) return null;
+  String? _tradeRateLabel(SwapQuote quote) {
     final plan = quote.plan;
-    final averageRelPerArrr = plan.effectiveMarketPriceRelPerArrr;
-    if (averageRelPerArrr == null || averageRelPerArrr <= Decimal.zero) {
-      return null;
-    }
-    final relPrice = double.tryParse(averageRelPerArrr.toString());
-    if (relPrice == null || relPrice <= 0) return null;
-
-    final averageUsd = relPrice * relUsdPrice;
-    return '${ArrrPriceFormatter.formatCurrency(CurrencyPreference.usd, averageUsd, includeCode: false)} per ARRR';
+    if (plan.hasMarketFill && plan.hasLimitRemainder) return null;
+    final price = plan.hasLimitRemainder
+        ? plan.limitPriceRelPerArrr
+        : plan.effectiveMarketPriceRelPerArrr;
+    if (price == null || price <= Decimal.zero) return null;
+    final rounded = formatSwapAmount(price);
+    return plan.hasLimitRemainder
+        ? '1 ARRR = $price ${quote.pair.relTicker}'
+        : '1 ARRR ≈ ${rounded == '0' ? price : rounded} ${quote.pair.relTicker}';
   }
 
   double? _relUsdPrice({
@@ -286,7 +279,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     required String? rateLabel,
     required String? feeLabel,
     required double? relUsdPrice,
-    required String? averageArrrUsdPriceLabel,
   }) {
     switch (state.step) {
       case SwapUiStep.deposit:
@@ -363,7 +355,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           onRefresh: () => unawaited(vm.refreshFundingBalances()),
           onGetDepositAddress: vm.getFundingDepositAddress,
           onWithdrawAsset: vm.withdrawFundingAsset,
-          onSweepArrrToWallet: vm.withdrawFundingArrrToWallet,
         );
         if (isAdvanced) {
           return Column(
@@ -404,7 +395,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 state: state,
                 walletBalance: walletBalance,
                 relUsdPrice: relUsdPrice,
-                averageArrrUsdPriceLabel: averageArrrUsdPriceLabel,
+                tradeRateLabel: rateLabel,
                 onPayAmountChanged: vm.updatePayAmount,
                 onLtcAddressChanged: vm.updateLtcPayoutAddress,
                 onSlippageChanged: vm.updateSlippage,
@@ -420,9 +411,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 onRefreshMarket: () => unawaited(vm.refreshOrderbook()),
                 feeLabel: feeLabel,
                 tradeAction: _composeAction(state, vm, true),
-                fundingControl: _fundingSource(state, vm, compact: true),
+                fundingControl: _fundingSource(state, vm, showLabel: true),
                 fundingStatus: _fundingStatus(state, vm),
                 totalDebitLabel: _totalDebitLabel(state),
+                paymentTotalTitle: _paymentTotalTitle(state),
               ),
               const SizedBox(height: PSpacing.lg),
               SwapOpenOrdersPanel(
@@ -469,20 +461,15 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               onAssetSelected: vm.selectSimpleAsset,
               rateLabel: rateLabel,
               feeLabel: feeLabel,
-              averageArrrUsdPriceLabel: averageArrrUsdPriceLabel,
               minimumReceiveLabel: state.minReceiveAmountText == null
                   ? null
                   : '${state.minReceiveAmountText} ${state.receiveAsset.ticker}',
-              fundingLabel: switch (state.fundingSource) {
-                SwapFundingSource.wallet => 'Stashi Wallet'.tr,
-                SwapFundingSource.swapBalance => 'Swap balance'.tr,
-                SwapFundingSource.externalDeposit => 'Another wallet'.tr,
-              },
               onUseAvailableLiquidity: state.capNotice == null
                   ? null
                   : vm.useAvailableLiquidity,
               totalDebitLabel: _totalDebitLabel(state),
-              fundingControl: _fundingSource(state, vm, compact: true),
+              paymentTotalTitle: _paymentTotalTitle(state),
+              fundingControl: _fundingSource(state, vm),
             ),
             ?_fundingStatus(state, vm),
             const SizedBox(height: PSpacing.lg),
@@ -514,6 +501,12 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       state.fundingSource == SwapFundingSource.wallet
       ? state.fundingNetworkFee
       : null;
+
+  String _paymentTotalTitle(SwapViewModelState state) =>
+      state.fundingSource == SwapFundingSource.wallet &&
+          state.fundingNetworkFee == null
+      ? 'Swap total before transfer fees'.tr
+      : 'Total you pay'.tr;
 
   Decimal? _totalDebitAmount(SwapViewModelState state) {
     final assessment = state.quote?.plan.feeAssessment;
@@ -771,13 +764,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Widget _fundingSource(
     SwapViewModelState state,
     SwapViewModel vm, {
-    bool compact = false,
+    bool showLabel = false,
   }) {
-    final available = state.isBuy
-        ? (state.pair.relAsset == SwapAsset.ltc
-              ? state.fundingLtcBalance
-              : state.fundingVarrrBalance)
-        : state.fundingArrrBalance;
     final sources = state.isBuy
         ? [SwapFundingSource.swapBalance, SwapFundingSource.externalDeposit]
         : [SwapFundingSource.wallet, SwapFundingSource.swapBalance];
@@ -785,9 +773,21 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         ? state.fundingSource
         : sources.first;
     String label(SwapFundingSource source) => switch (source) {
-      SwapFundingSource.wallet => 'Stashi Wallet'.tr,
+      SwapFundingSource.wallet => 'Transfer from Stashi'.tr,
       SwapFundingSource.swapBalance => 'Swap balance'.tr,
-      SwapFundingSource.externalDeposit => 'Another wallet'.tr,
+      SwapFundingSource.externalDeposit => 'External deposit'.tr,
+    };
+    String description(SwapFundingSource source) => switch (source) {
+      SwapFundingSource.wallet =>
+        'Review an ARRR transfer if your swap balance is empty.'.tr,
+      SwapFundingSource.swapBalance =>
+        'Use {ticker} already available for swaps.'.trArgs({
+          'ticker': state.payAsset.ticker,
+        }),
+      SwapFundingSource.externalDeposit =>
+        'Deposit {ticker} first, then review a fresh quote.'.trArgs({
+          'ticker': state.payAsset.ticker,
+        }),
     };
     final selector = TextButton(
       style: TextButton.styleFrom(
@@ -802,14 +802,14 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 context: context,
                 showDragHandle: true,
                 builder: (sheetContext) => SafeArea(
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'Pay from'.tr,
+                          'Funding method'.tr,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 16),
@@ -817,13 +817,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text(label(source)),
-                            subtitle:
-                                source == SwapFundingSource.externalDeposit
-                                ? Text(
-                                    'Add funds, then choose your final price.'
-                                        .tr,
-                                  )
-                                : null,
+                            subtitle: Text(description(source)),
                             trailing: source == selected
                                 ? const PIcon(Icons.check, size: 20)
                                 : null,
@@ -856,28 +850,20 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         ],
       ),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final balance = selected == SwapFundingSource.swapBalance
-            ? Text(
-                '${available == null ? '—' : formatSwapAmount(available)} ${state.payAsset.ticker}',
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            : null;
-        if (constraints.maxWidth < 280 ||
-            MediaQuery.textScalerOf(context).scale(1) > 1.3) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [selector, ?balance],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: selector),
-            ?balance,
-          ],
-        );
-      },
+    if (!showLabel) {
+      return Align(alignment: Alignment.centerLeft, child: selector);
+    }
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        children: [
+          Text('Funding'.tr, style: Theme.of(context).textTheme.bodySmall),
+          selector,
+        ],
+      ),
     );
   }
 

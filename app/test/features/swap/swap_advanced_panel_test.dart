@@ -287,7 +287,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.text('Buy ARRR')).dy,
-      lessThan(tester.getTopLeft(find.text('Pay from')).dy),
+      lessThan(tester.getTopLeft(find.text('Funding controls')).dy),
     );
     expect(tester.takeException(), isNull);
   });

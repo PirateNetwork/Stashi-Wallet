@@ -230,29 +230,35 @@ void main() {
     );
   }
 
-  testWidgets('large-text funding explanation has the full content width', (
+  testWidgets('large-text funding card keeps its layout while refreshing', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     const description = 'Add funds, withdraw, or recover an interrupted swap.';
+    var isLoading = false;
+    var refreshes = 0;
     await tester.pumpWidget(
       _app(
-        SwapFundingBalanceCard(
-          ltcBalance: Decimal.parse('1.5'),
-          arrrBalance: Decimal.fromInt(250),
-          varrrBalance: null,
-          isLoading: false,
-          isActionPending: false,
-          onRefresh: () {},
-          onGetDepositAddress: (_) async => 'preview-not-a-payment-address',
-          onWithdrawAsset: ({
-            required asset,
-            required address,
-            required amount,
-          }) async {},
-          onSweepArrrToWallet: () async {},
+        StatefulBuilder(
+          builder: (_, setState) => SwapFundingBalanceCard(
+            ltcBalance: Decimal.parse('1.5'),
+            arrrBalance: Decimal.fromInt(250),
+            varrrBalance: null,
+            isLoading: isLoading,
+            isActionPending: false,
+            onRefresh: () => setState(() {
+              refreshes++;
+              isLoading = true;
+            }),
+            onGetDepositAddress: (_) async => 'preview-not-a-payment-address',
+            onWithdrawAsset: ({
+              required asset,
+              required address,
+              required amount,
+            }) async {},
+          ),
         ),
         scale: 1.6,
       ),
@@ -264,6 +270,24 @@ void main() {
       tester.getSize(find.text(description)).width,
       greaterThanOrEqualTo(250),
     );
+    final refresh = find.byTooltip('Refresh swap balances');
+    final bounds = tester.getRect(refresh);
+    expect(bounds.size, const Size.square(48));
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(refreshes, 1);
+    final indicator = find.byType(CircularProgressIndicator);
+    expect(
+      tester.widget<CircularProgressIndicator>(indicator).semanticsLabel,
+      'Refreshing swap balances',
+    );
+    final loadingButton = find.ancestor(
+      of: indicator,
+      matching: find.byType(IconButton),
+    );
+    expect(tester.widget<IconButton>(loadingButton).onPressed, isNull);
+    expect(tester.getRect(loadingButton), bounds);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

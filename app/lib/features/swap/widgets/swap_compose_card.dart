@@ -39,11 +39,11 @@ class SwapComposeCard extends StatelessWidget {
     this.capNotice,
     this.feeLabel,
     this.rateLabel,
-    this.averageArrrUsdPriceLabel,
     this.minimumReceiveLabel,
     this.fundingLabel,
     this.onUseAvailableLiquidity,
     this.totalDebitLabel,
+    this.paymentTotalTitle,
     this.fundingControl,
     super.key,
   });
@@ -67,11 +67,11 @@ class SwapComposeCard extends StatelessWidget {
   final SwapAssetSelectionCallback? onAssetSelected;
   final String? feeLabel;
   final String? rateLabel;
-  final String? averageArrrUsdPriceLabel;
   final String? minimumReceiveLabel;
   final String? fundingLabel;
   final VoidCallback? onUseAvailableLiquidity;
   final String? totalDebitLabel;
+  final String? paymentTotalTitle;
   final Widget? fundingControl;
 
   bool get isBuy => side == SwapSide.buyArrr;
@@ -267,7 +267,6 @@ class SwapComposeCard extends StatelessWidget {
 
         if (rateLabel != null ||
             feeLabel != null ||
-            averageArrrUsdPriceLabel != null ||
             totalDebitLabel != null ||
             minimumReceiveLabel != null) ...[
           const SizedBox(height: PSpacing.md),
@@ -277,7 +276,7 @@ class SwapComposeCard extends StatelessWidget {
               children: [
                 if (totalDebitLabel != null)
                   _SwapDetailRow(
-                    label: 'Total you pay'.tr,
+                    label: paymentTotalTitle ?? 'Total you pay'.tr,
                     value: totalDebitLabel!,
                   ),
                 ExpansionTile(
@@ -294,8 +293,7 @@ class SwapComposeCard extends StatelessWidget {
                   children: [
                     if (rateLabel != null)
                       _SwapDetailRow(label: 'Rate'.tr, value: rateLabel!),
-                    if (rateLabel != null &&
-                        (feeLabel != null || averageArrrUsdPriceLabel != null))
+                    if (rateLabel != null && feeLabel != null)
                       const SizedBox(height: PSpacing.xs),
                     if (feeLabel != null)
                       _SwapDetailRow(label: 'Costs'.tr, value: feeLabel!),
@@ -306,13 +304,6 @@ class SwapComposeCard extends StatelessWidget {
                         value: minimumReceiveLabel!,
                       ),
                     ],
-                    if (feeLabel != null && averageArrrUsdPriceLabel != null)
-                      const SizedBox(height: PSpacing.xs),
-                    if (averageArrrUsdPriceLabel != null)
-                      _SwapDetailRow(
-                        label: 'Reference value'.tr,
-                        value: averageArrrUsdPriceLabel!,
-                      ),
                   ],
                 ),
               ],

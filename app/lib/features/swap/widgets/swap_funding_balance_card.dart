@@ -26,7 +26,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required this.onRefresh,
     required this.onGetDepositAddress,
     required this.onWithdrawAsset,
-    required this.onSweepArrrToWallet,
     this.error,
     this.message,
     super.key,
@@ -47,7 +46,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required Decimal amount,
   })
   onWithdrawAsset;
-  final Future<void> Function() onSweepArrrToWallet;
   final String? error;
   final String? message;
 
@@ -65,6 +63,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final isMobile = PSpacing.isHandset(MediaQuery.sizeOf(context));
     final contentAlignment = isMobile
         ? WrapAlignment.center
@@ -139,23 +138,34 @@ class SwapFundingBalanceCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Refresh'.tr,
-                    onPressed: isLoading ? null : onRefresh,
-                    icon: isLoading
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.of(context).gradientAStart,
-                            ),
-                          )
-                        : PIcon(
-                            Icons.refresh,
-                            color: AppColors.of(context).textSecondary,
-                            size: 20,
+                  SizedBox.square(
+                    dimension: 48,
+                    child: IconButton(
+                      tooltip: isLoading ? null : 'Refresh swap balances'.tr,
+                      onPressed: isLoading ? null : onRefresh,
+                      style: IconButton.styleFrom(
+                        foregroundColor: colors.textSecondary,
+                        backgroundColor: colors.backgroundPanel,
+                        disabledBackgroundColor: colors.backgroundPanel,
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            PSpacing.radiusMD,
                           ),
+                          side: BorderSide(color: colors.borderSubtle),
+                        ),
+                      ),
+                      icon: isLoading
+                          ? SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.gradientAStart,
+                                semanticsLabel: 'Refreshing swap balances'.tr,
+                              ),
+                            )
+                          : const PIcon(Icons.refresh, size: 20),
+                    ),
                   ),
                 ],
               ),
@@ -180,6 +190,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
+              if ((arrrBalance ?? Decimal.zero) > Decimal.zero) ...[
+                const SizedBox(height: PSpacing.sm),
+                Text(
+                  'ARRR available for swaps may also appear in your Stashi balance.'
+                      .tr,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                ),
+              ],
               if (error != null) ...[
                 const SizedBox(height: PSpacing.md),
                 _Notice(
@@ -219,17 +237,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     onPressed: isActionPending
                         ? null
                         : () => _startWithdraw(context),
-                  ),
-                  PButton(
-                    text: 'Move ARRR to Stashi'.tr,
-                    size: PButtonSize.small,
-                    variant: PButtonVariant.outline,
-                    loading: isActionPending,
-                    onPressed:
-                        (arrrBalance ?? Decimal.zero) > Decimal.zero &&
-                            !isActionPending
-                        ? () => _confirmSweepArrr(context)
-                        : null,
                   ),
                 ],
               ),
@@ -373,6 +380,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
       builder: (dialogContext) {
         return AlertDialog(
           title: Text('${'Withdraw'.tr} ${asset.ticker}'),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -390,6 +398,9 @@ class SwapFundingBalanceCard extends StatelessWidget {
                 hint: asset == SwapAsset.ltc
                     ? 'ltc1... or L...'
                     : '${'Enter'.tr} ${asset.ticker} ${'address'.tr}',
+                helperText: asset == SwapAsset.arrr
+                    ? 'Use a Sapling receiving address for ARRR.'.tr
+                    : null,
                 monospace: true,
                 autofocus: true,
                 autocorrect: false,
@@ -484,34 +495,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
       return '${'Amount exceeds available'.tr} ${asset.ticker} ${'balance'.tr}.';
     }
     return null;
-  }
-
-  Future<void> _confirmSweepArrr(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text('Move ARRR to Stashi'.tr),
-          content: Text(
-            'Move all available ARRR from your swap balance to your current Stashi wallet? Finish or cancel open orders first. The network fee comes out of the amount.'
-                .tr,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text('Cancel'.tr),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text('Move ARRR'.tr),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed ?? false) {
-      await onSweepArrrToWallet();
-    }
   }
 
   Decimal? _parseAmount(String text) {

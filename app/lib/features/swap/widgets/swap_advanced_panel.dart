@@ -36,7 +36,7 @@ class SwapAdvancedPanel extends StatefulWidget {
     required this.onSideChanged,
     required this.onOrderbookDepthSelected,
     this.relUsdPrice,
-    this.averageArrrUsdPriceLabel,
+    this.tradeRateLabel,
     this.onMax,
     this.tradeAction,
     this.feeLabel,
@@ -47,6 +47,7 @@ class SwapAdvancedPanel extends StatefulWidget {
     this.fundingStatus,
     this.onUseDepthAmount,
     this.totalDebitLabel,
+    this.paymentTotalTitle,
     this.onBalancePortion,
     super.key,
   });
@@ -60,7 +61,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final ValueChanged<SwapSide> onSideChanged;
   final OrderbookDepthSelectionCallback onOrderbookDepthSelected;
   final double? relUsdPrice;
-  final String? averageArrrUsdPriceLabel;
+  final String? tradeRateLabel;
   final VoidCallback? onMax;
   final Widget? tradeAction;
   final String? feeLabel;
@@ -71,6 +72,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final Widget? fundingStatus;
   final OrderbookDepthSelectionCallback? onUseDepthAmount;
   final String? totalDebitLabel;
+  final String? paymentTotalTitle;
   final ValueChanged<int>? onBalancePortion;
   @override
   State<SwapAdvancedPanel> createState() => _SwapAdvancedPanelState();
@@ -326,11 +328,12 @@ class _MarketHeader extends StatelessWidget {
             ],
           ),
           for (final entry in [
-            (
-              market.isCrossed ? 'Crossed book'.tr : 'Mid-price'.tr,
-              market.midPrice,
-              AppColors.of(context).textPrimary,
-            ),
+            if (market.midPrice != null)
+              (
+                'Mid-price'.tr,
+                market.midPrice,
+                AppColors.of(context).textPrimary,
+              ),
             ('Best bid'.tr, market.bestBid, AppColors.of(context).success),
             ('Best ask'.tr, market.bestAsk, AppColors.of(context).error),
           ])
@@ -352,6 +355,17 @@ class _MarketHeader extends StatelessWidget {
                 ),
               ],
             ),
+          if (market.isCrossed)
+            Tooltip(
+              message: 'The highest buy offer is above the lowest sell offer. These orders have not matched.'
+                  .tr,
+              child: Text(
+                'Buy and sell prices overlap'.tr,
+                style: PTypography.labelSmall(
+                  color: AppColors.of(context).warning,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -367,6 +381,16 @@ class _TradeForm extends StatelessWidget {
     final isLimit = state.advancedOrderType == SwapAdvancedOrderType.limit;
     final payAsset = state.isBuy ? state.pair.relTicker : 'ARRR';
     final receiveAsset = state.isBuy ? 'ARRR' : state.pair.relTicker;
+    final availableLabel = switch (state.fundingSource) {
+      SwapFundingSource.wallet when widget.walletBalance != null =>
+        'Wallet {balance} ARRR'.trArgs({'balance': widget.walletBalance}),
+      SwapFundingSource.swapBalance when state.paySwapBalance != null =>
+        'Available for swaps: {amount} {ticker}'.trArgs({
+          'amount': formatSwapAmount(state.paySwapBalance!),
+          'ticker': payAsset,
+        }),
+      _ => null,
+    };
     final compactTicket =
         MediaQuery.sizeOf(context).width < 800 &&
         MediaQuery.textScalerOf(context).scale(1) <= 1.3;
@@ -516,21 +540,12 @@ class _TradeForm extends StatelessWidget {
                   );
                 },
               ),
-            if (!state.isBuy && widget.walletBalance != null)
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                children: [
-                  Text(
-                    'Wallet {balance} ARRR'.trArgs({
-                      'balance': widget.walletBalance,
-                    }),
-                    style: PTypography.bodySmall(
-                      color: AppColors.of(context).textSecondary,
-                    ),
-                  ),
-                ],
+            if (availableLabel != null)
+              Text(
+                availableLabel,
+                style: PTypography.bodySmall(
+                  color: AppColors.of(context).textSecondary,
+                ),
               ),
             if (!state.isBuy) ...[
               const SizedBox(height: 12),
@@ -605,7 +620,7 @@ class _TradeForm extends StatelessWidget {
               const SizedBox(height: 14),
               if (widget.totalDebitLabel != null)
                 _TicketValue(
-                  label: 'Total debit'.tr,
+                  label: widget.paymentTotalTitle ?? 'Total you pay'.tr,
                   value: widget.totalDebitLabel!,
                 ),
               const SizedBox(height: 18),
@@ -613,20 +628,7 @@ class _TradeForm extends StatelessWidget {
             ],
             const SizedBox(height: 18),
             Divider(height: 1, color: AppColors.of(context).borderSubtle),
-            if (widget.fundingControl != null)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                dense: true,
-                title: _TicketValue(
-                  label: 'Pay from'.tr,
-                  value: switch (state.fundingSource) {
-                    SwapFundingSource.wallet => 'Stashi Wallet'.tr,
-                    SwapFundingSource.swapBalance => 'Swap balance'.tr,
-                    SwapFundingSource.externalDeposit => 'Another wallet'.tr,
-                  },
-                ),
-                children: [widget.fundingControl!],
-              ),
+            if (widget.fundingControl != null) widget.fundingControl!,
             if (!isLimit)
               SwapPriceProtection(
                 percent: state.slippagePercent,
@@ -663,17 +665,15 @@ class _TradeForm extends StatelessWidget {
             if (!compactTicket && widget.totalDebitLabel != null) ...[
               const SizedBox(height: 12),
               _TicketValue(
-                label: 'Total debit'.tr,
+                label: widget.paymentTotalTitle ?? 'Total you pay'.tr,
                 value: widget.totalDebitLabel!,
               ),
             ],
-            if (widget.averageArrrUsdPriceLabel != null) ...[
+            if (widget.tradeRateLabel != null) ...[
               const SizedBox(height: 8),
-              Text(
-                widget.averageArrrUsdPriceLabel!,
-                style: PTypography.bodySmall(
-                  color: AppColors.of(context).textTertiary,
-                ),
+              _TicketValue(
+                label: isLimit ? 'Limit price'.tr : 'Estimated rate'.tr,
+                value: widget.tradeRateLabel!,
               ),
             ],
             if (state.quoteError != null || state.capNotice != null) ...[
