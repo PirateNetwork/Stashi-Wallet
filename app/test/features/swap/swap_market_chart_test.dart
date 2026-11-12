@@ -61,7 +61,7 @@ void main() {
       await tester.pumpWidget(_app(at: at));
       expect(find.text('Market data is stale'), findsOneWidget);
       expect(find.text('Waiting for the next quote.'), findsNothing);
-      expect(find.text('Observed quotes'), findsOneWidget);
+      expect(find.text('Best offers over time'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -92,13 +92,12 @@ void main() {
       expect(find.text('0.0037'), findsOneWidget);
       expect(find.text('0.0043'), findsOneWidget);
       expect(find.text('Waiting for the next quote.'), findsOneWidget);
-      expect(find.text('Observed quotes'), findsOneWidget);
+      expect(find.text('Quotes'), findsOneWidget);
+      expect(find.text('Best offers over time'), findsOneWidget);
       expect(
-        find.text('Prices overlap. Compare offers in the order book.'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Based on buy and sell quotes, not completed trades.'),
+        find.text(
+          'Prices offered during this session. Completed trade history is unavailable.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Mid-price'), findsNothing);

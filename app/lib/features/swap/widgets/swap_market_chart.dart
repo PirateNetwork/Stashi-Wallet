@@ -127,7 +127,7 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
                   runSpacing: 4,
                   children: [
                     _tab(
-                      'Price'.tr,
+                      'Quotes'.tr,
                       !_showDepth,
                       () => setState(() => _showDepth = false),
                     ),
@@ -197,7 +197,7 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
                             })
                           : 'All orders in view'.tr
                     : selected == null
-                    ? 'Observed quotes'.tr
+                    ? 'Best offers over time'.tr
                     : _time(context, selected.observedAt),
                 style: PTypography.labelSmall(
                   color: AppColors.of(context).textTertiary,
@@ -209,16 +209,10 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
             else
               _pricePlot(context, chartHeight, showWaiting: !isUnavailable),
             const SizedBox(height: 14),
-            if (market.isCrossed)
-              Text(
-                'Prices overlap. Compare offers in the order book.'.tr,
-                style: PTypography.bodySmall(
-                  color: AppColors.of(context).warning,
-                ),
-              ),
             if (!_showDepth)
               Text(
-                'Based on buy and sell quotes, not completed trades.'.tr,
+                'Prices offered during this session. Completed trade history is unavailable.'
+                    .tr,
                 style: PTypography.labelSmall(
                   color: AppColors.of(context).textTertiary,
                 ),
