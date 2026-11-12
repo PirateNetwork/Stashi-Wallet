@@ -60,7 +60,7 @@ void main() {
     expect(find.text('Stashi Wallet v1.2.6'), findsOneWidget);
     expect(find.text('Wallet content'), findsOneWidget);
     expect(find.byTooltip('Minimise'), findsOneWidget);
-    expect(find.byTooltip('Maximise or restore'), findsOneWidget);
+    expect(find.byTooltip('Maximize'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -142,7 +142,7 @@ void main() {
       tester.getRect(title).right,
       lessThanOrEqualTo(tester.getRect(find.byTooltip('Minimise')).left),
     );
-    for (final label in ['Minimise', 'Maximise or restore', 'Close']) {
+    for (final label in ['Minimise', 'Maximize', 'Close']) {
       expect(find.byTooltip(label).hitTestable(), findsOneWidget);
     }
     expect(tester.takeException(), isNull);

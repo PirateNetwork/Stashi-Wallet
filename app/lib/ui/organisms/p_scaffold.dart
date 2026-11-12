@@ -1,21 +1,17 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-
-import '../atoms/p_icon.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/desktop/windows_version.dart';
 import '../../core/providers/app_version_provider.dart';
-import '../../core/i18n/arb_text_localizer.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../design/themes/wallet_palette.dart';
 import 'p_app_bar.dart';
+import 'p_window_controls.dart';
 
 /// Stashi Wallet Scaffold with custom titlebar for desktop
 class PScaffold extends StatelessWidget {
@@ -191,97 +187,8 @@ class PWindowTitleBar extends StatelessWidget {
               ),
             ),
             // Window controls
-            _WindowControls(),
+            const PWindowControls(),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Window control buttons (minimize, maximize, close)
-class _WindowControls extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _WindowButton(
-          icon: Icons.remove,
-          label: 'Minimise'.tr,
-          onPressed: () => unawaited(windowManager.minimize()),
-        ),
-        _WindowButton(
-          icon: Icons.crop_square,
-          label: 'Maximise or restore'.tr,
-          onPressed: () async {
-            if (await windowManager.isMaximized()) {
-              await windowManager.unmaximize();
-            } else {
-              await windowManager.maximize();
-            }
-          },
-        ),
-        _WindowButton(
-          icon: Icons.close,
-          label: 'Close'.tr,
-          onPressed: () => unawaited(windowManager.close()),
-          isClose: true,
-        ),
-      ],
-    );
-  }
-}
-
-/// Individual window button
-class _WindowButton extends StatefulWidget {
-  const _WindowButton({
-    required this.icon,
-    required this.onPressed,
-    required this.label,
-    this.isClose = false,
-  });
-
-  final IconData icon;
-  final VoidCallback onPressed;
-  final String label;
-  final bool isClose;
-
-  @override
-  State<_WindowButton> createState() => _WindowButtonState();
-}
-
-class _WindowButtonState extends State<_WindowButton> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = theme.extension<WalletPalette>();
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: SizedBox(
-        width: PSpacing.desktopTitlebarHeight,
-        height: PSpacing.desktopTitlebarHeight,
-        child: IconButton(
-          tooltip: widget.label,
-          onPressed: widget.onPressed,
-          padding: EdgeInsets.zero,
-          style: IconButton.styleFrom(
-            shape: const RoundedRectangleBorder(),
-            backgroundColor: _isHovered
-                ? (widget.isClose
-                      ? palette?.error ?? theme.colorScheme.error
-                      : palette?.hoverOverlay ?? theme.hoverColor)
-                : Colors.transparent,
-          ),
-          icon: PIcon(
-            widget.icon,
-            size: PSpacing.iconSM,
-            color: _isHovered && widget.isClose
-                ? palette?.textOnAccent ?? theme.colorScheme.onError
-                : palette?.textPrimary ?? theme.colorScheme.onSurface,
-          ),
         ),
       ),
     );

@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/design/themes/onyx_palette.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
-import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 
 void main() {
@@ -38,7 +37,10 @@ void main() {
               child: Scaffold(
                 body: Column(
                   children: [
-                    PWindowTitleBar(title: 'Stashi Wallet'),
+                    RepaintBoundary(
+                      key: ValueKey('caption-strip'),
+                      child: PWindowTitleBar(title: 'Stashi Wallet'),
+                    ),
                     Expanded(child: Center(child: Text('Wallet content'))),
                   ],
                 ),
@@ -61,6 +63,12 @@ void main() {
         find.byKey(const ValueKey('theme-capture')),
         matchesGoldenFile(Uri.file('$output/quality-titlebar-live-light.png')),
       );
+      await expectLater(
+        find.byKey(const ValueKey('caption-strip')),
+        matchesGoldenFile(
+          Uri.file('$output/quality-titlebar-controls-light.png'),
+        ),
+      );
     }
     if (Platform.environment['PIRATE_REVIEW_BASELINE'] == 'true') return;
     expect(
@@ -68,13 +76,9 @@ void main() {
       onyxLightPalette.textPrimary,
     );
     expect(
-      tester
-          .widget<PIcon>(
-            find.byWidgetPredicate(
-              (widget) => widget is PIcon && widget.icon == Icons.close,
-            ),
-          )
-          .color,
+      IconTheme.of(
+        tester.element(find.byKey(const ValueKey('caption-close-glyph'))),
+      ).color,
       onyxLightPalette.textPrimary,
     );
     final surface = tester
