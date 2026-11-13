@@ -55,10 +55,12 @@ class PBottomSheet {
     );
   }
 
+  /// Shows a titled sheet with optional [footer] actions outside its scroll area.
   static Future<T?> show<T>({
     required BuildContext context,
     required String title,
     required Widget content,
+    Widget? footer,
     bool isDismissible = true,
     bool enableDrag = true,
   }) {
@@ -118,6 +120,10 @@ class PBottomSheet {
                 ),
               ),
             ),
+            if (footer != null) ...[
+              const SizedBox(height: PSpacing.md),
+              footer,
+            ],
           ],
         ),
       ),

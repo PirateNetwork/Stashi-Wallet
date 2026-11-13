@@ -66,20 +66,23 @@ class PDialog extends StatelessWidget {
             ),
             if (actions != null && actions!.isNotEmpty) ...[
               SizedBox(height: PSpacing.lg),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: PSpacing.sm,
-                runSpacing: PSpacing.sm,
-                children: actions!.map((action) {
-                  return PButton(
-                    onPressed: () {
-                      action.onPressed?.call();
-                      Navigator.of(context).pop(action.result);
-                    },
-                    variant: action.variant,
-                    child: Text(action.label),
-                  );
-                }).toList(),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: PSpacing.sm,
+                  runSpacing: PSpacing.sm,
+                  children: actions!.map((action) {
+                    return PButton(
+                      onPressed: () {
+                        action.onPressed?.call();
+                        Navigator.of(context).pop(action.result);
+                      },
+                      variant: action.variant,
+                      child: Text(action.label),
+                    );
+                  }).toList(),
+                ),
               ),
             ],
           ],

@@ -19,6 +19,7 @@ import 'package:pirate_wallet/features/settings/providers/transport_providers.da
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
+import 'package:pirate_wallet/ui/molecules/wallet_sync_status.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
 
 import '../../support/test_font_loader.dart';
@@ -254,6 +255,51 @@ void main() {
       'JetBrainsMono',
       'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
     );
+  });
+
+  for (final (name, size, platform, compactSummary) in [
+    ('phone', const Size(390, 844), TargetPlatform.android, true),
+    ('tablet', const Size(834, 1194), TargetPlatform.iOS, true),
+    ('desktop', const Size(1280, 900), TargetPlatform.windows, false),
+  ]) {
+    testWidgets('caught-up $name home keeps one compact status location', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_testApp());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Up to date'), findsNothing);
+      expect(
+        find.byKey(WalletSyncStatusAction.actionKey),
+        compactSummary ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant({platform}));
+  }
+
+  testWidgets('home keeps final wallet checks visible at the chain tip', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _testApp(
+        syncStatus: SyncStatus(
+          localHeight: BigInt.from(4100000),
+          targetHeight: BigInt.from(4100000),
+          percent: 100,
+          stage: SyncStage.verify,
+          blocksPerSecond: 0,
+          notesDecrypted: BigInt.zero,
+          lastBatchMs: BigInt.zero,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Checking wallet'), findsOneWidget);
+    expect(find.text('Synced'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('balance click copies exact ARRR without units or grouping', (

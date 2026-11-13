@@ -22,21 +22,15 @@ import '../../ui/molecules/p_content_state.dart';
 import '../../ui/molecules/transaction_row_v2.dart';
 import '../../ui/organisms/balance_hero.dart';
 import '../../ui/organisms/p_scaffold.dart';
-import '../../core/ffi/generated/models.dart'
-    show
-        SyncStage,
-        SyncStatus,
-        TunnelMode_I2p,
-        TunnelMode_Socks5,
-        TunnelMode_Tor,
-        TxInfo;
+import '../../core/ffi/generated/models.dart' show TxInfo;
 import '../../core/providers/wallet_providers.dart';
+import '../../core/providers/wallet_sync_presentation_provider.dart';
 import '../../core/providers/price_providers.dart';
-import '../settings/providers/transport_providers.dart';
 import '../settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'widgets/home_header_controls.dart';
 import 'widgets/home_sync_indicator.dart';
+import '../../ui/molecules/wallet_sync_status.dart';
 
 /// Home screen
 class HomeScreen extends ConsumerStatefulWidget {
@@ -189,7 +183,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 contentInset,
                 PSpacing.sm,
               ),
-              sliver: const SliverToBoxAdapter(child: _HomeSyncIndicator()),
+              sliver: SliverToBoxAdapter(
+                child: _HomeSyncIndicator(
+                  showCompletedSummary: widget.useScaffold || !desktopLayout,
+                ),
+              ),
             ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
@@ -274,22 +272,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return PScaffold(title: 'Wallet Home'.tr, body: content);
   }
-}
-
-SyncStatus _buildDecoySyncStatus(int height) {
-  final safeHeight = height > 0 ? height : 1;
-  final blockHeight = BigInt.from(safeHeight);
-  return SyncStatus(
-    localHeight: blockHeight,
-    targetHeight: blockHeight,
-    percent: 100.0,
-    eta: null,
-    stage: SyncStage.complete,
-    lastCheckpoint: null,
-    blocksPerSecond: 0.0,
-    notesDecrypted: BigInt.zero,
-    lastBatchMs: BigInt.zero,
-  );
 }
 
 class _HomeHeader extends ConsumerWidget {
@@ -446,71 +428,38 @@ class _HomeHeader extends ConsumerWidget {
 }
 
 class _HomeSyncIndicator extends ConsumerWidget {
-  const _HomeSyncIndicator();
+  const _HomeSyncIndicator({required this.showCompletedSummary});
+
+  final bool showCompletedSummary;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final syncStatusAsync = ref.watch(syncProgressStreamProvider);
-    final tunnelMode = ref.watch(tunnelModeProvider);
-    final torStatus = ref.watch(torStatusProvider);
-    final transportConfig = ref.watch(transportConfigProvider);
-    final isDecoy = ref.watch(decoyModeProvider);
-    final decoyHeight = ref
-        .watch(decoySyncHeightProvider)
-        .maybeWhen(data: (height) => height, orElse: () => 0);
+    final presentation = ref.watch(walletSyncPresentationProvider);
     final reduceMotion = MediaQuery.of(context).disableAnimations;
-
-    final syncStatus = syncStatusAsync.when(
-      data: (status) => status,
-      loading: () => null,
-      error: (_, _) => null,
-      skipLoadingOnRefresh: false,
-    );
-
-    final decoySyncStatus = isDecoy ? _buildDecoySyncStatus(decoyHeight) : null;
-    final i2pEndpoint = transportConfig.i2pEndpoint.trim();
-    final i2pEndpointReady =
-        tunnelMode is! TunnelMode_I2p || i2pEndpoint.isNotEmpty;
-    final usesPrivacyTunnel =
-        (tunnelMode is TunnelMode_Tor) ||
-        (tunnelMode is TunnelMode_I2p) ||
-        (tunnelMode is TunnelMode_Socks5);
-    final tunnelReady =
-        (tunnelMode is! TunnelMode_Tor || torStatus.isReady) &&
-        i2pEndpointReady;
-    final tunnelBlocked = !isDecoy && usesPrivacyTunnel && !tunnelReady;
-    final repairBlocked = !isDecoy && (syncStatus?.isRepairPaused ?? false);
-
-    final displaySyncStatus = isDecoy
-        ? decoySyncStatus
-        : (tunnelBlocked && !repairBlocked ? null : syncStatus);
-    final currentHeight = displaySyncStatus?.localHeight ?? BigInt.zero;
-    final targetHeight = displaySyncStatus?.targetHeight ?? BigInt.zero;
-    final isSyncing = !tunnelBlocked && (displaySyncStatus?.isSyncing ?? false);
-    final isComplete =
-        !tunnelBlocked && (displaySyncStatus?.isComplete ?? false);
-
-    final rawPercent = displaySyncStatus?.percent ?? 0.0;
-    final displayPercent = (targetHeight > BigInt.zero)
-        ? (isComplete
-              ? rawPercent.clamp(0.0, 100.0)
-              : rawPercent.clamp(0.0, 99.9))
-        : 0.0;
-    final syncProgress = displayPercent / 100.0;
-    final stage = displaySyncStatus?.stageName ?? 'Not synced'.tr;
+    if (presentation.isComplete) {
+      return showCompletedSummary
+          ? const Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: WalletSyncStatusAction(),
+            )
+          : const SizedBox.shrink();
+    }
+    final status = presentation.status;
 
     return RepaintBoundary(
       child: HomeSyncIndicator(
-        progress: syncProgress,
-        currentHeight: currentHeight.toInt(),
-        targetHeight: targetHeight.toInt(),
-        stage: stage,
-        eta: displaySyncStatus?.etaFormatted,
-        blocksPerSecond: displaySyncStatus?.blocksPerSecond ?? 0.0,
-        isSyncing: isSyncing,
-        isComplete: isComplete,
+        progress: (presentation.progressPercent ?? 0) / 100,
+        currentHeight: presentation.walletHeight?.toInt() ?? 0,
+        targetHeight: presentation.chainHeight?.toInt() ?? 0,
+        stage: presentation.stageName,
+        eta: status?.etaFormatted,
+        blocksPerSecond: status?.blocksPerSecond ?? 0.0,
+        isSyncing: presentation.isSyncing,
+        isComplete: false,
         reduceMotion: reduceMotion,
-        onOpenSettings: repairBlocked ? () => context.go('/settings') : null,
+        onOpenSettings: presentation.isRepairPaused
+            ? () => context.go('/settings')
+            : null,
       ),
     );
   }

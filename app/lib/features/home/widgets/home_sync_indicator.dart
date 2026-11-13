@@ -43,6 +43,8 @@ class HomeSyncIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Completed status lives in the shell footer or the compact mobile action.
+    if (isComplete) return const SizedBox.shrink();
     final colors = AppColors.of(context);
     final showProgress = isSyncing && targetHeight > currentHeight;
     final repairPaused = onOpenSettings != null;
@@ -66,36 +68,6 @@ class HomeSyncIndicator extends StatelessWidget {
         : (targetHeight > 0)
         ? 'Block 0 / {targetHeight}'.trArgs({'targetHeight': targetHeight})
         : 'Block 0'.tr;
-    if (isComplete) {
-      return ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-        leading: PIcon(
-          Icons.check,
-          size: 15,
-          color: AppColors.of(context).textSecondary,
-        ),
-        title: Text(
-          'Up to date'.tr,
-          style: PTypography.bodySmall(
-            color: AppColors.of(context).textSecondary,
-          ),
-        ),
-        trailing: PIcon(
-          Icons.expand_more,
-          size: 14,
-          color: AppColors.of(context).textSecondary,
-        ),
-        children: [
-          _SyncMetrics(
-            currentHeight: currentHeight,
-            targetHeight: targetHeight,
-            statusText: null,
-            blocksPerSecond: 0,
-          ),
-        ],
-      );
-    }
     return Semantics(
       container: true,
       liveRegion: true,

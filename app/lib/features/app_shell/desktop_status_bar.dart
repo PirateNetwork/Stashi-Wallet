@@ -4,15 +4,15 @@ import '../../ui/atoms/p_icon.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/ffi/ffi_bridge.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import '../../core/providers/connection_status_provider.dart';
-import '../../core/providers/wallet_providers.dart';
+import '../../core/providers/wallet_sync_presentation_provider.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../ui/atoms/p_icon_button.dart';
 import '../../ui/atoms/theme_toggle_button.dart';
+import '../../ui/molecules/wallet_sync_status.dart';
 import '../settings/providers/transport_providers.dart';
 
 class DesktopStatusBar extends ConsumerWidget {
@@ -37,29 +37,7 @@ class DesktopStatusBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final connectionLevel = ref.watch(connectionStatusLevelProvider);
     final transportMode = ref.watch(transportConfigProvider).mode;
-    final isDecoy = ref.watch(decoyModeProvider);
-    final syncStatus = isDecoy
-        ? null
-        : ref.watch(syncProgressStreamProvider).asData?.value;
-    final decoyHeight = isDecoy
-        ? ref
-              .watch(decoySyncHeightProvider)
-              .maybeWhen(data: (height) => height, orElse: () => 0)
-        : 0;
-
-    final complete = isDecoy
-        ? decoyHeight > 0
-        : (syncStatus?.isComplete ?? false);
-    final percent =
-        syncStatus != null &&
-            syncStatus.isSyncing &&
-            !syncStatus.hasReachedTip &&
-            syncStatus.targetHeight > BigInt.zero
-        ? syncStatus.percent.clamp(0.0, 99.9)
-        : null;
-    final syncLabel = complete
-        ? 'Synced'.tr
-        : syncStatus?.stageName ?? 'Not synced'.tr;
+    final sync = ref.watch(walletSyncPresentationProvider);
 
     return Container(
       key: barKey,
@@ -80,8 +58,8 @@ class DesktopStatusBar extends ConsumerWidget {
             child: _RuntimeStatus(
               connectionLevel: connectionLevel,
               transportLabel: _transportLabel(transportMode),
-              syncLabel: syncLabel,
-              percent: percent,
+              syncLabel: sync.stageName,
+              percent: sync.progressPercent,
               onConnectionTap: onConnectionTap,
             ),
           ),
@@ -218,7 +196,12 @@ class _RuntimeStatus extends StatelessWidget {
               ] else
                 const SizedBox(width: PSpacing.sm),
               Expanded(
-                child: _SyncSummary(label: syncLabel, percent: percent),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: WalletSyncStatusAction(
+                    child: _SyncSummary(label: syncLabel, percent: percent),
+                  ),
+                ),
               ),
             ],
           ),
@@ -293,16 +276,11 @@ class _SyncSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final progress = percent;
     if (progress == null) {
-      return Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: PTypography.caption(
-            color: AppColors.of(context).textSecondary,
-          ),
-        ),
+      return Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: PTypography.caption(color: AppColors.of(context).textSecondary),
       );
     }
     final percentLabel = '${progress.floor()}%';

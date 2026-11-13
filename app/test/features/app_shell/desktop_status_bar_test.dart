@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
-import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/providers/wallet_sync_presentation_provider.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/features/app_shell/desktop_status_bar.dart';
@@ -11,6 +11,7 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/atoms/theme_toggle_button.dart';
+import 'package:pirate_wallet/ui/molecules/wallet_sync_status.dart';
 
 final _syncStatus = SyncStatus(
   localHeight: BigInt.from(500),
@@ -56,8 +57,8 @@ Widget _testApp({
       connectionStatusLevelProvider.overrideWithValue(
         ConnectionStatusLevel.secure,
       ),
-      syncProgressStreamProvider.overrideWith(
-        (ref) => Stream.value(syncStatus ?? _syncStatus),
+      walletSyncPresentationProvider.overrideWithValue(
+        WalletSyncPresentation(status: syncStatus ?? _syncStatus),
       ),
       transportConfigProvider.overrideWith(_TestTransportConfigNotifier.new),
       appThemeModeProvider.overrideWith(_TestThemeModeNotifier.new),
@@ -82,6 +83,39 @@ Widget _testApp({
 }
 
 void main() {
+  testWidgets('caught-up desktop keeps the height action at the right edge', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _testApp(
+        onSettingsTap: () {},
+        onConnectionTap: () {},
+        syncStatus: SyncStatus(
+          localHeight: BigInt.from(4200123),
+          targetHeight: BigInt.from(4200123),
+          percent: 100,
+          stage: SyncStage.complete,
+          blocksPerSecond: 0,
+          notesDecrypted: BigInt.zero,
+          lastBatchMs: BigInt.zero,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Synced'), findsOneWidget);
+    expect(find.byKey(DesktopStatusBar.progressKey), findsNothing);
+    final action = find.byKey(WalletSyncStatusAction.actionKey);
+    final bounds = tester.getRect(action);
+    expect(bounds.width, lessThan(200));
+    expect(bounds.right, greaterThan(950));
+    expect(action.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows repair status without a misleading progress bar', (
     tester,
   ) async {

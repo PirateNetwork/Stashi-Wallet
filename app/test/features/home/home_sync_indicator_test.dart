@@ -45,7 +45,7 @@ Widget _testApp({
 }
 
 void main() {
-  testWidgets('completed synchronisation keeps block details available', (
+  testWidgets('completed synchronisation removes the redundant home panel', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -65,14 +65,10 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.text('Up to date'), findsNothing);
     expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
-    await tester.tap(find.text('Up to date'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsOneWidget);
-    expect(find.byKey(HomeSyncIndicator.targetHeightKey), findsOneWidget);
-    expect(find.text('4,081,234'), findsNWidgets(2));
-    expect(find.byTooltip('Current chain tip'), findsOneWidget);
+    expect(find.byKey(HomeSyncIndicator.targetHeightKey), findsNothing);
+    expect(find.byType(ExpansionTile), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
