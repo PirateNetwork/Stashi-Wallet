@@ -1,6 +1,7 @@
 import 'package:pirate_wallet/routes/app_router.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 import 'package:pirate_wallet/ui/molecules/wallet_switcher.dart';
+import 'package:pirate_wallet/ui/molecules/wallet_sync_status.dart';
 import 'package:pirate_wallet/core/desktop/desktop_update_dialog.dart';
 import 'package:pirate_wallet/features/legal/privacy_policy_dialog.dart';
 import 'package:pirate_wallet/ui/organisms/qr_scanner_screen.dart';
@@ -2126,6 +2127,7 @@ void _registerUtilityCaptures() {
         (size: const Size(1280, 900), desktop: true, light: false, scale: 1.0),
         (size: const Size(1280, 900), desktop: true, light: true, scale: 1.0),
         (size: const Size(320, 844), desktop: false, light: false, scale: 1.6),
+        (size: const Size(320, 844), desktop: false, light: false, scale: 2.0),
       ]) {
         final screen = switch (page) {
           'scanner-error' => QrScannerScreen(
@@ -2168,11 +2170,15 @@ void _registerUtilityCaptures() {
           tester,
           size: variant.size,
           filename:
-              'utility-$page-${variant.desktop ? 'desktop' : 'phone'}-${variant.light ? 'light' : 'dark'}${variant.scale > 1 ? '-large-text' : ''}.png',
+              'utility-$page-${variant.desktop ? 'desktop' : 'phone'}-${variant.light ? 'light' : 'dark'}${variant.scale > 1.6
+                  ? '-extra-large-text'
+                  : variant.scale > 1
+                  ? '-large-text'
+                  : ''}.png',
           platform: variant.desktop
               ? TargetPlatform.windows
               : TargetPlatform.android,
-          captureOverlay: page == 'privacy-dialog',
+          captureOverlay: page == 'privacy-dialog' || page == 'sync-details',
           widget: _walletApp(
             screen,
             light: variant.light,
@@ -2186,17 +2192,9 @@ void _registerUtilityCaptures() {
               await tester.ensureVisible(find.text('Accounts & addresses'));
               await tester.tap(find.text('Accounts & addresses'));
             } else if (page == 'sync-details') {
-              await tester.scrollUntilVisible(
-                find.text('Up to date'),
-                200,
-                scrollable: find
-                    .descendant(
-                      of: find.byType(CustomScrollView),
-                      matching: find.byType(Scrollable),
-                    )
-                    .first,
-              );
-              await tester.tap(find.text('Up to date'));
+              final status = find.byKey(WalletSyncStatusAction.actionKey);
+              await tester.ensureVisible(status);
+              await tester.tap(status);
             }
             await tester.pumpAndSettle();
           },
