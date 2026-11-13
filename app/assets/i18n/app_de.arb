@@ -561,6 +561,7 @@
   "Label cannot be empty": "Das Etikett darf nicht leer sein",
   "Label too long (max {maximum} characters)": "Bezeichnung zu lang (max. {maximum} Zeichen)",
   "Language": "Sprache",
+  "Last known chain height": "Letzte bekannte Blockchain-Höhe",
   "Last Checked": "Zuletzt überprüft",
   "Last Checkpoint": "Letzter Kontrollpunkt",
   "Last Used": "Zuletzt verwendet",

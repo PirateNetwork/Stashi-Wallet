@@ -562,6 +562,7 @@
   "Label cannot be empty": "Label tidak boleh kosong",
   "Label too long (max {maximum} characters)": "Label terlalu panjang (maksimal {maximum} karakter)",
   "Language": "Bahasa",
+  "Last known chain height": "Ketinggian rantai terakhir yang diketahui",
   "Last Checked": "Terakhir Diperiksa",
   "Last Checkpoint": "Titik Pemulihan Terakhir",
   "Last Used": "Terakhir Digunakan",

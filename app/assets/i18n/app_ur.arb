@@ -562,6 +562,7 @@
   "Label cannot be empty": "لیبل خالی نہیں ہو سکتا",
   "Label too long (max {maximum} characters)": "لیبل بہت لمبا (زیادہ سے زیادہ {maximum} حروف)",
   "Language": "زبان",
+  "Last known chain height": "چین کی آخری معلوم اونچائی",
   "Last Checked": "آخری بار چیک کیا گیا۔",
   "Last Checkpoint": "آخری چیک پوائنٹ",
   "Last Used": "آخری بار استعمال کیا گیا۔",

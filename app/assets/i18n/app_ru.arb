@@ -561,6 +561,7 @@
   "Label cannot be empty": "Метка не может быть пустой.",
   "Label too long (max {maximum} characters)": "Метка слишком длинная (максимум символов {maximum})",
   "Language": "Язык",
+  "Last known chain height": "Последняя известная высота цепочки",
   "Last Checked": "Последняя проверка",
   "Last Checkpoint": "Последняя контрольная точка",
   "Last Used": "Последнее использование",

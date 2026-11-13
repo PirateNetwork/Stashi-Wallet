@@ -562,6 +562,7 @@
   "Label cannot be empty": "लेबल खाली नहीं हो सकता",
   "Label too long (max {maximum} characters)": "लेबल बहुत लंबा है (अधिकतम {maximum} वर्ण)",
   "Language": "भाषा",
+  "Last known chain height": "चेन की अंतिम ज्ञात ऊँचाई",
   "Last Checked": "अंतिम बार जाँच की गई",
   "Last Checkpoint": "अंतिम जांच बिंदु",
   "Last Used": "अंतिम बार उपयोग किया गया",

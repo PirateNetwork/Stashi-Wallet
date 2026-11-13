@@ -561,6 +561,7 @@
   "Label cannot be empty": "لا يمكن أن تكون التسمية فارغة",
   "Label too long (max {maximum} characters)": "التسمية طويلة جدًا (الحد الأقصى لعدد الأحرف {maximum})",
   "Language": "اللغة",
+  "Last known chain height": "آخر ارتفاع معروف للسلسلة",
   "Last Checked": "آخر فحص",
   "Last Checkpoint": "نقطة التفتيش الأخيرة",
   "Last Used": "آخر استخدام",

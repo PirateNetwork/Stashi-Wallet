@@ -561,6 +561,7 @@
   "Label cannot be empty": "La etiqueta no puede estar vacía",
   "Label too long (max {maximum} characters)": "Etiqueta demasiado larga (máximo de caracteres {maximum})",
   "Language": "Idioma",
+  "Last known chain height": "Última altura conocida de la cadena",
   "Last Checked": "Última comprobación",
   "Last Checkpoint": "Último punto de control",
   "Last Used": "Último usado",

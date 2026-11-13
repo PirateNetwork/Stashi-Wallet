@@ -562,6 +562,7 @@
   "Label cannot be empty": "标签不能为空",
   "Label too long (max {maximum} characters)": "标签太长（最多 {maximum} 个字符）",
   "Language": "语言",
+  "Last known chain height": "最近已知的区块链高度",
   "Last Checked": "最后检查",
   "Last Checkpoint": "最后一个检查点",
   "Last Used": "最后使用",

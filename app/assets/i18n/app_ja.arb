@@ -562,6 +562,7 @@
   "Label cannot be empty": "ラベルを空欄にはできません",
   "Label too long (max {maximum} characters)": "ラベルが長すぎます (最大 {maximum} 文字)",
   "Language": "言語",
+  "Last known chain height": "最後に確認したチェーンの高さ",
   "Last Checked": "最終確認",
   "Last Checkpoint": "最新のチェックポイント",
   "Last Used": "最後に使用した",

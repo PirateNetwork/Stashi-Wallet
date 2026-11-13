@@ -561,6 +561,7 @@
   "Label cannot be empty": "Etiket boş olamaz",
   "Label too long (max {maximum} characters)": "Etiket çok uzun (en fazla {maximum} karakter)",
   "Language": "Dil",
+  "Last known chain height": "Son bilinen zincir yüksekliği",
   "Last Checked": "Son Kontrol Edildi",
   "Last Checkpoint": "Son Kontrol Noktası",
   "Last Used": "Son Kullanılan",

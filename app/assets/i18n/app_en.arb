@@ -751,6 +751,7 @@
   "Label too long (max {maximum} characters)": "Label too long (max {maximum} characters)",
   "Language": "Language",
   "Large limits expose you to worse execution prices. Consider a limit order instead.": "Large limits expose you to worse execution prices. Consider a limit order instead.",
+  "Last known chain height": "Last known chain height",
   "Last Checked": "Last Checked",
   "Last Checkpoint": "Last Checkpoint",
   "Last Used": "Last Used",

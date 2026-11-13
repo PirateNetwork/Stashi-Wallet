@@ -561,6 +561,7 @@
   "Label cannot be empty": "Etiket mag niet leeg zijn",
   "Label too long (max {maximum} characters)": "Label te lang (max. {maximum}-tekens)",
   "Language": "Taal",
+  "Last known chain height": "Laatst bekende ketenhoogte",
   "Last Checked": "Laatst gecontroleerd",
   "Last Checkpoint": "Laatste controlepunt",
   "Last Used": "Laatst gebruikt",

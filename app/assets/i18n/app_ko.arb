@@ -562,6 +562,7 @@
   "Label cannot be empty": "라벨은 비워둘 수 없습니다.",
   "Label too long (max {maximum} characters)": "라벨이 너무 깁니다(최대 {maximum}자).",
   "Language": "언어",
+  "Last known chain height": "마지막으로 확인한 체인 높이",
   "Last Checked": "마지막 확인",
   "Last Checkpoint": "마지막 체크포인트",
   "Last Used": "마지막으로 사용됨",
