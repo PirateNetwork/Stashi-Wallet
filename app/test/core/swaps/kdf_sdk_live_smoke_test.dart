@@ -33,7 +33,7 @@ void main() {
       final engineFile = File(executable!);
       expect(
         (await sha256.bind(engineFile.openRead()).first).toString(),
-        'a19a3268008f14b79e703779d129b07121036ce94d91d2322d24e9456f5d4b99',
+        '38e022564fc9c56e4a7472a331149fa5e5b21da758ebbd2ac8c0fdcc9dcd272a',
       );
       // The SDK uses this fixed port. Refuse to attach to any other session.
       Socket? occupied;
@@ -100,7 +100,7 @@ void main() {
               'method': 'version',
               'userpass': rpcPassword,
             });
-            if (version['result'] != '6ea8598') {
+            if (version['result'] != 'd8b108e') {
               throw StateError('Unexpected engine version.');
             }
             phase = 'network verification';

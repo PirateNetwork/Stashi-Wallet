@@ -159,8 +159,7 @@ class KdfSwapEngine {
   static const supportedBase = 'ARRR';
   static const supportedRel = 'LTC';
   static const supportedVarrr = 'vARRR';
-  static const _reloadedBeta1Version = '6ea8598';
-  static final _reloadedArrrMinerFee = Decimal.parse('0.00001000');
+  static const _pinnedReloadedVersion = 'd8b108e';
   static const _walletPasswordKeyPrefix = 'pirate_kdf_wallet_password_v1';
   static const _walletScanStartKeyPrefix = 'pirate_kdf_wallet_scan_start_v1';
 
@@ -176,7 +175,6 @@ class KdfSwapEngine {
   String? _walletId;
   String? _rpcPassword;
   KdfReloadedArrrScan? _arrrScan;
-  bool? _hasFixedReloadedArrrFee;
   KdfSwapNetworkPolicy? _networkPolicy;
   Future<void>? _startup;
   String? _startupWalletId;
@@ -316,7 +314,7 @@ class KdfSwapEngine {
       'method': 'version',
       'userpass': rpcPassword,
     });
-    if (version['result'] != _reloadedBeta1Version) {
+    if (version['result'] != _pinnedReloadedVersion) {
       throw const KdfSwapEngineException(
         'The bundled swap engine is incompatible. Install the current Stashi testing build with KDF Reloaded before adding swap funds.',
       );
@@ -909,7 +907,7 @@ class KdfSwapEngine {
         if (debit != null &&
             debit < Decimal.zero &&
             _historyIsConfirmed(transaction, matching.single.currentHeight)) {
-          final fee = await _protocolPaymentMinerFee(transaction, payCoin);
+          final fee = _protocolPaymentMinerFee(transaction, payCoin);
           if (fee != null && fee >= Decimal.zero && -debit >= fee) {
             protocolFee = -debit - fee;
           }
@@ -925,10 +923,10 @@ class KdfSwapEngine {
     );
   }
 
-  Future<Decimal?> _protocolPaymentMinerFee(
+  static Decimal? _protocolPaymentMinerFee(
     Map<String, dynamic> transaction,
     String coin,
-  ) async {
+  ) {
     final details = transaction['fee_details'];
     if (details is Map) {
       final feeCoin = details['coin'];
@@ -938,35 +936,12 @@ class KdfSwapEngine {
     }
     if (details != null || coin.toUpperCase() != supportedBase) return null;
     final shieldedFee = kdfDecimal(transaction['transaction_fee']);
-    if (shieldedFee != null && shieldedFee > Decimal.zero) return shieldedFee;
-
-    // Reloaded beta 1's Sapling history writes zero even for its own sends.
-    // Its separate ARRR taker-fee payment uses exactly the configured fee.
-    // Only apply that rule to a confirmed receipt and the matching local engine.
-    return shieldedFee == Decimal.zero && await _verifyFixedReloadedArrrFee()
-        ? _reloadedArrrMinerFee
+    // Reloaded records its own send fees, but a rebuilt wallet database can
+    // rediscover the send without its fee record. Zero means unknown there;
+    // a current fee quote cannot establish what a past transaction paid.
+    return shieldedFee != null && shieldedFee > Decimal.zero
+        ? shieldedFee
         : null;
-  }
-
-  Future<bool> _verifyFixedReloadedArrrFee() async {
-    final checked = _hasFixedReloadedArrrFee;
-    if (checked != null) return checked;
-    final generation = _lifecycleGeneration;
-    try {
-      final version = await _rpc({
-        'method': 'version',
-        'userpass': _requireRpcPass(),
-      });
-      // This is a local configuration check, made once per engine session.
-      // The fixed ARRR fee does not require any transaction or chain lookup.
-      final matches =
-          version['result'] == _reloadedBeta1Version &&
-          await estimateWithdrawalFee(SwapAsset.arrr) == _reloadedArrrMinerFee;
-      if (generation != _lifecycleGeneration) return false;
-      return _hasFixedReloadedArrrFee = matches;
-    } on KdfSwapEngineException {
-      return false;
-    }
   }
 
   Future<Map<String, dynamic>> _transactionHistory(
@@ -1339,7 +1314,6 @@ class KdfSwapEngine {
     _walletId = null;
     _rpcPassword = null;
     _arrrScan = null;
-    _hasFixedReloadedArrrFee = null;
     _networkPolicy = null;
     _assetActivations.clear();
     _subscribedOrderbooks.clear();

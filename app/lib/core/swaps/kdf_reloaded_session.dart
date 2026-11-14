@@ -11,17 +11,17 @@ import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_rpc.dart';
 import 'swap_models.dart';
 
-// SHA-256 of the separately distributed upstream v0.3.0-beta.1 executables.
-// Commit 6ea85986e1ec7f1eda1910b756ccea963397e4a7.
+// SHA-256 of the separately distributed upstream v0.4.0-beta.1 executables.
+// Commit d8b108e1ce99bbd4a32a0e8348209a60874000e8.
 const _releaseDigests = {
   'windows_x64':
-      'a19a3268008f14b79e703779d129b07121036ce94d91d2322d24e9456f5d4b99',
+      '38e022564fc9c56e4a7472a331149fa5e5b21da758ebbd2ac8c0fdcc9dcd272a',
   'linux_x64':
-      '8bf94b0b756f1489ca9acbcb2d641959526976c67abb10bfa1d992514f462d5b',
+      '8d00adc92515fd324874119c3e59d35c6b3c36ac73676af0c728827788fe33af',
   'macos_x64':
-      '0353afec28912050dc7cdf938712cd93043afb70eb48cfcc86f630195a9d86ba',
+      '07b83727ae45383537dbd4cdb94fdc5a30131078785137a19e53d8e90bb1026c',
   'macos_arm64':
-      'b145c7d404de62fff25cd411b2a8399cedb0576a58f209e82c017b62333aed49',
+      '2fe4f7564175bdcd33a08ab392c22e05710add03b24e6be416a1f0604cc278b9',
 };
 const _registryAssets = 'packages/komodo_defi_framework/assets/config';
 const _relayTcpPort = 42845; // KDF's TCP port for netid 8762.
@@ -87,7 +87,7 @@ class KdfReloadedSession {
       final digest = await sha256.bind(_executable.openRead()).first;
       if (digest.toString() != expected) {
         throw const KdfReloadedException(
-          'This executable does not match KDF Reloaded beta 1.',
+          'This executable does not match the pinned KDF Reloaded release.',
         );
       }
       _checkOpen();

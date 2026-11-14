@@ -107,6 +107,14 @@ class ReloadedPrefetchTest(unittest.TestCase):
             self.assertIn(spec["sha256"], source)
         self.assertIn(lock["commit"], source)
 
+    def test_runtime_admission_and_sdk_smoke_match_the_release_pin(self):
+        lock = json.loads(SCRIPT.with_name("kdf-reloaded-desktop.lock.json").read_text())
+        engine = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_swap_engine.dart").read_text()
+        smoke = (SCRIPT.parents[1] / "app/test/core/swaps/kdf_sdk_live_smoke_test.dart").read_text()
+        self.assertIn("_pinnedReloadedVersion = '" + lock["commit"][:7] + "'", engine)
+        self.assertIn("version['result'] != '" + lock["commit"][:7] + "'", smoke)
+        self.assertIn(lock["artifacts"]["windows"]["sha256"], smoke)
+
 
 if __name__ == "__main__":
     unittest.main()

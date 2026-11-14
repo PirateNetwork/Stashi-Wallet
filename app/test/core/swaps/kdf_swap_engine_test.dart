@@ -569,46 +569,49 @@ void main() {
       },
     );
 
-    test('pinned KMDCL authoritative shielded transaction fee restores the actual protocol receipt', () async {
-      final response = completed();
-      final events =
-          ((response['result'] as Map)['data'] as Map)['events'] as List;
-      final started = ((events.first as Map)['event'] as Map)['data'] as Map;
-      started.addAll(<String, String>{
-        'maker_coin': 'LTC',
-        'maker_amount': '0.25',
-        'taker_coin': 'ARRR',
-        'taker_amount': '100',
-      });
-      final engine = KdfSwapEngine(
-        rpcForTesting: (request) async {
-          if (request['method'] == 'my_swap_status') return response;
-          return {
-            'result': {
-              'current_block': 100,
-              'transactions': [
-                if (request['method'] == 'z_coin_tx_history')
-                  {
-                    ...feePayment(),
-                    'coin': 'ARRR',
-                    'transaction_fee': '0.00002',
-                  }..remove('fee_details')
-                else
-                  {
-                    ...credit(),
-                    'coin': 'LTC',
-                    'received_by_me': '0.2499',
-                    'my_balance_change': '0.2499',
-                  },
-              ],
-            },
-          };
-        },
-      );
-      final result = await engine.inspectSwap('s');
-      expect(result.protocolFee, Decimal.parse('0.000325'));
-      expect(result.receiveConfirmed, isTrue);
-    });
+    test(
+      'recorded shielded send fee restores the actual protocol receipt',
+      () async {
+        final response = completed();
+        final events =
+            ((response['result'] as Map)['data'] as Map)['events'] as List;
+        final started = ((events.first as Map)['event'] as Map)['data'] as Map;
+        started.addAll(<String, String>{
+          'maker_coin': 'LTC',
+          'maker_amount': '0.25',
+          'taker_coin': 'ARRR',
+          'taker_amount': '100',
+        });
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            if (request['method'] == 'my_swap_status') return response;
+            return {
+              'result': {
+                'current_block': 100,
+                'transactions': [
+                  if (request['method'] == 'z_coin_tx_history')
+                    {
+                      ...feePayment(),
+                      'coin': 'ARRR',
+                      'transaction_fee': '0.00002',
+                    }..remove('fee_details')
+                  else
+                    {
+                      ...credit(),
+                      'coin': 'LTC',
+                      'received_by_me': '0.2499',
+                      'my_balance_change': '0.2499',
+                    },
+                ],
+              },
+            };
+          },
+        );
+        final result = await engine.inspectSwap('s');
+        expect(result.protocolFee, Decimal.parse('0.000325'));
+        expect(result.receiveConfirmed, isTrue);
+      },
+    );
 
     test(
       'placeholder zero or malformed shielded transaction fee remains unknown',
@@ -657,7 +660,7 @@ void main() {
     );
 
     test(
-      'uses the 1000-arrrtoshi miner fee only for the pinned Reloaded profile',
+      'rescanned ARRR receipt without its recorded fee stays unknown',
       () async {
         final response = completed();
         final events =
@@ -669,53 +672,35 @@ void main() {
           'taker_coin': 'ARRR',
           'taker_amount': '100',
         });
-        for (final (version, amount, expected) in [
-          ('6ea8598', '0.00001', Decimal.parse('0.000335')),
-          ('6ea8598', '0.0001', null),
-          ('legacy', '0.00001', null),
-        ]) {
-          var feeChecks = 0;
-          final engine = KdfSwapEngine(
-            rpcForTesting: (request) async {
-              switch (request['method']) {
-                case 'my_swap_status':
-                  return response;
-                case 'version':
-                  expect(request['userpass'], isNotEmpty);
-                  return {'result': version};
-                case 'get_trade_fee':
-                  feeChecks += 1;
-                  return {
-                    'result': {'coin': 'ARRR', 'amount': amount},
-                  };
-                default:
-                  return {
-                    'result': {
-                      'current_block': 100,
-                      'transactions': [
-                        if (request['method'] == 'z_coin_tx_history')
-                          {
-                            ...feePayment(),
-                            'coin': 'ARRR',
-                            'transaction_fee': '0',
-                          }..remove('fee_details')
-                        else
-                          {
-                            ...credit(),
-                            'coin': 'LTC',
-                            'received_by_me': '0.2499',
-                            'my_balance_change': '0.2499',
-                          },
-                      ],
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            if (request['method'] == 'my_swap_status') return response;
+            expect(
+              request['method'],
+              isIn(['z_coin_tx_history', 'my_tx_history']),
+              reason: 'A current engine version or fee quote is not a receipt.',
+            );
+            return {
+              'result': {
+                'current_block': 100,
+                'transactions': [
+                  if (request['method'] == 'z_coin_tx_history')
+                    {...feePayment(), 'coin': 'ARRR', 'transaction_fee': '0'}
+                      ..remove('fee_details')
+                  else
+                    {
+                      ...credit(),
+                      'coin': 'LTC',
+                      'received_by_me': '0.2499',
+                      'my_balance_change': '0.2499',
                     },
-                  };
-              }
-            },
-          );
-          expect((await engine.inspectSwap('s')).protocolFee, expected);
-          expect((await engine.inspectSwap('s')).protocolFee, expected);
-          expect(feeChecks, version == '6ea8598' ? 1 : 0);
-        }
+                ],
+              },
+            };
+          },
+        );
+        expect((await engine.inspectSwap('s')).protocolFee, isNull);
+        expect((await engine.inspectSwap('s')).protocolFee, isNull);
       },
     );
 

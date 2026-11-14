@@ -20,7 +20,7 @@ Future<Map<String, dynamic>> _reloadedVersion(
     };
   }
   expect(request['method'], 'version');
-  return {'result': '6ea8598'};
+  return {'result': 'd8b108e'};
 }
 
 void main() {
@@ -131,29 +131,31 @@ void main() {
     await current;
   });
 
-  test('an incompatible runtime cannot begin coin activation', () async {
-    var activationStarted = false;
-    final engine = KdfSwapEngine(
-      rpcForTesting: (_) async => {'result': '79475a8'},
-      assetActivationForTesting: (_) {
-        activationStarted = true;
-        return Stream.value(kdf_types.ActivationProgress.success());
-      },
-    );
-    addTearDown(engine.dispose);
+  for (final version in ['6ea8598', '79475a8']) {
+    test('runtime $version cannot begin coin activation', () async {
+      var activationStarted = false;
+      final engine = KdfSwapEngine(
+        rpcForTesting: (_) async => {'result': version},
+        assetActivationForTesting: (_) {
+          activationStarted = true;
+          return Stream.value(kdf_types.ActivationProgress.success());
+        },
+      );
+      addTearDown(engine.dispose);
 
-    await expectLater(
-      engine.activatePair(SwapPair.arrrLtc),
-      throwsA(
-        isA<KdfSwapEngineException>().having(
-          (error) => error.message,
-          'message',
-          contains('bundled swap engine is incompatible'),
+      await expectLater(
+        engine.activatePair(SwapPair.arrrLtc),
+        throwsA(
+          isA<KdfSwapEngineException>().having(
+            (error) => error.message,
+            'message',
+            contains('bundled swap engine is incompatible'),
+          ),
         ),
-      ),
-    );
-    expect(activationStarted, isFalse);
-  });
+      );
+      expect(activationStarted, isFalse);
+    });
+  }
 
   for (final network in [6133, 0, null, '8762']) {
     test(
@@ -162,7 +164,7 @@ void main() {
         var activationStarted = false;
         final engine = KdfSwapEngine(
           rpcForTesting: (request) async {
-            if (request['method'] == 'version') return {'result': '6ea8598'};
+            if (request['method'] == 'version') return {'result': 'd8b108e'};
             return {
               'base': 'ARRR',
               'rel': 'LTC',
