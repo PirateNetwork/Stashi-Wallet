@@ -12,8 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_payloads.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
 
 /// Opt-in network check of the SDK path used by KdfSwapEngine. The native
 /// executable, encrypted wallet, secure storage and activation database are all
@@ -26,6 +28,8 @@ void main() {
     Platform.environment['STASHI_KDF_RELOADED_SMOKE_HEIGHT'] ?? '',
   );
   final enabled = Platform.environment['STASHI_KDF_SDK_SMOKE'] == 'true';
+  final checkPublicBook =
+      Platform.environment['STASHI_KDF_RELOADED_SMOKE_PUBLIC_BOOK'] == 'true';
 
   test(
     'activates an unfunded ARRR wallet through the production SDK strategy',
@@ -115,6 +119,40 @@ void main() {
                 (market['result'] as Map)['net_id'] != 8762) {
               throw StateError('Unexpected engine network.');
             }
+            if (checkPublicBook) {
+              phase = 'market connectivity';
+              for (final pair in SwapPair.values) {
+                final clock = Stopwatch()..start();
+                while (true) {
+                  final response = await sdk.client.executeRpc(
+                    KdfSwapPayloads.orderbook(
+                      rpcPass: rpcPassword,
+                      base: pair.baseTicker,
+                      rel: pair.relTicker,
+                    ),
+                  );
+                  final result = response['result'];
+                  if (result is! Map ||
+                      result['net_id'] != 8762 ||
+                      result['asks'] is! List ||
+                      result['bids'] is! List) {
+                    throw StateError('Unexpected market response.');
+                  }
+                  final book = parseKdfOrderbook(response);
+                  if (pair != SwapPair.arrrLtc || !book.isEmpty) {
+                    Zone.root.print(
+                      'SDK smoke: ${pair.baseTicker}/${pair.relTicker} '
+                      '${book.asks.length} asks, ${book.bids.length} bids',
+                    );
+                    break;
+                  }
+                  if (clock.elapsed >= const Duration(seconds: 45)) {
+                    throw StateError('No ARRR/LTC liquidity received.');
+                  }
+                  await Future<void>.delayed(const Duration(seconds: 1));
+                }
+              }
+            }
             phase = 'ARRR activation';
             Zone.root.print('SDK smoke: ARRR activation');
             final arrr = sdk.assets.findAssetsByConfigId('ARRR').single;
@@ -130,6 +168,7 @@ void main() {
               sdk.assets.activateAsset(arrr),
               ticker: 'ARRR',
             ).timeout(const Duration(seconds: 100));
+            Zone.root.print('SDK smoke: ARRR activation complete');
           }, _LiveHttpOverrides());
         } catch (error) {
           failure = StateError(
@@ -178,7 +217,9 @@ void main() {
         if (result != null) throw result;
       }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
     },
-    timeout: const Timeout(Duration(minutes: 3)),
+    // Startup, optional market discovery and activation have separate limits.
+    // Leave time for their combined budget and disposable-session shutdown.
+    timeout: const Timeout(Duration(minutes: 5)),
     skip:
         !enabled ||
         !Platform.isWindows ||
