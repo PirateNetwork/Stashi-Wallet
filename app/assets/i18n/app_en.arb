@@ -1767,5 +1767,20 @@
   "ARRR available for swaps may also appear in your Stashi balance.": "ARRR available for swaps may also appear in your Stashi balance.",
   "Use a Sapling receiving address for ARRR.": "Use a Sapling receiving address for ARRR.",
   "Available for swaps: {amount} {ticker}": "Available for swaps: {amount} {ticker}",
-  "Choose a smaller trade or add ARRR separately before continuing.": "Choose a smaller trade or add ARRR separately before continuing."
+  "Choose a smaller trade or add ARRR separately before continuing.": "Choose a smaller trade or add ARRR separately before continuing.",
+  "ARRR prices and fiat conversion use CoinGecko first, with CoinPaprika and CoinMarketCap as backups. Chart history comes from MEXC.": "ARRR prices and fiat conversion use CoinGecko first, with CoinPaprika and CoinMarketCap as backups. Chart history comes from MEXC.",
+  "MEXC market history. Swap prices come from the order book.": "MEXC market history. Swap prices come from the order book.",
+  "Could not refresh the chart. Showing the last update.": "Could not refresh the chart. Showing the last update.",
+  "Loading price history": "Loading price history",
+  "Price chart is off": "Price chart is off",
+  "Price history unavailable": "Price history unavailable",
+  "Enable Live Price Feeds in External connections.": "Enable Live Price Feeds in External connections.",
+  "Volume (ARRR)": "Volume (ARRR)",
+  "Zoom in": "Zoom in",
+  "Zoom out": "Zoom out",
+  "Open price": "Open price",
+  "High price": "High price",
+  "Low price": "Low price",
+  "Close price": "Close price",
+  "Chart controls": "Chart controls"
 }
