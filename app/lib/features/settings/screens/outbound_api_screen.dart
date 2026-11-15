@@ -81,7 +81,7 @@ class OutboundApiScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             _ApiToggleCard(
               title: 'Live Price Feeds'.tr,
-              subtitle: 'ARRR prices and fiat conversion use CoinGecko first, with CoinPaprika and CoinMarketCap as backups. Chart history comes from MEXC.'
+              subtitle: 'ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.'
                   .tr,
               enabled: priceEnabled,
               available: masterEnabled,
