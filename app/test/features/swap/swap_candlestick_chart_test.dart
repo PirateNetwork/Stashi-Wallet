@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
 
 List<SwapCandle> _candles([int count = 100]) => [
@@ -38,7 +39,7 @@ Widget _app({
         padding: const EdgeInsets.all(16),
         child: SwapCandlestickChart(
           candles: candles ?? _candles(),
-          interval: SwapCandleInterval.day1,
+          interval: SwapCandleInterval.hour4,
           onIntervalChanged: onIntervalChanged ?? (_) {},
         ),
       ),
@@ -49,6 +50,17 @@ Widget _app({
 String _inspectedTime(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(SwapCandlestickChart.selectedTimeKey)).data!;
 
+_CandlePaintCanvas _paintedCandles(WidgetTester tester) {
+  final chart = find.byKey(SwapCandlestickChart.canvasKey);
+  final painter = tester.widget<CustomPaint>(
+    find.descendant(of: chart, matching: find.byType(CustomPaint)).first,
+  );
+  final colors = AppColors.of(tester.element(chart));
+  final canvas = _CandlePaintCanvas(colors.success, colors.error);
+  painter.painter!.paint(canvas, tester.getSize(chart));
+  return canvas;
+}
+
 void main() {
   testWidgets('shows real source, OHLC and volume with timeframe controls', (
     tester,
@@ -57,12 +69,12 @@ void main() {
     await tester.pumpWidget(
       _app(candles: _candles(3), onIntervalChanged: (value) => picked = value),
     );
-    expect(find.text('ARRR/USDT'), findsOneWidget);
-    expect(find.text('· 1D · MEXC'), findsOneWidget);
+    expect(find.text('ARRR/USD'), findsOneWidget);
+    expect(find.text('· 4H · CoinGecko'), findsOneWidget);
     expect(find.text('Volume (ARRR) 1.02K'), findsOneWidget);
     expect(find.text('03 Jan 2026 00:00 UTC'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('candle-interval-5m')));
-    expect(picked, SwapCandleInterval.minute5);
+    await tester.tap(find.byKey(const ValueKey('candle-interval-minute30')));
+    expect(picked, SwapCandleInterval.minute30);
     expect(tester.takeException(), isNull);
   });
 
@@ -205,6 +217,97 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dragging the date axis left zooms in and right zooms out', (
+    tester,
+  ) async {
+    var intervalChanges = 0;
+    await tester.pumpWidget(
+      _app(candles: _candles(200), onIntervalChanged: (_) => intervalChanges++),
+    );
+    final initial = _paintedCandles(tester).wicks.length;
+    final axis = find.byKey(SwapCandlestickChart.timeAxisKey);
+    await tester.drag(axis, const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    final zoomed = _paintedCandles(tester).wicks.length;
+    expect(zoomed, lessThan(initial));
+    await tester.drag(axis, const Offset(220, 0));
+    await tester.pumpAndSettle();
+    expect(_paintedCandles(tester).wicks.length, greaterThan(zoomed));
+    expect(intervalChanges, 0);
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    expect(_paintedCandles(tester).wicks.length, initial);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dragging the price axis scales price without changing time', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(candles: _candles(200)));
+    final initial = _paintedCandles(tester);
+    final initialHeight =
+        (initial.wicks.first.$2 - initial.wicks.first.$1).distance;
+    final axis = find.byKey(SwapCandlestickChart.priceAxisKey);
+    await tester.drag(axis, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    final zoomed = _paintedCandles(tester);
+    final zoomedHeight =
+        (zoomed.wicks.first.$2 - zoomed.wicks.first.$1).distance;
+    expect(zoomedHeight, greaterThan(initialHeight));
+    expect(zoomed.wicks.length, initial.wicks.length);
+    // Candle drawing is clipped to the price pane, not allowed to bleed into
+    // the separate volume pane when the visible price range is narrowed.
+    expect(zoomed.clips, hasLength(2));
+    expect(zoomed.clips.first.bottom, lessThan(zoomed.clips.last.top));
+    await tester.drag(axis, const Offset(0, 140));
+    await tester.pumpAndSettle();
+    final zoomedOut = _paintedCandles(tester);
+    expect(
+      (zoomedOut.wicks.first.$2 - zoomedOut.wicks.first.$1).distance,
+      lessThan(zoomedHeight),
+    );
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    final reset = _paintedCandles(tester);
+    expect(
+      (reset.wicks.first.$2 - reset.wicks.first.$1).distance,
+      closeTo(initialHeight, 0.001),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('absent source volume removes the pane instead of showing zero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(candles: _candles(3)));
+    final withVolume = _paintedCandles(tester);
+    await tester.pumpWidget(
+      _app(
+        candles: [
+          for (final candle in _candles(3))
+            SwapCandle(
+              openTime: candle.openTime,
+              open: candle.open,
+              high: candle.high,
+              low: candle.low,
+              close: candle.close,
+            ),
+        ],
+      ),
+    );
+    expect(find.textContaining('Volume (ARRR)'), findsNothing);
+    final withoutVolume = _paintedCandles(tester);
+    expect(withoutVolume.clips, hasLength(1));
+    expect(
+      withoutVolume.clips.single.height,
+      greaterThan(withVolume.clips.first.height),
+    );
+    final axis = find.byKey(SwapCandlestickChart.priceAxisKey);
+    await tester.drag(axis, const Offset(0, -90));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [320.0, 768.0, 1440.0]) {
     for (final light in [false, true]) {
       testWidgets(
@@ -301,7 +404,7 @@ void main() {
                 const SizedBox(height: 100),
                 SwapCandlestickChart(
                   candles: _candles(),
-                  interval: SwapCandleInterval.day1,
+                  interval: SwapCandleInterval.hour4,
                   onIntervalChanged: (_) {},
                 ),
                 const SizedBox(height: 900),
@@ -334,6 +437,36 @@ class _ParagraphBoundsCanvas implements ui.Canvas {
         paragraph.height,
       ),
     );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _CandlePaintCanvas implements ui.Canvas {
+  _CandlePaintCanvas(this.up, this.down);
+
+  final Color up;
+  final Color down;
+  final wicks = <(Offset, Offset)>[];
+  final clips = <Rect>[];
+
+  @override
+  void drawLine(Offset from, Offset to, Paint paint) {
+    final color = paint.color.toARGB32();
+    if (from.dx == to.dx &&
+        (color == up.toARGB32() || color == down.toARGB32())) {
+      wicks.add((from, to));
+    }
+  }
+
+  @override
+  void clipRect(
+    Rect rect, {
+    ui.ClipOp clipOp = ui.ClipOp.intersect,
+    bool doAntiAlias = true,
+  }) {
+    clips.add(rect);
   }
 
   @override

@@ -8,7 +8,7 @@ class SwapCandle {
     required double high,
     required double low,
     required double close,
-    required double volume,
+    double? volume,
     double? quoteVolume,
   }) {
     final prices = [open, high, low, close];
@@ -18,8 +18,7 @@ class SwapCandle {
         open > high ||
         close < low ||
         close > high ||
-        !volume.isFinite ||
-        volume < 0 ||
+        (volume != null && (!volume.isFinite || volume < 0)) ||
         (quoteVolume != null && (!quoteVolume.isFinite || quoteVolume < 0)) ||
         (closeTime != null && !closeTime.isAfter(openTime))) {
       throw const FormatException('Invalid reference-market candle.');
@@ -54,8 +53,8 @@ class SwapCandle {
   final double low;
   final double close;
 
-  /// Traded base-asset volume, in ARRR for the MEXC ARRR/USDT source.
-  final double volume;
+  /// Traded base-asset volume, when supplied by the source. Absence is not zero.
+  final double? volume;
 
   /// Traded quote-asset volume, when supplied by the source.
   final double? quoteVolume;

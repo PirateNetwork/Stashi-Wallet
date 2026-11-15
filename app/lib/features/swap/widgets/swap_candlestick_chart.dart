@@ -17,8 +17,8 @@ class SwapCandlestickChart extends StatefulWidget {
     required this.candles,
     required this.interval,
     required this.onIntervalChanged,
-    this.marketLabel = 'ARRR/USDT',
-    this.sourceLabel = 'MEXC',
+    this.marketLabel = 'ARRR/USD',
+    this.sourceLabel = 'CoinGecko',
     super.key,
   });
 
@@ -30,6 +30,8 @@ class SwapCandlestickChart extends StatefulWidget {
 
   static const canvasKey = ValueKey('swap-candle-canvas');
   static const selectedTimeKey = ValueKey('swap-candle-selected-time');
+  static const timeAxisKey = ValueKey('swap-candle-time-axis');
+  static const priceAxisKey = ValueKey('swap-candle-price-axis');
 
   @override
   State<SwapCandlestickChart> createState() => _SwapCandlestickChartState();
@@ -51,6 +53,10 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
   double _gestureCount = 0;
   double _gestureOffset = 0;
   double _gestureFraction = 0;
+  _CandlePriceScale? _manualPriceScale;
+  late _CandlePriceScale _priceDragScale;
+  late double _priceDragStart;
+  late double _timeDragStart;
 
   @override
   void dispose() {
@@ -101,6 +107,7 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
     _viewportEndTime = null;
     _selected = null;
     _pointer = null;
+    _manualPriceScale = null;
   }
 
   ({int start, int end, double count}) _window(double plotWidth) {
@@ -143,7 +150,12 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
   }
 
   void _inspect(Offset position, _CandleGeometry geometry) {
-    if (position.dx < 0 || position.dx >= geometry.plot.right) return;
+    if (position.dx < 0 ||
+        position.dx >= geometry.plot.right ||
+        position.dy < geometry.plot.top ||
+        position.dy > geometry.volume.bottom) {
+      return;
+    }
     final window = _window(geometry.plot.width);
     final index =
         (window.start +
@@ -227,23 +239,41 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
         }
         final highest = widget.candles.map((c) => c.high).reduce(math.max);
         final lowest = widget.candles.map((c) => c.low).reduce(math.min);
-        final axisWidth = [lowest, highest * 1.2, latest.close]
-            .map((value) {
-              final axis = TextPainter(
-                text: TextSpan(text: _price(value), style: priceStyle),
-                textDirection: TextDirection.ltr,
-                textScaler: textScaler,
-              )..layout();
-              return axis.width + 20;
-            })
-            .reduce(math.max);
+        final axisWidth =
+            [
+                  lowest,
+                  highest * 1.2,
+                  latest.close,
+                  if (_manualPriceScale case final scale?) ...[
+                    scale.minimum,
+                    scale.maximum,
+                  ],
+                ]
+                .map((value) {
+                  final axis = TextPainter(
+                    text: TextSpan(
+                      text: _price(value, step: _manualPriceScale?.step),
+                      style: priceStyle,
+                    ),
+                    textDirection: TextDirection.ltr,
+                    textScaler: textScaler,
+                  )..layout();
+                  return axis.width + 20;
+                })
+                .reduce(math.max);
         final height = constraints.maxWidth < 450 ? 310.0 : 368.0;
         final geometry = _CandleGeometry(
           Size(constraints.maxWidth, height),
           axisWidth,
           textScaler.scale(11),
+          hasVolume: widget.candles.any((candle) => candle.volume != null),
         );
         final window = _window(geometry.plot.width);
+        final priceScale =
+            _manualPriceScale ??
+            _CandlePriceScale.automatic(
+              widget.candles.sublist(window.start, window.end),
+            );
         final compact = constraints.maxWidth < 500;
         final marketHeading = Wrap(
           spacing: 8,
@@ -270,9 +300,7 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                       children: [
                         for (final interval in SwapCandleInterval.values)
                           TextButton(
-                            key: ValueKey(
-                              'candle-interval-${interval.apiValue}',
-                            ),
+                            key: ValueKey('candle-interval-${interval.name}'),
                             onPressed: () => widget.onIntervalChanged(interval),
                             style: TextButton.styleFrom(
                               foregroundColor: interval == widget.interval
@@ -404,10 +432,11 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
               spacing: 12,
               runSpacing: 4,
               children: [
-                Text(
-                  '${'Volume (ARRR)'.tr} ${_quantity(selected.volume)}',
-                  style: PTypography.labelSmall(color: colors.textSecondary),
-                ),
+                if (selected.volume case final volume?)
+                  Text(
+                    '${'Volume (ARRR)'.tr} ${_quantity(volume)}',
+                    style: PTypography.labelSmall(color: colors.textSecondary),
+                  ),
                 Text(
                   _timestamp(selected.openTime),
                   key: SwapCandlestickChart.selectedTimeKey,
@@ -427,7 +456,7 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                     '${'High price'.tr} ${_price(selected.high)}, '
                     '${'Low price'.tr} ${_price(selected.low)}, '
                     '${'Close price'.tr} ${_price(selected.close)}. '
-                    '${'Volume (ARRR)'.tr} ${_quantity(selected.volume)}.',
+                    '${selected.volume == null ? '' : '${'Volume (ARRR)'.tr} ${_quantity(selected.volume!)}.'}',
                 child: MouseRegion(
                   cursor: SystemMouseCursors.precise,
                   onHover: (event) => _inspect(event.localPosition, geometry),
@@ -454,61 +483,142 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                         ),
                       );
                     },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onDoubleTap: () => setState(_reset),
-                      onLongPressStart: (details) =>
-                          _inspect(details.localPosition, geometry),
-                      onLongPressMoveUpdate: (details) =>
-                          _inspect(details.localPosition, geometry),
-                      onLongPressEnd: (_) => setState(() {
-                        _selected = null;
-                        _pointer = null;
-                      }),
-                      onScaleStart: (details) {
-                        _gestureCount = window.count;
-                        _gestureOffset = _rightOffset;
-                        _gestureFraction =
-                            (details.localFocalPoint.dx / geometry.plot.width)
-                                .clamp(0.0, 1.0);
-                      },
-                      onScaleUpdate: (details) {
-                        final count = _gestureCount / details.scale;
-                        final fraction =
-                            (details.localFocalPoint.dx / geometry.plot.width)
-                                .clamp(0.0, 1.0);
-                        setState(
-                          () => _setViewport(
-                            count,
-                            _gestureOffset +
-                                (1 - _gestureFraction) * _gestureCount -
-                                (1 - fraction) * count,
-                          ),
-                        );
-                      },
-                      child: SizedBox(
-                        key: SwapCandlestickChart.canvasKey,
-                        height: height,
-                        child: CustomPaint(
-                          painter: _CandlePainter(
-                            candles: widget.candles,
-                            start: window.start,
-                            end: window.end,
-                            interval: widget.interval,
-                            geometry: geometry,
-                            selected: _selected,
-                            pointer: _pointer,
-                            up: colors.success,
-                            down: colors.error,
-                            grid: colors.borderSubtle,
-                            foreground: colors.textSecondary,
-                            background: colors.backgroundSurface,
-                            selectedBackground: colors.backgroundElevated,
-                            textStyle: priceStyle,
-                            textScaler: textScaler,
+                    child: Stack(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: () => setState(_reset),
+                          onLongPressStart: (details) =>
+                              _inspect(details.localPosition, geometry),
+                          onLongPressMoveUpdate: (details) =>
+                              _inspect(details.localPosition, geometry),
+                          onLongPressEnd: (_) => setState(() {
+                            _selected = null;
+                            _pointer = null;
+                          }),
+                          onScaleStart: (details) {
+                            _gestureCount = window.count;
+                            _gestureOffset = _rightOffset;
+                            _gestureFraction =
+                                (details.localFocalPoint.dx /
+                                        geometry.plot.width)
+                                    .clamp(0.0, 1.0);
+                          },
+                          onScaleUpdate: (details) {
+                            final count = _gestureCount / details.scale;
+                            final fraction =
+                                (details.localFocalPoint.dx /
+                                        geometry.plot.width)
+                                    .clamp(0.0, 1.0);
+                            setState(
+                              () => _setViewport(
+                                count,
+                                _gestureOffset +
+                                    (1 - _gestureFraction) * _gestureCount -
+                                    (1 - fraction) * count,
+                              ),
+                            );
+                          },
+                          child: SizedBox(
+                            key: SwapCandlestickChart.canvasKey,
+                            width: double.infinity,
+                            height: height,
+                            child: CustomPaint(
+                              painter: _CandlePainter(
+                                candles: widget.candles,
+                                start: window.start,
+                                end: window.end,
+                                interval: widget.interval,
+                                geometry: geometry,
+                                priceScale: priceScale,
+                                selected: _selected,
+                                pointer: _pointer,
+                                up: colors.success,
+                                down: colors.error,
+                                grid: colors.borderSubtle,
+                                foreground: colors.textSecondary,
+                                background: colors.backgroundSurface,
+                                selectedBackground: colors.backgroundElevated,
+                                textStyle: priceStyle,
+                                textScaler: textScaler,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        Positioned(
+                          left: 0,
+                          right: axisWidth,
+                          top: geometry.volume.bottom,
+                          bottom: 0,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              key: SwapCandlestickChart.timeAxisKey,
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap: () => setState(_reset),
+                              onHorizontalDragStart: (details) {
+                                _timeDragStart = details.localPosition.dx;
+                                _gestureCount = window.count;
+                                _gestureOffset = _rightOffset;
+                                setState(() {
+                                  _selected = null;
+                                  _pointer = null;
+                                });
+                              },
+                              onHorizontalDragUpdate: (details) {
+                                final factor = math.exp(
+                                  ((details.localPosition.dx - _timeDragStart) /
+                                          240)
+                                      .clamp(-8.0, 8.0),
+                                );
+                                setState(
+                                  () => _setViewport(
+                                    _gestureCount * factor,
+                                    _gestureOffset,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: geometry.plot.right,
+                          right: 0,
+                          top: geometry.plot.top,
+                          height: geometry.plot.height,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.resizeUpDown,
+                            child: GestureDetector(
+                              key: SwapCandlestickChart.priceAxisKey,
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap: () =>
+                                  setState(() => _manualPriceScale = null),
+                              onVerticalDragStart: (details) {
+                                _priceDragStart = details.localPosition.dy;
+                                _priceDragScale = priceScale;
+                                // Changing label width must not also change
+                                // the selected span of time.
+                                setState(
+                                  () =>
+                                      _setViewport(window.count, _rightOffset),
+                                );
+                              },
+                              onVerticalDragUpdate: (details) {
+                                final factor = math.exp(
+                                  ((details.localPosition.dy -
+                                              _priceDragStart) /
+                                          180)
+                                      .clamp(-8.0, 8.0),
+                                );
+                                setState(
+                                  () => _manualPriceScale = _priceDragScale
+                                      .scaled(factor),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -540,24 +650,81 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
 }
 
 class _CandleGeometry {
-  _CandleGeometry(Size size, double axisWidth, double fontSize)
-    : plot = Rect.fromLTWH(
-        0,
-        12,
-        math.max(1, size.width - axisWidth),
-        size.height - 112 - fontSize * 2,
-      ),
-      volume = Rect.fromLTWH(
-        0,
-        size.height - 82 - fontSize * 2,
-        math.max(1, size.width - axisWidth),
-        64,
-      ),
-      size = size;
+  _CandleGeometry(
+    Size size,
+    double axisWidth,
+    double fontSize, {
+    required this.hasVolume,
+  }) : plot = Rect.fromLTWH(
+         0,
+         12,
+         math.max(1, size.width - axisWidth),
+         size.height - (hasVolume ? 112 : 30) - fontSize * 2,
+       ),
+       volume = Rect.fromLTWH(
+         0,
+         size.height - (hasVolume ? 82 : 18) - fontSize * 2,
+         math.max(1, size.width - axisWidth),
+         hasVolume ? 64 : 0,
+       ),
+       size = size;
 
   final Rect plot;
   final Rect volume;
   final Size size;
+  final bool hasVolume;
+}
+
+/// The displayed range is independent of candle values. Manual zoom keeps a
+/// fixed range until reset; live prices must not silently undo that choice.
+class _CandlePriceScale {
+  _CandlePriceScale(this.minimum, this.maximum, {double? step})
+    : step = step ?? _step((maximum - minimum) / 4);
+
+  factory _CandlePriceScale.automatic(List<SwapCandle> candles) {
+    final low = candles.map((candle) => candle.low).reduce(math.min);
+    final high = candles.map((candle) => candle.high).reduce(math.max);
+    final padding = math.max(high - low, high * 0.02) * 0.1;
+    final rawMinimum = math.max(0.0, low - padding);
+    final rawMaximum = high + padding;
+    final step = _step((rawMaximum - rawMinimum) / 4);
+    return _CandlePriceScale(
+      (rawMinimum / step).floor() * step,
+      (rawMaximum / step).ceil() * step,
+      step: step,
+    );
+  }
+
+  final double minimum;
+  final double maximum;
+  final double step;
+
+  _CandlePriceScale scaled(double factor) {
+    final center = (minimum + maximum) / 2;
+    final span = ((maximum - minimum) * factor).clamp(
+      math.max(center * 0.000001, 0.000000000001),
+      math.max(center * 1000, 1.0),
+    );
+    final lower = math.max(0.0, center - span / 2);
+    return _CandlePriceScale(lower, lower + span);
+  }
+
+  static double _step(double roughStep) {
+    final magnitude = math
+        .pow(10, (math.log(roughStep) / math.ln10).floor())
+        .toDouble();
+    final normalized = roughStep / magnitude;
+    return (normalized <= 1
+            ? 1
+            : normalized <= 2
+            ? 2
+            : normalized <= 2.5
+            ? 2.5
+            : normalized <= 5
+            ? 5
+            : 10) *
+        magnitude;
+  }
 }
 
 class _CandlePainter extends CustomPainter {
@@ -567,6 +734,7 @@ class _CandlePainter extends CustomPainter {
     required this.end,
     required this.interval,
     required this.geometry,
+    required this.priceScale,
     required this.selected,
     required this.pointer,
     required this.up,
@@ -584,6 +752,7 @@ class _CandlePainter extends CustomPainter {
   final int end;
   final SwapCandleInterval interval;
   final _CandleGeometry geometry;
+  final _CandlePriceScale priceScale;
   final int? selected;
   final Offset? pointer;
   final Color up;
@@ -601,63 +770,46 @@ class _CandlePainter extends CustomPainter {
     if (visible.isEmpty) return;
     final plot = geometry.plot;
     final volume = geometry.volume;
-    final low = visible.map((c) => c.low).reduce(math.min);
-    final high = visible.map((c) => c.high).reduce(math.max);
-    final padding = math.max(high - low, high * 0.02) * 0.1;
-    final rawMinimum = math.max(0.0, low - padding);
-    final rawMaximum = high + padding;
-    // Use round price increments, rather than arbitrary endpoints, so the
-    // vertical scale remains easy to read while panning and zooming.
-    final roughStep = (rawMaximum - rawMinimum) / 4;
-    final magnitude = math
-        .pow(10, (math.log(roughStep) / math.ln10).floor())
-        .toDouble();
-    final normalizedStep = roughStep / magnitude;
-    final step =
-        (normalizedStep <= 1
-            ? 1
-            : normalizedStep <= 2
-            ? 2
-            : normalizedStep <= 2.5
-            ? 2.5
-            : normalizedStep <= 5
-            ? 5
-            : 10) *
-        magnitude;
-    final minimum = (rawMinimum / step).floor() * step;
-    final maximum = (rawMaximum / step).ceil() * step;
+    final minimum = priceScale.minimum;
+    final maximum = priceScale.maximum;
+    final step = priceScale.step;
     final range = maximum - minimum;
-    final volumeMaximum = visible.map((c) => c.volume).reduce(math.max);
+    final volumeMaximum = visible
+        .map((candle) => candle.volume ?? 0)
+        .reduce(math.max);
     final pitch = plot.width / visible.length;
     double y(double value) =>
         plot.bottom - (value - minimum) / range * plot.height;
     final line = Paint()
       ..color = grid
       ..strokeWidth = 0.65;
-    final tickCount = ((maximum - minimum) / step).round();
-    for (var i = 0; i <= tickCount; i++) {
-      final price = minimum + step * i;
+    final firstTick = (minimum / step).ceil();
+    final lastTick = (maximum / step).floor();
+    for (var i = firstTick; i <= lastTick; i++) {
+      final price = step * i;
       final at = y(price);
       canvas.drawLine(Offset(plot.left, at), Offset(plot.right, at), line);
       _text(
         canvas,
-        _price(price),
+        _price(price, step: step),
         Offset(plot.right + 9, at),
         verticalCenter: true,
       );
     }
-    canvas.drawLine(
-      Offset(volume.left, volume.top - 10),
-      Offset(size.width, volume.top - 10),
-      line,
-    );
+    if (geometry.hasVolume) {
+      canvas.drawLine(
+        Offset(volume.left, volume.top - 10),
+        Offset(size.width, volume.top - 10),
+        line,
+      );
+    }
     for (var i = 0; i <= 4; i++) {
       final x = plot.left + plot.width * i / 4;
       canvas.drawLine(Offset(x, plot.top), Offset(x, volume.bottom), line);
     }
     canvas
       ..save()
-      ..clipRect(Rect.fromLTRB(plot.left, plot.top, plot.right, volume.bottom));
+      ..clipRect(plot);
     for (var i = 0; i < visible.length; i++) {
       final candle = visible[i];
       final x = plot.left + (i + 0.5) * pitch;
@@ -681,8 +833,18 @@ class _CandlePainter extends CustomPainter {
         ),
         Paint()..color = color,
       );
-      if (volumeMaximum > 0) {
-        final height = candle.volume / volumeMaximum * volume.height;
+    }
+    canvas.restore();
+    if (geometry.hasVolume && volumeMaximum > 0) {
+      canvas
+        ..save()
+        ..clipRect(volume);
+      for (var i = 0; i < visible.length; i++) {
+        final candle = visible[i];
+        final x = plot.left + (i + 0.5) * pitch;
+        final color = candle.close >= candle.open ? up : down;
+        final bodyWidth = (pitch * 0.68).clamp(1.0, 26.0);
+        final height = (candle.volume ?? 0) / volumeMaximum * volume.height;
         canvas.drawRect(
           Rect.fromLTWH(
             x - bodyWidth / 2,
@@ -693,22 +855,33 @@ class _CandlePainter extends CustomPainter {
           Paint()..color = color.withValues(alpha: 0.5),
         );
       }
+      canvas.restore();
     }
-    canvas.restore();
     final last = candles.last;
     final lastColor = last.close >= last.open ? up : down;
     if (last.close >= minimum && last.close <= maximum) {
       final at = y(last.close);
       _dashed(canvas, Offset(plot.left, at), Offset(plot.right, at), lastColor);
-      _badge(canvas, _price(last.close), Offset(plot.right + 3, at), lastColor);
+      _badge(
+        canvas,
+        _price(last.close, step: step),
+        Offset(plot.right + 3, at),
+        lastColor,
+      );
     }
-    _text(canvas, _quantity(volumeMaximum), Offset(plot.right + 9, volume.top));
-    _text(
-      canvas,
-      '0',
-      Offset(plot.right + 9, volume.bottom),
-      verticalCenter: true,
-    );
+    if (geometry.hasVolume) {
+      _text(
+        canvas,
+        _quantity(volumeMaximum),
+        Offset(plot.right + 9, volume.top),
+      );
+      _text(
+        canvas,
+        '0',
+        Offset(plot.right + 9, volume.bottom),
+        verticalCenter: true,
+      );
+    }
     final index = selected;
     final hasSelection = index != null && index >= start && index < end;
     TextPainter? selectedDateLabel;
@@ -773,14 +946,16 @@ class _CandlePainter extends CustomPainter {
     }
     if (index == null || index < start || index >= end) return;
     final x = plot.left + (index - start + 0.5) * pitch;
-    final at =
-        pointer?.dy.clamp(plot.top, plot.bottom) ?? y(candles[index].close);
+    final at = (pointer?.dy ?? y(candles[index].close)).clamp(
+      plot.top,
+      plot.bottom,
+    );
     _dashed(canvas, Offset(x, plot.top), Offset(x, volume.bottom), foreground);
     _dashed(canvas, Offset(plot.left, at), Offset(plot.right, at), foreground);
     final value = maximum - (at - plot.top) / plot.height * range;
     _badge(
       canvas,
-      _price(value),
+      _price(value, step: step),
       Offset(plot.right + 3, at),
       selectedBackground,
       textColor: foreground,
@@ -864,6 +1039,8 @@ class _CandlePainter extends CustomPainter {
       interval != old.interval ||
       geometry.size != old.geometry.size ||
       geometry.plot != old.geometry.plot ||
+      priceScale.minimum != old.priceScale.minimum ||
+      priceScale.maximum != old.priceScale.maximum ||
       selected != old.selected ||
       pointer != old.pointer ||
       up != old.up ||
@@ -876,8 +1053,10 @@ class _CandlePainter extends CustomPainter {
       textScaler != old.textScaler;
 }
 
-String _price(double value) => value.toStringAsFixed(
-  value == 0 || value >= 0.01
+String _price(double value, {double? step}) => value.toStringAsFixed(
+  step != null
+      ? math.max(4, (-math.log(step) / math.ln10).ceil() + 1).clamp(4, 12)
+      : value == 0 || value >= 0.01
       ? 4
       : value >= 0.0001
       ? 6
