@@ -18,12 +18,14 @@ import 'package:pirate_wallet/core/swaps/swap_amount_utils.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_asset_icon.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_market_colors.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 
 import '../../support/test_font_loader.dart';
@@ -359,6 +361,11 @@ void main() {
     expect(find.text('1 ARRR ≈ $rate LTC'), findsOneWidget);
     expect(find.text('Total you pay'), findsOneWidget);
     expect(find.text('Total debit'), findsNothing);
+    final sellAction = find.widgetWithText(PButton, 'Sell ARRR');
+    expect(
+      AppColors.of(tester.element(sellAction)).gradientAStart,
+      SwapMarketColors.of(tester.element(sellAction)).sell,
+    );
     expect(find.text('Available for swaps: 125 ARRR'), findsOneWidget);
     expect(find.text('Wallet 250 ARRR'), findsNothing);
     final funding = find.widgetWithText(TextButton, 'Swap balance');
@@ -464,6 +471,10 @@ void main() {
         expect(find.text('Market unavailable'), findsNothing);
         final action = find.widgetWithText(PButton, 'Buy ARRR');
         expect(tester.widget<PButton>(action).onPressed, isNotNull);
+        expect(
+          AppColors.of(tester.element(action)).gradientAStart,
+          SwapMarketColors.of(tester.element(action)).buy,
+        );
         if (size.width < 600 || scale > 1.3) {
           await tester.ensureVisible(find.text('Order book').first);
           await tester.tap(find.text('Order book').first);

@@ -7,6 +7,7 @@ import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../core/swaps/swap_market_snapshot.dart';
 import '../../../design/tokens/colors.dart';
+import '../../../design/themes/wallet_palette.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
@@ -19,6 +20,7 @@ import 'swap_orderbook_panel.dart';
 import 'swap_asset_icon.dart';
 import 'swap_dropdown.dart';
 import 'swap_market_chart.dart';
+import 'swap_market_colors.dart';
 
 export 'swap_orderbook_depth.dart';
 export 'swap_orderbook_panel.dart'
@@ -258,8 +260,16 @@ class _TerminalTabs extends StatelessWidget {
               foregroundColor: index != selected
                   ? colors.textSecondary
                   : tradingSide
-                  ? (index == 0 ? colors.success : colors.error)
+                  ? (index == 0
+                        ? SwapMarketColors.of(context).buy
+                        : SwapMarketColors.of(context).sell)
                   : colors.textPrimary,
+              backgroundColor: tradingSide && index == selected
+                  ? (index == 0
+                            ? SwapMarketColors.of(context).buy
+                            : SwapMarketColors.of(context).sell)
+                        .withValues(alpha: 0.10)
+                  : Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
@@ -274,7 +284,9 @@ class _TerminalTabs extends StatelessWidget {
                     color: index != selected
                         ? Colors.transparent
                         : tradingSide
-                        ? (index == 0 ? colors.success : colors.error)
+                        ? (index == 0
+                              ? SwapMarketColors.of(context).buy
+                              : SwapMarketColors.of(context).sell)
                         : colors.textPrimary,
                   ),
                 ),
@@ -337,8 +349,8 @@ class _MarketHeader extends StatelessWidget {
                 market.midPrice,
                 AppColors.of(context).textPrimary,
               ),
-            ('Best bid'.tr, market.bestBid, AppColors.of(context).success),
-            ('Best ask'.tr, market.bestAsk, AppColors.of(context).error),
+            ('Best bid'.tr, market.bestBid, SwapMarketColors.of(context).buy),
+            ('Best ask'.tr, market.bestAsk, SwapMarketColors.of(context).sell),
           ])
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -381,6 +393,26 @@ class _TradeForm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final marketColors = SwapMarketColors.of(context);
+    final actionColor = state.isBuy ? marketColors.buy : marketColors.sell;
+    final theme = Theme.of(context);
+    final tradeAction = widget.tradeAction == null
+        ? null
+        : Theme(
+            data: theme.copyWith(
+              extensions: [
+                ...theme.extensions.values.where(
+                  (value) => value is! WalletPalette,
+                ),
+                AppColors.of(context).copyWith(
+                  gradientAStart: actionColor,
+                  gradientAEnd: actionColor,
+                  textOnAccent: marketColors.actionForeground,
+                ),
+              ],
+            ),
+            child: widget.tradeAction!,
+          );
     final isLimit = state.advancedOrderType == SwapAdvancedOrderType.limit;
     final payAsset = state.isBuy ? state.pair.relTicker : 'ARRR';
     final receiveAsset = state.isBuy ? 'ARRR' : state.pair.relTicker;
@@ -627,7 +659,7 @@ class _TradeForm extends StatelessWidget {
                   value: widget.totalDebitLabel!,
                 ),
               const SizedBox(height: 18),
-              if (widget.tradeAction != null) widget.tradeAction!,
+              ?tradeAction,
             ],
             const SizedBox(height: 18),
             Divider(height: 1, color: AppColors.of(context).borderSubtle),
@@ -692,7 +724,7 @@ class _TradeForm extends StatelessWidget {
             ],
             if (!compactTicket) ...[
               const SizedBox(height: PSpacing.lg),
-              if (widget.tradeAction != null) widget.tradeAction!,
+              ?tradeAction,
             ],
           ],
         ),

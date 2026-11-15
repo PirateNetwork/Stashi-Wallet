@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/design/theme.dart';
-import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_market_colors.dart';
 
 List<SwapCandle> _candles([int count = 100]) => [
   for (var i = 0; i < count; i++)
@@ -55,8 +55,8 @@ _CandlePaintCanvas _paintedCandles(WidgetTester tester) {
   final painter = tester.widget<CustomPaint>(
     find.descendant(of: chart, matching: find.byType(CustomPaint)).first,
   );
-  final colors = AppColors.of(tester.element(chart));
-  final canvas = _CandlePaintCanvas(colors.success, colors.error);
+  final colors = SwapMarketColors.of(tester.element(chart));
+  final canvas = _CandlePaintCanvas(colors.buy, colors.sell);
   painter.painter!.paint(canvas, tester.getSize(chart));
   return canvas;
 }

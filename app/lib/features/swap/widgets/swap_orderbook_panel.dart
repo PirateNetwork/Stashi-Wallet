@@ -10,6 +10,7 @@ import '../../../core/swaps/swap_market_snapshot.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/typography.dart';
 import 'swap_orderbook_depth.dart';
+import 'swap_market_colors.dart';
 import 'swap_book_format.dart';
 import 'swap_dropdown.dart';
 import 'swap_orderbook_preferences.dart';
@@ -501,9 +502,9 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                             child: ColoredBox(
                               color:
                                   (bid
-                                          ? AppColors.of(context).success
-                                          : AppColors.of(context).error)
-                                      .withValues(alpha: 0.08),
+                                          ? SwapMarketColors.of(context).buy
+                                          : SwapMarketColors.of(context).sell)
+                                      .withValues(alpha: 0.13),
                             ),
                           ),
                         ),
@@ -697,9 +698,15 @@ class _BookSideSelector extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: switch (mode) {
                               OrderBookViewMode.both =>
-                                index < 2 ? colors.error : colors.success,
-                              OrderBookViewMode.bidsOnly => colors.success,
-                              OrderBookViewMode.asksOnly => colors.error,
+                                index < 2
+                                    ? SwapMarketColors.of(context).sell
+                                    : SwapMarketColors.of(context).buy,
+                              OrderBookViewMode.bidsOnly => SwapMarketColors.of(
+                                context,
+                              ).buy,
+                              OrderBookViewMode.asksOnly => SwapMarketColors.of(
+                                context,
+                              ).sell,
                             },
                             borderRadius: BorderRadius.circular(1),
                           ),
@@ -745,7 +752,9 @@ class _BookRowValues extends StatelessWidget {
               textAlign: TextAlign.end,
               style: PTypography.labelSmall(
                 color: i == 0
-                    ? (bid ? colors.success : colors.error)
+                    ? (bid
+                          ? SwapMarketColors.of(context).buy
+                          : SwapMarketColors.of(context).sell)
                     : i == 1
                     ? colors.textPrimary
                     : colors.textSecondary,

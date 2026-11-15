@@ -10,6 +10,7 @@ import '../../../core/swaps/swap_candle_history.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_icon.dart';
+import 'swap_market_colors.dart';
 
 /// A display-only view of exchange candles. Inspection never changes an order.
 class SwapCandlestickChart extends StatefulWidget {
@@ -202,11 +203,12 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final marketColors = SwapMarketColors.of(context);
     final latest = widget.candles.lastOrNull;
     if (latest == null) return const SizedBox.shrink();
     final selected = _selected == null ? latest : widget.candles[_selected!];
     final up = selected.close >= selected.open;
-    final direction = up ? colors.success : colors.error;
+    final direction = up ? marketColors.buy : marketColors.sell;
     final textScaler = MediaQuery.textScalerOf(context);
     final change = (selected.close / selected.open - 1) * 100;
     final priceStyle = PTypography.labelSmall(color: colors.textSecondary)
@@ -533,11 +535,11 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                                 priceScale: priceScale,
                                 selected: _selected,
                                 pointer: _pointer,
-                                up: colors.success,
-                                down: colors.error,
-                                grid: colors.borderSubtle,
+                                up: marketColors.buy,
+                                down: marketColors.sell,
+                                grid: marketColors.chartGrid,
                                 foreground: colors.textSecondary,
-                                background: colors.backgroundSurface,
+                                background: marketColors.chartBackground,
                                 selectedBackground: colors.backgroundElevated,
                                 textStyle: priceStyle,
                                 textScaler: textScaler,
@@ -770,6 +772,10 @@ class _CandlePainter extends CustomPainter {
     if (visible.isEmpty) return;
     final plot = geometry.plot;
     final volume = geometry.volume;
+    canvas.drawRect(plot, Paint()..color = background);
+    if (geometry.hasVolume) {
+      canvas.drawRect(volume, Paint()..color = background);
+    }
     final minimum = priceScale.minimum;
     final maximum = priceScale.maximum;
     final step = priceScale.step;

@@ -12,6 +12,7 @@ import '../../../design/tokens/typography.dart';
 import 'swap_book_format.dart';
 import 'swap_orderbook_depth.dart';
 import 'swap_candlestick_chart.dart';
+import 'swap_market_colors.dart';
 
 enum _MarketChartView { price, depth }
 
@@ -314,8 +315,8 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
                   child: CustomPaint(
                     painter: _DepthPainter(
                       data: data,
-                      bidColor: AppColors.of(context).success,
-                      askColor: AppColors.of(context).error,
+                      bidColor: SwapMarketColors.of(context).buy,
+                      askColor: SwapMarketColors.of(context).sell,
                       grid: AppColors.of(context).borderSubtle,
                     ),
                   ),
@@ -356,12 +357,14 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
             Text(
               'Buy orders'.tr,
               style: PTypography.labelSmall(
-                color: AppColors.of(context).success,
+                color: SwapMarketColors.of(context).buy,
               ),
             ),
             Text(
               'Sell orders'.tr,
-              style: PTypography.labelSmall(color: AppColors.of(context).error),
+              style: PTypography.labelSmall(
+                color: SwapMarketColors.of(context).sell,
+              ),
             ),
           ],
         ),
@@ -486,7 +489,7 @@ class _DepthPainter extends CustomPainter {
         ..lineTo(endX, size.height)
         ..close();
       canvas
-        ..drawPath(fill, Paint()..color = color.withValues(alpha: 0.1))
+        ..drawPath(fill, Paint()..color = color.withValues(alpha: 0.16))
         ..drawPath(
           path,
           Paint()
