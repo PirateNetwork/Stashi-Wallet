@@ -139,8 +139,9 @@ Widget _app(
       return replay == null
           ? null
           : SwapCandleHistory(
-              candles: parseMexcCandles(
+              candles: parseCoinGeckoCandles(
                 jsonDecode(File(replay).readAsStringSync()),
+                interval,
               ),
               fetchedAt: DateTime.now().toUtc(),
             );
@@ -434,6 +435,26 @@ void main() {
           await _capture(tester, 'trade-${pair.name}-$label-crosshair');
           await mouse.removePointer();
           await tester.pump();
+          if (pair == SwapPair.arrrLtc && label == 'desktop') {
+            final timeAxis = find.byKey(SwapCandlestickChart.timeAxisKey);
+            final priceAxis = find.byKey(SwapCandlestickChart.priceAxisKey);
+            await tester.drag(timeAxis, const Offset(-140, 0));
+            await tester.pumpAndSettle();
+            await _capture(tester, 'trade-desktop-time-zoom-in');
+            await tester.drag(timeAxis, const Offset(240, 0));
+            await tester.pumpAndSettle();
+            await _capture(tester, 'trade-desktop-time-zoom-out');
+            await tester.tap(find.text('Reset'));
+            await tester.pump();
+            await tester.drag(priceAxis, const Offset(0, -100));
+            await tester.pumpAndSettle();
+            await _capture(tester, 'trade-desktop-price-zoom-in');
+            await tester.drag(priceAxis, const Offset(0, 200));
+            await tester.pumpAndSettle();
+            await _capture(tester, 'trade-desktop-price-zoom-out');
+            await tester.tap(find.text('Reset'));
+            await tester.pump();
+          }
         }
         final pairIcon = tester.widget<SwapPairIcons>(
           find.byType(SwapPairIcons).first,

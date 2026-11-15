@@ -30,7 +30,6 @@ SwapCandleHistory _history() => SwapCandleHistory(
       high: .15,
       low: .13,
       close: .1475,
-      volume: 100,
     ),
   ],
 );
@@ -49,15 +48,19 @@ Widget _app({
   double scale = 1,
   ThemeData? theme,
   Future<SwapCandleHistory?> Function(Ref, SwapCandleInterval)? loadHistory,
+  SwapCandleTextFetcher? fetchHistory,
   bool visible = true,
 }) => ProviderScope(
   overrides: [
     swapCandleAccessProvider.overrideWith(
       (ref) => ref.watch(_chartAccessProvider),
     ),
-    swapCandleHistoryProvider.overrideWith(
-      loadHistory ?? (ref, interval) async => null,
-    ),
+    if (fetchHistory == null)
+      swapCandleHistoryProvider.overrideWith(
+        loadHistory ?? (ref, interval) async => null,
+      )
+    else
+      swapCandleTextFetcherProvider.overrideWithValue(fetchHistory),
   ],
   child: MaterialApp(
     theme: theme ?? PTheme.dark(),
@@ -84,10 +87,10 @@ Widget _app({
   ),
 );
 
-Future<void> _pumpQuotes(WidgetTester tester, Widget app) async {
+Future<void> _pumpDepth(WidgetTester tester, Widget app) async {
   await tester.pumpWidget(app);
-  await tester.ensureVisible(find.text('Quotes'));
-  await tester.tap(find.text('Quotes'));
+  await tester.ensureVisible(find.text('Depth'));
+  await tester.tap(find.text('Depth'));
   await tester.pump();
 }
 
@@ -100,15 +103,19 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(SwapCandlestickChart), findsOneWidget);
-    expect(find.text('ARRR/USDT'), findsOneWidget);
+    expect(find.text('ARRR/USD'), findsOneWidget);
     expect(
-      find.text('MEXC market history. Swap prices come from the order book.'),
+      find.text(
+        'CoinGecko market history. Swap prices come from the order book.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Best bid'), findsNothing);
-    await tester.tap(find.text('Quotes'));
+    expect(find.text('Quotes'), findsNothing);
+    expect(find.text('Volume (ARRR)'), findsNothing);
+    await tester.tap(find.text('Depth'));
     await tester.pumpAndSettle();
-    expect(find.text('0.0043'), findsOneWidget);
+    expect(find.text('Cumulative ARRR · LTC'), findsOneWidget);
     expect(find.byType(SwapCandlestickChart), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -129,6 +136,51 @@ void main() {
     expect(find.byType(SwapCandlestickChart), findsNothing);
     expect(find.text('Price chart is off'), findsOneWidget);
   });
+
+  testWidgets(
+    'loaded views and intervals return without downloads or loading flashes',
+    (tester) async {
+      var requests = 0;
+      final shortHistory = Completer<String>();
+      await tester.pumpWidget(
+        _app(
+          at: DateTime.now().toUtc(),
+          fetchHistory: (uri) {
+            requests++;
+            return uri.queryParameters['days'] == '1'
+                ? shortHistory.future
+                : Future.value('[[1794528000000,0.14,0.15,0.13,0.145]]');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      await tester.tap(find.text('Depth'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Price'));
+      await tester.pump();
+      expect(find.byType(SwapCandlestickChart), findsOneWidget);
+      expect(find.text('Loading price history'), findsNothing);
+      expect(requests, 1);
+
+      await tester.tap(find.byKey(const ValueKey('candle-interval-minute30')));
+      await tester.pump();
+      expect(requests, 2);
+      shortHistory.complete('[[1794528000000,0.14,0.15,0.13,0.145]]');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('candle-interval-hour4')));
+      await tester.pump();
+      expect(find.text('Loading price history'), findsNothing);
+      expect(
+        tester
+            .widget<SwapCandlestickChart>(find.byType(SwapCandlestickChart))
+            .interval,
+        SwapCandleInterval.hour4,
+      );
+      expect(requests, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('refresh failure retains history with an explicit warning', (
     tester,
@@ -177,10 +229,10 @@ void main() {
     expect(find.byType(SwapCandlestickChart), findsNothing);
   });
 
-  testWidgets('sparse positive quotes never produce a negative price axis', (
+  testWidgets('depth keeps sparse positive offers and exact pair units', (
     tester,
   ) async {
-    await _pumpQuotes(
+    await _pumpDepth(
       tester,
       _app(
         at: DateTime.now().toUtc(),
@@ -188,25 +240,22 @@ void main() {
         bids: [_level('0.000001')],
       ),
     );
-    expect(find.text('0'), findsOneWidget);
+    expect(find.text('Cumulative ARRR · LTC'), findsOneWidget);
     expect(find.textContaining(RegExp(r'^-\d')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'recorded quote history retains its time and shows stale status',
+    'depth shows stale status without presenting old quotes as trades',
     (tester) async {
       final at = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
-      await _pumpQuotes(tester, _app(at: at));
+      await _pumpDepth(tester, _app(at: at));
       expect(find.text('Market data is stale'), findsOneWidget);
-      expect(find.text('Waiting for the next quote.'), findsNothing);
-      expect(find.text('Best offers over time'), findsOneWidget);
+      expect(find.text('Quotes'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('retained price chart follows its local appearance theme', (
-    tester,
-  ) async {
+  testWidgets('depth follows its local appearance theme', (tester) async {
     final at = DateTime.now().toUtc();
     final chartMaterial = find
         .descendant(
@@ -214,67 +263,39 @@ void main() {
           matching: find.byType(Material),
         )
         .first;
-    await _pumpQuotes(tester, _app(at: at));
+    await _pumpDepth(tester, _app(at: at));
     final darkColor = tester.widget<Material>(chartMaterial).color;
-    await _pumpQuotes(tester, _app(at: at, theme: PTheme.light()));
+    await _pumpDepth(tester, _app(at: at, theme: PTheme.light()));
     await tester.pumpAndSettle();
     expect(tester.widget<Material>(chartMaterial).color, isNot(darkColor));
-    expect(find.text('Waiting for the next quote.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-    'crossed live quotes are visible without invented trade history',
+    'crossed offers remain available in depth without invented trade history',
     (tester) async {
-      await _pumpQuotes(tester, _app(at: DateTime.now().toUtc()));
-      expect(find.text('Best bid'), findsOneWidget);
-      expect(find.text('Best ask'), findsOneWidget);
-      expect(find.text('0.0037'), findsOneWidget);
-      expect(find.text('0.0043'), findsOneWidget);
-      expect(find.text('Waiting for the next quote.'), findsOneWidget);
-      expect(find.text('Quotes'), findsOneWidget);
-      expect(find.text('Best offers over time'), findsOneWidget);
-      expect(
-        find.text(
-          'Prices offered during this session. Completed trade history is unavailable.',
-        ),
-        findsOneWidget,
-      );
+      await _pumpDepth(tester, _app(at: DateTime.now().toUtc()));
+      expect(find.text('Buy orders'), findsOneWidget);
+      expect(find.text('Sell orders'), findsOneWidget);
+      expect(find.text('Quotes'), findsNothing);
       expect(find.text('Mid-price'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'successful observations accumulate and a pair change resets them',
-    (tester) async {
-      final now = DateTime.now().toUtc();
-      await _pumpQuotes(
-        tester,
-        _app(at: now.subtract(const Duration(seconds: 20))),
-      );
-      await _pumpQuotes(tester, _app(at: now));
-      expect(find.text('Waiting for the next quote.'), findsNothing);
-      await _pumpQuotes(tester, _app(at: now, pair: SwapPair.arrrVarrr));
-      expect(find.text('Waiting for the next quote.'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('changing pairs updates depth units', (tester) async {
+    final now = DateTime.now().toUtc();
+    await _pumpDepth(tester, _app(at: now));
+    await _pumpDepth(tester, _app(at: now, pair: SwapPair.arrrVarrr));
+    expect(find.text('Cumulative ARRR · vARRR'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets('failed snapshots do not become new price observations', (
+  testWidgets('failed book updates show unavailable status in depth', (
     tester,
   ) async {
     final now = DateTime.now().toUtc();
-    await _pumpQuotes(
-      tester,
-      _app(at: now.subtract(const Duration(seconds: 20))),
-    );
-    await _pumpQuotes(tester, _app(at: now, error: 'Unavailable'));
+    await _pumpDepth(tester, _app(at: now, error: 'Unavailable'));
     expect(find.text('Market data is stale'), findsOneWidget);
-    await _pumpQuotes(
-      tester,
-      _app(at: now.subtract(const Duration(seconds: 20))),
-    );
-    expect(find.text('Waiting for the next quote.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -285,7 +306,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await _pumpQuotes(tester, _app(at: DateTime.now().toUtc(), scale: 2));
+      await _pumpDepth(tester, _app(at: DateTime.now().toUtc(), scale: 2));
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(find.text('Depth'));
       await tester.tap(find.text('Depth'));

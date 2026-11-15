@@ -61,18 +61,16 @@ class SwapCandle {
 }
 
 enum SwapCandleInterval {
-  minute1('1m', '1m', Duration(minutes: 1)),
-  minute5('5m', '5m', Duration(minutes: 5)),
-  minute15('15m', '15m', Duration(minutes: 15)),
-  minute30('30m', '30m', Duration(minutes: 30)),
-  hour1('1H', '60m', Duration(hours: 1)),
-  hour4('4H', '4h', Duration(hours: 4)),
-  day1('1D', '1d', Duration(days: 1));
+  minute30('30m', 1, Duration(minutes: 30)),
+  hour4('4H', 30, Duration(hours: 4)),
+  day4('4D', 365, Duration(days: 4));
 
-  const SwapCandleInterval(this.label, this.apiValue, this.duration);
+  const SwapCandleInterval(this.label, this.historyDays, this.duration);
 
   final String label;
-  final String apiValue;
+
+  /// CoinGecko's public OHLC endpoint selects candle duration from lookback.
+  final int historyDays;
   final Duration duration;
 }
 
@@ -86,13 +84,17 @@ class SwapCandleHistory {
   final List<SwapCandle> candles;
   final DateTime fetchedAt;
 
-  String get sourceLabel => 'MEXC';
-  String get pairLabel => 'ARRR/USDT';
+  String get sourceLabel => 'CoinGecko';
+  String get pairLabel => 'ARRR/USD';
 }
 
-/// Parses MEXC's documented eight-field kline rows without deriving trades
-/// from quotes, filling missing periods or replacing a malformed candle.
-List<SwapCandle> parseMexcCandles(Object? response) {
+/// CoinGecko timestamps mark candle close, not open. The public OHLC endpoint
+/// supplies no per-candle volume. Keep it absent and preserve missing periods.
+/// https://docs.coingecko.com/demo/reference/coins-id-ohlc
+List<SwapCandle> parseCoinGeckoCandles(
+  Object? response,
+  SwapCandleInterval interval,
+) {
   if (response is! List || response.length > 500) {
     throw const FormatException('Invalid reference-market history.');
   }
@@ -100,11 +102,14 @@ List<SwapCandle> parseMexcCandles(Object? response) {
   DateTime? previousOpen;
   DateTime? previousClose;
   for (final row in response) {
-    if (row is! List || row.length < 8) {
+    if (row is! List || row.length != 5) {
       throw const FormatException('Invalid reference-market candle row.');
     }
-    final openTime = _timestamp(row[0]);
-    final closeTime = _timestamp(row[6]);
+    final closeTime = _timestamp(row[0]);
+    final openTime = closeTime.subtract(interval.duration);
+    if (openTime.millisecondsSinceEpoch < 0) {
+      throw const FormatException('Invalid reference-market timestamp.');
+    }
     if ((previousOpen != null && !openTime.isAfter(previousOpen)) ||
         (previousClose != null && openTime.isBefore(previousClose))) {
       throw const FormatException('Reference-market candles overlap.');
@@ -116,8 +121,6 @@ List<SwapCandle> parseMexcCandles(Object? response) {
       high: _number(row[2]),
       low: _number(row[3]),
       close: _number(row[4]),
-      volume: _number(row[5]),
-      quoteVolume: _number(row[7]),
     );
     candles.add(candle);
     previousOpen = candle.openTime;
@@ -134,11 +137,7 @@ DateTime _timestamp(Object? value) {
 }
 
 double _number(Object? value) {
-  final number = value is num
-      ? value.toDouble()
-      : value is String
-      ? double.tryParse(value)
-      : null;
+  final number = value is num ? value.toDouble() : null;
   if (number == null || !number.isFinite) {
     throw const FormatException('Invalid reference-market value.');
   }
