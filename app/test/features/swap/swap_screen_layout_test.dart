@@ -12,6 +12,8 @@ import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
+import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_amount_utils.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -20,6 +22,8 @@ import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_asset_icon.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 
 import '../../support/test_font_loader.dart';
@@ -129,6 +133,18 @@ Widget _app(
   VoidCallback? onFundingRefresh,
 }) => ProviderScope(
   overrides: [
+    swapCandleAccessProvider.overrideWithValue(true),
+    swapCandleHistoryProvider.overrideWith((ref, interval) async {
+      final replay = Platform.environment['PIRATE_SWAP_CANDLE_REPLAY_FILE'];
+      return replay == null
+          ? null
+          : SwapCandleHistory(
+              candles: parseMexcCandles(
+                jsonDecode(File(replay).readAsStringSync()),
+              ),
+              fetchedAt: DateTime.now().toUtc(),
+            );
+    }),
     swapViewModelProvider.overrideWith(
       () => _PreviewSwap(state, onFundingRefresh),
     ),
@@ -361,8 +377,15 @@ void main() {
   });
 
   for (final pair in SwapPair.values) {
-    for (final size in [const Size(1600, 1000), const Size(390, 844)]) {
-      testWidgets('loaded ${pair.displayName} retains coin artwork at $size', (
+    for (final (label, size, brightness, scale) in [
+      ('desktop', const Size(1600, 1000), Brightness.dark, 1.0),
+      ('desktop-light', const Size(1600, 1000), Brightness.light, 1.0),
+      ('tablet', const Size(900, 1000), Brightness.dark, 1.0),
+      ('phone', const Size(390, 844), Brightness.dark, 1.0),
+      ('phone-light', const Size(390, 844), Brightness.light, 1.0),
+      ('phone-large-text', const Size(320, 900), Brightness.dark, 2.0),
+    ]) {
+      testWidgets('loaded ${pair.displayName} retains coin artwork at $label', (
         tester,
       ) async {
         tester.view.devicePixelRatio = 1;
@@ -392,13 +415,26 @@ void main() {
               orderbookUpdatedAt: DateTime.now().toUtc(),
             ),
             advanced: true,
+            brightness: brightness,
+            scale: scale,
           ),
         );
         await tester.pump(const Duration(milliseconds: 500));
-        await _capture(
-          tester,
-          'trade-${pair.name}-${size.width > 600 ? 'desktop' : 'phone'}-loaded',
-        );
+        await _capture(tester, 'trade-${pair.name}-$label-loaded');
+        final candleCanvas = find.byKey(SwapCandlestickChart.canvasKey);
+        if (size.width > 1000 && candleCanvas.evaluate().isNotEmpty) {
+          final mouse = await tester.createGesture(
+            kind: ui.PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer();
+          await mouse.moveTo(
+            tester.getTopLeft(candleCanvas) + const Offset(160, 90),
+          );
+          await tester.pump();
+          await _capture(tester, 'trade-${pair.name}-$label-crosshair');
+          await mouse.removePointer();
+          await tester.pump();
+        }
         final pairIcon = tester.widget<SwapPairIcons>(
           find.byType(SwapPairIcons).first,
         );
@@ -407,16 +443,47 @@ void main() {
         expect(find.text('Market unavailable'), findsNothing);
         final action = find.widgetWithText(PButton, 'Buy ARRR');
         expect(tester.widget<PButton>(action).onPressed, isNotNull);
-        if (size.width < 600) {
+        if (size.width < 600 || scale > 1.3) {
+          await tester.ensureVisible(find.text('Order book').first);
           await tester.tap(find.text('Order book').first);
           await tester.pumpAndSettle();
-          await _capture(tester, 'trade-${pair.name}-phone-orderbook-loaded');
+          await _capture(tester, 'trade-${pair.name}-$label-orderbook-loaded');
           expect(tester.takeException(), isNull);
+          await tester.ensureVisible(find.text('Chart').first);
           await tester.tap(find.text('Chart').first);
           await tester.pumpAndSettle();
+          await _capture(tester, 'trade-${pair.name}-$label-price-loaded');
+          if (candleCanvas.evaluate().isNotEmpty) {
+            await tester.ensureVisible(candleCanvas);
+            await tester.pumpAndSettle();
+            if (scale > 1.3) {
+              final update = find.textContaining(RegExp(r'^Updated ')).first;
+              final paragraph = tester.renderObject<RenderParagraph>(
+                find
+                    .descendant(of: update, matching: find.byType(RichText))
+                    .first,
+              );
+              final glyph = paragraph
+                  .getBoxesForSelection(
+                    const TextSelection(baseOffset: 0, extentOffset: 2),
+                  )
+                  .first;
+              final glyphStart = paragraph.localToGlobal(
+                Offset(glyph.left, glyph.top),
+              );
+              final chart = tester.getRect(find.byType(SwapMarketChart));
+              expect(glyphStart.dx, greaterThanOrEqualTo(chart.left));
+              expect(
+                tester.getRect(update).right,
+                lessThanOrEqualTo(chart.right),
+              );
+            }
+            await _capture(tester, 'trade-${pair.name}-$label-price-detail');
+          }
+          await tester.ensureVisible(find.text('Depth').first);
           await tester.tap(find.text('Depth').first);
           await tester.pumpAndSettle();
-          await _capture(tester, 'trade-${pair.name}-phone-depth-loaded');
+          await _capture(tester, 'trade-${pair.name}-$label-depth-loaded');
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

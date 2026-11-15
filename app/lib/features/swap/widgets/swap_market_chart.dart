@@ -1,17 +1,24 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_market_snapshot.dart';
+import '../../../core/swaps/swap_candle_history.dart';
+import '../../../core/swaps/swap_candle_providers.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/typography.dart';
 import 'swap_book_format.dart';
 import 'swap_orderbook_depth.dart';
+import 'swap_candlestick_chart.dart';
 
-/// Charts the selected market's observed quotes and exact advertised depth.
-/// No completed trades or pre-session price history are inferred from a book.
-class SwapMarketChart extends StatefulWidget {
+enum _MarketChartView { price, quotes, depth }
+
+/// Keeps exchange history separate from the selected DEX market's quotes/depth.
+/// The reference chart is display-only and never supplies execution prices.
+class SwapMarketChart extends ConsumerStatefulWidget {
   const SwapMarketChart({
     required this.asks,
     required this.bids,
@@ -30,15 +37,17 @@ class SwapMarketChart extends StatefulWidget {
   final bool embedded;
 
   @override
-  State<SwapMarketChart> createState() => _SwapMarketChartState();
+  ConsumerState<SwapMarketChart> createState() => _SwapMarketChartState();
 }
 
-class _SwapMarketChartState extends State<SwapMarketChart> {
+class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
   static const _axisWidth = 92.0;
   static const _axisGap = 12.0;
 
   List<SwapQuoteObservation> _observations = const [];
-  bool _showDepth = false;
+  _MarketChartView _view = _MarketChartView.price;
+  SwapCandleInterval _interval = SwapCandleInterval.day1;
+  bool get _showDepth => _view == _MarketChartView.depth;
   bool _fullRange = false;
   int? _selectedObservation;
   bool _hasQuoteGap = false;
@@ -122,21 +131,29 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
               spacing: 12,
               runSpacing: 8,
               children: [
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    _tab(
-                      'Quotes'.tr,
-                      !_showDepth,
-                      () => setState(() => _showDepth = false),
-                    ),
-                    _tab(
-                      'Depth'.tr,
-                      _showDepth,
-                      () => setState(() => _showDepth = true),
-                    ),
-                  ],
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      _tab(
+                        'Price'.tr,
+                        _view == _MarketChartView.price,
+                        () => setState(() => _view = _MarketChartView.price),
+                      ),
+                      _tab(
+                        'Quotes'.tr,
+                        _view == _MarketChartView.quotes,
+                        () => setState(() => _view = _MarketChartView.quotes),
+                      ),
+                      _tab(
+                        'Depth'.tr,
+                        _showDepth,
+                        () => setState(() => _view = _MarketChartView.depth),
+                      ),
+                    ],
+                  ),
                 ),
                 if (_showDepth)
                   TextButton(
@@ -147,77 +164,201 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
                   ),
               ],
             ),
-            if (isUnavailable) ...[
-              const SizedBox(height: 8),
+            if (_view == _MarketChartView.price) ...[
+              const SizedBox(height: 16),
+              _historyPanel(),
+            ] else ...[
+              if (isUnavailable) ...[
+                const SizedBox(height: 8),
+                Text(
+                  widget.updatedAt == null
+                      ? 'Market unavailable'.tr
+                      : 'Market data is stale'.tr,
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).warning,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
               Text(
-                widget.updatedAt == null
-                    ? 'Market unavailable'.tr
-                    : 'Market data is stale'.tr,
+                _showDepth
+                    ? 'Cumulative ARRR · {ticker}'.trArgs({
+                        'ticker': widget.pair.relTicker,
+                      })
+                    : '${widget.pair.relTicker} / ARRR',
                 style: PTypography.labelSmall(
-                  color: AppColors.of(context).warning,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
+              const SizedBox(height: 6),
+              if (!_showDepth)
+                Wrap(
+                  spacing: 28,
+                  runSpacing: 12,
+                  children: [
+                    _quoteLabel(
+                      'Best bid'.tr,
+                      selected == null ? market.bestBid : selected.bestBid,
+                      AppColors.of(context).success,
+                    ),
+                    _quoteLabel(
+                      'Best ask'.tr,
+                      selected == null ? market.bestAsk : selected.bestAsk,
+                      AppColors.of(context).error,
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 10),
+              if (depth == null || depth.hasOrders)
+                Text(
+                  depth != null
+                      ? depth.ordersOutsideView > 0
+                            ? '{count} orders outside this view'.trArgs({
+                                'count': depth.ordersOutsideView.toString(),
+                              })
+                            : 'All orders in view'.tr
+                      : selected == null
+                      ? 'Best offers over time'.tr
+                      : _time(context, selected.observedAt),
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textTertiary,
+                  ),
+                ),
+              const SizedBox(height: 20),
+              if (depth != null)
+                _depthPlot(context, depth, chartHeight)
+              else
+                _pricePlot(context, chartHeight, showWaiting: !isUnavailable),
+              const SizedBox(height: 14),
+              if (!_showDepth)
+                Text(
+                  'Prices offered during this session. Completed trade history is unavailable.'
+                      .tr,
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textTertiary,
+                  ),
+                ),
             ],
-            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _historyPanel() {
+    // Mobile retains the outer chart offstage. Subscribe to exchange history
+    // only while visible and permitted; AsyncValue can retain earlier data.
+    if (!TickerMode.valuesOf(context).enabled) {
+      return const SizedBox(height: 360);
+    }
+    if (!ref.watch(swapCandleAccessProvider)) {
+      return _historyPlaceholder(disabled: true);
+    }
+    final history = ref.watch(swapCandleHistoryProvider(_interval));
+    final data = history.value;
+    void refresh() => ref.invalidate(swapCandleHistoryProvider(_interval));
+    if (data != null && data.candles.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwapCandlestickChart(
+            candles: data.candles,
+            interval: _interval,
+            marketLabel: data.pairLabel,
+            sourceLabel: data.sourceLabel,
+            onIntervalChanged: (interval) =>
+                setState(() => _interval = interval),
+          ),
+          const SizedBox(height: 12),
+          if (history.hasError)
             Text(
-              _showDepth
-                  ? 'Cumulative ARRR · {ticker}'.trArgs({
-                      'ticker': widget.pair.relTicker,
-                    })
-                  : '${widget.pair.relTicker} / ARRR',
+              'Could not refresh the chart. Showing the last update.'.tr,
               style: PTypography.labelSmall(
-                color: AppColors.of(context).textSecondary,
+                color: AppColors.of(context).warning,
               ),
             ),
-            const SizedBox(height: 6),
-            if (!_showDepth)
-              Wrap(
-                spacing: 28,
-                runSpacing: 12,
-                children: [
-                  _quoteLabel(
-                    'Best bid'.tr,
-                    selected == null ? market.bestBid : selected.bestBid,
-                    AppColors.of(context).success,
-                  ),
-                  _quoteLabel(
-                    'Best ask'.tr,
-                    selected == null ? market.bestAsk : selected.bestAsk,
-                    AppColors.of(context).error,
-                  ),
-                ],
-              ),
-            const SizedBox(height: 10),
-            if (depth == null || depth.hasOrders)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
               Text(
-                depth != null
-                    ? depth.ordersOutsideView > 0
-                          ? '{count} orders outside this view'.trArgs({
-                              'count': depth.ordersOutsideView.toString(),
-                            })
-                          : 'All orders in view'.tr
-                    : selected == null
-                    ? 'Best offers over time'.tr
-                    : _time(context, selected.observedAt),
+                'Updated {time}'.trArgs({
+                  'time': _updatedTime(context, data.fetchedAt),
+                }),
                 style: PTypography.labelSmall(
                   color: AppColors.of(context).textTertiary,
                 ),
               ),
-            const SizedBox(height: 20),
-            if (depth != null)
-              _depthPlot(context, depth, chartHeight)
-            else
-              _pricePlot(context, chartHeight, showWaiting: !isUnavailable),
-            const SizedBox(height: 14),
-            if (!_showDepth)
+              TextButton(
+                onPressed: history.isLoading ? null : refresh,
+                child: Text('Refresh'.tr),
+              ),
+            ],
+          ),
+          Text(
+            'MEXC market history. Swap prices come from the order book.'.tr,
+            style: PTypography.labelSmall(
+              color: AppColors.of(context).textTertiary,
+            ),
+          ),
+        ],
+      );
+    }
+    final loading = history.isLoading;
+    return _historyPlaceholder(loading: loading, onRetry: refresh);
+  }
+
+  Widget _historyPlaceholder({
+    bool disabled = false,
+    bool loading = false,
+    VoidCallback? onRetry,
+  }) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 360),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading) ...[
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(height: 16),
+              ],
               Text(
-                'Prices offered during this session. Completed trade history is unavailable.'
-                    .tr,
-                style: PTypography.labelSmall(
-                  color: AppColors.of(context).textTertiary,
+                loading
+                    ? 'Loading price history'.tr
+                    : disabled
+                    ? 'Price chart is off'.tr
+                    : 'Price history unavailable'.tr,
+                textAlign: TextAlign.center,
+                style: PTypography.bodyMedium(
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
-          ],
+              if (disabled) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Enable Live Price Feeds in External connections.'.tr,
+                  textAlign: TextAlign.center,
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textTertiary,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/settings/outbound-apis'),
+                  child: Text('Open settings'.tr),
+                ),
+              ] else if (!loading)
+                TextButton(onPressed: onRetry, child: Text('Retry'.tr)),
+            ],
+          ),
         ),
       ),
     );
@@ -514,6 +655,17 @@ class _SwapMarketChartState extends State<SwapMarketChart> {
         TimeOfDay.fromDateTime(time.toLocal()),
         alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
       );
+
+  String _updatedTime(BuildContext context, DateTime time) {
+    final local = time.toLocal();
+    final today = DateTime.now();
+    final clock = _time(context, local);
+    return local.year == today.year &&
+            local.month == today.month &&
+            local.day == today.day
+        ? clock
+        : '${MaterialLocalizations.of(context).formatMediumDate(local)} $clock';
+  }
 }
 
 double _ratio(Decimal value, Decimal range) => range == Decimal.zero

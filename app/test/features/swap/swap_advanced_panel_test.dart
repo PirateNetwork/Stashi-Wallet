@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
@@ -11,6 +13,13 @@ import 'package:pirate_wallet/features/swap/widgets/swap_advanced_panel.dart';
 SwapOrderbookLevel level(String price, String amount) => SwapOrderbookLevel(
   priceLtcPerArrr: Decimal.parse(price),
   arrrAmount: Decimal.parse(amount),
+);
+
+Future<void> _pump(WidgetTester tester, Widget widget) => tester.pumpWidget(
+  ProviderScope(
+    overrides: [swapCandleAccessProvider.overrideWithValue(false)],
+    child: widget,
+  ),
 );
 
 void main() {
@@ -46,7 +55,8 @@ void main() {
     tester,
   ) async {
     double? applied;
-    await tester.pumpWidget(
+    await _pump(
+      tester,
       MaterialApp(
         theme: PTheme.dark(),
         home: Scaffold(
@@ -77,7 +87,8 @@ void main() {
     addTearDown(tester.view.reset);
     int? requestedPortion;
     var rawAmountChanged = false;
-    await tester.pumpWidget(
+    await _pump(
+      tester,
       MaterialApp(
         theme: PTheme.dark(),
         home: Scaffold(
@@ -150,7 +161,8 @@ void main() {
         '1',
       ),
     );
-    await tester.pumpWidget(
+    await _pump(
+      tester,
       MaterialApp(
         theme: PTheme.dark(),
         home: Scaffold(
@@ -187,7 +199,8 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         var side = SwapSide.buyArrr;
-        await tester.pumpWidget(
+        await _pump(
+          tester,
           MaterialApp(
             theme: PTheme.dark(),
             home: Scaffold(
@@ -250,7 +263,8 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
+    await _pump(
+      tester,
       MaterialApp(
         theme: PTheme.dark(),
         home: Scaffold(
@@ -303,7 +317,8 @@ void main() {
         ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
       await font.load();
     });
-    await tester.pumpWidget(
+    await _pump(
+      tester,
       MaterialApp(
         theme: PTheme.dark(),
         home: Scaffold(
