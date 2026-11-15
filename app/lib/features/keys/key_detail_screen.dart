@@ -1025,6 +1025,7 @@ class _AddressListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconBackground = _colorTag(context, address);
     return PCard(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1033,10 +1034,14 @@ class _AddressListItem extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: _colorTag(address),
+              color: iconBackground,
               borderRadius: BorderRadius.circular(PSpacing.radiusSM),
             ),
-            child: const PIcon(Icons.account_balance_wallet_outlined, size: 18),
+            child: PIcon(
+              Icons.account_balance_wallet_outlined,
+              color: AppColors.textOnBackground(iconBackground),
+              size: 18,
+            ),
           ),
           SizedBox(width: PSpacing.sm),
           Expanded(
@@ -1095,10 +1100,10 @@ class _AddressListItem extends StatelessWidget {
     );
   }
 
-  Color _colorTag(AddressBalanceInfo address) {
+  Color _colorTag(BuildContext context, AddressBalanceInfo address) {
     final colorTag = AddressBookColorTag.fromValue(address.colorTag.index);
     if (colorTag == AddressBookColorTag.none) {
-      return AppColors.backgroundPanel;
+      return AppColors.of(context).backgroundPanel;
     }
     return Color(colorTag.colorValue);
   }

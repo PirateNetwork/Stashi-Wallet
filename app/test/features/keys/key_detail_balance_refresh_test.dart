@@ -1,15 +1,22 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/keys/key_detail_screen.dart';
 import 'package:pirate_wallet/features/receive/receive_viewmodel.dart';
+import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 
 import '../../support/restored_wallet_api.dart';
+import '../../support/test_font_loader.dart';
 
 class _Wallet extends ActiveWalletNotifier {
   @override
@@ -30,6 +37,7 @@ class _BalanceApi extends RestoredWalletApi {
   int amount = 4000;
   int reads = 0;
   bool fail = false;
+  AddressBookColorTag colorTag = AddressBookColorTag.none;
   Completer<List<AddressBalanceInfo>>? pending;
 
   List<AddressBalanceInfo> snapshot(String walletId, int keyId) => [
@@ -42,7 +50,7 @@ class _BalanceApi extends RestoredWalletApi {
       balance: BigInt.from(amount) * BigInt.from(100000000),
       spendable: BigInt.from(amount) * BigInt.from(100000000),
       pending: BigInt.zero,
-      colorTag: AddressBookColorTag.none,
+      colorTag: colorTag,
     ),
   ];
 
@@ -58,6 +66,13 @@ class _BalanceApi extends RestoredWalletApi {
 }
 
 void main() {
+  setUpAll(() async {
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
+    await loadTestFont(
+      'JetBrainsMono',
+      'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
+    );
+  });
   late _BalanceApi api;
   late ProviderContainer container;
 
@@ -73,17 +88,81 @@ void main() {
   });
   tearDown(RustLib.dispose);
 
-  Future<void> openDetails(WidgetTester tester) async {
+  Future<void> openDetails(WidgetTester tester, {ThemeData? theme}) async {
     await tester.binding.setSurfaceSize(const Size(1100, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: KeyDetailScreen(keyId: 1)),
+        child: MaterialApp(
+          theme: theme,
+          builder: (context, child) => RepaintBoundary(
+            key: const ValueKey('key-detail-capture'),
+            child: child,
+          ),
+          home: const KeyDetailScreen(keyId: 1),
+        ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Balance 4000.00000000 ARRR'), findsOneWidget);
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('$brightness key address icons remain readable on color tags', (
+      tester,
+    ) async {
+      await openDetails(
+        tester,
+        theme: brightness == Brightness.dark ? PTheme.dark() : PTheme.light(),
+      );
+      for (final tag in AddressBookColorTag.values) {
+        api.colorTag = tag;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        final icon = find.byWidgetPredicate(
+          (widget) =>
+              widget is PIcon &&
+              widget.icon == Icons.account_balance_wallet_outlined &&
+              widget.size == 18,
+        );
+        final background = tester.widget<Container>(
+          find.ancestor(
+            of: icon,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Container &&
+                  widget.constraints?.maxWidth == 36 &&
+                  widget.constraints?.maxHeight == 36,
+            ),
+          ),
+        );
+        final foreground = tester.widget<PIcon>(icon).color!;
+        final fill = (background.decoration! as BoxDecoration).color!;
+        final first = foreground.computeLuminance();
+        final second = fill.computeLuminance();
+        expect(
+          (math.max(first, second) + 0.05) / (math.min(first, second) + 0.05),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(tester.takeException(), isNull);
+      }
+      final directory = Platform.environment['PIRATE_UI_CAPTURE_DIR'];
+      if (directory != null) {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('key-detail-capture')),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          image.dispose();
+          await Directory(directory).create(recursive: true);
+          await File('$directory/key-details-${brightness.name}.png')
+              .writeAsBytes(bytes!.buffer.asUint8List());
+        });
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets('open address updates from 4000 to 8000 without reopening', (
