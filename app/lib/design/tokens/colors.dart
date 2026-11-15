@@ -108,9 +108,13 @@ class AppColors {
     end: Alignment.bottomRight,
   );
 
+  /// Chooses the stronger black/white contrast for an opaque custom fill.
+  /// User color tags are independent of the selected theme's accent color.
   static Color textOnBackground(Color background) {
     final luminance = background.computeLuminance();
-    return luminance > 0.5 ? const Color(0xFF000000) : const Color(0xF2FFFFFF);
+    final contrastWithBlack = (luminance + 0.05) / 0.05;
+    final contrastWithWhite = 1.05 / (luminance + 0.05);
+    return contrastWithBlack >= contrastWithWhite ? Colors.black : Colors.white;
   }
 
   static Color withOpacity(Color color, double opacity) {

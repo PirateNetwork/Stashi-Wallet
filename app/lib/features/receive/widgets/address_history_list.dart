@@ -59,17 +59,21 @@ class AddressHistorySliver extends StatelessWidget {
                 PIcon(
                   showArchived ? Icons.archive_outlined : Icons.history,
                   size: 48,
-                  color: AppColors.textTertiary,
+                  color: AppColors.of(context).textTertiary,
                 ),
                 SizedBox(height: PSpacing.sm),
                 Text(
                   emptyTitle,
-                  style: PTypography.bodyMedium(color: AppColors.textPrimary),
+                  style: PTypography.bodyMedium(
+                    color: AppColors.of(context).textPrimary,
+                  ),
                 ),
                 SizedBox(height: PSpacing.xs),
                 Text(
                   emptySubtitle,
-                  style: PTypography.bodySmall(color: AppColors.textSecondary),
+                  style: PTypography.bodySmall(
+                    color: AppColors.of(context).textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -128,6 +132,9 @@ class _AddressHistoryItem extends StatelessWidget {
         final isCompact =
             constraints.maxWidth < 600 ||
             MediaQuery.textScalerOf(context).scale(16) > 22;
+        final iconBackground = address.isActive
+            ? AppColors.of(context).focusRing
+            : _resolveColorTag(context, address);
         final actionButtons = <Widget>[
           if (!address.isArchived)
             IconButton(
@@ -140,8 +147,8 @@ class _AddressHistoryItem extends StatelessWidget {
               visualDensity: VisualDensity.standard,
               style: IconButton.styleFrom(
                 foregroundColor: address.isPinned
-                    ? AppColors.focusRing
-                    : AppColors.textSecondary,
+                    ? AppColors.of(context).focusRing
+                    : AppColors.of(context).textSecondary,
                 padding: EdgeInsets.zero,
                 minimumSize: const Size.square(44),
               ),
@@ -152,7 +159,7 @@ class _AddressHistoryItem extends StatelessWidget {
             tooltip: 'Copy address'.tr,
             visualDensity: VisualDensity.standard,
             style: IconButton.styleFrom(
-              foregroundColor: AppColors.textSecondary,
+              foregroundColor: AppColors.of(context).textSecondary,
               padding: EdgeInsets.zero,
               minimumSize: const Size.square(44),
             ),
@@ -162,7 +169,7 @@ class _AddressHistoryItem extends StatelessWidget {
             icon: PIcon(Icons.more_vert, size: isCompact ? 18 : 20),
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             padding: EdgeInsets.zero,
-            color: AppColors.backgroundElevated,
+            color: AppColors.of(context).backgroundElevated,
             onSelected: (action) {
               switch (action) {
                 case _AddressHistoryAction.label:
@@ -226,9 +233,9 @@ class _AddressHistoryItem extends StatelessWidget {
           statusBadges.add(
             _AddressStatusBadge(
               label: 'Current'.tr,
-              foreground: AppColors.success,
-              background: AppColors.successBackground,
-              border: AppColors.successBorder,
+              foreground: AppColors.of(context).success,
+              background: AppColors.of(context).successBackground,
+              border: AppColors.of(context).successBorder,
             ),
           );
         }
@@ -237,9 +244,9 @@ class _AddressHistoryItem extends StatelessWidget {
             _AddressStatusBadge(
               label: 'Pinned'.tr,
               icon: Icons.push_pin,
-              foreground: AppColors.focusRing,
-              background: AppColors.selectedBackground,
-              border: AppColors.selectedBorder,
+              foreground: AppColors.of(context).focusRing,
+              background: AppColors.of(context).selectedBackground,
+              border: AppColors.of(context).selectedBorder,
             ),
           );
         }
@@ -248,9 +255,9 @@ class _AddressHistoryItem extends StatelessWidget {
             _AddressStatusBadge(
               label: 'Archived'.tr,
               icon: Icons.archive_outlined,
-              foreground: AppColors.textSecondary,
-              background: AppColors.backgroundPanel,
-              border: AppColors.borderSubtle,
+              foreground: AppColors.of(context).textSecondary,
+              background: AppColors.of(context).backgroundPanel,
+              border: AppColors.of(context).borderSubtle,
             ),
           );
         }
@@ -258,9 +265,9 @@ class _AddressHistoryItem extends StatelessWidget {
           statusBadges.add(
             _AddressStatusBadge(
               label: 'Shared'.tr,
-              foreground: AppColors.textSecondary,
-              background: AppColors.backgroundPanel,
-              border: AppColors.borderSubtle,
+              foreground: AppColors.of(context).textSecondary,
+              background: AppColors.of(context).backgroundPanel,
+              border: AppColors.of(context).borderSubtle,
             ),
           );
         }
@@ -274,17 +281,19 @@ class _AddressHistoryItem extends StatelessWidget {
           ),
           onTap: onOpen,
           backgroundColor: address.isActive
-              ? AppColors.selectedBackground
+              ? AppColors.of(context).selectedBackground
               : address.isArchived
-              ? AppColors.backgroundPanel
-              : AppColors.backgroundSurface,
+              ? AppColors.of(context).backgroundPanel
+              : AppColors.of(context).backgroundSurface,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (address.keyLabel != null) ...[
                 Text(
                   address.keyLabel!,
-                  style: PTypography.labelSmall(color: AppColors.textSecondary),
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textSecondary,
+                  ),
                 ),
                 SizedBox(height: PSpacing.sm),
               ],
@@ -296,9 +305,7 @@ class _AddressHistoryItem extends StatelessWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: address.isActive
-                          ? AppColors.focusRing
-                          : _resolveColorTag(address),
+                      color: iconBackground,
                       borderRadius: BorderRadius.circular(PSpacing.radiusSM),
                     ),
                     child: PIcon(
@@ -307,7 +314,7 @@ class _AddressHistoryItem extends StatelessWidget {
                           : address.isArchived
                           ? Icons.archive_outlined
                           : Icons.shield_outlined,
-                      color: AppColors.textOnAccent,
+                      color: AppColors.textOnBackground(iconBackground),
                       size: 20,
                     ),
                   ),
@@ -324,8 +331,8 @@ class _AddressHistoryItem extends StatelessWidget {
                           style: PTypography.bodyMedium().copyWith(
                             fontWeight: FontWeight.w600,
                             color: address.isActive
-                                ? AppColors.focusRing
-                                : AppColors.textPrimary,
+                                ? AppColors.of(context).focusRing
+                                : AppColors.of(context).textPrimary,
                           ),
                         ),
                         SizedBox(height: PSpacing.xs),
@@ -343,14 +350,15 @@ class _AddressHistoryItem extends StatelessWidget {
                                   PIcon(
                                     Icons.access_time,
                                     size: 12,
-                                    color: AppColors.textTertiary,
+                                    color: AppColors.of(context).textTertiary,
                                   ),
                                   SizedBox(width: PSpacing.xs),
                                   Flexible(
                                     child: Text(
                                       _formatTimestamp(address.createdAt),
                                       style: PTypography.bodySmall().copyWith(
-                                        color: AppColors.textSecondary,
+                                        color: AppColors.of(context)
+                                            .textSecondary,
                                       ),
                                     ),
                                   ),
@@ -368,7 +376,7 @@ class _AddressHistoryItem extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: PTypography.codeSmall(
-                                color: AppColors.textTertiary,
+                                color: AppColors.of(context).textTertiary,
                               ),
                             ),
                           ),
@@ -387,7 +395,7 @@ class _AddressHistoryItem extends StatelessWidget {
                 text: 'Balance {balance}'.trArgs({
                   'balance': _formatArrr(address.balance),
                 }),
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
               ),
               if (address.pending > BigInt.zero) ...[
                 SizedBox(height: PSpacing.xs),
@@ -395,7 +403,7 @@ class _AddressHistoryItem extends StatelessWidget {
                   text: 'Pending {amount}'.trArgs({
                     'amount': _formatArrr(address.pending),
                   }),
-                  color: AppColors.warning,
+                  color: AppColors.of(context).warning,
                 ),
               ],
               if (isCompact) ...[
@@ -428,9 +436,9 @@ class _AddressHistoryItem extends StatelessWidget {
     return timeago.format(timestamp);
   }
 
-  Color _resolveColorTag(AddressInfo address) {
+  Color _resolveColorTag(BuildContext context, AddressInfo address) {
     if (address.colorTag == AddressBookColorTag.none) {
-      return AppColors.backgroundPanel;
+      return AppColors.of(context).backgroundPanel;
     }
     return Color(address.colorTag.colorValue);
   }
