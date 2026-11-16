@@ -56,8 +56,9 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
   double _gestureFraction = 0;
   _CandlePriceScale? _manualPriceScale;
   late _CandlePriceScale _priceDragScale;
-  late double _priceDragStart;
-  late double _timeDragStart;
+  late double _priceDragDistance;
+  late double _timeDragDistance;
+  bool _axisDragging = false;
 
   @override
   void dispose() {
@@ -473,16 +474,54 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                     },
                     onPointerSignal: (event) {
                       if (event is! PointerScrollEvent) return;
+                      if (_axisDragging) {
+                        GestureBinding.instance.pointerSignalResolver.register(
+                          event,
+                          (_) {},
+                        );
+                        return;
+                      }
+                      final position = event.localPosition;
+                      final overPriceAxis =
+                          position.dx >= geometry.plot.right &&
+                          position.dy >= geometry.plot.top &&
+                          position.dy <= geometry.plot.bottom;
+                      final overPlotOrTimeAxis =
+                          position.dx >= 0 &&
+                          position.dx < geometry.plot.right &&
+                          position.dy >= geometry.plot.top;
+                      if (!overPriceAxis && !overPlotOrTimeAxis) return;
+                      final delta = overPriceAxis
+                          ? event.scrollDelta.dy
+                          : event.scrollDelta.dx.abs() >
+                                event.scrollDelta.dy.abs()
+                          ? event.scrollDelta.dx
+                          : event.scrollDelta.dy;
+                      if (delta == 0) return;
                       GestureBinding.instance.pointerSignalResolver.register(
                         event,
-                        (_) => _zoom(
-                          math.exp(event.scrollDelta.dy / 400),
-                          (event.localPosition.dx / geometry.plot.width).clamp(
-                            0.0,
-                            1.0,
-                          ),
-                          geometry.plot.width,
-                        ),
+                        (_) {
+                          final factor = math.exp(
+                            (delta / 400).clamp(-8.0, 8.0),
+                          );
+                          if (overPriceAxis) {
+                            setState(() {
+                              // A wider price label must not change the time
+                              // window while the user scales prices.
+                              _setViewport(window.count, _rightOffset);
+                              _manualPriceScale = priceScale.scaled(factor);
+                            });
+                          } else {
+                            _zoom(
+                              factor,
+                              (position.dx / geometry.plot.width).clamp(
+                                0.0,
+                                1.0,
+                              ),
+                              geometry.plot.width,
+                            );
+                          }
+                        },
                       );
                     },
                     child: Stack(
@@ -559,7 +598,8 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                               behavior: HitTestBehavior.opaque,
                               onDoubleTap: () => setState(_reset),
                               onHorizontalDragStart: (details) {
-                                _timeDragStart = details.localPosition.dx;
+                                _axisDragging = true;
+                                _timeDragDistance = 0;
                                 _gestureCount = window.count;
                                 _gestureOffset = _rightOffset;
                                 setState(() {
@@ -568,10 +608,9 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                                 });
                               },
                               onHorizontalDragUpdate: (details) {
+                                _timeDragDistance += details.primaryDelta!;
                                 final factor = math.exp(
-                                  ((details.localPosition.dx - _timeDragStart) /
-                                          240)
-                                      .clamp(-8.0, 8.0),
+                                  (_timeDragDistance / 240).clamp(-8.0, 8.0),
                                 );
                                 setState(
                                   () => _setViewport(
@@ -580,6 +619,9 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                                   ),
                                 );
                               },
+                              onHorizontalDragEnd: (_) => _axisDragging = false,
+                              onHorizontalDragCancel: () =>
+                                  _axisDragging = false,
                             ),
                           ),
                         ),
@@ -596,7 +638,8 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                               onDoubleTap: () =>
                                   setState(() => _manualPriceScale = null),
                               onVerticalDragStart: (details) {
-                                _priceDragStart = details.localPosition.dy;
+                                _axisDragging = true;
+                                _priceDragDistance = 0;
                                 _priceDragScale = priceScale;
                                 // Changing label width must not also change
                                 // the selected span of time.
@@ -606,17 +649,20 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                                 );
                               },
                               onVerticalDragUpdate: (details) {
+                                // Native trackpads supply cumulative pan and
+                                // drag recognizers expose its incremental delta.
+                                // Local positions can move as labels relayout.
+                                _priceDragDistance += details.primaryDelta!;
                                 final factor = math.exp(
-                                  ((details.localPosition.dy -
-                                              _priceDragStart) /
-                                          180)
-                                      .clamp(-8.0, 8.0),
+                                  (_priceDragDistance / 180).clamp(-8.0, 8.0),
                                 );
                                 setState(
                                   () => _manualPriceScale = _priceDragScale
                                       .scaled(factor),
                                 );
                               },
+                              onVerticalDragEnd: (_) => _axisDragging = false,
+                              onVerticalDragCancel: () => _axisDragging = false,
                             ),
                           ),
                         ),

@@ -276,6 +276,126 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'wheel over prices scales only price and ignores horizontal noise',
+    (tester) async {
+      await tester.pumpWidget(_app(candles: _candles(200)));
+      final before = _paintedCandles(tester);
+      final initialHeight =
+          (before.wicks.first.$2 - before.wicks.first.$1).distance;
+      final priceAxis = find.byKey(SwapCandlestickChart.priceAxisKey);
+      void scroll(Offset delta) => tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: tester.getCenter(priceAxis),
+          scrollDelta: delta,
+        ),
+      );
+      scroll(const Offset(0, -180));
+      await tester.pump();
+      final zoomed = _paintedCandles(tester);
+      final zoomedHeight =
+          (zoomed.wicks.first.$2 - zoomed.wicks.first.$1).distance;
+      expect(zoomed.wicks.length, before.wicks.length);
+      expect(zoomedHeight, greaterThan(initialHeight));
+      scroll(const Offset(120, 0));
+      await tester.pump();
+      final unchanged = _paintedCandles(tester);
+      expect(unchanged.wicks, zoomed.wicks);
+      scroll(const Offset(0, 180));
+      await tester.pump();
+      final restored = _paintedCandles(tester);
+      expect(restored.wicks.length, before.wicks.length);
+      expect(
+        (restored.wicks.first.$2 - restored.wicks.first.$1).distance,
+        closeTo(initialHeight, .001),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('native trackpad price pan stays monotonic as labels resize', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(candles: _candles(200)));
+    final axis = find.byKey(SwapCandlestickChart.priceAxisKey);
+    final width = tester.getSize(axis).width;
+    final point = tester.getCenter(axis);
+    final initial = _paintedCandles(tester);
+    var priorHeight =
+        (initial.wicks.first.$2 - initial.wicks.first.$1).distance;
+    final trackpad = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await trackpad.panZoomStart(point);
+    for (final distance in [
+      -40.0,
+      -120.0,
+      -240.0,
+      -480.0,
+      -720.0,
+      -960.0,
+      -1200.0,
+    ]) {
+      await trackpad.panZoomUpdate(point, pan: Offset(0, distance));
+      await tester.pump();
+      final current = _paintedCandles(tester);
+      final height = (current.wicks.first.$2 - current.wicks.first.$1).distance;
+      expect(height, greaterThanOrEqualTo(priorHeight));
+      expect(current.wicks.length, initial.wicks.length);
+      expect(
+        current.wicks.every(
+          (wick) => wick.$1.dy.isFinite && wick.$2.dy.isFinite,
+        ),
+        isTrue,
+      );
+      priorHeight = height;
+    }
+    expect(tester.getSize(axis).width, greaterThan(width));
+    final beforeSignal = _paintedCandles(tester);
+    // A fallback wheel signal must not fight an accepted native axis gesture.
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(position: point, scrollDelta: const Offset(0, 400)),
+    );
+    await tester.pump();
+    expect(_paintedCandles(tester).wicks, beforeSignal.wicks);
+    await trackpad.panZoomUpdate(point, pan: const Offset(0, -1000));
+    await tester.pump();
+    final reversed = _paintedCandles(tester);
+    expect(
+      (reversed.wicks.first.$2 - reversed.wicks.first.$1).distance,
+      lessThan(priorHeight),
+    );
+    expect(reversed.wicks.length, initial.wicks.length);
+    await trackpad.panZoomEnd();
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    final reset = _paintedCandles(tester);
+    expect(reset.wicks.length, initial.wicks.length);
+    expect(
+      (reset.wicks.first.$2 - reset.wicks.first.$1).distance,
+      closeTo((initial.wicks.first.$2 - initial.wicks.first.$1).distance, .001),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('date-axis wheel uses the dominant movement direction', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(candles: _candles(200)));
+    final count = _paintedCandles(tester).wicks.length;
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: tester.getCenter(
+          find.byKey(SwapCandlestickChart.timeAxisKey),
+        ),
+        scrollDelta: const Offset(-200, 1),
+      ),
+    );
+    await tester.pump();
+    expect(_paintedCandles(tester).wicks.length, lessThan(count));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('absent source volume removes the pane instead of showing zero', (
     tester,
   ) async {
