@@ -476,7 +476,7 @@ class _HowProofWorksState extends State<_HowProofWorks> {
           ),
           const SizedBox(height: PSpacing.sm),
           Text(
-            'Supported mainnet proofs begin with pirate-sapling-payment-disclosure1 or pirate-ironwood-payment-disclosure1. Use a wallet on the same network as the payment.'
+            'Supported mainnet proofs begin with pirate-sapling-payment-disclosure1 or pirate-ironwood-payment-disclosure1.'
                 .tr,
             style: PTypography.bodySmall(color: AppColors.textSecondary),
           ),

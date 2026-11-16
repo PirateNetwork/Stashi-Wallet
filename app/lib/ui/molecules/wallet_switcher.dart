@@ -175,7 +175,7 @@ class WalletManagementList extends ConsumerWidget {
             const SizedBox(height: PSpacing.md),
             PButton(
               onPressed: () => _startAddWalletFlow(context, ref),
-              variant: PButtonVariant.secondary,
+              variant: PButtonVariant.outline,
               fullWidth: true,
               icon: const PIcon(Icons.add),
               text: 'Add wallet'.tr,
@@ -335,7 +335,7 @@ class _WalletRow extends StatelessWidget {
         ? Colors.transparent
         : isActive
         ? AppColors.of(context).selectedBorder
-        : AppColors.of(context).borderSubtle;
+        : AppColors.of(context).borderDefault;
 
     return InkWell(
       onTap: onSelect,

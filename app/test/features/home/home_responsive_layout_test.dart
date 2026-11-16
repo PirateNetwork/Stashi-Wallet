@@ -334,6 +334,10 @@ void main() {
           transactions: _recentTransactions(),
         ),
       );
+      updates.add(status(SyncStage.headers, 4098500, 4100000));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(HomeSyncIndicator), findsOneWidget);
+      await _captureHome(tester, 'home-initial-catchup-$name');
       updates.add(status(SyncStage.complete, 4100000, 4100000));
       await tester.pumpAndSettle();
       expect(find.byType(HomeSyncIndicator), findsNothing);

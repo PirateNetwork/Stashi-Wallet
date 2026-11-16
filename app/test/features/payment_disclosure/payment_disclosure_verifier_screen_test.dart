@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +12,8 @@ import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/payment_disclosure/payment_disclosure_verifier_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
+
+import '../../support/test_font_loader.dart';
 
 const _proof = 'pirate-sapling-payment-disclosure1qpzry9x8gf2tvdw0';
 const _address = 'zs1fixture-recipient-address';
@@ -69,7 +75,10 @@ Future<void> _pumpVerifier(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+          child: RepaintBoundary(
+            key: const ValueKey('proof-capture'),
+            child: child,
+          ),
         ),
         home: const Scaffold(
           body: PaymentDisclosureVerifierScreen(useScaffold: false),
@@ -103,6 +112,12 @@ Future<void> _enterProof(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
   late _Api api;
   var clipboard = '';
   setUp(() {
@@ -152,7 +167,26 @@ void main() {
     expect(find.textContaining('one Sapling output'), findsOneWidget);
     expect(find.textContaining('one Ironwood action'), findsOneWidget);
     expect(find.textContaining('confirm its settlement'), findsOneWidget);
-    expect(find.textContaining('same network as the payment'), findsOneWidget);
+    expect(find.textContaining('same network as the payment'), findsNothing);
+    final captureDirectory = Platform.environment['PIRATE_UI_CAPTURE_DIR'];
+    if (captureDirectory != null) {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('proof-capture')),
+      );
+      await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        await File('$captureDirectory/verify-payment-help.png')
+            .writeAsBytes(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    expect(
+      find.text(
+        'Supported mainnet proofs begin with pirate-sapling-payment-disclosure1 or pirate-ironwood-payment-disclosure1.',
+      ),
+      findsOneWidget,
+    );
     expect(
       tester
           .widget<AnimatedRotation>(
