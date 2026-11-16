@@ -436,7 +436,7 @@ class _HomeSyncIndicator extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final presentation = ref.watch(walletSyncPresentationProvider);
     final reduceMotion = MediaQuery.of(context).disableAnimations;
-    if (presentation.isComplete) {
+    if (!ref.watch(homeSyncPanelVisibleProvider)) {
       return showCompletedSummary
           ? const Align(
               alignment: AlignmentDirectional.centerEnd,

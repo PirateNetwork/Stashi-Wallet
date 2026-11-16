@@ -539,10 +539,32 @@ final rescanProvider = Provider<Future<void> Function(int fromHeight)>((ref) {
 
     await FfiBridge.rescan(walletId, fromHeight);
 
-    // Refresh sync status/progress and clear cached transaction state after rescan.
+    // End the old observation lifetime before resetting Home. A short rescan
+    // may already be complete by the time its next status is observed.
     ref.read(refreshWalletRuntimeProvider)();
+
+    if (ref.mounted && ref.read(activeWalletProvider) == walletId) {
+      // The backend has accepted and started its asynchronous rescan task.
+      ref.read(walletRescanGenerationProvider.notifier).started();
+    }
   };
 });
+
+/// Accepted session-local rescans, distinct from ordinary chain-following work.
+/// Presentation can reset its initial-catchup state without changing the
+/// backend's completion or spending eligibility decisions.
+final walletRescanGenerationProvider =
+    NotifierProvider<WalletRescanGeneration, int>(WalletRescanGeneration.new);
+
+class WalletRescanGeneration extends Notifier<int> {
+  @override
+  int build() {
+    ref.watch(activeWalletProvider);
+    return 0;
+  }
+
+  void started() => state += 1;
+}
 
 /// Cancel ongoing sync
 final cancelSyncProvider = Provider<Future<void> Function()>((ref) {

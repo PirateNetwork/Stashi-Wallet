@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -10,11 +14,13 @@ import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/providers/wallet_sync_presentation_provider.dart';
 import 'package:pirate_wallet/core/security/clipboard_manager.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/spacing.dart';
 import 'package:pirate_wallet/features/home/home_screen.dart';
 import 'package:pirate_wallet/features/home/widgets/home_header_controls.dart';
+import 'package:pirate_wallet/features/home/widgets/home_sync_indicator.dart';
 import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
@@ -44,6 +50,11 @@ class _TestBalancePrimaryFiatNotifier extends BalancePrimaryFiatNotifier {
   }
 }
 
+class _TestCurrencyNotifier extends CurrencyPreferenceNotifier {
+  @override
+  CurrencyPreference build() => CurrencyPreference.usd;
+}
+
 class _TestTransportConfigNotifier extends TransportConfigNotifier {
   @override
   TransportConfig build() => const TransportConfig(
@@ -71,6 +82,7 @@ Widget _testApp({
   Future<List<TxInfo>> Function()? loadTransactions,
   Stream<Balance>? balanceStream,
   SyncStatus? syncStatus,
+  Stream<SyncStatus>? syncStatuses,
   double leadingPaneWidth = 0,
   GoRouter? router,
 }) {
@@ -86,10 +98,13 @@ Widget _testApp({
     lastBatchMs: BigInt.zero,
   );
 
-  Widget scaleText(BuildContext context, Widget? child) => MediaQuery(
-    data: MediaQuery.of(context)
-        .copyWith(textScaler: TextScaler.linear(textScale)),
-    child: child!,
+  Widget scaleText(BuildContext context, Widget? child) => RepaintBoundary(
+    key: const ValueKey('home-capture'),
+    child: MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
   );
 
   return ProviderScope(
@@ -118,7 +133,7 @@ Widget _testApp({
             ),
       ),
       syncProgressStreamProvider.overrideWith(
-        (ref) => Stream.value(syncStatus ?? syncedStatus),
+        (ref) => syncStatuses ?? Stream.value(syncStatus ?? syncedStatus),
       ),
       syncStatusProvider.overrideWith(
         (ref) async => syncStatus ?? syncedStatus,
@@ -141,6 +156,7 @@ Widget _testApp({
       balancePrimaryFiatProvider.overrideWith(
         _TestBalancePrimaryFiatNotifier.new,
       ),
+      currencyPreferenceProvider.overrideWith(_TestCurrencyNotifier.new),
       tunnelModeProvider.overrideWith(_TestTunnelModeNotifier.new),
       torStatusProvider.overrideWith(_TestTorStatusNotifier.new),
       transportConfigProvider.overrideWith(_TestTransportConfigNotifier.new),
@@ -185,6 +201,21 @@ List<TxInfo> _recentTransactions() => [
       expired: false,
     ),
 ];
+
+Future<void> _captureHome(WidgetTester tester, String name) async {
+  final directory = Platform.environment['PIRATE_UI_CAPTURE_DIR'];
+  if (directory == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('home-capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    await File('$directory/$name.png')
+        .writeAsBytes(bytes!.buffer.asUint8List());
+  });
+}
 
 // DecoratedSliver has sliver geometry, not a RenderBox. Measure the painted
 // surface itself so a narrower panel cannot hide behind a full-width title.
@@ -277,6 +308,51 @@ void main() {
         compactSummary ? findsOneWidget : findsNothing,
       );
       expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant({platform}));
+
+    testWidgets('new blocks keep the $name home panel hidden after catchup', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final updates = StreamController<SyncStatus>();
+      addTearDown(updates.close);
+      SyncStatus status(SyncStage stage, int local, int target) => SyncStatus(
+        localHeight: BigInt.from(local),
+        targetHeight: BigInt.from(target),
+        percent: local == target ? 100 : 99.9,
+        stage: stage,
+        blocksPerSecond: 0,
+        notesDecrypted: BigInt.zero,
+        lastBatchMs: BigInt.zero,
+      );
+      await tester.pumpWidget(
+        _testApp(
+          syncStatuses: updates.stream,
+          total: BigInt.from(34100000000),
+          transactions: _recentTransactions(),
+        ),
+      );
+      updates.add(status(SyncStage.complete, 4100000, 4100000));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeSyncIndicator), findsNothing);
+      for (final phase in [SyncStage.headers, SyncStage.verify]) {
+        updates.add(
+          status(phase, phase == SyncStage.verify ? 4100001 : 4100000, 4100001),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(HomeSyncIndicator), findsNothing);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(HomeScreen)),
+        );
+        expect(scope.read(walletSyncPresentationProvider).isComplete, isFalse);
+      }
+      await _captureHome(tester, 'home-following-$name');
+      updates.add(status(SyncStage.complete, 4100001, 4100001));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeSyncIndicator), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     }, variant: TargetPlatformVariant({platform}));
   }
 

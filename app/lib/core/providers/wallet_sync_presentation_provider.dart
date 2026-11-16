@@ -91,3 +91,55 @@ final walletSyncPresentationProvider = Provider<WalletSyncPresentation>((ref) {
   };
   return WalletSyncPresentation(status: status, connectionBlocked: blocked);
 });
+
+/// Keep routine chain following quiet after a completed initial catchup. The
+/// shared status presentation remains live, so hiding this large Home panel
+/// never turns an unfinished block or wallet check into a "Synced" claim.
+final homeSyncPanelVisibleProvider =
+    NotifierProvider<HomeSyncPanelVisibility, bool>(
+      HomeSyncPanelVisibility.new,
+    );
+
+class HomeSyncPanelVisibility extends Notifier<bool> {
+  @override
+  bool build() {
+    if (ref.watch(decoyModeProvider)) {
+      return !ref.watch(walletSyncPresentationProvider).isComplete;
+    }
+    ref.watch(activeWalletProvider);
+    final initial = ref.read(walletSyncPresentationProvider);
+    BigInt? completedHeight = initial.isComplete ? initial.walletHeight : null;
+
+    bool showPanel(WalletSyncPresentation current) {
+      final status = current.status;
+      if (current.connectionBlocked ||
+          status == null ||
+          status.stage == SyncStage.repair ||
+          status.stage == SyncStage.repairBlocked) {
+        completedHeight = null;
+      }
+      final height = current.walletHeight;
+      if (height != null &&
+          completedHeight != null &&
+          height < completedHeight!) {
+        // A rewind is a new scan obligation, unlike a newer chain tip.
+        completedHeight = null;
+      }
+      if (current.isComplete) {
+        completedHeight = height;
+      }
+      return completedHeight == null;
+    }
+
+    ref.listen(walletRescanGenerationProvider, (previous, current) {
+      if (previous != null && current > previous) {
+        completedHeight = null;
+        state = true;
+      }
+    });
+    ref.listen(walletSyncPresentationProvider, (_, current) {
+      state = showPanel(current);
+    });
+    return showPanel(initial);
+  }
+}
