@@ -23,6 +23,9 @@ class SwapProgressView extends StatelessWidget {
     this.receiveAmount,
     this.intentStatus,
     this.transactionIds = const {},
+    this.onCancelUnfilled,
+    this.isCancelling = false,
+    this.keepsReceivedBalance = false,
     super.key,
   });
 
@@ -38,6 +41,9 @@ class SwapProgressView extends StatelessWidget {
   final String? receiveAmount;
   final SwapIntentStatus? intentStatus;
   final Map<String, String> transactionIds;
+  final VoidCallback? onCancelUnfilled;
+  final bool isCancelling;
+  final bool keepsReceivedBalance;
 
   bool get _isBuy => side == SwapSide.buyArrr;
 
@@ -318,6 +324,16 @@ class SwapProgressView extends StatelessWidget {
             ] else
               PButton(text: 'Done'.tr, fullWidth: true, onPressed: onDone),
           ],
+          if (onCancelUnfilled != null) ...[
+            const SizedBox(height: PSpacing.lg),
+            PButton(
+              text: 'Cancel unfilled order'.tr,
+              variant: PButtonVariant.outline,
+              fullWidth: true,
+              loading: isCancelling,
+              onPressed: isCancelling ? null : onCancelUnfilled,
+            ),
+          ],
         ],
       ),
     );
@@ -335,7 +351,10 @@ class SwapProgressView extends StatelessWidget {
       'Prepare swap'.tr,
       'Fund swap balance'.tr,
       'Match and settle'.tr,
-      'Deliver funds'.tr,
+      if (keepsReceivedBalance)
+        'Confirm received funds'.tr
+      else
+        'Deliver funds'.tr,
     ];
     final index = switch (stage) {
       SwapProgressStage.startingKdf || SwapProgressStage.activatingCoins => 0,

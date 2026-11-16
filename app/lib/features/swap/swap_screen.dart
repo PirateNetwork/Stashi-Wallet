@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
-import '../../core/providers/price_providers.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/swap_amount_utils.dart';
@@ -33,6 +32,7 @@ import 'widgets/swap_funding_balance_card.dart';
 import 'widgets/swap_open_orders.dart';
 import 'widgets/swap_progress_view.dart';
 import 'widgets/swap_review_sheet.dart';
+import 'widgets/swap_execution_summary.dart';
 
 class SwapScreen extends ConsumerStatefulWidget {
   const SwapScreen({super.key});
@@ -95,17 +95,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     }
     final walletBalance = ref.watch(swapWalletBalanceProvider);
     final walletMeta = ref.watch(activeWalletMetaProvider);
-    final arrrUsdQuote = ref.watch(arrrUsdPriceQuoteProvider).asData?.value;
-    final ltcUsdQuote = ref.watch(ltcUsdPriceQuoteProvider).asData?.value;
     final isWatchOnly = walletMeta?.watchOnly ?? false;
     final screenSize = MediaQuery.sizeOf(context);
     final screenWidth = screenSize.width;
     final isMobile = PSpacing.isHandset(screenSize);
-    final relUsdPrice = _relUsdPrice(
-      pair: state.pair,
-      arrrUsdPrice: arrrUsdQuote?.pricePerArrr,
-      ltcUsdPrice: ltcUsdQuote?.pricePerUnit,
-    );
 
     final quote = state.quote;
     final rateLabel = quote == null ? null : _tradeRateLabel(quote);
@@ -206,7 +199,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                         walletBalance: walletBalance,
                         rateLabel: rateLabel,
                         feeLabel: feeLabel,
-                        relUsdPrice: relUsdPrice,
                       ),
                     ),
                   ),
@@ -244,6 +236,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     }
     final costs = <String>[
       '${formatSwapAmount(service.amount)} ${service.asset.ticker} ${assessment.isMaker ? 'maker service fee (0%)'.tr : 'service fee (0.5%)'.tr}',
+      if (!assessment.isMaker)
+        '0.5% applies to matched taker amounts; posted maker amounts pay 0%.'
+            .tr,
       for (final entry in network.entries)
         '${formatSwapAmount(entry.value)} ${entry.key.ticker} ${'network fees'.tr}',
       if (_walletFundingFee(state) case final fee?)
@@ -265,18 +260,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         : '1 ARRR ≈ ${rounded == '0' ? price : rounded} ${quote.pair.relTicker}';
   }
 
-  double? _relUsdPrice({
-    required SwapPair pair,
-    required double? arrrUsdPrice,
-    required double? ltcUsdPrice,
-  }) {
-    return switch (pair.relAsset) {
-      SwapAsset.ltc => ltcUsdPrice,
-      SwapAsset.varrr => null,
-      SwapAsset.arrr => arrrUsdPrice,
-    };
-  }
-
   Widget _buildBody({
     required SwapViewModelState state,
     required SwapViewModel vm,
@@ -284,7 +267,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     required String? walletBalance,
     required String? rateLabel,
     required String? feeLabel,
-    required double? relUsdPrice,
   }) {
     switch (state.step) {
       case SwapUiStep.deposit:
@@ -322,6 +304,19 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               state.receiveAmountText,
           intentStatus: state.activeIntent?.status,
           transactionIds: _transactionReceipts(state.activeIntent),
+          keepsReceivedBalance:
+              state.activeIntent?.plan.keepRelInSwapBalance ?? false,
+          isCancelling: state.isCancelling,
+          onCancelUnfilled:
+              state.activeIntent != null &&
+                  state.activeIntent!.plan.executionLegs.isNotEmpty &&
+                  state.activeIntent!.journal['executionCancelled'] != true &&
+                  !{
+                    SwapIntentStatus.completed,
+                    SwapIntentStatus.cancelled,
+                  }.contains(state.activeIntent!.status)
+              ? () => _confirmCancelUnfilled(vm)
+              : null,
           onDone: vm.resetAfterComplete,
           onRetry: state.step == SwapUiStep.error ? vm.retryAfterError : null,
         );
@@ -348,6 +343,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           requiresFunding: state.quote?.plan.feeAssessment == null,
           feeDetails: _feeDetails(state),
           costRows: _reviewCosts(state),
+          keepsReceivedBalance: state.quote?.plan.keepRelInSwapBalance ?? false,
+          executionSummary:
+              isAdvanced &&
+                  state.advancedOrderType == SwapAdvancedOrderType.limit &&
+                  state.quote != null
+              ? SwapExecutionSummary(plan: state.quote!.plan)
+              : null,
         );
       case SwapUiStep.compose:
         final fundingBalanceCard = SwapFundingBalanceCard(
@@ -400,16 +402,16 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               SwapAdvancedPanel(
                 state: state,
                 walletBalance: walletBalance,
-                relUsdPrice: relUsdPrice,
                 tradeRateLabel: rateLabel,
                 onPayAmountChanged: vm.updatePayAmount,
                 onLtcAddressChanged: vm.updateLtcPayoutAddress,
+                onUseSwapReceivingAddressChanged: (useDefault) =>
+                    vm.setUseSwapReceivingAddress(useDefault: useDefault),
                 onSlippageChanged: vm.updateSlippage,
                 onLimitPriceChanged: vm.updateLimitPrice,
                 onOrderTypeChanged: vm.setAdvancedOrderType,
                 onSideChanged: vm.setSide,
-                onOrderbookDepthSelected: vm.selectAdvancedOrderbookDepth,
-                onUseDepthAmount: vm.applyAdvancedDepthAmount,
+                onOrderbookPriceSelected: vm.selectOrderbookPrice,
                 onBalancePortion: (percent) =>
                     unawaited(vm.usePayBalancePortion(percent)),
                 updatedAt: state.orderbookUpdatedAt,
@@ -417,7 +419,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 onRefreshMarket: () => unawaited(vm.refreshOrderbook()),
                 feeLabel: feeLabel,
                 tradeAction: _composeAction(state, vm, true),
-                fundingControl: _fundingSource(state, vm, showLabel: true),
+                fundingControl: _fundingSource(state, vm),
                 fundingStatus: _fundingStatus(state, vm),
                 totalDebitLabel: _totalDebitLabel(state),
                 paymentTotalTitle: _paymentTotalTitle(state),
@@ -452,6 +454,12 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               capNotice: state.capNotice,
               walletBalance: walletBalance,
               ltcPayoutAddress: state.ltcPayoutAddress,
+              useSwapReceivingAddress: state.useSwapReceivingAddress,
+              onUseSwapReceivingAddressChanged: (useDefault) =>
+                  vm.setUseSwapReceivingAddress(useDefault: useDefault),
+              fundingLabel: state.paySwapBalance == null
+                  ? 'Swap balance'.tr
+                  : '${formatSwapAmount(state.paySwapBalance!)} ${state.payAsset.ticker}',
               slippagePercent: state.slippagePercent,
               onPayAmountChanged: vm.updatePayAmount,
               onReceiveAmountChanged: vm.updateReceiveAmount,
@@ -655,6 +663,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   ) {
     final isLimit =
         advanced && state.advancedOrderType == SwapAdvancedOrderType.limit;
+    final assessment = state.quote?.plan.feeAssessment;
+    final needsFunds =
+        state.fundingSource == SwapFundingSource.swapBalance &&
+        state.quote != null &&
+        (assessment == null ||
+            (state.paySwapBalance ?? Decimal.zero) <
+                assessment.requiredPayAmount);
     final enabled =
         !state.isQuoting &&
         !state.isExecuting &&
@@ -666,7 +681,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             ? vm.hasValidLimitInputs && state.quoteError == null
             : state.payAmountText.trim().isNotEmpty && state.capNotice == null);
     return PButton(
-      text: state.fundingSource == SwapFundingSource.externalDeposit
+      text:
+          needsFunds || state.fundingSource == SwapFundingSource.externalDeposit
           ? 'Add {ticker}'.trArgs({'ticker': state.payAsset.ticker})
           : advanced
           ? (state.isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr)
@@ -675,6 +691,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       loading: state.isQuoting,
       onPressed: !enabled
           ? null
+          : needsFunds
+          ? () => _depositPayAsset(state, vm)
           : state.fundingSource == SwapFundingSource.externalDeposit
           ? vm.prepareExternalFunding
           : vm.goToReview,
@@ -767,110 +785,64 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     ),
   );
 
-  Widget _fundingSource(
-    SwapViewModelState state,
-    SwapViewModel vm, {
-    bool showLabel = false,
-  }) {
-    final sources = state.isBuy
-        ? [SwapFundingSource.swapBalance, SwapFundingSource.externalDeposit]
-        : [SwapFundingSource.wallet, SwapFundingSource.swapBalance];
-    final selected = sources.contains(state.fundingSource)
-        ? state.fundingSource
-        : sources.first;
-    String label(SwapFundingSource source) => switch (source) {
-      SwapFundingSource.wallet => 'Transfer from Stashi'.tr,
-      SwapFundingSource.swapBalance => 'Swap balance'.tr,
-      SwapFundingSource.externalDeposit => 'External deposit'.tr,
-    };
-    String description(SwapFundingSource source) => switch (source) {
-      SwapFundingSource.wallet =>
-        'Review an ARRR transfer if your swap balance is empty.'.tr,
-      SwapFundingSource.swapBalance =>
-        'Use {ticker} already available for swaps.'.trArgs({
-          'ticker': state.payAsset.ticker,
-        }),
-      SwapFundingSource.externalDeposit =>
-        'Deposit {ticker} first, then review a fresh quote.'.trArgs({
-          'ticker': state.payAsset.ticker,
-        }),
-    };
-    final selector = TextButton(
-      style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(0, 44),
-        alignment: Alignment.centerLeft,
-      ),
-      onPressed: state.isExecuting
-          ? null
-          : () async {
-              final choice = await showModalBottomSheet<SwapFundingSource>(
-                context: context,
-                showDragHandle: true,
-                builder: (sheetContext) => SafeArea(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Funding method'.tr,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 16),
-                        for (final source in sources)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(label(source)),
-                            subtitle: Text(description(source)),
-                            trailing: source == selected
-                                ? const PIcon(Icons.check, size: 20)
-                                : null,
-                            onTap: () => Navigator.of(sheetContext).pop(source),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-              if (mounted && choice != null) vm.setFundingSource(choice);
-            },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PIcon(
-            Icons.account_balance_wallet_outlined,
-            size: 14,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget _fundingSource(SwapViewModelState state, SwapViewModel vm) {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const PIcon(Icons.account_balance_wallet_outlined, size: 16),
+            const SizedBox(width: 8),
+            Text(switch (state.fundingSource) {
+              SwapFundingSource.wallet => 'Transfer from Stashi'.tr,
+              SwapFundingSource.externalDeposit => 'External deposit'.tr,
+              SwapFundingSource.swapBalance => 'Swap balance'.tr,
+            }, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        TextButton(
+          onPressed: state.isExecuting
+              ? null
+              : () => _depositPayAsset(state, vm),
+          child: Text('Add {ticker}'.trArgs({'ticker': state.payAsset.ticker})),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _depositPayAsset(SwapViewModelState state, SwapViewModel vm) =>
+      showSwapDepositAddressDialog(
+        context,
+        asset: state.payAsset,
+        getAddress: () => vm.getFundingDepositAddress(state.payAsset),
+      );
+
+  Future<void> _confirmCancelUnfilled(SwapViewModel vm) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Cancel unfilled order?'.tr),
+        content: Text(
+          'Only the unfilled portion can be cancelled. Any matched swaps will continue settling. Unused funds remain in your swap balance.'
+              .tr,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Keep order'.tr),
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label(selected),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Cancel order'.tr),
           ),
-          const SizedBox(width: 4),
-          const PIcon(Icons.keyboard_arrow_down, size: 16),
         ],
       ),
     );
-    if (!showLabel) {
-      return Align(alignment: Alignment.centerLeft, child: selector);
-    }
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        children: [
-          Text('Funding'.tr, style: Theme.of(context).textTheme.bodySmall),
-          selector,
-        ],
-      ),
-    );
+    if (confirmed == true && mounted) await vm.cancelUnfilledOrders();
   }
 
   bool _destinationAddressOk(SwapViewModelState state) {

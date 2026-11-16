@@ -52,7 +52,7 @@ List<SwapOrderbookLevel> _bids(SwapPair pair) => pair == SwapPair.arrrLtc
 Widget _app({
   required SwapPair pair,
   required SwapOrderbookPreferenceStore preferences,
-  required OrderbookDepthSelectionCallback onSelected,
+  required ValueChanged<Decimal> onSelected,
   double textScale = 1,
 }) => MaterialApp(
   theme: PTheme.dark(),
@@ -70,17 +70,13 @@ Widget _app({
         bids: _bids(pair),
         isLoading: false,
         preferenceStore: preferences,
-        onDepthSelected: onSelected,
+        onPriceSelected: onSelected,
       ),
     ),
   ),
 );
 
-void _ignoreSelection({
-  required SwapSide side,
-  required Decimal priceRelPerArrr,
-  required Decimal payAmount,
-}) {}
+void _ignoreSelection(Decimal priceRelPerArrr) {}
 
 Decimal _stat(WidgetTester tester, String key) {
   final text = tester.widget<Text>(find.byKey(ValueKey(key)).last).data!;
@@ -172,11 +168,7 @@ void main() {
       _app(
         pair: SwapPair.arrrLtc,
         preferences: _MemoryGrouping(),
-        onSelected: ({
-          required side,
-          required priceRelPerArrr,
-          required payAmount,
-        }) => selections++,
+        onSelected: (priceRelPerArrr) => selections++,
       ),
     );
     await tester.pumpAndSettle();
@@ -264,11 +256,7 @@ void main() {
       _app(
         pair: SwapPair.arrrLtc,
         preferences: store,
-        onSelected: ({
-          required side,
-          required priceRelPerArrr,
-          required payAmount,
-        }) => selections++,
+        onSelected: (priceRelPerArrr) => selections++,
       ),
     );
     await tester.pumpAndSettle();
@@ -277,7 +265,9 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(selections, 1);
-    expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
+    expect(find.text('Selected depth'), findsNothing);
+    expect(find.text('Use cumulative amount'), findsNothing);
+    expect(find.byKey(const ValueKey('orderbook-sum-ARRR')), findsNothing);
     await _chooseGrouping(tester, '0.00001');
     expect(selections, 1);
     expect(find.byKey(const ValueKey('orderbook-sum-ARRR')), findsNothing);
@@ -300,11 +290,7 @@ void main() {
       _app(
         pair: SwapPair.arrrLtc,
         preferences: _MemoryGrouping(),
-        onSelected: ({
-          required side,
-          required priceRelPerArrr,
-          required payAmount,
-        }) => selections++,
+        onSelected: (priceRelPerArrr) => selections++,
       ),
     );
     await tester.pumpAndSettle();
@@ -358,11 +344,7 @@ void main() {
       _app(
         pair: SwapPair.arrrLtc,
         preferences: _MemoryGrouping(),
-        onSelected: ({
-          required side,
-          required priceRelPerArrr,
-          required payAmount,
-        }) => selections++,
+        onSelected: (priceRelPerArrr) => selections++,
       ),
     );
     await tester.pumpAndSettle();
@@ -460,8 +442,8 @@ void main() {
         final rowRect = tester.getRect(row);
         await tester.tapAt(Offset(rowRect.left + 24, rowRect.center.dy));
         await tester.pumpAndSettle();
-        expect(_stat(tester, 'orderbook-sum-ARRR'), Decimal.fromInt(186));
-        expect(_stat(tester, 'orderbook-sum-LTC'), Decimal.parse('0.465111'));
+        expect(find.text('Selected depth'), findsNothing);
+        expect(find.text('Use cumulative amount'), findsNothing);
         expect(tester.takeException(), isNull);
       });
     }

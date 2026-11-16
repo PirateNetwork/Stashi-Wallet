@@ -29,14 +29,17 @@ void main() {
     expect(_snapshot(ask: '1', bid: '1').spread, Decimal.zero);
   });
 
-  test('crossed and one-sided offers do not invent a market midpoint', () {
-    final crossed = _snapshot(ask: '0.0037', bid: '0.0043');
-    expect(crossed.isCrossed, isTrue);
-    expect(crossed.bestAsk, Decimal.parse('0.0037'));
-    expect(crossed.bestBid, Decimal.parse('0.0043'));
-    expect(crossed.spread, isNull);
-    expect(crossed.midPrice, isNull);
-    expect(_snapshot(ask: '1').midPrice, isNull);
-    expect(_snapshot().midPrice, isNull);
-  });
+  test(
+    'crossed offers retain an indicative midpoint without a market spread',
+    () {
+      final crossed = _snapshot(ask: '0.0037', bid: '0.0043');
+      expect(crossed.isCrossed, isTrue);
+      expect(crossed.bestAsk, Decimal.parse('0.0037'));
+      expect(crossed.bestBid, Decimal.parse('0.0043'));
+      expect(crossed.spread, isNull);
+      expect(crossed.midPrice, Decimal.parse('0.004'));
+      expect(_snapshot(ask: '1').midPrice, isNull);
+      expect(_snapshot().midPrice, isNull);
+    },
+  );
 }

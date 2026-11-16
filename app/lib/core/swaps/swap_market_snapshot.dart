@@ -6,7 +6,8 @@ import 'swap_models.dart';
 ///
 /// A decentralized book can be crossed: bids and asks are not automatically
 /// matched by a central exchange. Keep those offers, but do not present their
-/// negative gap or midpoint as a normal market spread or traded price.
+/// negative gap as a normal market spread. The midpoint is indicative; it
+/// establishes neither a completed trade nor an executable offer.
 class SwapMarketSnapshot {
   const SwapMarketSnapshot._({required this.bestAsk, required this.bestBid});
 
@@ -43,7 +44,7 @@ class SwapMarketSnapshot {
       ? bestAsk! - bestBid!
       : null;
 
-  Decimal? get midPrice => spread == null
+  Decimal? get midPrice => bestAsk == null || bestBid == null
       ? null
       : ((bestAsk! + bestBid!) / Decimal.fromInt(2)).toDecimal(
           scaleOnInfinitePrecision: 16,

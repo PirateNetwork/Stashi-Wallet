@@ -27,6 +27,8 @@ class SwapReviewSheet extends StatelessWidget {
     this.requiresFunding = false,
     this.feeDetails = const [],
     this.costRows = const [],
+    this.executionSummary,
+    this.keepsReceivedBalance = false,
     super.key,
   });
 
@@ -43,6 +45,8 @@ class SwapReviewSheet extends StatelessWidget {
   final bool requiresFunding;
   final List<String> feeDetails;
   final List<({String label, String amount})> costRows;
+  final Widget? executionSummary;
+  final bool keepsReceivedBalance;
 
   bool get isBuy => side == SwapSide.buyArrr;
 
@@ -97,6 +101,17 @@ class SwapReviewSheet extends StatelessWidget {
             AppColors.accentPrimary,
           ),
           const SizedBox(height: 24),
+          if (executionSummary != null) ...[
+            executionSummary!,
+            const SizedBox(height: 24),
+          ],
+          if (keepsReceivedBalance) ...[
+            Text(
+              'Received funds stay in your swap balance.'.tr,
+              style: PTypography.bodySmall(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (destinationAddress != null && destinationAddress!.isNotEmpty) ...[
             Text(
               'Receiving address'.tr,

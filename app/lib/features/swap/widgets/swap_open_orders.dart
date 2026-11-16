@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:decimal/decimal.dart';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -114,7 +112,7 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                   _OrderDetail(
                     label: 'Trade amount'.tr,
                     value:
-                        '${formatSwapAmount(intent.plan.marketPayAmount > Decimal.zero ? intent.plan.marketPayAmount : intent.requestedPayAmount)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
+                        '${formatSwapAmount(intent.plan.plannedPayAmount)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
                   ),
                   if (intent.plan.limitPriceRelPerArrr != null)
                     _OrderDetail(
@@ -180,7 +178,9 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                         variant: PButtonVariant.outline,
                         onPressed: () => widget.onResume(intent),
                       ),
-                      if (intent.status == SwapIntentStatus.limitOrderPlaced)
+                      if (intent.status == SwapIntentStatus.limitOrderPlaced ||
+                          intent.plan.executionLegs.isNotEmpty &&
+                              intent.journal['executionCancelled'] != true)
                         PButton(
                           text: 'Cancel order'.tr,
                           variant: PButtonVariant.ghost,

@@ -17,24 +17,16 @@ import 'swap_orderbook_preferences.dart';
 
 enum OrderBookViewMode { both, bidsOnly, asksOnly }
 
-typedef OrderbookDepthSelectionCallback = void Function({
-  required SwapSide side,
-  required Decimal priceRelPerArrr,
-  required Decimal payAmount,
-});
-
 class SwapOrderBookPanel extends StatefulWidget {
   const SwapOrderBookPanel({
     required this.pair,
     required this.asks,
     required this.bids,
     required this.isLoading,
-    this.onDepthSelected,
-    this.relUsdPrice,
+    this.onPriceSelected,
     this.updatedAt,
     this.error,
     this.onRefresh,
-    this.onUseDepthAmount,
     this.embedded = false,
     this.preferenceStore,
     super.key,
@@ -43,12 +35,10 @@ class SwapOrderBookPanel extends StatefulWidget {
   final List<SwapOrderbookLevel> asks;
   final List<SwapOrderbookLevel> bids;
   final bool isLoading;
-  final OrderbookDepthSelectionCallback? onDepthSelected;
-  final double? relUsdPrice;
+  final ValueChanged<Decimal>? onPriceSelected;
   final DateTime? updatedAt;
   final String? error;
   final VoidCallback? onRefresh;
-  final OrderbookDepthSelectionCallback? onUseDepthAmount;
   final bool embedded;
   final SwapOrderbookPreferenceStore? preferenceStore;
   @override
@@ -64,7 +54,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
   late SwapOrderbookPreferenceStore _preferences;
   var _preferenceGeneration = 0;
   OrderBookViewMode _mode = OrderBookViewMode.both;
-  ({SwapDepthLevel row, bool bid})? _selectedDepth;
 
   @override
   void initState() {
@@ -91,7 +80,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       }
       setState(() {
         _preferredTick = saved;
-        _selectedDepth = null;
       });
     } catch (_) {
       // Display preferences never prevent opening or using the order book.
@@ -103,7 +91,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
     Tooltip.dismissAllToolTips();
     setState(() {
       _preferredTick = tick;
-      _selectedDepth = null;
     });
     unawaited(_preferences.write(widget.pair, tick).catchError((Object _) {}));
   }
@@ -120,7 +107,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
     if (oldWidget.pair != widget.pair ||
         oldWidget.asks != widget.asks ||
         oldWidget.bids != widget.bids) {
-      _selectedDepth = null;
       Tooltip.dismissAllToolTips();
     }
   }
@@ -254,17 +240,24 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                                           ),
                                     ),
                                   Text(
-                                    market.isCrossed
-                                        ? 'Buy and sell prices overlap'.tr
-                                        : mid == null
+                                    mid == null
                                         ? 'One-sided book'.tr
                                         : 'Mid-price'.tr,
                                     style: PTypography.bodySmall(
-                                      color: market.isCrossed
-                                          ? AppColors.of(context).warning
-                                          : AppColors.of(context).textTertiary,
+                                      color: AppColors.of(context).textTertiary,
                                     ),
                                   ),
+                                  if (market.isCrossed)
+                                    Tooltip(
+                                      message: 'Indicative midpoint. Buy and sell offers overlap; this is not an execution price.'
+                                          .tr,
+                                      triggerMode: TooltipTriggerMode.tap,
+                                      child: Icon(
+                                        Icons.info_outline,
+                                        size: 16,
+                                        color: AppColors.of(context).warning,
+                                      ),
+                                    ),
                                 ],
                               ),
                               if (market.spread != null)
@@ -303,10 +296,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
             },
           ),
           const SizedBox(height: 8),
-          if (_selectedDepth != null) ...[
-            const SizedBox(height: 12),
-            _depthDetails(_selectedDepth!.row, _selectedDepth!.bid, stale),
-          ],
         ],
       ),
     );
@@ -354,7 +343,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
           Tooltip.dismissAllToolTips();
           setState(() {
             _mode = mode;
-            _selectedDepth = null;
           });
         },
       );
@@ -467,17 +455,11 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                 key: ValueKey(
                   'swap-orderbook-${bid ? 'bid' : 'ask'}-${row.price}',
                 ),
-                onTap: stale
+                onTap: stale || widget.onPriceSelected == null
                     ? null
                     : () {
-                        setState(() => _selectedDepth = (row: row, bid: bid));
-                        widget.onDepthSelected?.call(
-                          side: bid ? SwapSide.sellArrr : SwapSide.buyArrr,
-                          priceRelPerArrr: row.price,
-                          payAmount: bid
-                              ? row.cumulativeAmount
-                              : row.cumulativeCost,
-                        );
+                        Tooltip.dismissAllToolTips();
+                        widget.onPriceSelected?.call(row.price);
                       },
                 child: Semantics(
                   label: '{side} {price} {ticker}, {amount} ARRR'.trArgs({
@@ -486,7 +468,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     'ticker': widget.pair.relTicker,
                     'amount': row.amount.toString(),
                   }),
-                  button: !stale,
+                  button: !stale && widget.onPriceSelected != null,
                   child: Stack(
                     children: [
                       Positioned.fill(
@@ -563,78 +545,6 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _depthDetails(SwapDepthLevel row, bool bid, bool stale) {
-    final average = row.cumulativeAveragePrice;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.of(context).backgroundElevated,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Selected depth'.tr,
-              style: PTypography.labelMedium(
-                color: AppColors.of(context).textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            _OrderDepthSummary(row: row, pair: widget.pair),
-            if (widget.relUsdPrice != null && widget.relUsdPrice! > 0)
-              Text(
-                '≈ USD ${(average.toDouble() * widget.relUsdPrice!).toStringAsFixed(6)} / ARRR',
-                style: PTypography.bodySmall(
-                  color: AppColors.of(context).textTertiary,
-                ),
-              ),
-            if (widget.onUseDepthAmount != null)
-              TextButton(
-                onPressed: stale
-                    ? null
-                    : () async {
-                        final side = bid ? SwapSide.sellArrr : SwapSide.buyArrr;
-                        final amount = bid
-                            ? row.cumulativeAmount
-                            : row.cumulativeCost;
-                        final asset = bid ? 'ARRR' : widget.pair.relTicker;
-                        final confirmed = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: Text('Use this depth amount?'.tr),
-                            content: Text(
-                              '${'{side} ARRR: {amount} {ticker}.'.trArgs({'side': bid ? 'Sell'.tr : 'Buy'.tr, 'amount': swapMarketNumber(amount), 'ticker': asset})} ${'This replaces the amount in the matching trade direction. Available depth can change.'.tr}',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, false),
-                                child: Text('Cancel'.tr),
-                              ),
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, true),
-                                child: Text('Use amount'.tr),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirmed == true) {
-                          widget.onUseDepthAmount!(
-                            side: side,
-                            priceRelPerArrr: row.price,
-                            payAmount: amount,
-                          );
-                        }
-                      },
-                child: Text('Use cumulative amount'.tr),
-              ),
-          ],
-        ),
       ),
     );
   }

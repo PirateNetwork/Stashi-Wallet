@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -79,12 +80,17 @@ class SwapFundingBalanceCard extends StatelessWidget {
 
     return ExpansionTile(
       tilePadding: const EdgeInsets.symmetric(horizontal: PSpacing.md),
-      childrenPadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(top: PSpacing.sm),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PSpacing.radiusLG),
       ),
       collapsedShape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PSpacing.radiusLG),
+      ),
+      clipBehavior: Clip.antiAlias,
+      leading: PIcon(
+        Icons.account_balance_wallet_outlined,
+        color: colors.textSecondary,
       ),
       title: Text(
         'Manage swap funds'.tr,
@@ -107,36 +113,15 @@ class SwapFundingBalanceCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(PSpacing.sm),
-                    decoration: BoxDecoration(
-                      color: AppColors.of(context).gradientAStart
-                          .withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                    ),
-                    child: PIcon(
-                      _hasFunds
-                          ? Icons.account_balance_wallet_outlined
-                          : Icons.account_balance_outlined,
-                      color: AppColors.of(context).gradientAStart,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: PSpacing.md),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Swap balances'.tr,
-                          style: PTypography.titleSmall(
-                            color: AppColors.of(context).textPrimary,
+                    child: spaciousText
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              end: PSpacing.md,
+                            ),
+                            child: description,
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        if (!spaciousText) description,
-                      ],
-                    ),
                   ),
                   SizedBox.square(
                     dimension: 48,
@@ -251,14 +236,11 @@ class SwapFundingBalanceCard extends StatelessWidget {
     final asset = await _pickAsset(context, title: 'Deposit'.tr);
     if (asset == null || !context.mounted) return;
 
-    String address;
-    try {
-      address = await onGetDepositAddress(asset);
-    } catch (_) {
-      return;
-    }
-    if (!context.mounted) return;
-    await _showDepositAddress(context, asset: asset, address: address);
+    await showSwapDepositAddressDialog(
+      context,
+      asset: asset,
+      getAddress: () => onGetDepositAddress(asset),
+    );
   }
 
   Future<void> _startWithdraw(BuildContext context) async {
@@ -297,72 +279,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text('Cancel'.tr),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _showDepositAddress(
-    BuildContext context, {
-    required SwapAsset asset,
-    required String address,
-  }) {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text('${'Deposit'.tr} ${asset.ticker}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${'Send'.tr} ${asset.ticker} ${'to this KDF funding address:'.tr}',
-              ),
-              const SizedBox(height: PSpacing.md),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: AppColors.of(context).backgroundElevated,
-                  borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                  border: Border.all(color: AppColors.of(context).borderSubtle),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(PSpacing.md),
-                  child: SelectableText(
-                    address,
-                    style: PTypography.codeMedium(
-                      color: AppColors.of(context).textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: PSpacing.sm),
-              Text(
-                'Only send the selected coin to this address. Funding balances remain recoverable from the same wallet seed in Komodo Wallet.'
-                    .tr,
-                style: PTypography.bodySmall(
-                  color: AppColors.of(context).textSecondary,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: address));
-                if (dialogContext.mounted) {
-                  ScaffoldMessenger.of(
-                    dialogContext,
-                  ).showSnackBar(SnackBar(content: Text('Address copied'.tr)));
-                }
-              },
-              child: Text('Copy'.tr),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('Close'.tr),
             ),
           ],
         );
@@ -591,4 +507,181 @@ class _Notice extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Shows one coin's swap deposit address without exposing transport errors.
+/// The same flow serves the trade ticket and the balance manager.
+Future<void> showSwapDepositAddressDialog(
+  BuildContext context, {
+  required SwapAsset asset,
+  required Future<String> Function() getAddress,
+}) {
+  Future<String> loadAddress() {
+    // A failure can arrive before the new dialog route is built. Register an
+    // error handler now; FutureBuilder still receives and presents the failure.
+    return Future<String>.sync(getAddress).then((address) {
+      if (address.trim().isEmpty) throw StateError('Deposit address is empty');
+      return address;
+    })..ignore();
+  }
+
+  var addressRequest = loadAddress();
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) => FutureBuilder<String>(
+        future: addressRequest,
+        builder: (dialogContext, snapshot) {
+          final colors = AppColors.of(dialogContext);
+          final loaded = snapshot.connectionState == ConnectionState.done;
+          final address = loaded ? snapshot.data : null;
+          return AlertDialog(
+            key: const ValueKey('swap-deposit-dialog'),
+            constraints: const BoxConstraints(maxWidth: 500),
+            scrollable: true,
+            title: Row(
+              children: [
+                SwapAssetIcon(asset: asset, size: 28),
+                const SizedBox(width: PSpacing.sm),
+                Expanded(child: Text('${'Deposit'.tr} ${asset.ticker}')),
+              ],
+            ),
+            content: address == null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (loaded && snapshot.hasError) ...[
+                        Text('Error loading address'.tr),
+                        const SizedBox(height: PSpacing.md),
+                        PButton(
+                          text: 'Retry'.tr,
+                          variant: PButtonVariant.outline,
+                          onPressed: () => setState(() {
+                            addressRequest = loadAddress();
+                          }),
+                        ),
+                      ] else
+                        Padding(
+                          padding: const EdgeInsets.all(PSpacing.lg),
+                          child: CircularProgressIndicator(
+                            semanticsLabel: 'Loading'.tr,
+                          ),
+                        ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(PSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: colors.qrBackground,
+                            borderRadius: BorderRadius.circular(
+                              PSpacing.radiusMD,
+                            ),
+                          ),
+                          child: Semantics(
+                            label: '{ticker} receiving address'.trArgs({
+                              'ticker': asset.ticker,
+                            }),
+                            image: true,
+                            child: SizedBox.square(
+                              dimension: 144,
+                              child: QrImageView(
+                                data: address,
+                                size: 144,
+                                backgroundColor: colors.qrBackground,
+                                eyeStyle: QrEyeStyle(
+                                  eyeShape: QrEyeShape.square,
+                                  color: colors.qrForeground,
+                                ),
+                                dataModuleStyle: QrDataModuleStyle(
+                                  dataModuleShape: QrDataModuleShape.square,
+                                  color: colors.qrForeground,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: PSpacing.md),
+                      DecoratedBox(
+                        key: const ValueKey('swap-deposit-address-panel'),
+                        decoration: BoxDecoration(
+                          color: colors.backgroundPanel,
+                          borderRadius: BorderRadius.circular(
+                            PSpacing.radiusMD,
+                          ),
+                          border: Border.all(color: colors.borderDefault),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(PSpacing.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '{ticker} receiving address'.trArgs({
+                                  'ticker': asset.ticker,
+                                }),
+                                style: PTypography.labelSmall(
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: PSpacing.xs),
+                              SelectableText(
+                                address,
+                                style: PTypography.codeMedium(
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: PSpacing.md),
+                      Text(
+                        'Only send {ticker}. Your deposit stays in your swap balance until you approve a trade or withdraw it.'
+                            .trArgs({'ticker': asset.ticker}),
+                        style: PTypography.bodySmall(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+            actions: [
+              PButton(
+                variant: PButtonVariant.outline,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                text: 'Close'.tr,
+              ),
+              PButton(
+                onPressed: address == null
+                    ? null
+                    : () async {
+                        String message;
+                        try {
+                          await Clipboard.setData(ClipboardData(text: address));
+                          message = 'Address copied'.tr;
+                        } catch (_) {
+                          message =
+                              'Could not copy the address. Please try again.'
+                                  .tr;
+                        }
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext)
+                              .showSnackBar(SnackBar(content: Text(message)));
+                        }
+                      },
+                icon: const PIcon(Icons.copy_outlined),
+                text: 'Copy address'.tr,
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
 }

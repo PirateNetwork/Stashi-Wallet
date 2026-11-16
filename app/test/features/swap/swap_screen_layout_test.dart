@@ -17,6 +17,8 @@ import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_gate_candles.dart';
 import 'package:pirate_wallet/core/swaps/swap_amount_utils.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
+import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
@@ -75,6 +77,7 @@ SwapQuote _fundedQuote(
     plan: SwapPlan(
       side: side,
       pair: pair,
+      keepRelInSwapBalance: !buy,
       referencePriceLtcPerArrr: price,
       marketArrrAmount: arrr,
       marketLtcAmount: rel,
@@ -93,7 +96,7 @@ SwapViewModelState _fundedState(SwapQuote quote) => SwapViewModelState(
   pair: quote.pair,
   side: quote.side,
   quote: quote,
-  payAmountText: quote.plan.requestedPayAmount.toString(),
+  payAmountText: quote.plan.feeAssessment!.executedPayAmount.toString(),
   receiveAmountText: quote.plan.expectedReceiveAmount.toString(),
   minReceiveAmountText:
       (quote.plan.expectedReceiveAmount * Decimal.parse('0.99'))
@@ -101,7 +104,8 @@ SwapViewModelState _fundedState(SwapQuote quote) => SwapViewModelState(
           .toString(),
   fundingSource: SwapFundingSource.swapBalance,
   fundingLtcBalance: Decimal.fromInt(2),
-  fundingArrrBalance: Decimal.one,
+  fundingArrrBalance: Decimal.fromInt(250),
+  ltcPayoutAddress: 'LckspuMTMDyT7sRnNefKEtiT3rXoy4RLY3',
   fundingVarrrBalance: Decimal.fromInt(1000),
 );
 
@@ -158,12 +162,24 @@ Widget _app(
             );
     }),
     swapViewModelProvider.overrideWith(
-      () => _PreviewSwap(state, onFundingRefresh),
+      () => _PreviewSwap(
+        state.copyWith(useAdvancedOverride: advanced),
+        onFundingRefresh,
+      ),
     ),
     swapUsesAdvancedUiProvider.overrideWithValue(advanced),
     swapWalletBalanceProvider.overrideWithValue('250'),
     activeWalletMetaProvider.overrideWithValue(null),
-    arrrUsdPriceQuoteProvider.overrideWith((ref) => const Stream.empty()),
+    arrrUsdPriceQuoteProvider.overrideWith(
+      (ref) => Stream.value(
+        ArrrPriceQuote(
+          currency: CurrencyPreference.usd,
+          pricePerArrr: 0.147,
+          source: ArrrPriceSource.coingecko,
+          fetchedAt: DateTime.now().toUtc(),
+        ),
+      ),
+    ),
     ltcUsdPriceQuoteProvider.overrideWith((ref) => const Stream.empty()),
     connectionStatusLevelProvider.overrideWithValue(
       ConnectionStatusLevel.secure,
@@ -244,9 +260,11 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 500));
         await _capture(tester, '${advanced ? 'trade' : 'swap'}-${entry.$1}');
-        final action = find.widgetWithText(PButton, 'Add LTC');
+        final action = find.widgetWithText(PButton, 'Review swap');
         if (!advanced) {
           expect(action, findsOneWidget);
+          expect(tester.widget<PButton>(action).onPressed, isNull);
+          expect(find.widgetWithText(TextButton, 'Add LTC'), findsOneWidget);
           final form = tester.getRect(find.byType(SwapComposeCard));
           final button = tester.getRect(action);
           expect(button.width, closeTo(form.width, 0.1));
@@ -267,7 +285,7 @@ void main() {
           expect(find.text('Market unavailable'), findsAtLeastNWidgets(1));
           expect(find.text('Market data is stale'), findsNothing);
           expect(find.text('No available orders'), findsNothing);
-          expect(find.text('Retry'), findsNWidgets(2));
+          expect(find.text('Retry'), findsAtLeastNWidgets(2));
           expect(find.text('0 ARRR'), findsNothing);
           expect(find.byType(SwapPairIcons), findsAtLeastNWidgets(2));
         }
@@ -347,51 +365,194 @@ void main() {
     },
   );
 
-  testWidgets('a sell shows its pair rate and a single funding selector', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1600, 1000);
-    addTearDown(tester.view.reset);
-    final quote = _fundedQuote(
-      SwapPair.arrrLtc,
-      Decimal.parse('0.0039'),
-      side: SwapSide.sellArrr,
-    );
-    await tester.pumpWidget(
-      _app(
-        _fundedState(quote).copyWith(fundingArrrBalance: Decimal.fromInt(125)),
-        advanced: true,
-        brightness: Brightness.light,
-      ),
-    );
-    await tester.pumpAndSettle();
-    final rate = formatSwapAmount(quote.plan.effectiveMarketPriceRelPerArrr!);
-    expect(find.text('1 ARRR ≈ $rate LTC'), findsOneWidget);
-    expect(find.text('Total you pay'), findsOneWidget);
-    expect(find.text('Total debit'), findsNothing);
-    final sellAction = find.widgetWithText(PButton, 'Sell ARRR');
-    expect(
-      AppColors.of(tester.element(sellAction)).gradientAStart,
-      SwapMarketColors.of(tester.element(sellAction)).sell,
-    );
-    expect(find.text('Available for swaps: 125 ARRR'), findsOneWidget);
-    expect(find.text('Wallet 250 ARRR'), findsNothing);
-    final funding = find.widgetWithText(TextButton, 'Swap balance');
-    expect(funding, findsOneWidget);
-    await _capture(tester, 'trade-desktop-sell-ticket');
-    await tester.tap(funding);
-    await tester.pumpAndSettle();
-    expect(find.text('Funding method'), findsOneWidget);
-    expect(find.text('Transfer from Stashi'), findsOneWidget);
-    expect(
-      find.text('Review an ARRR transfer if your swap balance is empty.'),
-      findsOneWidget,
-    );
-    await _capture(tester, 'trade-funding-method');
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'a sell shows its pair rate with swap-balance funding and an explicit destination choice',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 1000);
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0039'),
+        side: SwapSide.sellArrr,
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote)
+              .copyWith(fundingArrrBalance: Decimal.fromInt(125)),
+          advanced: true,
+          brightness: Brightness.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rate = formatSwapAmount(quote.plan.effectiveMarketPriceRelPerArrr!);
+      expect(find.text('1 ARRR ≈ $rate LTC'), findsOneWidget);
+      expect(find.text('Total you pay'), findsOneWidget);
+      expect(find.text('Total debit'), findsNothing);
+      final sellAction = find.widgetWithText(PButton, 'Sell ARRR');
+      expect(
+        AppColors.of(tester.element(sellAction)).gradientAStart,
+        SwapMarketColors.of(tester.element(sellAction)).sell,
+      );
+      expect(find.text('Available for swaps: 125 ARRR'), findsOneWidget);
+      expect(find.text('Wallet 250 ARRR'), findsNothing);
+      expect(find.text('Transfer from Stashi'), findsNothing);
+      expect(find.text('Funding method'), findsNothing);
+      expect(find.text('Swap balance'), findsWidgets);
+      expect(find.text('Add ARRR'), findsOneWidget);
+      await _capture(tester, 'trade-desktop-sell-ticket');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final (label, brightness, size) in [
+    ('desktop-dark', Brightness.dark, const Size(1600, 1120)),
+    ('desktop-light', Brightness.light, const Size(1600, 1120)),
+    ('phone-dark', Brightness.dark, const Size(390, 1000)),
+  ]) {
+    testWidgets('limit order explains matching and remainder at $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final bids = [
+        for (final (index, amount, price) in [
+          (1, '40', '0.0045'),
+          (2, '30', '0.0043'),
+        ])
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse(price),
+            arrrAmount: Decimal.parse(amount),
+            orderId: '00000000-0000-4000-8000-00000000000$index',
+            raw: const {'base_min_volume': '1', 'is_mine': false},
+          ),
+      ];
+      var plan = const SwapQuoteEngine().planLimit(
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+        amount: Decimal.fromInt(80),
+        price: Decimal.parse('0.0043'),
+        offers: bids,
+        keepRelInSwapBalance: true,
+      );
+      final legs = [
+        for (final leg in plan.executionLegs)
+          leg.withFees(
+            const SwapFeePolicy().assessExecuted(
+              payAsset: SwapAsset.arrr,
+              executedPayAmount: leg.arrrAmount,
+              isMaker: leg.isMaker,
+              protocolFee: SwapFeeAmount(
+                asset: SwapAsset.arrr,
+                kind: SwapFeeKind.protocol,
+                amount: leg.isMaker
+                    ? Decimal.zero
+                    : (leg.arrrAmount / Decimal.fromInt(777))
+                          .toDecimal(scaleOnInfinitePrecision: 16)
+                          .ceil(scale: 8),
+              ),
+              networkFees: [
+                SwapFeeAmount(
+                  asset: SwapAsset.arrr,
+                  amount: Decimal.parse('0.00001'),
+                ),
+              ],
+            ),
+          ),
+      ];
+      plan = plan.withExecutionLegs(legs);
+      final fee = const SwapFeePolicy().assessExecuted(
+        payAsset: SwapAsset.arrr,
+        executedPayAmount: plan.plannedPayAmount,
+        takerPayAmount: plan.takerPayAmount,
+        protocolFee: SwapFeeAmount(
+          asset: SwapAsset.arrr,
+          kind: SwapFeeKind.protocol,
+          amount: legs.fold(
+            Decimal.zero,
+            (sum, leg) => sum + leg.feeAssessment!.protocolFee.amount,
+          ),
+        ),
+        networkFees: [
+          for (final leg in legs) ...leg.feeAssessment!.networkFees,
+          SwapFeeAmount(
+            asset: SwapAsset.arrr,
+            amount: Decimal.parse('0.00001'),
+            source: 'app_fee_transfer',
+          ),
+        ],
+      );
+      plan = plan.withFeeAssessment(fee);
+      expect(plan.hasCurrentFeeAssessment, isTrue);
+      final quote = SwapQuote(
+        walletId: 'layout-test-wallet',
+        side: SwapSide.sellArrr,
+        baseAsset: SwapAsset.arrr,
+        relAsset: SwapAsset.ltc,
+        requestedLtcAmount: plan.marketRelAmount,
+        fees: SwapFeeBreakdown(assessment: fee),
+        plan: plan,
+        minimumReceiveOverride: Decimal.parse('0.344'),
+        createdAt: DateTime.now().toUtc(),
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            advancedOrderType: SwapAdvancedOrderType.limit,
+            limitPriceText: '0.0043',
+            orderbookBids: bids,
+            orderbookAsks: [
+              SwapOrderbookLevel(
+                priceLtcPerArrr: Decimal.parse('0.004'),
+                arrrAmount: Decimal.fromInt(20),
+              ),
+            ],
+            orderbookUpdatedAt: DateTime.now().toUtc(),
+          ),
+          advanced: true,
+          brightness: brightness,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Match existing offers'), findsOneWidget);
+      expect(find.text('Post to order book'), findsOneWidget);
+      expect(find.text('Selected depth'), findsNothing);
+      await _capture(tester, 'limit-mixed-$label');
+      if (label == 'desktop-dark') {
+          await tester.pumpWidget(const SizedBox.shrink());
+        final now = DateTime.now().toUtc();
+        final intent = SwapIntent(
+          id: 'preview-order',
+          walletId: quote.walletId,
+          side: quote.side,
+          pair: quote.pair,
+          status: SwapIntentStatus.marketSwapStarted,
+          createdAt: now,
+          updatedAt: now,
+          plan: plan,
+          acceptedQuote: quote,
+        );
+        await tester.pumpWidget(
+          _app(
+            _fundedState(quote).copyWith(
+              step: SwapUiStep.executing,
+              activeIntent: intent,
+              progress: SwapProgressStage.matchingMarketOrder,
+              isExecuting: true,
+            ),
+            advanced: true,
+            brightness: brightness,
+          ),
+        );
+          await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Cancel unfilled order'), findsOneWidget);
+        await _capture(tester, 'partial-fill-progress-desktop-dark');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final pair in SwapPair.values) {
     for (final (label, size, brightness, scale) in [
@@ -498,7 +659,9 @@ void main() {
             await tester.ensureVisible(candleCanvas);
             await tester.pumpAndSettle();
             if (scale > 1.3) {
-              final update = find.textContaining(RegExp(r'^Updated ')).first;
+              final update = find
+                  .textContaining(RegExp(r'^History fetched '))
+                  .first;
               final paragraph = tester.renderObject<RenderParagraph>(
                 find
                     .descendant(of: update, matching: find.byType(RichText))

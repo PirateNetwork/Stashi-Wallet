@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:decimal/decimal.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
-import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../core/swaps/swap_market_snapshot.dart';
@@ -21,10 +21,11 @@ import 'swap_asset_icon.dart';
 import 'swap_dropdown.dart';
 import 'swap_market_chart.dart';
 import 'swap_market_colors.dart';
+import 'swap_receiving_address.dart';
+import 'swap_execution_summary.dart';
 
 export 'swap_orderbook_depth.dart';
-export 'swap_orderbook_panel.dart'
-    show SwapOrderBookPanel, OrderBookViewMode, OrderbookDepthSelectionCallback;
+export 'swap_orderbook_panel.dart' show SwapOrderBookPanel, OrderBookViewMode;
 
 class SwapAdvancedPanel extends StatefulWidget {
   const SwapAdvancedPanel({
@@ -36,8 +37,7 @@ class SwapAdvancedPanel extends StatefulWidget {
     required this.onLimitPriceChanged,
     required this.onOrderTypeChanged,
     required this.onSideChanged,
-    required this.onOrderbookDepthSelected,
-    this.relUsdPrice,
+    required this.onOrderbookPriceSelected,
     this.tradeRateLabel,
     this.onMax,
     this.tradeAction,
@@ -47,10 +47,10 @@ class SwapAdvancedPanel extends StatefulWidget {
     this.onRefreshMarket,
     this.fundingControl,
     this.fundingStatus,
-    this.onUseDepthAmount,
     this.totalDebitLabel,
     this.paymentTotalTitle,
     this.onBalancePortion,
+    this.onUseSwapReceivingAddressChanged,
     super.key,
   });
   final SwapViewModelState state;
@@ -61,8 +61,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final ValueChanged<String> onLimitPriceChanged;
   final ValueChanged<SwapAdvancedOrderType> onOrderTypeChanged;
   final ValueChanged<SwapSide> onSideChanged;
-  final OrderbookDepthSelectionCallback onOrderbookDepthSelected;
-  final double? relUsdPrice;
+  final ValueChanged<Decimal> onOrderbookPriceSelected;
   final String? tradeRateLabel;
   final VoidCallback? onMax;
   final Widget? tradeAction;
@@ -72,10 +71,10 @@ class SwapAdvancedPanel extends StatefulWidget {
   final VoidCallback? onRefreshMarket;
   final Widget? fundingControl;
   final Widget? fundingStatus;
-  final OrderbookDepthSelectionCallback? onUseDepthAmount;
   final String? totalDebitLabel;
   final String? paymentTotalTitle;
   final ValueChanged<int>? onBalancePortion;
+  final ValueChanged<bool>? onUseSwapReceivingAddressChanged;
   @override
   State<SwapAdvancedPanel> createState() => _SwapAdvancedPanelState();
 }
@@ -93,9 +92,7 @@ class _SwapAdvancedPanelState extends State<SwapAdvancedPanel> {
       updatedAt: widget.updatedAt,
       error: widget.marketError,
       onRefresh: widget.onRefreshMarket,
-      onDepthSelected: widget.onOrderbookDepthSelected,
-      relUsdPrice: widget.relUsdPrice,
-      onUseDepthAmount: widget.onUseDepthAmount,
+      onPriceSelected: widget.onOrderbookPriceSelected,
       embedded: true,
     );
     final chart = SwapMarketChart(
@@ -372,13 +369,13 @@ class _MarketHeader extends StatelessWidget {
             ),
           if (market.isCrossed)
             Tooltip(
-              message: 'The highest buy offer is above the lowest sell offer. These orders have not matched.'
+              message: 'Indicative midpoint. Buy and sell offers overlap; this is not an execution price.'
                   .tr,
-              child: Text(
-                'Buy and sell prices overlap'.tr,
-                style: PTypography.labelSmall(
-                  color: AppColors.of(context).warning,
-                ),
+              triggerMode: TooltipTriggerMode.tap,
+              child: Icon(
+                Icons.info_outline,
+                size: 18,
+                color: AppColors.of(context).warning,
               ),
             ),
         ],
@@ -542,6 +539,10 @@ class _TradeForm extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (isLimit && state.quote != null) ...[
+              SwapExecutionSummary(plan: state.quote!.plan),
+              const SizedBox(height: 8),
+            ],
             if (state.fundingSource != SwapFundingSource.externalDeposit)
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -584,31 +585,14 @@ class _TradeForm extends StatelessWidget {
               ),
             if (!state.isBuy) ...[
               const SizedBox(height: 12),
-              PInput(
-                label: '{ticker} receiving address'.trArgs({
-                  'ticker': state.pair.relTicker,
-                }),
-                value: state.ltcPayoutAddress,
-                onChanged: widget.onLtcAddressChanged,
-                monospace: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                errorText:
-                    state.pair.relAsset == SwapAsset.ltc &&
-                        state.ltcPayoutAddress.isNotEmpty
-                    ? checkLtcAddress(state.ltcPayoutAddress).error
-                    : null,
-                suffixIcon: IconButton(
-                  tooltip: 'Paste'.tr,
-                  icon: const PIcon(Icons.content_paste, size: 18),
-                  onPressed: () async {
-                    final pasted = (await Clipboard.getData('text/plain'))?.text
-                        ?.trim();
-                    if (pasted != null && pasted.isNotEmpty) {
-                      widget.onLtcAddressChanged(pasted);
-                    }
-                  },
-                ),
+              SwapReceivingAddress(
+                asset: state.pair.relAsset,
+                useSwapBalance: state.useSwapReceivingAddress,
+                address: state.ltcPayoutAddress,
+                enabled: !state.isExecuting,
+                onUseSwapBalanceChanged:
+                    widget.onUseSwapReceivingAddressChanged ?? (_) {},
+                onAddressChanged: widget.onLtcAddressChanged,
               ),
             ],
             const SizedBox(height: 18),

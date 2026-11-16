@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
-
 import 'package:flutter/services.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
-import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
-import '../../../ui/atoms/p_input.dart';
 import 'swap_advanced_panel.dart';
 import 'swap_asset_icon.dart';
+import 'swap_receiving_address.dart';
 
 typedef SwapAssetSelectionCallback = void Function({
   required bool isPayRow,
@@ -45,6 +43,8 @@ class SwapComposeCard extends StatelessWidget {
     this.totalDebitLabel,
     this.paymentTotalTitle,
     this.fundingControl,
+    this.useSwapReceivingAddress = false,
+    this.onUseSwapReceivingAddressChanged,
     super.key,
   });
 
@@ -73,6 +73,8 @@ class SwapComposeCard extends StatelessWidget {
   final String? totalDebitLabel;
   final String? paymentTotalTitle;
   final Widget? fundingControl;
+  final bool useSwapReceivingAddress;
+  final ValueChanged<bool>? onUseSwapReceivingAddressChanged;
 
   bool get isBuy => side == SwapSide.buyArrr;
 
@@ -133,39 +135,14 @@ class SwapComposeCard extends StatelessWidget {
     };
   }
 
-  String? get _ltcAddressError {
-    if (isBuy || ltcPayoutAddress.trim().isEmpty) return null;
-    if (pair.relAsset != SwapAsset.ltc) return null;
-    final check = checkLtcAddress(ltcPayoutAddress);
-    return check.isValid ? null : check.error;
-  }
-
-  Widget _receivingAddressField(BuildContext context) => PInput(
-    hint: '{ticker} receiving address'.trArgs({'ticker': pair.relTicker}),
-    value: ltcPayoutAddress,
-    onChanged: onLtcAddressChanged,
-    monospace: true,
-    autocorrect: false,
-    enableSuggestions: false,
-    errorText: _ltcAddressError,
-    suffixIcon: IconButton(
-      tooltip: 'Paste'.tr,
-      icon: PIcon(
-        Icons.content_paste,
-        size: 18,
-        color: AppColors.of(context).textSecondary,
-      ),
-      onPressed: _pasteReceivingAddress,
-    ),
+  Widget _receivingAddressField(BuildContext context) => SwapReceivingAddress(
+    asset: pair.relAsset,
+    useSwapBalance: useSwapReceivingAddress,
+    address: ltcPayoutAddress,
+    enabled: !isQuoting,
+    onUseSwapBalanceChanged: onUseSwapReceivingAddressChanged ?? (_) {},
+    onAddressChanged: onLtcAddressChanged,
   );
-
-  Future<void> _pasteReceivingAddress() async {
-    final clipboardData = await Clipboard.getData('text/plain');
-    final pasted = clipboardData?.text?.trim();
-    if (pasted != null && pasted.isNotEmpty) {
-      onLtcAddressChanged(pasted);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -188,9 +165,9 @@ class SwapComposeCard extends StatelessWidget {
                 balanceLabel:
                     fundingLabel ??
                     (isBuy
-                        ? 'From external wallet'.tr
+                        ? 'Swap balance'.tr
                         : walletBalance == null
-                        ? 'Wallet balance'.tr
+                        ? 'Swap balance'.tr
                         : '$walletBalance ARRR'),
                 onChanged: onPayAmountChanged,
                 onMax: onMax,
@@ -249,6 +226,8 @@ class SwapComposeCard extends StatelessWidget {
                 hint: isQuoting ? '...' : '0',
                 balanceLabel: isBuy
                     ? 'To Stashi Wallet'.tr
+                    : useSwapReceivingAddress
+                    ? 'Swap balance'.tr
                     : 'To external wallet'.tr,
                 onChanged: onReceiveAmountChanged,
                 onAssetTap: onAssetSelected == null
