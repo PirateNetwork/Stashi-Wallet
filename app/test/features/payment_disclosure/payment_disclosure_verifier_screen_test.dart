@@ -161,7 +161,7 @@ void main() {
   testWidgets('protocol detail is optional and states proof limitations', (
     tester,
   ) async {
-    await _pumpVerifier(tester);
+    await _pumpVerifier(tester, size: const Size(900, 1400));
     expect(find.textContaining('one Sapling output'), findsNothing);
     await _tap(tester, 'How this works');
     expect(find.textContaining('one Sapling output'), findsOneWidget);
