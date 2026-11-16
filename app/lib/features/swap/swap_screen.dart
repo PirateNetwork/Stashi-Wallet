@@ -11,6 +11,7 @@ import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_models.dart';
+import '../../core/swaps/swap_candle_providers.dart';
 import '../../design/tokens/spacing.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../ui/atoms/p_button.dart';
@@ -87,6 +88,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final state = ref.watch(swapViewModelProvider);
     final vm = ref.read(swapViewModelProvider.notifier);
     final isAdvanced = ref.watch(swapUsesAdvancedUiProvider);
+    if (isAdvanced &&
+        state.step == SwapUiStep.compose &&
+        TickerMode.valuesOf(context).enabled) {
+      ref.watch(swapCandleWarmupProvider);
+    }
     final walletBalance = ref.watch(swapWalletBalanceProvider);
     final walletMeta = ref.watch(activeWalletMetaProvider);
     final arrrUsdQuote = ref.watch(arrrUsdPriceQuoteProvider).asData?.value;

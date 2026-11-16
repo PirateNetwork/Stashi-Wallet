@@ -229,6 +229,61 @@ void main() {
     expect(find.byType(SwapCandlestickChart), findsNothing);
   });
 
+  testWidgets(
+    'rate limiting is explained without exposing the server response',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          at: DateTime.now().toUtc(),
+          loadHistory: (_, _) async => throw const SwapCandleFailure(
+            SwapCandleFailureKind.rateLimited,
+            httpStatus: 429,
+            cause: 'private-response-marker',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('CoinGecko is busy. Try again shortly.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private-response-marker'), findsNothing);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a failed refresh keeps its source and explains retained data', (
+    tester,
+  ) async {
+    final previous = _history();
+    await tester.pumpWidget(
+      _app(
+        at: DateTime.now().toUtc(),
+        loadHistory: (_, _) async => SwapCandleHistory(
+          candles: previous.candles,
+          fetchedAt: previous.fetchedAt,
+          source: SwapCandleSource.gate,
+          refreshFailure: const SwapCandleFailure(
+            SwapCandleFailureKind.rateLimited,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SwapCandlestickChart), findsOneWidget);
+    expect(find.text('ARRR/USDT'), findsOneWidget);
+    expect(
+      find.text('CoinGecko is busy. Showing the last update.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Gate market history. Swap prices come from the order book.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('depth keeps sparse positive offers and exact pair units', (
     tester,
   ) async {

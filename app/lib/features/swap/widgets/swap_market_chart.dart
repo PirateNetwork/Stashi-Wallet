@@ -164,6 +164,12 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
     }
     final history = ref.watch(swapCandleHistoryProvider(_interval));
     final data = history.value;
+    final failure =
+        data?.refreshFailure ??
+        (history.error is SwapCandleFailure
+            ? history.error! as SwapCandleFailure
+            : null);
+    final rateLimited = failure?.kind == SwapCandleFailureKind.rateLimited;
     void refresh() {
       ref.read(swapCandleHistoryServiceProvider).invalidate(_interval);
       ref.invalidate(swapCandleHistoryProvider(_interval));
@@ -182,9 +188,11 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
                 setState(() => _interval = interval),
           ),
           const SizedBox(height: 12),
-          if (history.hasError)
+          if (history.hasError || failure != null)
             Text(
-              'Could not refresh the chart. Showing the last update.'.tr,
+              rateLimited
+                  ? 'CoinGecko is busy. Showing the last update.'.tr
+                  : 'Could not refresh the chart. Showing the last update.'.tr,
               style: PTypography.labelSmall(
                 color: AppColors.of(context).warning,
               ),
@@ -210,8 +218,8 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
             ],
           ),
           Text(
-            'CoinGecko market history. Swap prices come from the order book.'
-                .tr,
+            '{source} market history. Swap prices come from the order book.'
+                .trArgs({'source': data.sourceLabel}),
             style: PTypography.labelSmall(
               color: AppColors.of(context).textTertiary,
             ),
@@ -220,12 +228,17 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
       );
     }
     final loading = history.isLoading;
-    return _historyPlaceholder(loading: loading, onRetry: refresh);
+    return _historyPlaceholder(
+      loading: loading,
+      rateLimited: rateLimited,
+      onRetry: refresh,
+    );
   }
 
   Widget _historyPlaceholder({
     bool disabled = false,
     bool loading = false,
+    bool rateLimited = false,
     VoidCallback? onRetry,
   }) {
     return ConstrainedBox(
@@ -268,8 +281,19 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
                   onPressed: () => context.push('/settings/outbound-apis'),
                   child: Text('Open settings'.tr),
                 ),
-              ] else if (!loading)
+              ] else if (!loading) ...[
+                if (rateLimited) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'CoinGecko is busy. Try again shortly.'.tr,
+                    textAlign: TextAlign.center,
+                    style: PTypography.labelSmall(
+                      color: AppColors.of(context).textTertiary,
+                    ),
+                  ),
+                ],
                 TextButton(onPressed: onRetry, child: Text('Retry'.tr)),
+              ],
             ],
           ),
         ),

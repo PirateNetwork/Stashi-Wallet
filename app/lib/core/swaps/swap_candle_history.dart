@@ -74,18 +74,65 @@ enum SwapCandleInterval {
   final Duration duration;
 }
 
+enum SwapCandleFailureKind {
+  rateLimited,
+  timeout,
+  invalidResponse,
+  unavailable,
+}
+
+enum SwapCandleSource {
+  coinGecko('CoinGecko', 'ARRR/USD'),
+  gate('Gate', 'ARRR/USDT');
+
+  const SwapCandleSource(this.label, this.pairLabel);
+
+  final String label;
+  final String pairLabel;
+}
+
+/// Safe failure metadata for presentation. The original local cause must not
+/// be included in diagnostics, serialized data or user-facing text.
+class SwapCandleFailure implements Exception {
+  const SwapCandleFailure(this.kind, {this.httpStatus, this.cause});
+
+  final SwapCandleFailureKind kind;
+  final int? httpStatus;
+  final Object? cause;
+
+  Map<String, Object?> diagnosticFields(
+    SwapCandleInterval interval, {
+    SwapCandleSource source = SwapCandleSource.coinGecko,
+  }) => {
+    'source': source.name,
+    'interval': interval.label,
+    'phase': kind == SwapCandleFailureKind.invalidResponse
+        ? 'response'
+        : 'request',
+    'category': kind.name,
+    'http_status': ?httpStatus,
+  };
+
+  @override
+  String toString() => 'Reference-market history failed (${kind.name}).';
+}
+
 class SwapCandleHistory {
   SwapCandleHistory({
     required Iterable<SwapCandle> candles,
     required DateTime fetchedAt,
+    this.source = SwapCandleSource.coinGecko,
+    this.refreshFailure,
   }) : candles = List.unmodifiable(candles),
        fetchedAt = fetchedAt.toUtc();
 
   final List<SwapCandle> candles;
   final DateTime fetchedAt;
+  final SwapCandleSource source;
+  final SwapCandleFailure? refreshFailure;
 
-  String get sourceLabel => 'CoinGecko';
-  String get pairLabel => 'ARRR/USD';
+  String get sourceLabel => source.label;
+  String get pairLabel => source.pairLabel;
 }
 
 /// CoinGecko timestamps mark candle close, not open. The public OHLC endpoint

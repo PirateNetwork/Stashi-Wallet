@@ -14,6 +14,7 @@ import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
+import 'package:pirate_wallet/core/swaps/swap_gate_candles.dart';
 import 'package:pirate_wallet/core/swaps/swap_amount_utils.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -136,15 +137,23 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     swapCandleAccessProvider.overrideWithValue(true),
+    swapCandleWarmupProvider.overrideWith((ref) {}),
     swapCandleHistoryProvider.overrideWith((ref, interval) async {
       final replay = Platform.environment['PIRATE_SWAP_CANDLE_REPLAY_FILE'];
+      final gate = Platform.environment['PIRATE_SWAP_CANDLE_SOURCE'] == 'gate';
       return replay == null
           ? null
           : SwapCandleHistory(
-              candles: parseCoinGeckoCandles(
-                jsonDecode(File(replay).readAsStringSync()),
-                interval,
-              ),
+              candles: gate
+                  ? parseGateCandles(
+                      jsonDecode(File(replay).readAsStringSync()),
+                      interval,
+                    )
+                  : parseCoinGeckoCandles(
+                      jsonDecode(File(replay).readAsStringSync()),
+                      interval,
+                    ),
+              source: gate ? SwapCandleSource.gate : SwapCandleSource.coinGecko,
               fetchedAt: DateTime.now().toUtc(),
             );
     }),
