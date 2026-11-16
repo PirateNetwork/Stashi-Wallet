@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ffi/ffi_bridge.dart';
+import '../network/coingecko_request_budget.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 
 enum ArrrPriceSource { coingecko, coinPaprika, coinMarketCap }
@@ -407,11 +408,14 @@ class _ArrrPriceService {
 
   static Future<dynamic> _downloadJson(Uri uri, {String? userAgent}) async {
     try {
-      final body = await FfiBridge.fetchExternalText(
+      Future<String> download() => FfiBridge.fetchExternalText(
         url: uri.toString(),
         accept: 'application/json',
         userAgent: userAgent,
       ).timeout(_timeout);
+      final body = uri.host == 'api.coingecko.com'
+          ? await CoinGeckoRequestBudget.shared.fetch(download)
+          : await download();
       return jsonDecode(body);
     } catch (_) {
       return null;
