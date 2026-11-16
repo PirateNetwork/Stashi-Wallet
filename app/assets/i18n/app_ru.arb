@@ -1724,8 +1724,8 @@
   "Repair paused": "Восстановление приостановлено",
   "Open settings": "Открыть настройки",
   "In Settings, go to Advanced and choose Rescan blockchain.": "В настройках откройте раздел «Расширенный» и выберите «Повторное сканирование блокчейна».",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "Цены ARRR и история графика берутся из CoinGecko. Для пересчёта в фиат также используются CoinPaprika и CoinMarketCap как резервные источники.",
-  "CoinGecko market history. Swap prices come from the order book.": "История рынка от CoinGecko. Цены обмена берутся из книги ордеров.",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "Цены ARRR берутся из CoinGecko, а CoinPaprika и CoinMarketCap служат резервными источниками. История графика берётся из CoinGecko, с Gate в качестве резервного источника.",
+  "{source} market history. Swap prices come from the order book.": "История рынка от {source}. Цены обмена берутся из книги ордеров.",
   "Could not refresh the chart. Showing the last update.": "Не удалось обновить график. Показано последнее обновление.",
   "Loading price history": "Загрузка истории цен",
   "Price chart is off": "График цен отключён",
@@ -1738,5 +1738,7 @@
   "High price": "Максимальная цена",
   "Low price": "Минимальная цена",
   "Close price": "Цена закрытия",
-  "Chart controls": "Управление графиком"
+  "Chart controls": "Управление графиком",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko перегружен. Повторите попытку чуть позже.",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko перегружен. Показано последнее обновление."
 }

@@ -1724,8 +1724,8 @@
   "Repair paused": "मरम्मत रुकी हुई है",
   "Open settings": "सेटिंग्स खोलें",
   "In Settings, go to Advanced and choose Rescan blockchain.": "सेटिंग्स में उन्नत पर जाएँ और «ब्लॉकचेन को दोबारा स्कैन करें» चुनें।",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "ARRR की कीमतें और चार्ट का इतिहास CoinGecko से आते हैं। फ़िएट रूपांतरण के लिए CoinPaprika और CoinMarketCap भी वैकल्पिक स्रोत हैं।",
-  "CoinGecko market history. Swap prices come from the order book.": "CoinGecko का बाज़ार इतिहास। स्वैप की कीमतें ऑर्डर बुक से आती हैं।",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "ARRR की कीमतें CoinGecko से आती हैं; CoinPaprika और CoinMarketCap वैकल्पिक स्रोत हैं। चार्ट का इतिहास CoinGecko से आता है और Gate वैकल्पिक स्रोत है।",
+  "{source} market history. Swap prices come from the order book.": "{source} का बाज़ार इतिहास। स्वैप की कीमतें ऑर्डर बुक से आती हैं।",
   "Could not refresh the chart. Showing the last update.": "चार्ट रीफ़्रेश नहीं हो सका। पिछला अपडेट दिखाया जा रहा है।",
   "Loading price history": "कीमतों का इतिहास लोड हो रहा है",
   "Price chart is off": "कीमतों का चार्ट बंद है",
@@ -1738,5 +1738,7 @@
   "High price": "सबसे अधिक कीमत",
   "Low price": "सबसे कम कीमत",
   "Close price": "समापन कीमत",
-  "Chart controls": "चार्ट नियंत्रण"
+  "Chart controls": "चार्ट नियंत्रण",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko व्यस्त है। पिछला अपडेट दिखाया जा रहा है।"
 }

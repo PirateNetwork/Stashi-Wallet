@@ -1724,8 +1724,8 @@
   "Repair paused": "修复已暂停",
   "Open settings": "打开设置",
   "In Settings, go to Advanced and choose Rescan blockchain.": "在设置中打开“高级”，然后选择“重新扫描区块链”。",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "ARRR价格和图表历史使用CoinGecko。法币换算也使用CoinPaprika和CoinMarketCap作为备用来源。",
-  "CoinGecko market history. Swap prices come from the order book.": "CoinGecko市场历史。兑换价格来自订单簿。",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "ARRR价格使用CoinGecko，CoinPaprika和CoinMarketCap作为备用来源。图表历史使用CoinGecko，Gate作为备用来源。",
+  "{source} market history. Swap prices come from the order book.": "{source}市场历史。兑换价格来自订单簿。",
   "Could not refresh the chart. Showing the last update.": "无法刷新图表，正在显示上次更新的数据。",
   "Loading price history": "正在加载价格历史",
   "Price chart is off": "价格图表已关闭",
@@ -1738,5 +1738,7 @@
   "High price": "最高价",
   "Low price": "最低价",
   "Close price": "收盘价",
-  "Chart controls": "图表控制"
+  "Chart controls": "图表控制",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko繁忙。请稍后重试。",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko繁忙。正在显示上次更新。"
 }

@@ -1768,8 +1768,8 @@
   "Use a Sapling receiving address for ARRR.": "Use a Sapling receiving address for ARRR.",
   "Available for swaps: {amount} {ticker}": "Available for swaps: {amount} {ticker}",
   "Choose a smaller trade or add ARRR separately before continuing.": "Choose a smaller trade or add ARRR separately before continuing.",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.",
-  "CoinGecko market history. Swap prices come from the order book.": "CoinGecko market history. Swap prices come from the order book.",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.",
+  "{source} market history. Swap prices come from the order book.": "{source} market history. Swap prices come from the order book.",
   "Could not refresh the chart. Showing the last update.": "Could not refresh the chart. Showing the last update.",
   "Loading price history": "Loading price history",
   "Price chart is off": "Price chart is off",
@@ -1782,5 +1782,7 @@
   "High price": "High price",
   "Low price": "Low price",
   "Close price": "Close price",
-  "Chart controls": "Chart controls"
+  "Chart controls": "Chart controls",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko is busy. Try again shortly.",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko is busy. Showing the last update."
 }

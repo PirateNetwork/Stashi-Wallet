@@ -1724,8 +1724,8 @@
   "Repair paused": "Onarım duraklatıldı",
   "Open settings": "Ayarları aç",
   "In Settings, go to Advanced and choose Rescan blockchain.": "Ayarlarda Gelişmiş bölümüne gidin ve “Blok zincirini yeniden tarayın” seçeneğini seçin.",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "ARRR fiyatları ve grafik geçmişi CoinGecko’dan alınır. İtibari para dönüşümünde CoinPaprika ve CoinMarketCap de yedek kaynak olarak kullanılır.",
-  "CoinGecko market history. Swap prices come from the order book.": "CoinGecko piyasa geçmişi. Takas fiyatları emir defterinden alınır.",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "ARRR fiyatları CoinGecko’dan alınır; CoinPaprika ve CoinMarketCap yedek kaynaklardır. Grafik geçmişi CoinGecko’dan alınır; Gate yedek kaynaktır.",
+  "{source} market history. Swap prices come from the order book.": "{source} piyasa geçmişi. Takas fiyatları emir defterinden alınır.",
   "Could not refresh the chart. Showing the last update.": "Grafik yenilenemedi. Son güncelleme gösteriliyor.",
   "Loading price history": "Fiyat geçmişi yükleniyor",
   "Price chart is off": "Fiyat grafiği kapalı",
@@ -1738,5 +1738,7 @@
   "High price": "En yüksek fiyat",
   "Low price": "En düşük fiyat",
   "Close price": "Kapanış fiyatı",
-  "Chart controls": "Grafik kontrolleri"
+  "Chart controls": "Grafik kontrolleri",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko şu anda meşgul. Biraz sonra tekrar deneyin.",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko şu anda meşgul. Son güncelleme gösteriliyor."
 }

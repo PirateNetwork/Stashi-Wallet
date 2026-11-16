@@ -1724,8 +1724,8 @@
   "Repair paused": "تم إيقاف الإصلاح مؤقتًا",
   "Open settings": "فتح الإعدادات",
   "In Settings, go to Advanced and choose Rescan blockchain.": "في الإعدادات، انتقل إلى «متقدم» واختر «إعادة فحص سلسلة الكتل».",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "تستخدم أسعار ARRR وسجل الرسم البياني CoinGecko. ويستخدم تحويل العملات الورقية أيضًا CoinPaprika وCoinMarketCap كمصادر احتياطية.",
-  "CoinGecko market history. Swap prices come from the order book.": "سجل السوق من CoinGecko. تأتي أسعار المبادلة من دفتر الأوامر.",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "تستخدم أسعار ARRR خدمة CoinGecko، مع CoinPaprika وCoinMarketCap كمصادر احتياطية. ويستخدم سجل الرسم البياني CoinGecko، مع Gate كمصدر احتياطي.",
+  "{source} market history. Swap prices come from the order book.": "سجل السوق من {source}. تأتي أسعار المبادلة من دفتر الأوامر.",
   "Could not refresh the chart. Showing the last update.": "تعذر تحديث الرسم البياني. يُعرض آخر تحديث.",
   "Loading price history": "جارٍ تحميل سجل الأسعار",
   "Price chart is off": "الرسم البياني للأسعار متوقف",
@@ -1738,5 +1738,7 @@
   "High price": "أعلى سعر",
   "Low price": "أدنى سعر",
   "Close price": "سعر الإغلاق",
-  "Chart controls": "أدوات الرسم البياني"
+  "Chart controls": "أدوات الرسم البياني",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko مشغول. حاول مجددًا بعد قليل.",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko مشغول. نعرض آخر تحديث."
 }

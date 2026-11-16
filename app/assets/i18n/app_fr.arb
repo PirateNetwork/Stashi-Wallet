@@ -1724,8 +1724,8 @@
   "Repair paused": "Réparation en pause",
   "Open settings": "Ouvrir les paramètres",
   "In Settings, go to Advanced and choose Rescan blockchain.": "Dans Paramètres, allez dans Avancé et choisissez « Réanalyser la blockchain ».",
-  "ARRR prices and chart history use CoinGecko. Fiat conversion also uses CoinPaprika and CoinMarketCap as backups.": "Les prix ARRR et l’historique du graphique proviennent de CoinGecko. La conversion en monnaie fiduciaire utilise aussi CoinPaprika et CoinMarketCap comme sources de secours.",
-  "CoinGecko market history. Swap prices come from the order book.": "Historique du marché de CoinGecko. Les prix des échanges proviennent du carnet d’ordres.",
+  "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "Les prix ARRR proviennent de CoinGecko, avec CoinPaprika et CoinMarketCap en secours. L’historique du graphique utilise CoinGecko, avec Gate en secours.",
+  "{source} market history. Swap prices come from the order book.": "Historique du marché de {source}. Les prix des échanges proviennent du carnet d’ordres.",
   "Could not refresh the chart. Showing the last update.": "Impossible d’actualiser le graphique. La dernière mise à jour est affichée.",
   "Loading price history": "Chargement de l’historique des prix",
   "Price chart is off": "Le graphique des prix est désactivé",
@@ -1738,5 +1738,7 @@
   "High price": "Prix le plus haut",
   "Low price": "Prix le plus bas",
   "Close price": "Prix de clôture",
-  "Chart controls": "Commandes du graphique"
+  "Chart controls": "Commandes du graphique",
+  "CoinGecko is busy. Try again shortly.": "CoinGecko est occupé. Réessayez dans un instant.",
+  "CoinGecko is busy. Showing the last update.": "CoinGecko est occupé. La dernière mise à jour est affichée."
 }
