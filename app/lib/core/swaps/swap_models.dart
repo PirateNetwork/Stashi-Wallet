@@ -165,9 +165,12 @@ class SwapFeeAssessment {
     required this.totalServiceFee,
     required List<SwapFeeAmount> networkFees,
     this.isMaker = false,
+    Decimal? takerPayAmount,
     this.policyVersion = 2,
     String? appFeeRecipient,
-  }) : networkFees = List.unmodifiable(networkFees),
+  }) : takerPayAmount =
+           takerPayAmount ?? (isMaker ? Decimal.zero : executedPayAmount),
+       networkFees = List.unmodifiable(networkFees),
        appFeeRecipient = appFeeRecipient ?? payAsset.appFeeRecipient;
 
   factory SwapFeeAssessment.fromJson(Map<String, dynamic> json) =>
@@ -191,6 +194,9 @@ class SwapFeeAssessment {
             )
             .toList(),
         isMaker: json['isMaker'] == true,
+        takerPayAmount: json['takerPayAmount'] == null
+            ? null
+            : decimalFromJson(json['takerPayAmount']),
         policyVersion: json['policyVersion'] as int? ?? 0,
         appFeeRecipient: json['appFeeRecipient'] as String,
       );
@@ -199,6 +205,9 @@ class SwapFeeAssessment {
   final bool isMaker;
   final SwapAsset payAsset;
   final Decimal executedPayAmount;
+
+  /// Principal paid as taker; maker principal carries no service fee.
+  final Decimal takerPayAmount;
   final SwapFeeAmount protocolFee;
   final SwapFeeAmount appFee;
   final SwapFeeAmount totalServiceFee;
@@ -232,12 +241,14 @@ class SwapFeeAssessment {
   bool get isCurrentPolicy {
     final expectedTotal = isMaker
         ? Decimal.zero
-        : (executedPayAmount * totalTakerFeeRate).floor(
-            scale: payAsset.decimals,
-          );
+        : (takerPayAmount * totalTakerFeeRate).floor(scale: payAsset.decimals);
     return policyVersion == 2 &&
         appFeeRecipient == payAsset.appFeeRecipient &&
         executedPayAmount > Decimal.zero &&
+        takerPayAmount >= Decimal.zero &&
+        takerPayAmount <= executedPayAmount &&
+        isMaker == (takerPayAmount == Decimal.zero) &&
+        takerPayAmount == takerPayAmount.truncate(scale: payAsset.decimals) &&
         executedPayAmount ==
             executedPayAmount.truncate(scale: payAsset.decimals) &&
         protocolFee.asset == payAsset &&
@@ -270,6 +281,7 @@ class SwapFeeAssessment {
     'isMaker': isMaker,
     'payAsset': payAsset.ticker,
     'executedPayAmount': executedPayAmount.toString(),
+    'takerPayAmount': takerPayAmount.toString(),
     'protocolFee': protocolFee.toJson(),
     'appFee': appFee.toJson(),
     'totalServiceFee': totalServiceFee.toJson(),
@@ -414,6 +426,61 @@ class SwapMarketFill {
   };
 }
 
+/// One separately matched KDF order. A taker order can match only one maker,
+/// so a book sweep must preserve each offer's identity and amount durably.
+class SwapExecutionLeg {
+  const SwapExecutionLeg({
+    required this.arrrAmount,
+    required this.relAmount,
+    required this.priceRelPerArrr,
+    this.isMaker = false,
+    this.orderId,
+    this.feeAssessment,
+  });
+
+  factory SwapExecutionLeg.fromJson(Map<String, dynamic> json) =>
+      SwapExecutionLeg(
+        arrrAmount: decimalFromJson(json['arrrAmount']),
+        relAmount: decimalFromJson(json['relAmount']),
+        priceRelPerArrr: decimalFromJson(json['priceRelPerArrr']),
+        isMaker: json['isMaker'] == true,
+        orderId: json['orderId'] as String?,
+        feeAssessment: json['feeAssessment'] == null
+            ? null
+            : SwapFeeAssessment.fromJson(
+                Map<String, dynamic>.from(json['feeAssessment'] as Map),
+              ),
+      );
+
+  final Decimal arrrAmount;
+  final Decimal relAmount;
+  final Decimal priceRelPerArrr;
+  final bool isMaker;
+  final String? orderId;
+  final SwapFeeAssessment? feeAssessment;
+
+  Decimal payAmount(SwapSide side) =>
+      side == SwapSide.buyArrr ? relAmount : arrrAmount;
+
+  SwapExecutionLeg withFees(SwapFeeAssessment fees) => SwapExecutionLeg(
+    arrrAmount: arrrAmount,
+    relAmount: relAmount,
+    priceRelPerArrr: priceRelPerArrr,
+    isMaker: isMaker,
+    orderId: orderId,
+    feeAssessment: fees,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'arrrAmount': arrrAmount.toString(),
+    'relAmount': relAmount.toString(),
+    'priceRelPerArrr': priceRelPerArrr.toString(),
+    'isMaker': isMaker,
+    if (orderId != null) 'orderId': orderId,
+    if (feeAssessment != null) 'feeAssessment': feeAssessment!.toJson(),
+  };
+}
+
 class SwapPlan {
   const SwapPlan({
     required this.side,
@@ -430,6 +497,8 @@ class SwapPlan {
     this.feeAssessment,
     this.accountingVersion = 2,
     this.pair = SwapPair.arrrLtc,
+    this.executionLegs = const [],
+    this.keepRelInSwapBalance = false,
   });
 
   factory SwapPlan.fromJson(Map<String, dynamic> json) {
@@ -455,6 +524,14 @@ class SwapPlan {
               Map<String, dynamic>.from(json['feeAssessment'] as Map),
             ),
       pair: SwapPair.parse(json['pair']),
+      keepRelInSwapBalance: json['keepRelInSwapBalance'] == true,
+      executionLegs: (json['executionLegs'] as List? ?? const [])
+          .map(
+            (value) => SwapExecutionLeg.fromJson(
+              Map<String, dynamic>.from(value as Map),
+            ),
+          )
+          .toList(growable: false),
       fills: (json['fills'] as List? ?? const [])
           .map(
             (value) => SwapMarketFill.fromJson(
@@ -480,6 +557,45 @@ class SwapPlan {
   final SwapFeeAssessment? feeAssessment;
   final SwapPair pair;
 
+  final List<SwapExecutionLeg> executionLegs;
+  final bool keepRelInSwapBalance;
+
+  Decimal get takerPayAmount => executionLegs.isEmpty
+      ? marketPayAmount
+      : executionLegs
+            .where((leg) => !leg.isMaker)
+            .fold(Decimal.zero, (sum, leg) => sum + leg.payAmount(side));
+
+  Decimal get plannedPayAmount =>
+      marketPayAmount +
+      (side == SwapSide.buyArrr ? remainderRelAmount : remainderArrrAmount);
+
+  Decimal get executionPriceLimit =>
+      limitPriceRelPerArrr ??
+      referencePriceRelPerArrr *
+          (side == SwapSide.buyArrr
+              ? Decimal.one + slippageCap
+              : Decimal.one - slippageCap);
+
+  SwapPlan withExecutionLegs(List<SwapExecutionLeg> legs) => SwapPlan(
+    side: side,
+    pair: pair,
+    referencePriceLtcPerArrr: referencePriceLtcPerArrr,
+    marketArrrAmount: marketArrrAmount,
+    marketLtcAmount: marketLtcAmount,
+    remainderLtcAmount: remainderLtcAmount,
+    remainderArrrAmount: remainderArrrAmount,
+    limitPriceLtcPerArrr: limitPriceLtcPerArrr,
+    slippageCap: slippageCap,
+    realizedSlippage: realizedSlippage,
+    fills: fills,
+    appFeeArrrAmount: appFeeArrrAmount,
+    feeAssessment: feeAssessment,
+    accountingVersion: accountingVersion,
+    executionLegs: List.unmodifiable(legs),
+    keepRelInSwapBalance: keepRelInSwapBalance,
+  );
+
   bool get hasCurrentFeeAssessment {
     final terms = feeAssessment;
     if (accountingVersion != 2 || terms == null || !terms.isCurrentPolicy) {
@@ -488,24 +604,165 @@ class SwapPlan {
     final expectedAsset = side == SwapSide.buyArrr
         ? pair.relAsset
         : SwapAsset.arrr;
-    final principal = terms.isMaker
+    final principal = executionLegs.isNotEmpty
+        ? plannedPayAmount
+        : terms.isMaker
         ? (side == SwapSide.buyArrr ? remainderLtcAmount : remainderArrrAmount)
         : marketPayAmount;
     return terms.payAsset == expectedAsset &&
         terms.executedPayAmount == principal &&
+        (executionLegs.isEmpty ||
+            terms.takerPayAmount == takerPayAmount && _executionLegsValid) &&
+        (executionLegs.isEmpty ||
+            executionLegs.every(
+              (leg) =>
+                  leg.arrrAmount > Decimal.zero &&
+                  leg.relAmount > Decimal.zero &&
+                  leg.priceRelPerArrr > Decimal.zero &&
+                  (leg.isMaker || (leg.orderId?.isNotEmpty ?? false)) &&
+                  leg.feeAssessment?.isCurrentPolicy == true &&
+                  leg.feeAssessment!.payAsset == expectedAsset &&
+                  leg.feeAssessment!.executedPayAmount == leg.payAmount(side) &&
+                  leg.feeAssessment!.isMaker == leg.isMaker,
+            )) &&
+        (executionLegs.isEmpty || _executionFeesMatch(terms)) &&
         terms.networkFees.every(
           (fee) => fee.asset == pair.baseAsset || fee.asset == pair.relAsset,
         );
+  }
+
+  bool get _executionLegsValid {
+    if (executionLegs.isEmpty) return true;
+    if (executionLegs.length > 17 ||
+        accountingVersion != 2 ||
+        keepRelInSwapBalance && side != SwapSide.sellArrr) {
+      return false;
+    }
+    var arrr = Decimal.zero;
+    var rel = Decimal.zero;
+    final makers = executionLegs.where((leg) => leg.isMaker).toList();
+    if (limitPriceRelPerArrr == null
+        ? makers.isNotEmpty
+        : makers.length != 1 ||
+              !identical(makers.single, executionLegs.last) ||
+              makers.single.payAmount(side) != plannedPayAmount ||
+              makers.single.priceRelPerArrr != limitPriceRelPerArrr) {
+      return false;
+    }
+    final identities = <String>{};
+    for (final leg in executionLegs) {
+      if (leg.arrrAmount <= Decimal.zero ||
+          leg.relAmount <= Decimal.zero ||
+          leg.priceRelPerArrr <= Decimal.zero ||
+          leg.arrrAmount !=
+              leg.arrrAmount.truncate(scale: pair.baseAsset.decimals) ||
+          leg.relAmount !=
+              leg.relAmount.truncate(scale: pair.relAsset.decimals)) {
+        return false;
+      }
+      if (side == SwapSide.buyArrr
+          ? leg.arrrAmount <
+                (leg.relAmount / executionPriceLimit)
+                    .toDecimal(scaleOnInfinitePrecision: 16)
+                    .floor(scale: pair.baseAsset.decimals)
+          : leg.relAmount <
+                (leg.arrrAmount * executionPriceLimit).floor(
+                  scale: pair.relAsset.decimals,
+                )) {
+        return false;
+      }
+      if (leg.isMaker) {
+        if (side == SwapSide.buyArrr
+            ? leg.arrrAmount !=
+                  (leg.relAmount / leg.priceRelPerArrr)
+                      .toDecimal(scaleOnInfinitePrecision: 16)
+                      .floor(scale: pair.baseAsset.decimals)
+            : leg.relAmount !=
+                  (leg.arrrAmount * leg.priceRelPerArrr).floor(
+                    scale: pair.relAsset.decimals,
+                  )) {
+          return false;
+        }
+      } else if (leg.relAmount !=
+          (side == SwapSide.buyArrr
+              ? (leg.arrrAmount * leg.priceRelPerArrr).ceil(
+                  scale: pair.relAsset.decimals,
+                )
+              : (leg.arrrAmount * leg.priceRelPerArrr).floor(
+                  scale: pair.relAsset.decimals,
+                ))) {
+        return false;
+      }
+      if (!leg.isMaker) {
+        if (leg.orderId == null || !identities.add(leg.orderId!)) return false;
+        arrr += leg.arrrAmount;
+        rel += leg.relAmount;
+      }
+    }
+    return arrr == marketArrrAmount && rel == marketRelAmount;
+  }
+
+  bool _executionFeesMatch(SwapFeeAssessment terms) {
+    final children = executionLegs.map((leg) => leg.feeAssessment).toList();
+    if (children.any((fee) => fee == null || !fee.isCurrentPolicy)) {
+      return false;
+    }
+    if (children.fold(
+          Decimal.zero,
+          (sum, fee) => sum + fee!.protocolFee.amount,
+        ) !=
+        terms.protocolFee.amount) {
+      return false;
+    }
+    for (final asset in [pair.baseAsset, pair.relAsset]) {
+      for (final deducted in [false, true]) {
+        final parentNetwork = terms.networkFees
+            .where(
+              (fee) =>
+                  fee.source != 'delivery' &&
+                  fee.source != 'app_fee_transfer' &&
+                  fee.asset == asset &&
+                  fee.paidFromTradingVolume == deducted,
+            )
+            .fold(Decimal.zero, (sum, fee) => sum + fee.amount);
+        final childNetwork = children.fold(
+          Decimal.zero,
+          (sum, fee) =>
+              sum + fee!.networkFeeFor(asset, paidFromTradingVolume: deducted),
+        );
+        if (parentNetwork != childNetwork) return false;
+      }
+    }
+    final receive = side == SwapSide.buyArrr ? pair.baseAsset : pair.relAsset;
+    return terms.networkFees.every(
+      (fee) => switch (fee.source) {
+        'delivery' =>
+          !keepRelInSwapBalance &&
+              fee.asset == receive &&
+              fee.paidFromTradingVolume,
+        'app_fee_transfer' =>
+          terms.appFee.amount > Decimal.zero &&
+              fee.asset == terms.payAsset &&
+              !fee.paidFromTradingVolume,
+        _ => true,
+      },
+    );
   }
 
   SwapPlan withFeeAssessment(SwapFeeAssessment assessment) {
     final expectedAsset = side == SwapSide.buyArrr
         ? pair.relAsset
         : SwapAsset.arrr;
-    final principal = assessment.isMaker
+    final principal = executionLegs.isNotEmpty
+        ? plannedPayAmount
+        : assessment.isMaker
         ? (side == SwapSide.buyArrr ? remainderLtcAmount : remainderArrrAmount)
         : marketPayAmount;
     if (!assessment.isCurrentPolicy ||
+        (executionLegs.isNotEmpty &&
+            (!_executionLegsValid ||
+                assessment.takerPayAmount != takerPayAmount ||
+                !_executionFeesMatch(assessment))) ||
         assessment.payAsset != expectedAsset ||
         assessment.executedPayAmount != principal ||
         assessment.networkFees.any(
@@ -529,6 +786,8 @@ class SwapPlan {
           : Decimal.zero,
       feeAssessment: assessment,
       pair: pair,
+      executionLegs: executionLegs,
+      keepRelInSwapBalance: keepRelInSwapBalance,
     );
   }
 
@@ -637,9 +896,7 @@ class SwapPlan {
           : marketArrrAmountAfterTakerFees + remainderArrrAmount,
     SwapSide.sellArrr =>
       marketLtcAmount +
-          (accountingVersion == 2 &&
-                  !hasMarketFill &&
-                  limitPriceLtcPerArrr != null
+          (accountingVersion == 2 && limitPriceLtcPerArrr != null
               ? (remainderArrrAmount * limitPriceLtcPerArrr!).floor(scale: 8)
               : remainderLtcAmount) -
           (accountingVersion == 2
@@ -668,6 +925,9 @@ class SwapPlan {
     'appFeeArrrAmount': decimalToJson(appFeeArrrAmount),
     'accountingVersion': accountingVersion,
     'pair': pair.name,
+    if (executionLegs.isNotEmpty)
+      'executionLegs': executionLegs.map((leg) => leg.toJson()).toList(),
+    if (keepRelInSwapBalance) 'keepRelInSwapBalance': true,
     if (feeAssessment != null) 'feeAssessment': feeAssessment!.toJson(),
     'fills': fills.map((fill) => fill.toJson()).toList(),
   };

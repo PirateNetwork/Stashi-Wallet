@@ -139,10 +139,13 @@ void main() {
                     throw StateError('Unexpected market response.');
                   }
                   final book = parseKdfOrderbook(response);
-                  if (pair != SwapPair.arrrLtc || !book.isEmpty) {
+                  if (!book.isEmpty ||
+                      (pair != SwapPair.arrrLtc &&
+                          clock.elapsed >= const Duration(seconds: 45))) {
                     Zone.root.print(
                       'SDK smoke: ${pair.baseTicker}/${pair.relTicker} '
-                      '${book.asks.length} asks, ${book.bids.length} bids',
+                      '${book.asks.length} asks, ${book.bids.length} bids '
+                      '(netid 8762, observed ${clock.elapsed.inSeconds}s)',
                     );
                     break;
                   }

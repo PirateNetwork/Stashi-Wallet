@@ -12,7 +12,6 @@ import '../ffi/generated/models.dart'
 import '../providers/wallet_providers.dart';
 import '../i18n/arb_text_localizer.dart';
 import '../../features/settings/providers/preferences_providers.dart';
-import '../../features/settings/providers/transport_providers.dart';
 import 'atomic_swap_service.dart';
 import 'kdf_swap_engine.dart';
 import 'secure_swap_intent_store.dart';
@@ -50,7 +49,7 @@ KdfSwapNetworkPolicy _kdfNetworkPolicyForTunnelMode(TunnelMode mode) {
     TunnelMode_Tor() => const KdfSwapNetworkPolicy.tor(),
     TunnelMode_I2p() => KdfSwapNetworkPolicy.blocked(
       'I2P',
-      'Swaps are not available over I2P yet because we do not have an I2P-compatible KDF/light server route. Switch wallet networking to Tor, SOCKS5, or Direct before using swaps.'
+      'Swaps are unavailable with I2P until the swap engine can enforce I2P routing. Your privacy setting has not changed.'
           .tr,
     ),
     TunnelMode_Socks5() => const KdfSwapNetworkPolicy.socks5(),
@@ -87,9 +86,6 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
   final isDecoy = ref.watch(decoyModeProvider);
   final swapApisAllowed = ref.watch(allowKomodoSwapApisProvider);
   final tunnelMode = ref.watch(tunnelModeProvider);
-  final torReady = ref.watch(
-    torStatusProvider.select((status) => status.isReady),
-  );
   final warmup = ref.watch(kdfSwapWarmupServiceProvider);
   Timer? retryTimer;
   var disposed = false;
@@ -104,12 +100,12 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
       !isUnlocked ||
       isDecoy ||
       !swapApisAllowed ||
-      tunnelMode is TunnelMode_I2p) {
+      !_kdfNetworkPolicyForTunnelMode(tunnelMode).isSupported) {
     unawaited(warmup.dispose());
     return;
   }
 
-  if (walletMeta == null || (tunnelMode is TunnelMode_Tor && !torReady)) {
+  if (walletMeta == null) {
     return;
   }
 

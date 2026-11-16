@@ -27,7 +27,7 @@ class KdfSwapPayloads {
     required String rel,
     required String swapMethod,
     String? volume,
-    String? price,
+    Object? price,
     bool? max,
   }) => {
     'method': 'trade_preimage',
@@ -67,7 +67,7 @@ class KdfSwapPayloads {
     required String rpcPass,
     required String base,
     required String rel,
-    required String price,
+    required Object price,
     required String volume,
     String? minVolume,
   }) => {
@@ -92,7 +92,8 @@ class KdfSwapPayloads {
     required String rel,
     required KdfTradeMethod method,
     required String volume,
-    required String price,
+    required Object price,
+    String? orderId,
   }) => {
     'method': method.name,
     'userpass': rpcPass,
@@ -101,6 +102,11 @@ class KdfSwapPayloads {
     'volume': volume,
     'price': price,
     'order_type': {'type': 'FillOrKill'},
+    if (orderId != null)
+      'match_by': {
+        'type': 'Orders',
+        'data': [orderId],
+      },
   };
 
   static Map<String, dynamic> cancelOrder({

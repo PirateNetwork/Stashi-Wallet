@@ -42,9 +42,9 @@ void main() {
 
     final tunnel =
         container.read(tunnelModeProvider.notifier) as _TestTunnelModeNotifier;
-    tunnel.setModeForTest(const TunnelMode.tor());
+    tunnel.modeForTest = const TunnelMode.tor();
     expect(subscription.read(), contains('Direct networking'));
-    tunnel.setModeForTest(const TunnelMode.direct());
+    tunnel.modeForTest = const TunnelMode.direct();
     expect(subscription.read(), isNull);
 
     final unlocked =
@@ -214,7 +214,7 @@ void main() {
     expect(engine.activatedPairs, [SwapPair.arrrLtc]);
   });
 
-  test('waits for Tor readiness before starting KDF', () async {
+  test('Tor readiness never bypasses the unsupported routing policy', () async {
     _TestTunnelModeNotifier.mode = const TunnelMode.tor();
     _TestTorStatusNotifier.initialStatus = const TorStatusDetails(
       status: 'bootstrapping',
@@ -236,9 +236,31 @@ void main() {
         container.read(torStatusProvider.notifier) as _TestTorStatusNotifier;
     torNotifier.setReady();
 
-    await _waitFor(() => engine.ensureStartedCalls == 1);
-    expect(engine.activatedPairs.toSet(), equals(SwapPair.values.toSet()));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(engine.ensureStartedCalls, 0);
+    expect(engine.activatedPairs, isEmpty);
   });
+
+  for (final mode in [
+    const TunnelMode.socks5(url: 'socks5://127.0.0.1:9050'),
+    const TunnelMode.i2P(),
+  ]) {
+    test('${mode.runtimeType} does not schedule KDF warmup', () async {
+      _TestTunnelModeNotifier.mode = mode;
+      final engine = _FakeKdfSwapEngine();
+      final container = _buildContainer(engine);
+      addTearDown(container.dispose);
+      final subscription = container.listen<void>(
+        kdfSwapWarmupProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(engine.ensureStartedCalls, 0);
+      expect(engine.activatedPairs, isEmpty);
+    });
+  }
 }
 
 Future<void> _waitFor(
@@ -365,7 +387,8 @@ class _TestTunnelModeNotifier extends TunnelModeNotifier {
   @override
   TunnelMode build() => mode;
 
-  void setModeForTest(TunnelMode value) => state = value;
+  TunnelMode get modeForTest => state;
+  set modeForTest(TunnelMode value) => state = value;
 }
 
 class _TestTorStatusNotifier extends TorStatusNotifier {

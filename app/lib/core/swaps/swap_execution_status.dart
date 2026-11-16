@@ -35,6 +35,8 @@ class KdfSwapExecution {
     this.recoverable = false,
     this.refundAvailableAt,
     this.orderUuid,
+    this.refundTxHash,
+    this.refundConfirmed = false,
   });
 
   final String uuid;
@@ -57,6 +59,8 @@ class KdfSwapExecution {
   final bool recoverable;
   final DateTime? refundAvailableAt;
   final String? orderUuid;
+  final String? refundTxHash;
+  final bool refundConfirmed;
 
   bool get isSuccessful => phase == KdfSwapPhase.succeeded;
   bool get isTerminal =>
@@ -70,6 +74,7 @@ class KdfSwapExecution {
     Decimal? receiveNetworkFee,
     String? receiveTxHash,
     bool? receiveConfirmed,
+    bool? refundConfirmed,
   }) => KdfSwapExecution(
     uuid: uuid,
     phase: phase,
@@ -88,6 +93,8 @@ class KdfSwapExecution {
     recoverable: recoverable,
     refundAvailableAt: refundAvailableAt,
     orderUuid: orderUuid,
+    refundTxHash: refundTxHash,
+    refundConfirmed: refundConfirmed ?? this.refundConfirmed,
   );
 
   factory KdfSwapExecution.fromResponse(
@@ -244,6 +251,17 @@ class KdfSwapExecution {
     final feeEvent = records
         .where((event) => event.name == 'TakerFeeSent')
         .lastOrNull;
+    final refundEvent = records
+        .where(
+          (event) => isMaker
+              ? event.name == 'MakerPaymentRefunded'
+              : const {
+                  'TakerPaymentRefunded',
+                  'TakerFundingRefunded',
+                  'TakerPaymentRefundedByWatcher',
+                }.contains(event.name),
+        )
+        .lastOrNull;
     return KdfSwapExecution(
       uuid: _nonempty(data['uuid']) ?? uuid,
       phase: phase,
@@ -267,6 +285,7 @@ class KdfSwapExecution {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(waitUntil * 1000, isUtc: true),
       orderUuid: _nonempty(data['my_order_uuid']),
+      refundTxHash: _txHash(refundEvent?.data['tx_hash']),
     );
   }
 }

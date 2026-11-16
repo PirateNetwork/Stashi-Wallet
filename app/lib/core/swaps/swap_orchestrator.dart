@@ -145,11 +145,13 @@ class SwapOrchestrator {
     required Decimal arrrAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
+    bool keepRelInSwapBalance = false,
   }) => _service.quoteSellArrr(
     walletId: walletId,
     arrrAmount: arrrAmount,
     slippageCap: slippageCap,
     pair: pair,
+    keepRelInSwapBalance: keepRelInSwapBalance,
   );
   Future<SwapQuote> quoteLimit({
     required String walletId,
@@ -157,12 +159,14 @@ class SwapOrchestrator {
     required SwapPair pair,
     required Decimal amount,
     required Decimal price,
+    bool keepRelInSwapBalance = false,
   }) => _service.quoteLimit(
     walletId: walletId,
     side: side,
     pair: pair,
     amount: amount,
     price: price,
+    keepRelInSwapBalance: keepRelInSwapBalance,
   );
   Future<SwapIntent> acceptQuote({
     required SwapQuote quote,
@@ -675,39 +679,50 @@ class SwapOrchestrator {
           }
           return;
         }
-        final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
-        if (uuid == null) return;
-        final order = await _service.inspectOrder(intent.walletId, uuid);
-        final children = {...intent.childSwapUuids, ...order.startedSwaps};
-        if (intent.journal['cancellationPending'] == true) {
-          final verifiedClosed = {
-            KdfOrderPhase.cancelled,
-            KdfOrderPhase.expired,
-            KdfOrderPhase.filled,
-          }.contains(order.phase);
-          if (!verifiedClosed ||
-              (children.isEmpty && order.phase == KdfOrderPhase.filled)) {
-            await _service.markIntentFailed(
+        late final Set<String> children;
+        late final bool closed;
+        var makerOpen = intent.limitOrderUuid != null;
+        if (intent.plan.executionLegs.isNotEmpty) {
+          final execution = await _service.observeExecutionLegs(intent);
+          children = execution.children;
+          closed = execution.closed;
+          makerOpen = execution.makerOpen;
+          intent = await _service.reload(intent);
+        } else {
+          final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
+          if (uuid == null) return;
+          final order = await _service.inspectOrder(intent.walletId, uuid);
+          children = {...intent.childSwapUuids, ...order.startedSwaps};
+          if (intent.journal['cancellationPending'] == true) {
+            final verifiedClosed = {
+              KdfOrderPhase.cancelled,
+              KdfOrderPhase.expired,
+              KdfOrderPhase.filled,
+            }.contains(order.phase);
+            if (!verifiedClosed ||
+                (children.isEmpty && order.phase == KdfOrderPhase.filled)) {
+              await _service.markIntentFailed(
+                intent,
+                'Cancellation is awaiting order reconciliation. Keep the saved record; a matched swap may still need to settle.'
+                    .tr,
+              );
+              return;
+            }
+            intent = await _service.update(
               intent,
-              'Cancellation is awaiting order reconciliation. Keep the saved record; a matched swap may still need to settle.'
-                  .tr,
+              (latest) => latest.copyWith(
+                journal: {...latest.journal, 'cancellationPending': false},
+              ),
             );
-            return;
           }
-          intent = await _service.update(
-            intent,
-            (latest) => latest.copyWith(
-              journal: {...latest.journal, 'cancellationPending': false},
-            ),
-          );
-        }
-        final closed =
-            intent.journal['remainderCancelled'] == true ||
-            order.phase == KdfOrderPhase.filled ||
-            order.phase == KdfOrderPhase.cancelled ||
-            order.phase == KdfOrderPhase.expired;
-        if (intent.marketSwapUuid != null && children.isEmpty && !closed) {
-          children.add(uuid);
+          closed =
+              intent.journal['remainderCancelled'] == true ||
+              order.phase == KdfOrderPhase.filled ||
+              order.phase == KdfOrderPhase.cancelled ||
+              order.phase == KdfOrderPhase.expired;
+          if (intent.marketSwapUuid != null && children.isEmpty && !closed) {
+            children.add(uuid);
+          }
         }
         intent = await _service.update(
           intent,
@@ -743,7 +758,7 @@ class SwapOrchestrator {
             (latest) => latest.copyWith(
               status: refundPending
                   ? SwapIntentStatus.refundPending
-                  : !closed && intent.limitOrderUuid != null
+                  : !closed && makerOpen
                   ? SwapIntentStatus.limitOrderPlaced
                   : SwapIntentStatus.settling,
               journal: {
@@ -782,9 +797,15 @@ class SwapOrchestrator {
           if (accepted == null ||
               approved == null ||
               fee.executedPayAmount > approved.executedPayAmount ||
-              fee.isMaker != (intent.limitOrderUuid != null) ||
-              fee.totalServiceFee.amount * approved.executedPayAmount >
-                  approved.totalServiceFee.amount * fee.executedPayAmount) {
+              (intent.plan.executionLegs.isEmpty
+                  ? fee.isMaker != (intent.limitOrderUuid != null) ||
+                        fee.totalServiceFee.amount *
+                                approved.executedPayAmount >
+                            approved.totalServiceFee.amount *
+                                fee.executedPayAmount
+                  : fee.takerPayAmount > approved.takerPayAmount ||
+                        fee.totalServiceFee.amount >
+                            approved.totalServiceFee.amount)) {
             throw StateError(
               'Executed costs exceed the reviewed service-fee terms. Automatic collection stopped.',
             );
@@ -813,22 +834,35 @@ class SwapOrchestrator {
               .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
           // Pro-rate the exchange amount for a cancelled partial order, then
           // deduct the single fixed delivery reserve once (not per child).
+          final batchGrossMinimum = intent.side == SwapSide.buyArrr
+              ? (fee.executedPayAmount / intent.plan.executionPriceLimit)
+                    .toDecimal(scaleOnInfinitePrecision: 16)
+                    .floor(scale: receive.decimals)
+              : (fee.executedPayAmount * intent.plan.executionPriceLimit).floor(
+                  scale: receive.decimals,
+                );
+          final batchNetMinimum =
+              batchGrossMinimum - approved.receiveDeduction(receive);
           if (net <= Decimal.zero ||
-              (net + payoutReserve) * approved.executedPayAmount <
-                  (accepted.minimumReceiveAmount + payoutReserve) *
-                      fee.executedPayAmount) {
+              (intent.plan.executionLegs.isNotEmpty && net < batchNetMinimum) ||
+              (intent.plan.executionLegs.isEmpty &&
+                  (net + payoutReserve) * approved.executedPayAmount <
+                      (accepted.minimumReceiveAmount + payoutReserve) *
+                          fee.executedPayAmount)) {
             throw StateError(
               'Confirmed proceeds are below the reviewed minimum after blockchain costs. Review recovery before any service fee is collected.',
             );
           }
-          await _service.prepareDelivery(
-            intent,
-            action: 'payout-settlement',
-            asset: receive,
-            address: address,
-            amount: net,
-            maxNetworkFee: payoutReserve,
-          );
+          if (!intent.plan.keepRelInSwapBalance) {
+            await _service.prepareDelivery(
+              intent,
+              action: 'payout-settlement',
+              asset: receive,
+              address: address,
+              amount: net,
+              maxNetworkFee: payoutReserve,
+            );
+          }
           if (fee.appFee.amount > Decimal.zero) {
             await _service.prepareDelivery(
               intent,
@@ -847,7 +881,8 @@ class SwapOrchestrator {
           // A signed payload is immutable even after a lost acknowledgement.
           // A newly discovered child must never overwrite an already signed batch.
           for (final delivery in [
-            ('payout-settlement', receive, address, net),
+            if (!intent.plan.keepRelInSwapBalance)
+              ('payout-settlement', receive, address, net),
             if (fee.appFee.amount > Decimal.zero)
               (
                 'fee-settlement',
@@ -868,14 +903,16 @@ class SwapOrchestrator {
             }
           }
           // Both legs were validated and persisted before either is broadcast.
-          final payout = await _service.deliver(
-            intent,
-            action: 'payout-settlement',
-            asset: receive,
-            address: address,
-            amount: net,
-            maxNetworkFee: payoutReserve,
-          );
+          final payout = intent.plan.keepRelInSwapBalance
+              ? null
+              : await _service.deliver(
+                  intent,
+                  action: 'payout-settlement',
+                  asset: receive,
+                  address: address,
+                  amount: net,
+                  maxNetworkFee: payoutReserve,
+                );
           Map<String, dynamic>? feeDelivery;
           if (fee.appFee.amount > Decimal.zero) {
             feeDelivery = await _service.deliver(
@@ -888,8 +925,9 @@ class SwapOrchestrator {
             );
           }
           final confirmed =
-              await _service.deliveryStatus(payout) ==
-                  KdfWithdrawalObservation.confirmed &&
+              (payout == null ||
+                  await _service.deliveryStatus(payout) ==
+                      KdfWithdrawalObservation.confirmed) &&
               (feeDelivery == null ||
                   await _service.deliveryStatus(feeDelivery) ==
                       KdfWithdrawalObservation.confirmed);
@@ -922,7 +960,10 @@ class SwapOrchestrator {
                 ? SwapProgressStage.complete
                 : SwapProgressStage.withdrawing,
             confirmed
-                ? 'Swap settled and delivery confirmed.'.tr
+                ? intent.plan.keepRelInSwapBalance
+                      ? 'Swap settled. Received funds are available in your swap balance.'
+                            .tr
+                      : 'Swap settled and delivery confirmed.'.tr
                 : 'Delivery broadcast. Waiting for blockchain confirmation…'.tr,
           );
         } catch (_) {

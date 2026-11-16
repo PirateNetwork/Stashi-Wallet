@@ -79,6 +79,7 @@ class SwapFeePolicy {
     required List<SwapFeeAmount> networkFees,
     SwapPair? pair,
     bool isMaker = false,
+    Decimal? takerPayAmount,
   }) {
     if (executedPayAmount <= Decimal.zero ||
         executedPayAmount !=
@@ -115,11 +116,17 @@ class SwapFeePolicy {
         throw const SwapFeePolicyException('Invalid blockchain fee estimate.');
       }
     }
+    final takerPrincipal =
+        takerPayAmount ?? (isMaker ? Decimal.zero : executedPayAmount);
+    if (takerPrincipal < Decimal.zero ||
+        takerPrincipal > executedPayAmount ||
+        isMaker != (takerPrincipal == Decimal.zero) ||
+        takerPrincipal != takerPrincipal.truncate(scale: payAsset.decimals)) {
+      throw const SwapFeePolicyException('Invalid taker fee principal.');
+    }
     final target = isMaker
         ? Decimal.zero
-        : (executedPayAmount * totalTakerFeeRate).floor(
-            scale: payAsset.decimals,
-          );
+        : (takerPrincipal * totalTakerFeeRate).floor(scale: payAsset.decimals);
     if (isMaker && protocolFee.amount != Decimal.zero) {
       throw const SwapFeePolicyException('A maker quote contains a taker fee.');
     }
@@ -152,6 +159,7 @@ class SwapFeePolicy {
       ),
       networkFees: networkFees,
       isMaker: isMaker,
+      takerPayAmount: takerPrincipal,
     );
   }
 

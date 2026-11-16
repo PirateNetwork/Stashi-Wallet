@@ -396,6 +396,49 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  for (final observation in const [
+    KdfSwapExecution(uuid: 'fill', phase: KdfSwapPhase.refunded),
+    KdfSwapExecution(
+      uuid: 'fill',
+      phase: KdfSwapPhase.failed,
+      events: ['Started', 'TakerPaymentTransactionFailed', 'Finished'],
+    ),
+    KdfSwapExecution(
+      uuid: 'fill',
+      phase: KdfSwapPhase.failed,
+      events: ['Aborted', 'Finished'],
+    ),
+  ]) {
+    test(
+      'ambiguous ${observation.phase}/${observation.events} cannot release a legacy swap reserve',
+      () async {
+        final original = _intent().copyWith(
+          status: SwapIntentStatus.recoveryRequired,
+          marketSwapUuid: 'closed',
+          childSwapUuids: ['fill'],
+        );
+        await store.upsert(original);
+        engine.order = const KdfOrderSnapshot(
+          uuid: 'closed',
+          phase: KdfOrderPhase.filled,
+          startedSwaps: ['fill'],
+        );
+        engine.execution = observation;
+        await expectLater(
+          service.withdrawFundingAsset(
+            walletId: 'wallet',
+            asset: SwapAsset.arrr,
+            address: 'recipient',
+            amount: Decimal.one,
+          ),
+          throwsStateError,
+        );
+        expect(engine.preparations, 0);
+        expect(engine.broadcasts, isEmpty);
+      },
+    );
+  }
+
   test(
     'an existing signed payout prevents abandoning automatic settlement',
     () async {

@@ -13,6 +13,19 @@ String friendlySwapError(Object? error) {
   final raw = error.toString();
   final text = raw.toLowerCase();
 
+  if (text.startsWith('swaps are unavailable with tor')) {
+    return 'Swaps cannot enforce Tor routing yet. Your Tor setting stays enabled.'
+        .tr;
+  }
+  if (text.startsWith('swaps are unavailable with socks5')) {
+    return 'Swaps cannot enforce SOCKS5 routing yet. Your proxy setting stays enabled.'
+        .tr;
+  }
+  if (text.startsWith('swaps are not available over i2p')) {
+    return 'Swaps cannot enforce I2P routing yet. Your I2P setting stays enabled.'
+        .tr;
+  }
+
   if (text.contains('cancelled') || text.contains('canceled')) {
     return 'Swap cancelled.'.tr;
   }

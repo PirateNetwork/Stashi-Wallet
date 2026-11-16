@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 
 import '../i18n/arb_text_localizer.dart';
 import 'swap_models.dart';
+import 'swap_execution_status.dart' show kdfDecimal;
 
 class SwapQuoteUnavailableException implements Exception {
   const SwapQuoteUnavailableException(this.message);
@@ -16,6 +17,185 @@ class SwapQuoteEngine {
   const SwapQuoteEngine();
 
   static final Decimal defaultSlippageCap = Decimal.parse('0.03');
+
+  SwapPlan withMarketExecutionLegs(
+    SwapPlan indicative,
+    List<SwapOrderbookLevel> offers,
+  ) {
+    if (indicative.fills.length < 2) return indicative;
+    final bound =
+        indicative.referencePriceRelPerArrr *
+        (indicative.side == SwapSide.buyArrr
+            ? Decimal.one + indicative.slippageCap
+            : Decimal.one - indicative.slippageCap);
+    final targeted = planLimit(
+      side: indicative.side,
+      pair: indicative.pair,
+      amount: indicative.plannedPayAmount,
+      price: bound,
+      offers: offers,
+      keepRelInSwapBalance: indicative.keepRelInSwapBalance,
+    );
+    if (!targeted.hasMarketFill ||
+        targeted.fills.length < indicative.fills.length ||
+        targeted.marketArrrAmount < indicative.marketArrrAmount) {
+      throw const SwapQuoteUnavailableException(
+        'Some offers cannot fill this amount. Reduce the amount or place a limit order.',
+      );
+    }
+    return SwapPlan(
+      side: indicative.side,
+      pair: indicative.pair,
+      referencePriceLtcPerArrr: indicative.referencePriceLtcPerArrr,
+      marketArrrAmount: targeted.marketArrrAmount,
+      marketLtcAmount: targeted.marketRelAmount,
+      remainderLtcAmount: targeted.remainderRelAmount,
+      remainderArrrAmount: targeted.remainderArrrAmount,
+      slippageCap: indicative.slippageCap,
+      realizedSlippage: indicative.realizedSlippage,
+      fills: targeted.fills,
+      appFeeArrrAmount: Decimal.zero,
+      executionLegs: targeted.executionLegs
+          .where((leg) => !leg.isMaker)
+          .toList(growable: false),
+      keepRelInSwapBalance: indicative.keepRelInSwapBalance,
+    );
+  }
+
+  /// Plan one targeted taker request per compatible offer and one maker
+  /// remainder. KDF cannot combine several makers in a single taker swap.
+  SwapPlan planLimit({
+    required SwapSide side,
+    required SwapPair pair,
+    required Decimal amount,
+    required Decimal price,
+    required List<SwapOrderbookLevel> offers,
+    bool keepRelInSwapBalance = false,
+  }) {
+    _validateQuoteInput(amount, Decimal.zero);
+    if (amount <= Decimal.zero || price <= Decimal.zero) {
+      throw const SwapQuoteUnavailableException(
+        'Enter a positive order amount and price.',
+      );
+    }
+    final buy = side == SwapSide.buyArrr;
+    final sorted = offers.toList()
+      ..sort(
+        (a, b) => buy
+            ? a.priceRelPerArrr.compareTo(b.priceRelPerArrr)
+            : b.priceRelPerArrr.compareTo(a.priceRelPerArrr),
+      );
+    var remaining = amount;
+    var marketArrr = Decimal.zero;
+    var marketRel = Decimal.zero;
+    final legs = <SwapExecutionLeg>[];
+    final fills = <SwapMarketFill>[];
+    final seen = <String>{};
+    for (final offer in sorted) {
+      if (remaining <= Decimal.zero) break;
+      final entry = offer.raw['entry'] is Map
+          ? Map<String, dynamic>.from(offer.raw['entry'] as Map)
+          : offer.raw;
+      final uuid = offer.orderId;
+      if (entry['is_mine'] == true ||
+          uuid == null ||
+          !RegExp(
+            r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          ).hasMatch(uuid) ||
+          !seen.add(uuid) ||
+          offer.priceRelPerArrr <= Decimal.zero ||
+          offer.arrrAmount <= Decimal.zero ||
+          (buy
+              ? offer.priceRelPerArrr > price
+              : offer.priceRelPerArrr < price)) {
+        continue;
+      }
+      final min = kdfDecimal(
+        entry['base_min_volume'] ?? offer.raw['base_min_volume'],
+      );
+      // Unknown minimum is not evidence that an advertised partial amount can
+      // be matched. Keep that volume in the maker remainder instead.
+      if (min == null || min < Decimal.zero) continue;
+      final arrr = _minDecimal(
+        offer.arrrAmount,
+        buy ? _divide(remaining, offer.priceRelPerArrr, scale: 16) : remaining,
+      ).floor(scale: 8);
+      final rel = buy
+          ? (arrr * offer.priceRelPerArrr).ceil(scale: 8)
+          : (arrr * offer.priceRelPerArrr).floor(scale: 8);
+      if (arrr < min ||
+          arrr <= Decimal.zero ||
+          rel <= Decimal.zero ||
+          (buy && rel > remaining)) {
+        continue;
+      }
+      if (legs.length >= 16) {
+        throw const SwapQuoteUnavailableException(
+          'This order spans too many offers. Reduce the amount and try again.',
+        );
+      }
+      final leg = SwapExecutionLeg(
+        arrrAmount: arrr,
+        relAmount: rel,
+        priceRelPerArrr: offer.priceRelPerArrr,
+        orderId: uuid,
+      );
+      legs.add(leg);
+      fills.add(
+        SwapMarketFill(
+          priceLtcPerArrr: offer.priceRelPerArrr,
+          arrrAmount: arrr,
+          ltcAmount: rel,
+          orderId: uuid,
+        ),
+      );
+      remaining -= buy ? rel : arrr;
+      marketArrr += arrr;
+      marketRel += rel;
+    }
+    final remainderArrr = buy
+        ? _divide(remaining, price, scale: 16).floor(scale: 8)
+        : remaining;
+    // Reserve one maker operation even when all visible volume can be taken.
+    // Its maximum is the original budget; execution subtracts only confirmed
+    // successful taker principal before posting the actual unsold remainder.
+    final maximumMakerArrr = buy
+        ? _divide(amount, price, scale: 16).floor(scale: 8)
+        : amount;
+    if (maximumMakerArrr > Decimal.zero) {
+      legs.add(
+        SwapExecutionLeg(
+          arrrAmount: maximumMakerArrr,
+          relAmount: buy ? amount : (amount * price).floor(scale: 8),
+          priceRelPerArrr: price,
+          isMaker: true,
+        ),
+      );
+    }
+    if (legs.isEmpty) {
+      throw const SwapQuoteUnavailableException(
+        'Order amount is too small at this price.',
+      );
+    }
+    return SwapPlan(
+      side: side,
+      pair: pair,
+      referencePriceLtcPerArrr: price,
+      marketArrrAmount: marketArrr,
+      marketLtcAmount: marketRel,
+      remainderLtcAmount: buy ? remaining : Decimal.zero,
+      remainderArrrAmount: remainderArrr,
+      limitPriceLtcPerArrr: price,
+      slippageCap: Decimal.zero,
+      realizedSlippage: Decimal.zero,
+      fills: fills,
+      appFeeArrrAmount: Decimal.zero,
+      executionLegs: marketArrr > Decimal.zero
+          ? List.unmodifiable(legs)
+          : const [],
+      keepRelInSwapBalance: keepRelInSwapBalance,
+    );
+  }
 
   SwapPlan planBuyArrrWithLtc({
     required Decimal ltcAmount,
@@ -135,6 +315,7 @@ class SwapQuoteEngine {
     required List<SwapOrderbookLevel> bids,
     required SwapPair pair,
     Decimal? slippageCap,
+    bool keepRelInSwapBalance = false,
   }) {
     final effectiveSlippageCap = slippageCap ?? defaultSlippageCap;
 
@@ -205,6 +386,7 @@ class SwapQuoteEngine {
       marketLtcAmount: marketLtc,
       remainderLtcAmount: Decimal.zero,
       remainderArrrAmount: remainingArrr.floor(scale: 8),
+      keepRelInSwapBalance: keepRelInSwapBalance,
       slippageCap: effectiveSlippageCap,
       realizedSlippage: realizedSlippage,
       fills: fills,

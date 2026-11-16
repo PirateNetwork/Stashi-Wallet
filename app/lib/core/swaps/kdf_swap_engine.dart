@@ -652,13 +652,86 @@ class KdfSwapEngine {
         rel: isBuy ? pair.baseTicker : pair.relTicker,
         swapMethod: 'setprice',
         volume: amount.toString(),
-        price:
-            (isBuy
-                    ? _divide(Decimal.one, priceRelPerArrr, scale: 16)
-                    : priceRelPerArrr)
-                .toString(),
+        price: isBuy
+            ? _inversePrice(priceRelPerArrr)
+            : priceRelPerArrr.toString(),
       ),
     );
+  }
+
+  Future<Map<String, dynamic>> tradePreimageForLeg(
+    SwapExecutionLeg leg, {
+    required SwapSide side,
+    required SwapPair pair,
+  }) => leg.isMaker
+      ? tradePreimageForLimit(
+          side: side,
+          pair: pair,
+          amount: leg.payAmount(side),
+          priceRelPerArrr: leg.priceRelPerArrr,
+        )
+      : _rpc(
+          KdfSwapPayloads.tradePreimage(
+            rpcPass: _requireRpcPass(),
+            base: pair.baseTicker,
+            rel: pair.relTicker,
+            swapMethod: side == SwapSide.buyArrr ? 'buy' : 'sell',
+            volume: leg.arrrAmount.toString(),
+            price: _fractionPrice(leg.relAmount, leg.arrrAmount),
+          ),
+        );
+
+  Future<String> startExecutionLeg(
+    SwapExecutionLeg leg, {
+    required SwapSide side,
+    required SwapPair pair,
+  }) async {
+    if (leg.arrrAmount <= Decimal.zero ||
+        leg.relAmount <= Decimal.zero ||
+        leg.priceRelPerArrr <= Decimal.zero) {
+      throw const KdfSwapEngineException(
+        'Order amount and price must be positive.',
+      );
+    }
+    if (leg.isMaker) {
+      if (side == SwapSide.sellArrr) {
+        return placeSellLimit(
+          arrrAmount: leg.arrrAmount,
+          priceLtcPerArrr: leg.priceRelPerArrr,
+          pair: pair,
+        );
+      }
+      final response = await _rpc(
+        KdfSwapPayloads.setOrder(
+          rpcPass: _requireRpcPass(),
+          base: pair.relTicker,
+          rel: pair.baseTicker,
+          price: _inversePrice(leg.priceRelPerArrr),
+          volume: leg.relAmount.toString(),
+        ),
+      );
+      return _uuidFromResponse(response, 'order');
+    }
+    final id = leg.orderId;
+    if (id == null || id.isEmpty) {
+      throw const KdfSwapEngineException(
+        'The selected maker offer is missing.',
+      );
+    }
+    final response = await _rpc(
+      KdfSwapPayloads.immediateTrade(
+        rpcPass: _requireRpcPass(),
+        base: pair.baseTicker,
+        rel: pair.relTicker,
+        method: side == SwapSide.buyArrr
+            ? KdfTradeMethod.buy
+            : KdfTradeMethod.sell,
+        volume: leg.arrrAmount.toString(),
+        price: _fractionPrice(leg.relAmount, leg.arrrAmount),
+        orderId: id,
+      ),
+    );
+    return _uuidFromResponse(response, 'order');
   }
 
   /// A reserve estimate; signed withdrawal fee details are authoritative.
@@ -724,13 +797,12 @@ class KdfSwapEngine {
       );
     }
 
-    final priceArrrPerLtc = _divide(Decimal.one, limitPrice, scale: 16);
     final response = await _rpc(
       KdfSwapPayloads.setOrder(
         rpcPass: _requireRpcPass(),
         base: pair.relTicker,
         rel: pair.baseTicker,
-        price: priceArrrPerLtc.toString(),
+        price: _inversePrice(limitPrice),
         volume: plan.remainderLtcAmount.toString(),
       ),
     );
@@ -788,13 +860,12 @@ class KdfSwapEngine {
     SwapPair pair = SwapPair.arrrLtc,
   }) async {
     await cancelOrder(existingUuid);
-    final priceArrrPerLtc = _divide(Decimal.one, newPriceLtcPerArrr, scale: 16);
     final response = await _rpc(
       KdfSwapPayloads.setOrder(
         rpcPass: _requireRpcPass(),
         base: pair.relTicker,
         rel: pair.baseTicker,
-        price: priceArrrPerLtc.toString(),
+        price: _inversePrice(newPriceLtcPerArrr),
         volume: ltcVolume.toString(),
       ),
     );
@@ -833,6 +904,29 @@ class KdfSwapEngine {
       if (execution.uuid != uuid) {
         throw const KdfSwapEngineException(
           'The swap status did not match the requested execution.',
+        );
+      }
+      if (execution.phase == KdfSwapPhase.refunded) {
+        if (execution.myCoin == null || execution.refundTxHash == null) {
+          return execution;
+        }
+        final refunds = await _findHistoryTransactions(
+          execution.myCoin!,
+          (transaction) =>
+              transaction['coin'] == execution.myCoin &&
+              transaction['tx_hash']?.toString().toLowerCase() ==
+                  execution.refundTxHash,
+        );
+        return execution.withSettlement(
+          refundConfirmed:
+              refunds.length == 1 &&
+              (_verifiedBalanceChange(refunds.single.transaction) ??
+                      Decimal.zero) >
+                  Decimal.zero &&
+              _historyIsConfirmed(
+                refunds.single.transaction,
+                refunds.single.currentHeight,
+              ),
         );
       }
       if (!execution.isSuccessful) return execution;
@@ -1622,6 +1716,48 @@ class KdfSwapEngine {
         responseMap['error_type'];
     if (error != null) {
       final method = payload['method']?.toString() ?? 'KDF RPC';
+      var details = responseMap;
+      // The desktop SDK wraps an HTTP 400 RPC body in `message`. Decode its
+      // structured error rather than exposing the raw body or losing the
+      // canonical minimum amount behind a generic transport error.
+      final body = responseMap['message'];
+      if (method == 'trade_preimage' &&
+          body is String &&
+          body.length <= 131072) {
+        try {
+          final decoded = jsonDecode(body);
+          if (decoded is Map &&
+              decoded['error_type'] is String &&
+              decoded['error_data'] is Map) {
+            details = Map<String, dynamic>.from(decoded);
+          }
+        } on FormatException {
+          // A non-JSON response remains the generic RPC failure below.
+        }
+      }
+      final kind = details['error_type'];
+      final data = details['error_data'];
+      if (method == 'trade_preimage' && data is Map) {
+        final threshold = kdfDecimal(data['threshold']);
+        final ticker = data['coin']?.toString();
+        if (kind == 'VolumeTooLow' &&
+            threshold != null &&
+            threshold > Decimal.zero &&
+            SwapAsset.values.any((asset) => asset.ticker == ticker)) {
+          throw KdfSwapEngineException(
+            'This trade is too small. Increase the $ticker amount to at least $threshold.',
+            details,
+          );
+        }
+        if (kind == 'PriceTooLow' &&
+            threshold != null &&
+            threshold > Decimal.zero) {
+          throw KdfSwapEngineException(
+            'The limit price must be at least $threshold.',
+            details,
+          );
+        }
+      }
       throw KdfSwapEngineException('$method failed', responseMap);
     }
     return responseMap;
@@ -1675,6 +1811,20 @@ class KdfSwapEngine {
 
   Decimal _divide(Decimal a, Decimal b, {required int scale}) {
     return (a / b).toDecimal(scaleOnInfinitePrecision: scale);
+  }
+
+  // KDF's canonical MmNumber accepts a fraction. Rounding a reciprocal down
+  // could post a buy above the user's maximum price.
+  Map<String, String> _inversePrice(Decimal price) {
+    return _fractionPrice(Decimal.one, price);
+  }
+
+  Map<String, String> _fractionPrice(Decimal numerator, Decimal denominator) {
+    final ratio = numerator / denominator;
+    return {
+      'numer': ratio.numerator.toString(),
+      'denom': ratio.denominator.toString(),
+    };
   }
 
   String _uuidFromResponse(Map<String, dynamic> response, String noun) {
