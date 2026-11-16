@@ -2365,6 +2365,9 @@ impl LightClient {
 
         let refresh_attempted = !refresh_candidates.is_empty();
         let refresh_total = refresh_candidates.len();
+        if force_refresh && !refresh_attempted {
+            return None;
+        }
         let mut observations = Vec::with_capacity(refresh_total);
         if refresh_attempted {
             let timeout = self.endpoint_tip_refresh_timeout();
@@ -2411,8 +2414,15 @@ impl LightClient {
 
         let selected = {
             let state = self.endpoint_pool.read().await;
-            highest_tip_endpoint(&state.healthy_indices, &state.tips, &state.probe_latencies)
-                .map(|(index, tip)| (tip, state.channels.get(&index).cloned()))
+            // A forced observation must use this request's responses, including
+            // if an older concurrent refresh overwrote the shared tip cache.
+            let selected = if force_refresh {
+                let tips = observations.iter().copied().collect::<HashMap<_, _>>();
+                highest_tip_endpoint(&state.healthy_indices, &tips, &state.probe_latencies)
+            } else {
+                highest_tip_endpoint(&state.healthy_indices, &state.tips, &state.probe_latencies)
+            };
+            selected.map(|(index, tip)| (tip, state.channels.get(&index).cloned()))
         };
         let (tip, channel) = selected?;
         if let Some(channel) = channel {
@@ -2960,6 +2970,16 @@ impl LightClient {
 
     async fn get_latest_block_from_available_source(&self) -> Result<u64> {
         if let Some(tip) = self.canonical_pool_tip(false).await {
+            return Ok(tip);
+        }
+        self.get_latest_block_internal().await
+    }
+
+    /// Observe the tip over the selected transport without accepting an older
+    /// endpoint-pool snapshot as a new foreground session's acknowledgement.
+    pub(crate) async fn get_latest_block_fresh(&self) -> Result<u64> {
+        self.ensure_selected_transport()?;
+        if let Some(tip) = self.canonical_pool_tip(true).await {
             return Ok(tip);
         }
         self.get_latest_block_internal().await
@@ -4912,6 +4932,10 @@ mod tests {
             client.get_latest_block().await,
             Err(Error::Cancelled)
         ));
+        assert!(matches!(
+            client.get_latest_block_fresh().await,
+            Err(Error::Cancelled)
+        ));
         assert!(matches!(client.get_client().await, Err(Error::Cancelled)));
         assert!(client.canonical_pool_tip(false).await.is_none());
         assert!(client.connected_candidate_client(0).await.is_none());
@@ -5003,6 +5027,20 @@ mod tests {
             .map(|index| (index, Duration::from_millis((index + 1) as u64)))
             .collect();
         state.failures = failures.iter().copied().collect();
+    }
+
+    #[tokio::test]
+    async fn fresh_tip_observation_does_not_accept_the_endpoint_pool_snapshot() {
+        let _guard = TRANSPORT_STATE_TEST_LOCK.lock().await;
+        clear_desired_transport_config();
+        let client = auto_pool_client(TransportMode::Direct);
+        seed_endpoint_pool(&client, &[1000, 1001], &[]).await;
+        client.endpoint_pool.write().await.last_tip_refresh = Some(Instant::now());
+
+        // A recent snapshot is useful for ordinary following, but no channel
+        // has supplied a response for a new foreground session in this fixture.
+        assert_eq!(client.canonical_pool_tip(false).await, Some(1001));
+        assert_eq!(client.canonical_pool_tip(true).await, None);
     }
 
     #[tokio::test]

@@ -900,7 +900,9 @@ pub fn verify_app_passphrase(passphrase: String) -> Result<bool> {
 /// Unlock app with passphrase (caches passphrase in memory for wallet access)
 /// This allows wallets to be decrypted using the passphrase
 pub fn unlock_app(passphrase: String) -> Result<()> {
-    encrypted_db::unlock_app(passphrase)
+    encrypted_db::unlock_app(passphrase)?;
+    sync_control::require_fresh_tip_observations();
+    Ok(())
 }
 
 /// Revoke the app's cached credential and every protected signing session.

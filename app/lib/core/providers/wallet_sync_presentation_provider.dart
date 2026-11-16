@@ -114,6 +114,7 @@ class HomeSyncPanelVisibility extends Notifier<bool> {
       final status = current.status;
       if (current.connectionBlocked ||
           status == null ||
+          status.stage == SyncStage.preparing ||
           status.stage == SyncStage.repair ||
           status.stage == SyncStage.repairBlocked) {
         completedHeight = null;
@@ -131,6 +132,12 @@ class HomeSyncPanelVisibility extends Notifier<bool> {
       return completedHeight == null;
     }
 
+    ref.listen(appUnlockedProvider, (previous, current) {
+      // The same wallet may reopen after a lock while its ID is unchanged.
+      // Its new progress subscription will provide the next live completion.
+      completedHeight = null;
+      state = true;
+    });
     ref.listen(walletRescanGenerationProvider, (previous, current) {
       if (previous != null && current > previous) {
         completedHeight = null;

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pirate_wallet/core/background/background_sync_handler.dart';
 import 'package:pirate_wallet/core/desktop/desktop_menu_bridge.dart';
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/app_version_provider.dart';
 import 'package:pirate_wallet/core/providers/rust_init_provider.dart';
 import 'package:pirate_wallet/design/themes/theme_registry.dart';
@@ -18,6 +20,32 @@ import 'package:pirate_wallet/routes/app_router.dart';
 import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
 
 void main() {
+  testWidgets('desktop hidden resume renews sync, ordinary focus does not', (
+    tester,
+  ) async {
+    final api = _ForegroundSyncApi();
+    RustLib.initMock(api: api);
+    addTearDown(RustLib.dispose);
+    await _pumpApp(tester);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(api.starts, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(api.starts, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(api.starts, 1);
+  });
+
   testWidgets(
     'native Settings returns through its shell to the existing draft',
     (tester) async {
@@ -131,6 +159,21 @@ void main() {
       expect(fixture.router.canPop(), isFalse);
     },
   );
+}
+
+class _ForegroundSyncApi extends Fake implements RustLibApi {
+  int starts = 0;
+
+  @override
+  Future<String?> crateApiGetActiveWallet() async => 'wallet';
+
+  @override
+  Future<void> crateApiStartSync({
+    required String walletId,
+    required SyncMode mode,
+  }) async {
+    starts += 1;
+  }
 }
 
 Future<_Fixture> _pumpApp(

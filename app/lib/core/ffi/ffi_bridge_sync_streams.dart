@@ -136,7 +136,7 @@ class _TransactionPollState {
 }
 
 class _FfiBridgeSyncStreamHelper {
-  static Stream<SyncStatus> syncProgressStream(WalletId id) async* {
+  static Stream<SyncStatus?> syncProgressStream(WalletId id) async* {
     final state = _SyncProgressPollState();
 
     while (true) {
@@ -158,8 +158,8 @@ class _FfiBridgeSyncStreamHelper {
           continue;
         }
 
-        final isRunning = await FfiBridge.isSyncRunning(id);
-        final status = await FfiBridge.syncStatus(id);
+        var isRunning = await FfiBridge.isSyncRunning(id);
+        var status = await FfiBridge.syncStatus(id);
 
         final now = DateTime.now();
         final madeProgress = state.recordProgress(status);
@@ -173,6 +173,11 @@ class _FfiBridgeSyncStreamHelper {
           if (!await FfiBridge.isDecoyMode()) {
             try {
               await FfiBridge.startSync(id, SyncMode.compact);
+              // Starting sync replaces the persisted snapshot with the new
+              // run's Preparing state. Do not publish the pre-start Complete
+              // observation as if this run had already checked the chain tip.
+              isRunning = await FfiBridge.isSyncRunning(id);
+              status = await FfiBridge.syncStatus(id);
             } catch (error) {
               debugPrint('Automatic sync restart failed: $error');
             }
@@ -181,7 +186,10 @@ class _FfiBridgeSyncStreamHelper {
           }
         }
 
-        yield status;
+        // A stopped scanner can report yesterday's stored Complete snapshot.
+        // Keep initial catchup pending until a live run supplies its status,
+        // including when startup fails and the recovery backoff must retry.
+        yield !isRunning && status.isComplete ? null : status;
         await Future<void>.delayed(
           state.nextInterval(status: status, isRunning: isRunning),
         );

@@ -192,6 +192,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   String? _lastArbLocale;
   MobileAppLock? _mobileAppLock;
   DesktopMenuBridge? _desktopMenu;
+  bool _wasBackgrounded = false;
 
   bool get _isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -308,6 +309,14 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
       // Desktop stays effectively "active" while the window exists.
       // We only mark inactive when fully detached/closing.
       FfiBridge.setAppActive(state != AppLifecycleState.detached);
+      if (state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.paused ||
+          state == AppLifecycleState.detached) {
+        _wasBackgrounded = true;
+      } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+        _wasBackgrounded = false;
+        unawaited(_ensureForegroundSyncRunning());
+      }
       return;
     }
 
@@ -318,7 +327,10 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
       case AppLifecycleState.resumed:
         FfiBridge.setAppActive(true);
         ref.read(priceFeedRefreshProvider.notifier).requestRefresh();
-        unawaited(_ensureMobileSyncRunning());
+        if (_wasBackgrounded) {
+          _wasBackgrounded = false;
+          unawaited(_ensureForegroundSyncRunning());
+        }
         break;
       case AppLifecycleState.inactive:
         FfiBridge.setAppActive(!inactiveIsBackground);
@@ -326,12 +338,13 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
+        _wasBackgrounded = true;
         FfiBridge.setAppActive(false);
         break;
     }
   }
 
-  Future<void> _ensureMobileSyncRunning() async {
+  Future<void> _ensureForegroundSyncRunning() async {
     try {
       final walletId = await FfiBridge.getActiveWallet();
       if (walletId == null) return;

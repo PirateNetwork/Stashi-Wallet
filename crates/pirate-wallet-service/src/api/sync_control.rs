@@ -140,7 +140,44 @@ fn is_blocked_repair_error(error: &anyhow::Error) -> bool {
 #[derive(Clone)]
 struct SyncRuntimeHandles {
     progress: Arc<tokio::sync::RwLock<SyncProgress>>,
+    completion_observation: SyncProgress,
     perf: Arc<PerfCounters>,
+}
+
+/// Renew foreground completion without restarting scanners or changing storage.
+pub(super) fn require_fresh_tip_observations() {
+    for handles in SYNC_RUNTIME_HANDLES.read().values() {
+        handles
+            .completion_observation
+            .require_fresh_tip_observation();
+    }
+}
+
+fn require_fresh_tip_observation(wallet_id: &WalletId) {
+    if let Some(handles) = SYNC_RUNTIME_HANDLES.read().get(wallet_id) {
+        handles
+            .completion_observation
+            .require_fresh_tip_observation();
+    }
+}
+
+fn current_completion_observation(wallet_id: &WalletId, mut status: SyncStatus) -> SyncStatus {
+    if matches!(status.stage, SyncStage::Complete) {
+        let current = SYNC_RUNTIME_HANDLES
+            .read()
+            .get(wallet_id)
+            .is_some_and(|handles| {
+                handles
+                    .completion_observation
+                    .completion_observation_is_current(status.local_height, status.target_height)
+            });
+        if !current {
+            // Stored or pre-unlock completion is last-known state, not a fresh
+            // chain observation. Preserve its heights while the engine checks.
+            status.stage = SyncStage::Preparing;
+        }
+    }
+    status
 }
 
 #[derive(Clone)]
@@ -866,6 +903,7 @@ impl Default for SyncSession {
 
 pub(super) async fn start_sync(wallet_id: WalletId, mode: SyncMode) -> Result<()> {
     ensure_not_decoy("Sync")?;
+    require_fresh_tip_observation(&wallet_id);
     let operation_lock = sync_operation_lock(&wallet_id);
     let operation_guard = operation_lock.lock_owned().await;
     start_sync_with_guard(wallet_id, mode, operation_guard, true).await
@@ -1228,10 +1266,12 @@ pub(super) async fn start_sync_with_guard(
         };
         cache_sync_status(&wallet_id, &session.last_status);
     }
+    let completion_observation = progress_handle.read().await.clone();
     SYNC_RUNTIME_HANDLES.write().insert(
         wallet_id.clone(),
         SyncRuntimeHandles {
             progress: progress_handle,
+            completion_observation,
             perf: perf_handle,
         },
     );
@@ -1394,9 +1434,9 @@ pub(super) fn sync_status(wallet_id: WalletId) -> Result<SyncStatus> {
         });
     }
     let wallet_id_for_panic = wallet_id.clone();
-    let result = std::panic::catch_unwind(|| sync_status_inner(wallet_id));
+    let result = std::panic::catch_unwind(|| sync_status_inner(wallet_id.clone()));
     match result {
-        Ok(inner) => inner,
+        Ok(inner) => inner.map(|status| current_completion_observation(&wallet_id, status)),
         Err(_) => {
             pirate_core::debug_log::with_locked_file(|file| {
                 let ts = std::time::SystemTime::now()
@@ -2695,10 +2735,12 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
         session
     };
     cache_sync_status(&wallet_id, &initial_status);
+    let completion_observation = progress_handle.read().await.clone();
     SYNC_RUNTIME_HANDLES.write().insert(
         wallet_id.clone(),
         SyncRuntimeHandles {
             progress: progress_handle,
+            completion_observation,
             perf: perf_handle,
         },
     );
@@ -3057,6 +3099,58 @@ pub(super) fn clear_passphrase_change_sync_state() {
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn old_completion_cannot_finish_a_reopened_foreground_observation() {
+        let wallet_id = format!("test-sync-freshness-{}", uuid::Uuid::new_v4());
+        let progress = SyncProgress::new();
+        progress.set_target(100);
+        progress.set_current(100);
+        progress.complete();
+        let status = SyncStatus {
+            local_height: 100,
+            target_height: 100,
+            percent: 100.0,
+            eta: None,
+            stage: SyncStage::Complete,
+            last_checkpoint: Some(100),
+            blocks_per_second: 0.0,
+            notes_decrypted: 0,
+            last_batch_ms: 0,
+        };
+        // Neither a stored snapshot nor a scanner which has not queried the
+        // server in this observation can establish fresh completion.
+        let stored = current_completion_observation(&wallet_id, status.clone());
+        assert!(matches!(stored.stage, SyncStage::Preparing));
+        assert_eq!(stored.local_height, 100);
+        assert_eq!(stored.target_height, 100);
+        SYNC_RUNTIME_HANDLES.write().insert(
+            wallet_id.clone(),
+            SyncRuntimeHandles {
+                progress: Arc::new(tokio::sync::RwLock::new(progress.clone())),
+                completion_observation: progress,
+                perf: Arc::new(PerfCounters::new()),
+            },
+        );
+        let live = current_completion_observation(&wallet_id, status.clone());
+        assert!(matches!(live.stage, SyncStage::Preparing));
+
+        // Freshness must not cover up repair failure or any other real stage.
+        for stage in [
+            SyncStage::RepairBlocked,
+            SyncStage::Repair,
+            SyncStage::Verify,
+        ] {
+            let mut checking = status.clone();
+            checking.stage = stage;
+            let actual = current_completion_observation(&wallet_id, checking);
+            assert_eq!(
+                std::mem::discriminant(&actual.stage),
+                std::mem::discriminant(&stage)
+            );
+        }
+        clear_sync_runtime_cache(&wallet_id);
+    }
 
     #[tokio::test]
     async fn user_pause_after_task_cleanup_supersedes_the_queued_handoff() {

@@ -350,7 +350,7 @@ pub(super) fn set_decoy_wallet_name(name: String) -> Result<()> {
 }
 
 pub(super) fn exit_decoy_mode(passphrase: String) -> Result<()> {
-    super::encrypted_db::unlock_app(passphrase)?;
+    super::unlock_app(passphrase)?;
     tracing::info!("Exited decoy mode via real passphrase re-authentication");
     Ok(())
 }

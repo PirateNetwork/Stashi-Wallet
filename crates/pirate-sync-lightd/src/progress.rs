@@ -83,6 +83,9 @@ struct ProgressInner {
     total_batch_ms: u64,
     batch_count: u64,
     commitments_applied: u64,
+    /// A new foreground session requires a tip query begun after this instant.
+    tip_observation_required_after: Instant,
+    verified_tip_request_started_at: Option<Instant>,
 }
 
 impl SyncProgress {
@@ -107,6 +110,8 @@ impl SyncProgress {
                 total_batch_ms: 0,
                 batch_count: 0,
                 commitments_applied: 0,
+                tip_observation_required_after: Instant::now(),
+                verified_tip_request_started_at: None,
             })),
         }
     }
@@ -138,6 +143,62 @@ impl SyncProgress {
     /// Set target height
     pub fn set_target(&self, height: u64) {
         self.inner.write().target_height = height;
+    }
+
+    /// Require the next completion observation to include a new server check.
+    ///
+    /// This only affects session freshness; scan progress, validation and spend
+    /// eligibility are unchanged. Cloned progress handles share the obligation.
+    pub fn require_fresh_tip_observation(&self) {
+        self.inner.write().tip_observation_required_after = Instant::now();
+    }
+
+    /// Whether a server request belonging to this session has succeeded.
+    pub(crate) fn has_fresh_tip_observation(&self) -> bool {
+        let inner = self.inner.read();
+        inner
+            .verified_tip_request_started_at
+            .is_some_and(|started_at| started_at > inner.tip_observation_required_after)
+    }
+
+    /// Record a successful, validated tip query after publishing its target and
+    /// scan stage. A request begun before a foreground session cannot establish
+    /// freshness for that session, even if its response arrives afterwards.
+    pub(crate) fn record_verified_tip_observation(
+        &self,
+        request_started_at: Instant,
+        verified_tip_height: u64,
+    ) {
+        let mut inner = self.inner.write();
+        // A lagging server cannot validate the local resume tip. The engine
+        // deliberately postpones reorg handling there; keep freshness pending.
+        if verified_tip_height < inner.current_height {
+            inner.verified_tip_request_started_at = None;
+            return;
+        }
+        inner.verified_tip_request_started_at = Some(
+            inner
+                .verified_tip_request_started_at
+                .map_or(request_started_at, |previous| {
+                    previous.max(request_started_at)
+                }),
+        );
+    }
+
+    /// Whether a Complete snapshot still describes the current progress and a
+    /// tip query belonging to this foreground session. Check all facts under
+    /// one lock so publishing a newer target cannot validate an older snapshot.
+    pub fn completion_observation_is_current(&self, local_height: u64, target_height: u64) -> bool {
+        let inner = self.inner.read();
+        inner.stage == SyncStage::Complete
+            && !inner.repairing
+            && inner.target_height > 0
+            && inner.current_height >= inner.target_height
+            && inner.current_height == local_height
+            && inner.target_height == target_height
+            && inner
+                .verified_tip_request_started_at
+                .is_some_and(|started_at| started_at > inner.tip_observation_required_after)
     }
 
     /// Set stage
@@ -365,6 +426,71 @@ impl Default for SyncProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_requires_a_tip_request_from_the_current_observation() {
+        let progress = SyncProgress::new();
+        progress.set_target(100);
+        progress.set_current(100);
+        progress.complete();
+        assert!(!progress.completion_observation_is_current(100, 100));
+
+        let stale_request =
+            progress.inner.read().tip_observation_required_after + Duration::from_secs(1);
+        progress.record_verified_tip_observation(stale_request, 99);
+        assert!(!progress.completion_observation_is_current(100, 100));
+        progress.record_verified_tip_observation(stale_request, 100);
+        assert!(progress.completion_observation_is_current(100, 100));
+        progress.record_verified_tip_observation(stale_request, 99);
+        assert!(!progress.completion_observation_is_current(100, 100));
+        progress.record_verified_tip_observation(stale_request, 100);
+
+        // Model a foreground boundary after an old request began. Returning
+        // that request later cannot satisfy the new observation, nor can simply
+        // re-publishing Complete without another successful server response.
+        progress.inner.write().tip_observation_required_after =
+            stale_request + Duration::from_secs(1);
+        let clone = progress.clone();
+        clone.record_verified_tip_observation(stale_request, 100);
+        clone.complete();
+        assert!(!progress.completion_observation_is_current(100, 100));
+
+        clone.record_verified_tip_observation(stale_request + Duration::from_secs(1), 100);
+        assert!(!progress.completion_observation_is_current(100, 100));
+
+        clone.record_verified_tip_observation(stale_request + Duration::from_secs(2), 100);
+        assert!(progress.completion_observation_is_current(100, 100));
+        assert!(!progress.completion_observation_is_current(99, 100));
+        assert!(!progress.completion_observation_is_current(100, 99));
+    }
+
+    #[test]
+    fn a_fresh_tip_never_completes_pending_scan_or_repair_work() {
+        let progress = SyncProgress::new();
+        progress.set_target(100);
+        progress.set_current(100);
+        progress.complete();
+        let observed_at =
+            progress.inner.read().tip_observation_required_after + Duration::from_secs(1);
+        progress.record_verified_tip_observation(observed_at, 100);
+        assert!(progress.completion_observation_is_current(100, 100));
+
+        // Publish a discovered backlog before acknowledging its observation.
+        // Matching the earlier Complete snapshot must now fail.
+        progress.set_target(200);
+        progress.set_stage(SyncStage::Headers);
+        progress.record_verified_tip_observation(Instant::now(), 200);
+        assert!(!progress.completion_observation_is_current(100, 100));
+        assert!(!progress.completion_observation_is_current(100, 200));
+
+        progress.set_current(200);
+        progress.set_stage(SyncStage::Verify);
+        assert!(!progress.completion_observation_is_current(200, 200));
+        progress.complete();
+        assert!(progress.completion_observation_is_current(200, 200));
+        progress.set_repairing();
+        assert!(!progress.completion_observation_is_current(200, 200));
+    }
 
     #[test]
     fn test_progress_creation() {

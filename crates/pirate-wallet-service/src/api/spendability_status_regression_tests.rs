@@ -74,7 +74,16 @@ fn sync_status_keeps_a_failed_repair_paused_after_reopening() {
 
     mark_previously_validated(&wallet_id, tip);
     sync_control::clear_wallet_data_caches(&wallet_id);
-    assert!(sync_status(wallet_id.clone()).unwrap().is_complete());
+    // Durable validation remains valid, but an unopened scanner cannot claim
+    // that its stored chain tip is fresh for this foreground session.
+    let last_known = sync_status(wallet_id.clone()).unwrap();
+    assert!(matches!(last_known.stage, SyncStage::Preparing));
+    assert!(!last_known.is_complete());
+    assert!(
+        get_spendability_status(wallet_id.clone())
+            .unwrap()
+            .spendable
+    );
 
     {
         let (db, _) = open_wallet_db_for(&wallet_id).unwrap();

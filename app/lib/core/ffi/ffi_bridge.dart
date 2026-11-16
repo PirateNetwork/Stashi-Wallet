@@ -1429,8 +1429,9 @@ class FfiBridge {
     return (double.parse(arrr) * 100000000).toInt();
   }
 
-  // Streams - Real sync progress from sync engine
-  static Stream<SyncStatus> syncProgressStream(WalletId id) =>
+  /// Live sync observations, or absence while a stopped engine is restarting.
+  /// A persisted Complete snapshot does not establish this run's chain tip.
+  static Stream<SyncStatus?> syncProgressStream(WalletId id) =>
       _FfiBridgeSyncStreamHelper.syncProgressStream(id);
 
   /// Transaction discovery stream

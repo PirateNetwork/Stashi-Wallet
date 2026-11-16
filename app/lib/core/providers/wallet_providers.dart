@@ -490,25 +490,33 @@ final syncStatusProvider = FutureProvider<SyncStatus?>((ref) async {
 });
 
 /// Sync progress stream
-final syncProgressStreamProvider = StreamProvider<SyncStatus?>((ref) async* {
+final syncProgressStreamProvider = StreamProvider<SyncStatus?>((ref) {
+  if (!ref.watch(appUnlockedProvider) || ref.watch(decoyModeProvider)) {
+    return Stream.value(null);
+  }
   final walletId = ref.watch(activeWalletProvider);
   if (walletId == null) {
-    yield null;
-    return;
+    return Stream.value(null);
   }
 
-  final isDecoy = ref.watch(decoyModeProvider);
-  SyncStatus? lastStatus;
-  await for (final status in FfiBridge.syncProgressStream(walletId)) {
-    if (lastStatus != null && status == lastStatus) {
-      continue;
+  Stream<SyncStatus?> observations() async* {
+    // A new wallet or unlock must not inherit the previous stream's completion
+    // while its first live observation is still pending.
+    yield null;
+    SyncStatus? lastStatus;
+    await for (final status in FfiBridge.syncProgressStream(walletId)) {
+      if (lastStatus != null && status == lastStatus) {
+        continue;
+      }
+      lastStatus = status;
+      if (status != null && status.targetHeight > BigInt.zero) {
+        unawaited(SyncStatusCache.update(status.targetHeight.toInt()));
+      }
+      yield status;
     }
-    lastStatus = status;
-    if (!isDecoy && status.targetHeight > BigInt.zero) {
-      unawaited(SyncStatusCache.update(status.targetHeight.toInt()));
-    }
-    yield status;
   }
+
+  return observations();
 });
 
 final decoySyncHeightProvider = FutureProvider<int>((ref) async {

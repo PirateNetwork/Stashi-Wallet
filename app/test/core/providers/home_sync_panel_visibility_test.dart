@@ -124,6 +124,69 @@ void main() {
     expect(listener.read(), isFalse);
   });
 
+  test('a new engine run checks its initial catchup before hiding Home', () {
+    final container = _container();
+    addTearDown(container.dispose);
+    final listener = container.listen(homeSyncPanelVisibleProvider, (_, _) {});
+    addTearDown(listener.close);
+    final source = container.read(_presentationProvider.notifier);
+    expect(listener.read(), isFalse);
+
+    source.current = _presentation(stage: SyncStage.preparing);
+    expect(listener.read(), isTrue);
+    source.current = _presentation(stage: SyncStage.headers, target: 2500);
+    expect(listener.read(), isTrue);
+    source.current = _presentation(
+      stage: SyncStage.verify,
+      local: 2500,
+      target: 2500,
+    );
+    expect(listener.read(), isTrue);
+    source.current = _presentation(local: 2500, target: 2500);
+    expect(listener.read(), isFalse);
+    source.current = _presentation(
+      stage: SyncStage.headers,
+      local: 2500,
+      target: 2501,
+    );
+    expect(listener.read(), isFalse);
+  });
+
+  test('unlocking the same wallet waits for a new completion observation', () {
+    final container = _container();
+    addTearDown(container.dispose);
+    final session = container.read(appUnlockedProvider.notifier);
+    session.unlocked = true;
+    final listener = container.listen(homeSyncPanelVisibleProvider, (_, _) {});
+    addTearDown(listener.close);
+    final source = container.read(_presentationProvider.notifier);
+    expect(listener.read(), isFalse);
+
+    session.unlocked = false;
+    expect(listener.read(), isTrue);
+    session.unlocked = true;
+    expect(listener.read(), isTrue);
+    expect(container.read(walletSyncPresentationProvider).isComplete, isTrue);
+    source.current = _presentation(stage: SyncStage.notes, target: 2500);
+    expect(listener.read(), isTrue);
+    source.current = _presentation(local: 2500, target: 2500);
+    expect(listener.read(), isFalse);
+  });
+
+  test('foreground focus alone does not create another unlock session', () {
+    final container = _container();
+    addTearDown(container.dispose);
+    final session = container.read(appUnlockedProvider.notifier);
+    session.unlocked = true;
+    final listener = container.listen(homeSyncPanelVisibleProvider, (_, _) {});
+    addTearDown(listener.close);
+    expect(listener.read(), isFalse);
+    session.foreground = false;
+    session.foreground = true;
+    session.unlocked = true;
+    expect(listener.read(), isFalse);
+  });
+
   test('an accepted rescan resets Home without reusing its cached completion', () {
     final container = _container();
     addTearDown(container.dispose);

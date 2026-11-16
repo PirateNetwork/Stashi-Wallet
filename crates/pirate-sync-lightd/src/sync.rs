@@ -2626,6 +2626,7 @@ impl SyncEngine {
 
         // One server-info snapshot supplies both the target and the consensus
         // branch, avoiding two independently timed control-plane RPCs.
+        let tip_request_started_at = Instant::now();
         let info = self.validated_server_info().await?;
         // The server snapshot has now been validated, so this is the first
         // point in the foreground path at which a chain tip is known rather
@@ -2698,6 +2699,7 @@ impl SyncEngine {
             progress.set_current(effective_start_height.saturating_sub(1));
             progress.set_stage(SyncStage::TreeState);
             progress.start();
+            progress.record_verified_tip_observation(tip_request_started_at, info.block_height);
             tracing::debug!(
                 "Progress initialized: current={}, target={}, stage={:?}",
                 effective_start_height,
@@ -6102,7 +6104,14 @@ impl SyncEngine {
                 }
             }
 
-            match self.client.get_latest_block().await {
+            let tip_request_started_at = Instant::now();
+            let fresh_tip_required = !self.progress.read().await.has_fresh_tip_observation();
+            let latest = if fresh_tip_required {
+                self.client.get_latest_block_fresh().await
+            } else {
+                self.client.get_latest_block().await
+            };
+            match latest {
                 Ok(latest_height) => {
                     let validated_start = self
                         .validate_resume_chain(
@@ -6136,6 +6145,10 @@ impl SyncEngine {
                             progress.set_target(end);
                             progress.set_stage(SyncStage::Headers);
                             progress.start();
+                            progress.record_verified_tip_observation(
+                                tip_request_started_at,
+                                latest_height,
+                            );
                         }
                         Self::abort_prefetch_queue(&mut prefetch_queue);
                         continue 'sync_outer;
@@ -6154,6 +6167,10 @@ impl SyncEngine {
                             let progress = self.progress.write().await;
                             progress.set_target(latest_height);
                             progress.set_stage(SyncStage::Headers);
+                            progress.record_verified_tip_observation(
+                                tip_request_started_at,
+                                latest_height,
+                            );
                         }
                         // Continue syncing from current to latest - re-enter the main sync loop
                         end = latest_height;
@@ -6168,6 +6185,12 @@ impl SyncEngine {
                         continue; // Continue outer loop to re-enter main sync loop
                     }
 
+                    // The successful query and resume-chain validation belong
+                    // to the same foreground observation as this completion.
+                    self.progress
+                        .read()
+                        .await
+                        .record_verified_tip_observation(tip_request_started_at, latest_height);
                     // Caught up - wait a bit then check again for new blocks
                     // This keeps sync running continuously instead of stopping
                     tracing::debug!(
