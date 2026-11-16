@@ -8,6 +8,7 @@ class SwapCandle {
     required double high,
     required double low,
     required double close,
+    bool? isClosed,
     double? volume,
     double? quoteVolume,
   }) {
@@ -30,6 +31,7 @@ class SwapCandle {
       high: high,
       low: low,
       close: close,
+      isClosed: isClosed,
       volume: volume,
       quoteVolume: quoteVolume,
     );
@@ -42,6 +44,7 @@ class SwapCandle {
     required this.high,
     required this.low,
     required this.close,
+    required this.isClosed,
     required this.volume,
     required this.quoteVolume,
   });
@@ -52,6 +55,11 @@ class SwapCandle {
   final double high;
   final double low;
   final double close;
+
+  /// Whether the source explicitly reports this period complete. A source
+  /// without a completion flag leaves this unknown; a scheduled close time
+  /// alone does not establish that the period has finished.
+  final bool? isClosed;
 
   /// Traded base-asset volume, when supplied by the source. Absence is not zero.
   final double? volume;

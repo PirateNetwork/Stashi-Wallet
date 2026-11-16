@@ -399,6 +399,11 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
             else
               marketHeading,
             const SizedBox(height: 8),
+            Text(
+              'Historical candle'.tr,
+              style: PTypography.labelSmall(color: colors.textSecondary),
+            ),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 12,
               runSpacing: 5,
@@ -445,6 +450,17 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                   key: SwapCandlestickChart.selectedTimeKey,
                   style: PTypography.labelSmall(color: colors.textTertiary),
                 ),
+                if (selected.closeTime case final end?)
+                  Text(
+                    'Period ends {time}'.trArgs({'time': _timestamp(end)}),
+                    key: const ValueKey('swap-candle-period-end'),
+                    style: PTypography.labelSmall(color: colors.textTertiary),
+                  ),
+                if (selected.isClosed == false)
+                  Text(
+                    'In progress'.tr,
+                    style: PTypography.labelSmall(color: colors.warning),
+                  ),
               ],
             ),
             const SizedBox(height: 8),

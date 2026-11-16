@@ -4,11 +4,13 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
 
 final _chartAccessProvider = NotifierProvider<_ChartAccess, bool>(
@@ -50,11 +52,13 @@ Widget _app({
   Future<SwapCandleHistory?> Function(Ref, SwapCandleInterval)? loadHistory,
   SwapCandleTextFetcher? fetchHistory,
   bool visible = true,
+  ArrrPriceQuote? reference,
 }) => ProviderScope(
   overrides: [
     swapCandleAccessProvider.overrideWith(
       (ref) => ref.watch(_chartAccessProvider),
     ),
+    arrrUsdPriceQuoteProvider.overrideWith((ref) => Stream.value(reference)),
     if (fetchHistory == null)
       swapCandleHistoryProvider.overrideWith(
         loadHistory ?? (ref, interval) async => null,
@@ -95,6 +99,86 @@ Future<void> _pumpDepth(WidgetTester tester, Widget app) async {
 }
 
 void main() {
+  testWidgets(
+    'history intervals and source fallback never replace the market reference',
+    (tester) async {
+      final fetchedAt = DateTime.utc(2026, 11, 16, 12);
+      await tester.pumpWidget(
+        _app(
+          at: fetchedAt,
+          reference: ArrrPriceQuote(
+            currency: CurrencyPreference.usd,
+            pricePerArrr: .105,
+            fetchedAt: fetchedAt,
+            source: ArrrPriceSource.coinPaprika,
+          ),
+          loadHistory: (_, interval) async {
+            final (source, price, closeTime) = switch (interval) {
+              SwapCandleInterval.minute30 => (
+                SwapCandleSource.gate,
+                .10,
+                fetchedAt,
+              ),
+              SwapCandleInterval.hour4 => (
+                SwapCandleSource.coinGecko,
+                .11,
+                fetchedAt.subtract(const Duration(hours: 4)),
+              ),
+              SwapCandleInterval.day4 => (
+                SwapCandleSource.coinGecko,
+                .14,
+                fetchedAt.subtract(const Duration(days: 3)),
+              ),
+            };
+            return SwapCandleHistory(
+              fetchedAt: fetchedAt,
+              source: source,
+              candles: [
+                SwapCandle(
+                  openTime: closeTime.subtract(interval.duration),
+                  closeTime: closeTime,
+                  open: price,
+                  high: price,
+                  low: price,
+                  close: price,
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ARRR/USD reference price'), findsOneWidget);
+      expect(find.text(r'$0.1050'), findsOneWidget);
+      expect(find.textContaining('CoinPaprika · Updated'), findsOneWidget);
+      expect(find.text('Period ends 16 Nov 2026 08:00 UTC'), findsOneWidget);
+      for (final interval in [
+        SwapCandleInterval.minute30,
+        SwapCandleInterval.day4,
+      ]) {
+        await tester.tap(
+          find.byKey(ValueKey('candle-interval-${interval.name}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(r'$0.1050'), findsOneWidget);
+        expect(find.textContaining('CoinPaprika · Updated'), findsOneWidget);
+        expect(find.textContaining('History fetched'), findsOneWidget);
+        expect(find.text('Historical candle'), findsOneWidget);
+        if (interval == SwapCandleInterval.minute30) {
+          expect(find.text('ARRR/USDT'), findsOneWidget);
+          expect(find.text('· 30m · Gate'), findsOneWidget);
+        } else {
+          expect(find.text('ARRR/USD'), findsOneWidget);
+          expect(
+            find.text('Period ends 13 Nov 2026 12:00 UTC'),
+            findsOneWidget,
+          );
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('reference candles are the default and never borrow DEX prices', (
     tester,
   ) async {

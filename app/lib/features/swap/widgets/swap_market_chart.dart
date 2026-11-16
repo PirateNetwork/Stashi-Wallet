@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
+import '../../../core/providers/price_providers.dart';
 import '../../../core/swaps/swap_candle_history.dart';
 import '../../../core/swaps/swap_candle_providers.dart';
 import '../../../core/swaps/swap_models.dart';
@@ -162,6 +163,9 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
     if (!ref.watch(swapCandleAccessProvider)) {
       return _historyPlaceholder(disabled: true);
     }
+    // The trading screen already uses this shared feed. Keep its latest known
+    // aggregate quote separate from historical closes and exchange fallbacks.
+    final reference = ref.watch(arrrUsdPriceQuoteProvider).value;
     final history = ref.watch(swapCandleHistoryProvider(_interval));
     final data = history.value;
     final failure =
@@ -175,63 +179,129 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
       ref.invalidate(swapCandleHistoryProvider(_interval));
     }
 
-    if (data != null && data.candles.isNotEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwapCandlestickChart(
-            candles: data.candles,
-            interval: _interval,
-            marketLabel: data.pairLabel,
-            sourceLabel: data.sourceLabel,
-            onIntervalChanged: (interval) =>
-                setState(() => _interval = interval),
-          ),
+    Widget withReference(Widget content) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (reference != null &&
+            reference.pricePerArrr.isFinite &&
+            reference.pricePerArrr > 0) ...[
+          _referencePrice(reference),
           const SizedBox(height: 12),
-          if (history.hasError || failure != null)
-            Text(
-              rateLimited
-                  ? 'CoinGecko is busy. Showing the last update.'.tr
-                  : 'Could not refresh the chart. Showing the last update.'.tr,
-              style: PTypography.labelSmall(
-                color: AppColors.of(context).warning,
-              ),
+        ],
+        content,
+      ],
+    );
+
+    if (data != null && data.candles.isNotEmpty) {
+      return withReference(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwapCandlestickChart(
+              candles: data.candles,
+              interval: _interval,
+              marketLabel: data.pairLabel,
+              sourceLabel: data.sourceLabel,
+              onIntervalChanged: (interval) =>
+                  setState(() => _interval = interval),
             ),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
+            const SizedBox(height: 12),
+            if (history.hasError || failure != null)
               Text(
-                'Updated {time}'.trArgs({
-                  'time': _updatedTime(context, data.fetchedAt),
-                }),
+                rateLimited
+                    ? 'CoinGecko is busy. Showing the last update.'.tr
+                    : 'Could not refresh the chart. Showing the last update.'
+                          .tr,
                 style: PTypography.labelSmall(
-                  color: AppColors.of(context).textTertiary,
+                  color: AppColors.of(context).warning,
                 ),
               ),
-              TextButton(
-                onPressed: history.isLoading ? null : refresh,
-                child: Text('Refresh'.tr),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(
+                  'History fetched {time}'.trArgs({
+                    'time': _updatedTime(context, data.fetchedAt),
+                  }),
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textTertiary,
+                  ),
+                ),
+                TextButton(
+                  onPressed: history.isLoading ? null : refresh,
+                  child: Text('Refresh'.tr),
+                ),
+              ],
+            ),
+            Text(
+              '{source} market history. Swap prices come from the order book.'
+                  .trArgs({'source': data.sourceLabel}),
+              style: PTypography.labelSmall(
+                color: AppColors.of(context).textTertiary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final loading = history.isLoading;
+    return withReference(
+      _historyPlaceholder(
+        loading: loading,
+        rateLimited: rateLimited,
+        onRetry: refresh,
+      ),
+    );
+  }
+
+  Widget _referencePrice(ArrrPriceQuote quote) {
+    final colors = AppColors.of(context);
+    final source = switch (quote.source) {
+      ArrrPriceSource.coingecko => 'CoinGecko',
+      ArrrPriceSource.coinPaprika => 'CoinPaprika',
+      ArrrPriceSource.coinMarketCap => 'CoinMarketCap',
+    };
+    return Container(
+      key: const ValueKey('swap-market-reference-price'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.backgroundPanel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'ARRR/USD reference price'.tr,
+                style: PTypography.labelSmall(color: colors.textSecondary),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '\$${quote.pricePerArrr.toStringAsFixed(4)}',
+                key: const ValueKey('swap-market-reference-value'),
+                style: PTypography.heading4(
+                  color: colors.textPrimary,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
               ),
             ],
           ),
           Text(
-            '{source} market history. Swap prices come from the order book.'
-                .trArgs({'source': data.sourceLabel}),
-            style: PTypography.labelSmall(
-              color: AppColors.of(context).textTertiary,
-            ),
+            '$source · ${'Updated {time}'.trArgs({'time': _updatedTime(context, quote.fetchedAt)})}',
+            style: PTypography.labelSmall(color: colors.textTertiary),
           ),
         ],
-      );
-    }
-    final loading = history.isLoading;
-    return _historyPlaceholder(
-      loading: loading,
-      rateLimited: rateLimited,
-      onRetry: refresh,
+      ),
     );
   }
 

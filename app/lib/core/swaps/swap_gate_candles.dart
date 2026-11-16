@@ -16,7 +16,7 @@ List<SwapCandle> parseGateCandles(
   final duration = interval == SwapCandleInterval.day4
       ? const Duration(days: 1)
       : interval.duration;
-  final rows = <(SwapCandle, bool)>[];
+  final rows = <SwapCandle>[];
   DateTime? previous;
   for (var index = 0; index < response.length; index++) {
     final row = response[index];
@@ -45,7 +45,7 @@ List<SwapCandle> parseGateCandles(
     if (previous != null && !openTime.isAfter(previous)) {
       throw const FormatException('Gate candles are not strictly ordered.');
     }
-    rows.add((
+    rows.add(
       SwapCandle(
         openTime: openTime,
         closeTime: openTime.add(duration),
@@ -53,19 +53,19 @@ List<SwapCandle> parseGateCandles(
         high: _number(row[3]),
         low: _number(row[4]),
         close: _number(row[2]),
+        isClosed: row[7] == 'true',
         volume: _number(row[6]),
         quoteVolume: _number(row[1]),
       ),
-      row[7] == 'true',
-    ));
+    );
     previous = openTime;
   }
   if (interval != SwapCandleInterval.day4) {
-    return List.unmodifiable(rows.map((row) => row.$1));
+    return List.unmodifiable(rows);
   }
   final result = <SwapCandle>[];
   for (var index = 0; index + 3 < rows.length; index++) {
-    final first = rows[index].$1;
+    final first = rows[index];
     if (first.openTime.millisecondsSinceEpoch %
             interval.duration.inMilliseconds !=
         0) {
@@ -74,23 +74,24 @@ List<SwapCandle> parseGateCandles(
     final group = rows.sublist(index, index + 4);
     if (group.indexed.any(
       (entry) =>
-          !entry.$2.$2 ||
-          entry.$2.$1.openTime != first.openTime.add(Duration(days: entry.$1)),
+          entry.$2.isClosed != true ||
+          entry.$2.openTime != first.openTime.add(Duration(days: entry.$1)),
     )) {
       continue;
     }
     result.add(
       SwapCandle(
         openTime: first.openTime,
-        closeTime: group.last.$1.closeTime,
+        closeTime: group.last.closeTime,
         open: first.open,
-        high: group.map((row) => row.$1.high).reduce(math.max),
-        low: group.map((row) => row.$1.low).reduce(math.min),
-        close: group.last.$1.close,
-        volume: group.fold<double>(0, (sum, row) => sum + row.$1.volume!),
+        high: group.map((row) => row.high).reduce(math.max),
+        low: group.map((row) => row.low).reduce(math.min),
+        close: group.last.close,
+        isClosed: true,
+        volume: group.fold<double>(0, (sum, row) => sum + row.volume!),
         quoteVolume: group.fold<double>(
           0,
-          (sum, row) => sum + row.$1.quoteVolume!,
+          (sum, row) => sum + row.quoteVolume!,
         ),
       ),
     );

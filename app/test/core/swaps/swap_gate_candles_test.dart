@@ -30,6 +30,7 @@ void main() {
       final first = candles.first;
       expect(first.openTime, DateTime.utc(2026, 11, 15));
       expect(first.closeTime, first.openTime.add(interval.duration));
+      expect(first.isClosed, isTrue);
       expect(first.open, .14);
       expect(first.high, .16);
       expect(first.low, .13);
@@ -37,6 +38,7 @@ void main() {
       expect(first.volume, 100.5);
       expect(first.quoteVolume, 20.5);
       expect(candles.last.openTime, first.closeTime);
+      expect(candles.last.isClosed, isFalse);
       expect(candles.clear, throwsUnsupportedError);
     }
   });
@@ -56,6 +58,7 @@ void main() {
     final candle = parseGateCandles(rows, SwapCandleInterval.day4).single;
     expect(candle.openTime, DateTime.utc(2026, 11, 15));
     expect(candle.closeTime, DateTime.utc(2026, 11, 19));
+    expect(candle.isClosed, isTrue);
     expect(candle.open, .131);
     expect(candle.high, .19);
     expect(candle.low, .1);

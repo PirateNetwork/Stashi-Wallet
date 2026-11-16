@@ -62,6 +62,32 @@ _CandlePaintCanvas _paintedCandles(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets(
+    'a forming candle keeps its scheduled close distinct from completion',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          candles: [
+            SwapCandle(
+              openTime: DateTime.utc(2026, 11, 16),
+              closeTime: DateTime.utc(2026, 11, 16, 4),
+              isClosed: false,
+              open: .1,
+              high: .12,
+              low: .09,
+              close: .11,
+            ),
+          ],
+        ),
+      );
+      expect(find.text('Historical candle'), findsOneWidget);
+      expect(find.text('16 Nov 2026 00:00 UTC'), findsOneWidget);
+      expect(find.text('Period ends 16 Nov 2026 04:00 UTC'), findsOneWidget);
+      expect(find.text('In progress'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('shows real source, OHLC and volume with timeframe controls', (
     tester,
   ) async {
