@@ -202,6 +202,11 @@ class _SwapMarketChartState extends ConsumerState<SwapMarketChart> {
               interval: _interval,
               marketLabel: data.pairLabel,
               sourceLabel: data.sourceLabel,
+              // Aggregate USD quotes cannot be plotted as an exact USDT
+              // exchange price. All USD intervals share this one quote.
+              referencePrice: data.source == SwapCandleSource.coinGecko
+                  ? reference?.pricePerArrr
+                  : null,
               onIntervalChanged: (interval) =>
                   setState(() => _interval = interval),
             ),

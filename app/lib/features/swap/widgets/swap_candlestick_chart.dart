@@ -20,6 +20,7 @@ class SwapCandlestickChart extends StatefulWidget {
     required this.onIntervalChanged,
     this.marketLabel = 'ARRR/USD',
     this.sourceLabel = 'CoinGecko',
+    this.referencePrice,
     super.key,
   });
 
@@ -28,6 +29,10 @@ class SwapCandlestickChart extends StatefulWidget {
   final ValueChanged<SwapCandleInterval> onIntervalChanged;
   final String marketLabel;
   final String sourceLabel;
+
+  /// A separate market quote in the chart's quote currency. This positions a
+  /// reference line; it never changes or extends the source's historical OHLC.
+  final double? referencePrice;
 
   static const canvasKey = ValueKey('swap-candle-canvas');
   static const selectedTimeKey = ValueKey('swap-candle-selected-time');
@@ -207,6 +212,11 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
     final marketColors = SwapMarketColors.of(context);
     final latest = widget.candles.lastOrNull;
     if (latest == null) return const SizedBox.shrink();
+    final reference = widget.referencePrice;
+    final referencePrice =
+        reference != null && reference.isFinite && reference > 0
+        ? reference
+        : null;
     final selected = _selected == null ? latest : widget.candles[_selected!];
     final up = selected.close >= selected.open;
     final direction = up ? marketColors.buy : marketColors.sell;
@@ -242,11 +252,12 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
         }
         final highest = widget.candles.map((c) => c.high).reduce(math.max);
         final lowest = widget.candles.map((c) => c.low).reduce(math.min);
-        final axisWidth =
+        final priceAxisWidth =
             [
                   lowest,
                   highest * 1.2,
                   latest.close,
+                  ?referencePrice,
                   if (_manualPriceScale case final scale?) ...[
                     scale.minimum,
                     scale.maximum,
@@ -264,6 +275,15 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                   return axis.width + 20;
                 })
                 .reduce(math.max);
+        final markerLabel = TextPainter(
+          text: TextSpan(
+            text: referencePrice != null ? 'Reference'.tr : 'Close'.tr,
+            style: priceStyle,
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: textScaler,
+        )..layout();
+        final axisWidth = math.max(priceAxisWidth, markerLabel.width + 20);
         final height = constraints.maxWidth < 450 ? 310.0 : 368.0;
         final geometry = _CandleGeometry(
           Size(constraints.maxWidth, height),
@@ -276,6 +296,7 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
             _manualPriceScale ??
             _CandlePriceScale.automatic(
               widget.candles.sublist(window.start, window.end),
+              referencePrice: referencePrice,
             );
         final compact = constraints.maxWidth < 500;
         final marketHeading = Wrap(
@@ -475,6 +496,7 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                     '${'High price'.tr} ${_price(selected.high)}, '
                     '${'Low price'.tr} ${_price(selected.low)}, '
                     '${'Close price'.tr} ${_price(selected.close)}. '
+                    '${referencePrice == null ? '' : '${'Reference'.tr} ${_price(referencePrice)}. '}'
                     '${selected.volume == null ? '' : '${'Volume (ARRR)'.tr} ${_quantity(selected.volume!)}.'}',
                 child: MouseRegion(
                   cursor: SystemMouseCursors.precise,
@@ -598,6 +620,9 @@ class _SwapCandlestickChartState extends State<SwapCandlestickChart> {
                                 selectedBackground: colors.backgroundElevated,
                                 textStyle: priceStyle,
                                 textScaler: textScaler,
+                                referencePrice: referencePrice,
+                                referenceLabel: 'Reference'.tr,
+                                closeLabel: 'Close'.tr,
                               ),
                             ),
                           ),
@@ -745,9 +770,18 @@ class _CandlePriceScale {
   _CandlePriceScale(this.minimum, this.maximum, {double? step})
     : step = step ?? _step((maximum - minimum) / 4);
 
-  factory _CandlePriceScale.automatic(List<SwapCandle> candles) {
-    final low = candles.map((candle) => candle.low).reduce(math.min);
-    final high = candles.map((candle) => candle.high).reduce(math.max);
+  factory _CandlePriceScale.automatic(
+    List<SwapCandle> candles, {
+    double? referencePrice,
+  }) {
+    final low = [
+      ...candles.map((candle) => candle.low),
+      ?referencePrice,
+    ].reduce(math.min);
+    final high = [
+      ...candles.map((candle) => candle.high),
+      ?referencePrice,
+    ].reduce(math.max);
     final padding = math.max(high - low, high * 0.02) * 0.1;
     final rawMinimum = math.max(0.0, low - padding);
     final rawMaximum = high + padding;
@@ -809,6 +843,9 @@ class _CandlePainter extends CustomPainter {
     required this.selectedBackground,
     required this.textStyle,
     required this.textScaler,
+    required this.referencePrice,
+    required this.referenceLabel,
+    required this.closeLabel,
   });
 
   final List<SwapCandle> candles;
@@ -827,6 +864,9 @@ class _CandlePainter extends CustomPainter {
   final Color selectedBackground;
   final TextStyle textStyle;
   final TextScaler textScaler;
+  final double? referencePrice;
+  final String referenceLabel;
+  final String closeLabel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -926,15 +966,25 @@ class _CandlePainter extends CustomPainter {
       canvas.restore();
     }
     final last = candles.last;
-    final lastColor = last.close >= last.open ? up : down;
-    if (last.close >= minimum && last.close <= maximum) {
-      final at = y(last.close);
-      _dashed(canvas, Offset(plot.left, at), Offset(plot.right, at), lastColor);
+    final markerPrice = referencePrice ?? last.close;
+    final markerColor = referencePrice != null
+        ? foreground
+        : last.close >= last.open
+        ? up
+        : down;
+    if (markerPrice >= minimum && markerPrice <= maximum) {
+      final at = y(markerPrice);
+      _dashed(
+        canvas,
+        Offset(plot.left, at),
+        Offset(plot.right, at),
+        markerColor,
+      );
       _badge(
         canvas,
-        _price(last.close, step: step),
+        '${_price(markerPrice, step: step)}\n${referencePrice != null ? referenceLabel : closeLabel}',
         Offset(plot.right + 3, at),
-        lastColor,
+        markerColor,
       );
     }
     if (geometry.hasVolume) {
@@ -1073,7 +1123,10 @@ class _CandlePainter extends CustomPainter {
     final painter = _label(text, color: textColor ?? background);
     final rect = Rect.fromLTWH(
       at.dx,
-      at.dy - painter.height / 2 - 4,
+      (at.dy - painter.height / 2 - 4).clamp(
+        geometry.plot.top,
+        math.max(geometry.plot.top, geometry.plot.bottom - painter.height - 8),
+      ),
       painter.width + 12,
       painter.height + 8,
     );
@@ -1118,7 +1171,10 @@ class _CandlePainter extends CustomPainter {
       background != old.background ||
       selectedBackground != old.selectedBackground ||
       textStyle != old.textStyle ||
-      textScaler != old.textScaler;
+      textScaler != old.textScaler ||
+      referencePrice != old.referencePrice ||
+      referenceLabel != old.referenceLabel ||
+      closeLabel != old.closeLabel;
 }
 
 String _price(double value, {double? step}) => value.toStringAsFixed(

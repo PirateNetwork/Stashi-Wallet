@@ -26,6 +26,7 @@ Widget _app({
   ValueChanged<SwapCandleInterval>? onIntervalChanged,
   ThemeData? theme,
   double textScale = 1,
+  double? referencePrice,
 }) => MaterialApp(
   theme: theme ?? PTheme.dark(),
   builder: (context, child) => MediaQuery(
@@ -40,6 +41,7 @@ Widget _app({
         child: SwapCandlestickChart(
           candles: candles ?? _candles(),
           interval: SwapCandleInterval.hour4,
+          referencePrice: referencePrice,
           onIntervalChanged: onIntervalChanged ?? (_) {},
         ),
       ),
@@ -62,6 +64,43 @@ _CandlePaintCanvas _paintedCandles(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('current reference moves independently of historical OHLC', (
+    tester,
+  ) async {
+    final candles = _candles(3);
+    await tester.pumpWidget(_app(candles: candles, referencePrice: .105));
+    var semantics = tester.widget<Semantics>(
+      find
+          .ancestor(
+            of: find.byKey(SwapCandlestickChart.canvasKey),
+            matching: find.byType(Semantics),
+          )
+          .first,
+    );
+    expect(semantics.properties.label, contains('Reference 0.1050'));
+    final before = _paintedCandles(tester);
+    expect(before.markerFill, isNotNull);
+    // A quote below every historical candle remains in the automatic range.
+    expect(
+      before.markerFill!.bottom,
+      lessThanOrEqualTo(before.clips.first.bottom),
+    );
+    expect(before.markerFill!.top, greaterThan(before.wicks.last.$2.dy));
+    await tester.pumpWidget(_app(candles: candles, referencePrice: .11));
+    semantics = tester.widget<Semantics>(
+      find
+          .ancestor(
+            of: find.byKey(SwapCandlestickChart.canvasKey),
+            matching: find.byType(Semantics),
+          )
+          .first,
+    );
+    expect(semantics.properties.label, contains('Reference 0.1100'));
+    expect(semantics.properties.label, contains('Close price 0.1470'));
+    expect(candles.last.close, .147);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'a forming candle keeps its scheduled close distinct from completion',
     (tester) async {
@@ -596,6 +635,12 @@ class _CandlePaintCanvas implements ui.Canvas {
   final Color down;
   final wicks = <(Offset, Offset)>[];
   final clips = <Rect>[];
+  Rect? markerFill;
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) {
+    markerFill = rrect.outerRect;
+  }
 
   @override
   void drawLine(Offset from, Offset to, Paint paint) {

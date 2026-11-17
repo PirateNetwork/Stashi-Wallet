@@ -152,6 +152,12 @@ void main() {
       expect(find.text(r'$0.1050'), findsOneWidget);
       expect(find.textContaining('CoinPaprika · Updated'), findsOneWidget);
       expect(find.text('Period ends 16 Nov 2026 08:00 UTC'), findsOneWidget);
+      expect(
+        tester
+            .widget<SwapCandlestickChart>(find.byType(SwapCandlestickChart))
+            .referencePrice,
+        .105,
+      );
       for (final interval in [
         SwapCandleInterval.minute30,
         SwapCandleInterval.day4,
@@ -167,11 +173,23 @@ void main() {
         if (interval == SwapCandleInterval.minute30) {
           expect(find.text('ARRR/USDT'), findsOneWidget);
           expect(find.text('· 30m · Gate'), findsOneWidget);
+          expect(
+            tester
+                .widget<SwapCandlestickChart>(find.byType(SwapCandlestickChart))
+                .referencePrice,
+            isNull,
+          );
         } else {
           expect(find.text('ARRR/USD'), findsOneWidget);
           expect(
             find.text('Period ends 13 Nov 2026 12:00 UTC'),
             findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<SwapCandlestickChart>(find.byType(SwapCandlestickChart))
+                .referencePrice,
+            .105,
           );
         }
       }
