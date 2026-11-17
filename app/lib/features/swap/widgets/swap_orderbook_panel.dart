@@ -249,7 +249,8 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                                   ),
                                   if (market.isCrossed)
                                     Tooltip(
-                                      message: 'Mid-price'.tr,
+                                      message:
+                                          'Average of the best bid and ask.'.tr,
                                       triggerMode: TooltipTriggerMode.tap,
                                       child: Icon(
                                         Icons.info_outline,

@@ -542,7 +542,7 @@ void main() {
           Platform.environment['PIRATE_SWAP_COIN_GECKO_REPLAY_DIR'] != null) {
         await tester.tap(find.byKey(const ValueKey('candle-interval-day4')));
         await tester.pumpAndSettle();
-        expect(find.text('\$0.1470'), findsOneWidget);
+        expect(find.text(r'$0.1470'), findsOneWidget);
         await _capture(tester, 'trade-inverse-4d');
       }
       if (label == 'desktop-dark') {
