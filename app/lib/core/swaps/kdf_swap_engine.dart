@@ -1481,8 +1481,9 @@ class KdfSwapEngine {
     final stop = _ownedFrameworks[sdk];
     if (stop != null) {
       await _stopFramework(stop);
+    } else {
+      await sdk.dispose();
     }
-    await sdk.dispose();
     _ownedFrameworks.remove(sdk);
   }
 
@@ -1561,17 +1562,22 @@ class KdfSwapEngine {
     );
     kdf_framework.KomodoDefiFramework? framework;
     _ownedFrameworks[sdk] = () async {
+      // Retire auth and its health checks before proving process exit. A check
+      // could otherwise restart KDF between stop and disposal.
+      await sdk.dispose();
       final activeFramework = framework;
       // SDK initialization builds managers; authentication starts KDF.
       final status =
           await activeFramework?.kdfStop() ??
           kdf_framework.StopStatus.notRunning;
-      return desktopProcess?.allExited == false ||
-              activeFramework != null &&
-                  await activeFramework.kdfMainStatus() !=
-                      kdf_framework.MainStatus.notRunning
-          ? kdf_framework.StopStatus.errorStopping
-          : status;
+      if (desktopProcess?.allExited == false ||
+          activeFramework != null &&
+              await activeFramework.kdfMainStatus() !=
+                  kdf_framework.MainStatus.notRunning) {
+        return kdf_framework.StopStatus.errorStopping;
+      }
+      if (!status.isError) await activeFramework?.dispose();
+      return status;
     };
 
     try {

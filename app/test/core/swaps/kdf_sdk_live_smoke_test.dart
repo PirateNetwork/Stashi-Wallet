@@ -194,6 +194,7 @@ void main() {
           await HttpOverrides.runWithHttpOverrides(() async {
             try {
               final framework = sdk.client as kdf_framework.KomodoDefiFramework;
+              await sdk.dispose();
               final status = await framework.kdfStop().timeout(
                 const Duration(seconds: 20),
               );
@@ -204,12 +205,12 @@ void main() {
                       kdf_framework.MainStatus.notRunning) {
                 failure ??= StateError('SDK engine exit was not verified.');
               } else {
+                await framework.dispose();
                 Zone.root.print('SDK smoke: engine stop verified');
               }
             } catch (_) {
               failure ??= StateError('SDK engine exit was not verified.');
             }
-            await sdk.dispose();
             await Future<void>.delayed(const Duration(milliseconds: 500));
             Socket? remaining;
             try {
