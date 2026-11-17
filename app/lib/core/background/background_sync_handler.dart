@@ -6,8 +6,10 @@
 // All RPC calls are routed through the configured NetTunnel (Tor/SOCKS5/Direct).
 
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
 import 'background_sync_execution_result.dart';
 import '../ffi/ffi_bridge.dart';
 import '../ffi/generated/models.dart' hide NodeTestResult;
@@ -99,8 +101,6 @@ class BackgroundSyncHandler {
     final syncMode = args['mode'] as String? ?? 'compact';
     final maxDurationSecs = (args['maxDurationSecs'] as num?)?.toInt() ?? 60;
     final useRoundRobin = args['useRoundRobin'] as bool? ?? false;
-    final tunnelMode = args['tunnelMode'] as String? ?? 'tor';
-    final socks5Url = args['socks5Url'] as String?;
 
     final resolvedWalletId = (walletId == null || walletId.isEmpty)
         ? _activeWalletId
@@ -109,22 +109,16 @@ class BackgroundSyncHandler {
         useRoundRobin || resolvedWalletId == null || resolvedWalletId.isEmpty;
 
     try {
-      // Configure tunnel mode if specified
-      final selection = switch (tunnelMode.toLowerCase()) {
-        'tor' => const TunnelMode.tor(),
-        'i2p' => const TunnelMode.i2P(),
-        'socks5' => TunnelMode.socks5(
-          url: socks5Url ?? 'socks5h://localhost:1080',
-        ),
-        'direct' => const TunnelMode.direct(),
-        _ => const TunnelMode.tor(),
-      };
-      await FfiBridge.setTunnel(selection, socksUrl: socks5Url);
+      // A scheduled job's platform settings can predate a foreground change.
+      // The native registry loads the selected transport on cold start too.
+      final currentTunnel = await FfiBridge.getTunnel();
+      if (currentTunnel is TunnelMode_Tor) {
+        await FfiBridge.bootstrapTunnel(currentTunnel);
+      }
 
       if (shouldUseRoundRobin) {
         final roundRobinWallets = await FfiBridge.listWallets();
         if (roundRobinWallets.isEmpty) {
-          final currentTunnel = await FfiBridge.getTunnel();
           return _emptyBackgroundSyncResult(
             syncMode,
             currentTunnel.name,
@@ -136,7 +130,6 @@ class BackgroundSyncHandler {
       // Round-robin background sync can target different wallet-specific endpoints,
       // so preflight validation is skipped in that case and the actual sync call
       // becomes the source of truth for connection success/failure.
-      final currentTunnel = await FfiBridge.getTunnel();
       if (!shouldUseRoundRobin) {
         if (currentTunnel is TunnelMode_Tor) {
           final torCheck = await _testTorConnection(resolvedWalletId);
