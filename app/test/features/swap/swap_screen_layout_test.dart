@@ -143,7 +143,11 @@ Widget _app(
     swapCandleAccessProvider.overrideWithValue(true),
     swapCandleWarmupProvider.overrideWith((ref) {}),
     swapCandleHistoryProvider.overrideWith((ref, interval) async {
-      final replay = Platform.environment['PIRATE_SWAP_CANDLE_REPLAY_FILE'];
+      final directory =
+          Platform.environment['PIRATE_SWAP_COIN_GECKO_REPLAY_DIR'];
+      final replay = directory == null
+          ? Platform.environment['PIRATE_SWAP_CANDLE_REPLAY_FILE']
+          : '$directory/cg-arrr-${interval.historyDays}.json';
       final gate = Platform.environment['PIRATE_SWAP_CANDLE_SOURCE'] == 'gate';
       return replay == null
           ? null
@@ -182,7 +186,7 @@ Widget _app(
     ),
     ltcUsdPriceQuoteProvider.overrideWith((ref) => const Stream.empty()),
     connectionStatusLevelProvider.overrideWithValue(
-      ConnectionStatusLevel.secure,
+      ConnectionStatusLevel.limited,
     ),
   ],
   child: MaterialApp(
@@ -410,6 +414,7 @@ void main() {
     ('desktop-dark', Brightness.dark, const Size(1600, 1120)),
     ('desktop-light', Brightness.light, const Size(1600, 1120)),
     ('phone-dark', Brightness.dark, const Size(390, 1000)),
+    ('live-inverse-desktop-dark', Brightness.dark, const Size(1600, 1360)),
   ]) {
     testWidgets('limit order explains matching and remainder at $label', (
       tester,
@@ -417,23 +422,33 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
-      final bids = [
-        for (final (index, amount, price) in [
-          (1, '40', '0.0045'),
-          (2, '30', '0.0043'),
-        ])
-          SwapOrderbookLevel(
-            priceLtcPerArrr: Decimal.parse(price),
-            arrrAmount: Decimal.parse(amount),
-            orderId: '00000000-0000-4000-8000-00000000000$index',
-            raw: const {'base_min_volume': '1', 'is_mine': false},
-          ),
-      ];
+      final liveInverse = label.startsWith('live-inverse');
+      final bids = liveInverse
+          ? parseKdfOrderbook(
+              Map<String, dynamic>.from(
+                jsonDecode(
+                  File('test/fixtures/swaps/kdf_8762_inverse_bids.json')
+                      .readAsStringSync(),
+                ) as Map,
+              ),
+            ).bids
+          : [
+              for (final (index, amount, price) in [
+                (1, '40', '0.0045'),
+                (2, '30', '0.0043'),
+              ])
+                SwapOrderbookLevel(
+                  priceLtcPerArrr: Decimal.parse(price),
+                  arrrAmount: Decimal.parse(amount),
+                  orderId: '00000000-0000-4000-8000-00000000000$index',
+                  raw: const {'base_min_volume': '1', 'is_mine': false},
+                ),
+            ];
       var plan = const SwapQuoteEngine().planLimit(
         side: SwapSide.sellArrr,
         pair: SwapPair.arrrLtc,
-        amount: Decimal.fromInt(80),
-        price: Decimal.parse('0.0043'),
+        amount: Decimal.fromInt(liveInverse ? 100 : 80),
+        price: Decimal.parse(liveInverse ? '0.0043669' : '0.0043'),
         offers: bids,
         keepRelInSwapBalance: true,
       );
@@ -501,7 +516,7 @@ void main() {
         _app(
           _fundedState(quote).copyWith(
             advancedOrderType: SwapAdvancedOrderType.limit,
-            limitPriceText: '0.0043',
+            limitPriceText: liveInverse ? '0.0043669' : '0.0043',
             orderbookBids: bids,
             orderbookAsks: [
               SwapOrderbookLevel(
@@ -519,9 +534,19 @@ void main() {
       expect(find.text('Match existing offers'), findsOneWidget);
       expect(find.text('Post to order book'), findsOneWidget);
       expect(find.text('Selected depth'), findsNothing);
+      if (size.width >= 1280) {
+        expect(find.byIcon(Icons.info_outline), findsOneWidget);
+      }
       await _capture(tester, 'limit-mixed-$label');
+      if (liveInverse &&
+          Platform.environment['PIRATE_SWAP_COIN_GECKO_REPLAY_DIR'] != null) {
+        await tester.tap(find.byKey(const ValueKey('candle-interval-day4')));
+        await tester.pumpAndSettle();
+        expect(find.text('\$0.1470'), findsOneWidget);
+        await _capture(tester, 'trade-inverse-4d');
+      }
       if (label == 'desktop-dark') {
-          await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(const SizedBox.shrink());
         final now = DateTime.now().toUtc();
         final intent = SwapIntent(
           id: 'preview-order',
@@ -546,7 +571,7 @@ void main() {
             brightness: brightness,
           ),
         );
-          await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Cancel unfilled order'), findsOneWidget);
         await _capture(tester, 'partial-fill-progress-desktop-dark');
       }
@@ -829,10 +854,7 @@ void main() {
         await _capture(tester, 'public-$label-depth');
         expect(tester.takeException(), isNull);
         if (label == 'desktop-light') {
-          expect(
-            find.text('Buy and sell prices overlap'),
-            findsAtLeastNWidgets(1),
-          );
+          expect(find.text('Mid-price'), findsAtLeastNWidgets(1));
           expect(find.textContaining(RegExp(r'Spread -')), findsNothing);
           await tester.tap(find.text('Market').first);
           await tester.pumpAndSettle();

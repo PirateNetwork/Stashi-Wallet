@@ -18,6 +18,7 @@ class SwapExecutionSummary extends StatelessWidget {
     final colors = AppColors.of(context);
     final taker = plan.takerPayAmount;
     final remainder = plan.plannedPayAmount - taker;
+    final swapCount = plan.executionLegs.where((leg) => !leg.isMaker).length;
     final payTicker = plan.side == SwapSide.buyArrr
         ? plan.pair.relTicker
         : 'ARRR';
@@ -55,6 +56,13 @@ class SwapExecutionSummary extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 6),
+          if (swapCount > 1) ...[
+            Text(
+              '{count} atomic swaps'.trArgs({'count': swapCount.toString()}),
+              style: PTypography.labelSmall(color: colors.textSecondary),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(
             taker > Decimal.zero
                 ? 'Estimated from current offers. Swaps settle one at a time. Unfilled limit amounts go on the order book.'

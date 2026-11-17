@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:decimal/decimal.dart';
 
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
@@ -37,7 +36,7 @@ class SwapAdvancedPanel extends StatefulWidget {
     required this.onLimitPriceChanged,
     required this.onOrderTypeChanged,
     required this.onSideChanged,
-    required this.onOrderbookPriceSelected,
+    required this.onOrderbookLevelSelected,
     this.tradeRateLabel,
     this.onMax,
     this.tradeAction,
@@ -61,7 +60,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final ValueChanged<String> onLimitPriceChanged;
   final ValueChanged<SwapAdvancedOrderType> onOrderTypeChanged;
   final ValueChanged<SwapSide> onSideChanged;
-  final ValueChanged<Decimal> onOrderbookPriceSelected;
+  final ValueChanged<SwapOrderbookLevel> onOrderbookLevelSelected;
   final String? tradeRateLabel;
   final VoidCallback? onMax;
   final Widget? tradeAction;
@@ -92,7 +91,7 @@ class _SwapAdvancedPanelState extends State<SwapAdvancedPanel> {
       updatedAt: widget.updatedAt,
       error: widget.marketError,
       onRefresh: widget.onRefreshMarket,
-      onPriceSelected: widget.onOrderbookPriceSelected,
+      onLevelSelected: widget.onOrderbookLevelSelected,
       embedded: true,
     );
     final chart = SwapMarketChart(
@@ -366,17 +365,6 @@ class _MarketHeader extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          if (market.isCrossed)
-            Tooltip(
-              message: 'Indicative midpoint. Buy and sell offers overlap; this is not an execution price.'
-                  .tr,
-              triggerMode: TooltipTriggerMode.tap,
-              child: Icon(
-                Icons.info_outline,
-                size: 18,
-                color: AppColors.of(context).warning,
-              ),
             ),
         ],
       ),
@@ -656,13 +644,19 @@ class _TradeForm extends StatelessWidget {
               ),
             if (widget.feeLabel != null)
               ExpansionTile(
+                key: PageStorageKey(
+                  'trade-fees-${state.pair.name}-${state.side.name}',
+                ),
+                maintainState: true,
                 dense: true,
                 tilePadding: EdgeInsets.zero,
                 title: _TicketValue(
                   label: state.quote?.plan.feeAssessment == null
                       ? 'Fees'.tr
                       : 'Service fee'.tr,
-                  value: state.quote?.plan.feeAssessment == null
+                  value: state.isQuoting
+                      ? '—'
+                      : state.quote?.plan.feeAssessment == null
                       ? 'After funding'.tr
                       : '${formatSwapAmount(state.quote!.plan.feeAssessment!.totalServiceFee.amount)} $payAsset',
                 ),
@@ -671,12 +665,14 @@ class _TradeForm extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 14),
-                      child: Text(
-                        widget.feeLabel!,
-                        style: PTypography.bodySmall(
-                          color: AppColors.of(context).textSecondary,
-                        ),
-                      ),
+                      child: state.isQuoting
+                          ? const LinearProgressIndicator(minHeight: 2)
+                          : Text(
+                              widget.feeLabel!,
+                              style: PTypography.bodySmall(
+                                color: AppColors.of(context).textSecondary,
+                              ),
+                            ),
                     ),
                   ),
                 ],

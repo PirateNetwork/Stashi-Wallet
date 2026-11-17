@@ -105,7 +105,7 @@ void main() {
               onLimitPriceChanged: (_) {},
               onOrderTypeChanged: (_) {},
               onSideChanged: (_) {},
-              onOrderbookPriceSelected: (priceRelPerArrr) {},
+              onOrderbookLevelSelected: (priceRelPerArrr) {},
               onBalancePortion: (portion) => requestedPortion = portion,
             ),
           ),
@@ -141,6 +141,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('delivery refresh preserves expanded fee details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var state = const SwapViewModelState(
+      side: SwapSide.sellArrr,
+      payAmountText: '100',
+    );
+    late StateSetter update;
+    await _pump(
+      tester,
+      MaterialApp(
+        theme: PTheme.dark(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return SwapAdvancedPanel(
+                  state: state,
+                  walletBalance: '250',
+                  feeLabel: 'Estimated blockchain costs',
+                  onPayAmountChanged: (_) {},
+                  onLtcAddressChanged: (_) {},
+                  onSlippageChanged: (_) {},
+                  onLimitPriceChanged: (_) {},
+                  onOrderTypeChanged: (_) {},
+                  onSideChanged: (_) {},
+                  onOrderbookLevelSelected: (_) {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(
+      const PageStorageKey('trade-fees-arrrLtc-sellArrr'),
+    );
+    await tester.ensureVisible(tile);
+    await tester.tap(find.text('Fees'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Estimated blockchain costs').hitTestable(),
+      findsOneWidget,
+    );
+    update(
+      () => state = state.copyWith(
+        useSwapReceivingAddress: false,
+        isQuoting: true,
+      ),
+    );
+    await tester.pump();
+    expect(
+      ExpansibleController.of(tester.element(find.text('Fees'))).isExpanded,
+      isTrue,
+    );
+    update(() => state = state.copyWith(isQuoting: false));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Estimated blockchain costs').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('nearest asks stay visible with more than twenty levels', (
     tester,
   ) async {
@@ -167,7 +237,7 @@ void main() {
             asks: asks,
             bids: [level('0.002499', '1')],
             isLoading: false,
-            onPriceSelected: (priceRelPerArrr) => selected = priceRelPerArrr,
+            onLevelSelected: (level) => selected = level.priceRelPerArrr,
           ),
         ),
       ),
@@ -218,7 +288,7 @@ void main() {
                       onLimitPriceChanged: (_) {},
                       onOrderTypeChanged: (_) {},
                       onSideChanged: (value) => side = value,
-                      onOrderbookPriceSelected: (priceRelPerArrr) {},
+                      onOrderbookLevelSelected: (priceRelPerArrr) {},
                     ),
                   ),
                 ),
@@ -276,7 +346,7 @@ void main() {
               onLimitPriceChanged: (_) {},
               onOrderTypeChanged: (_) {},
               onSideChanged: (_) {},
-              onOrderbookPriceSelected: (priceRelPerArrr) {},
+              onOrderbookLevelSelected: (priceRelPerArrr) {},
             ),
           ),
         ),
@@ -318,7 +388,7 @@ void main() {
                 onLimitPriceChanged: (_) {},
                 onOrderTypeChanged: (_) {},
                 onSideChanged: (_) {},
-                onOrderbookPriceSelected: (priceRelPerArrr) {},
+                onOrderbookLevelSelected: (priceRelPerArrr) {},
               ),
             ),
           ),

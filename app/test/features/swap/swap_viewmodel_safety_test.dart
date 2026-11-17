@@ -43,19 +43,29 @@ void main() {
       expect(harness.state.orderbookUpdatedAt, snapshotTime);
       expect(harness.state.orderbookBids, hasLength(2));
       expect(harness.state.orderbookError, isNotNull);
-      harness.vm.selectOrderbookPrice(Decimal.parse('0.002500001'));
+      harness.vm.selectOrderbookLevel(
+        SwapOrderbookLevel(
+          priceLtcPerArrr: Decimal.parse('0.002500001'),
+          arrrAmount: Decimal.one,
+        ),
+      );
       expect(harness.state.limitPriceText, isEmpty);
       engine.marketUnavailable = false;
       await harness.vm.refreshOrderbook();
       expect(harness.state.orderbookError, isNull);
-      harness.vm.selectOrderbookPrice(Decimal.parse('0.002500001'));
+      harness.vm.selectOrderbookLevel(
+        SwapOrderbookLevel(
+          priceLtcPerArrr: Decimal.parse('0.002500001'),
+          arrrAmount: Decimal.one,
+        ),
+      );
       expect(harness.state.limitPriceText, '0.002500001');
       expect(engine.executeCalls, 0);
     },
   );
 
   test(
-    'depth selection keeps exact positive prices without changing the trade',
+    'row selection fills the current side in its pay units without execution',
     () async {
       final engine = _DepthOrchestrator();
       final harness = _Harness(engine);
@@ -65,12 +75,19 @@ void main() {
       await _until(() => harness.state.orderbookUpdatedAt != null);
       harness.vm.updatePayAmount('0.25');
       final side = harness.state.side;
-      for (final price in ['0.000000001', '0.002500001']) {
-        harness.vm.selectOrderbookPrice(Decimal.parse(price));
-        expect(harness.state.limitPriceText, price);
-        expect(harness.state.payAmountText, '0.25');
-        expect(harness.state.side, side);
-      }
+      final level = SwapOrderbookLevel(
+        priceLtcPerArrr: Decimal.parse('0.0043669'),
+        arrrAmount: Decimal.parse('124.65'),
+      );
+      harness.vm.selectOrderbookLevel(level);
+      expect(harness.state.limitPriceText, '0.0043669');
+      expect(harness.state.payAmountText, '0.54433409');
+      expect(harness.state.amountInputMode, SwapAmountInputMode.pay);
+      expect(harness.state.side, side);
+      harness.vm.setSide(SwapSide.sellArrr);
+      harness.vm.selectOrderbookLevel(level);
+      expect(harness.state.payAmountText, '124.65');
+      expect(harness.state.side, SwapSide.sellArrr);
       expect(engine.acceptedReceivingAddress, isNull);
       expect(engine.executeCalls, 0);
     },
@@ -389,6 +406,35 @@ void main() {
     expect(harness.state.ltcPayoutAddress, isEmpty);
   });
 
+  test('changing delivery keeps presentation but blocks confirmation until fresh fees arrive', () async {
+    final engine = _ControlledOrchestrator();
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.setSide(SwapSide.sellArrr);
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => harness.state.quote != null && !harness.state.isQuoting);
+    final previous = harness.state.quote;
+    engine.deferQuotes = true;
+    harness.vm.setUseSwapReceivingAddress(useDefault: false);
+    expect(harness.state.quote, same(previous));
+    expect(harness.state.isQuoting, isTrue);
+    expect(harness.state.payAmountText, '0.5');
+    await harness.vm.confirmSwap();
+    expect(engine.acceptCalls, 0);
+    await _until(() => engine.quotes.isNotEmpty);
+    expect(harness.state.quote, same(previous));
+    engine.quotes.single.complete(
+      _quote(
+        Decimal.parse('0.5'),
+        side: SwapSide.sellArrr,
+        id: 'delivery-refresh',
+      ),
+    );
+    await _until(() => !harness.state.isQuoting);
+    expect(harness.state.quote!.id, 'delivery-refresh');
+  });
+
   test('Max treats funded swap balance as an all-in budget including service and miner fees', () async {
     final engine = _ControlledOrchestrator();
     final harness = _Harness(engine);
@@ -673,7 +719,15 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
     bool keepRelInSwapBalance = false,
-  }) async => _quote(arrrAmount, side: SwapSide.sellArrr);
+  }) async {
+    if (deferQuotes) {
+      final pending = Completer<SwapQuote>();
+      quotes.add(pending);
+      return pending.future;
+    }
+    return _quote(arrrAmount, side: SwapSide.sellArrr);
+  }
+
   @override
   Future<({Decimal fundingAmount, Decimal networkFee})> previewNativeFunding(
     SwapQuote quote,

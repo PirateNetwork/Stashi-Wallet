@@ -411,7 +411,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 onLimitPriceChanged: vm.updateLimitPrice,
                 onOrderTypeChanged: vm.setAdvancedOrderType,
                 onSideChanged: vm.setSide,
-                onOrderbookPriceSelected: vm.selectOrderbookPrice,
+                onOrderbookLevelSelected: vm.selectOrderbookLevel,
                 onBalancePortion: (percent) =>
                     unawaited(vm.usePayBalancePortion(percent)),
                 updatedAt: state.orderbookUpdatedAt,

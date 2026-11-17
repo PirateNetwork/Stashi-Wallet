@@ -23,7 +23,7 @@ class SwapOrderBookPanel extends StatefulWidget {
     required this.asks,
     required this.bids,
     required this.isLoading,
-    this.onPriceSelected,
+    this.onLevelSelected,
     this.updatedAt,
     this.error,
     this.onRefresh,
@@ -35,7 +35,7 @@ class SwapOrderBookPanel extends StatefulWidget {
   final List<SwapOrderbookLevel> asks;
   final List<SwapOrderbookLevel> bids;
   final bool isLoading;
-  final ValueChanged<Decimal>? onPriceSelected;
+  final ValueChanged<SwapOrderbookLevel>? onLevelSelected;
   final DateTime? updatedAt;
   final String? error;
   final VoidCallback? onRefresh;
@@ -249,8 +249,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                                   ),
                                   if (market.isCrossed)
                                     Tooltip(
-                                      message: 'Indicative midpoint. Buy and sell offers overlap; this is not an execution price.'
-                                          .tr,
+                                      message: 'Mid-price'.tr,
                                       triggerMode: TooltipTriggerMode.tap,
                                       child: Icon(
                                         Icons.info_outline,
@@ -455,11 +454,16 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                 key: ValueKey(
                   'swap-orderbook-${bid ? 'bid' : 'ask'}-${row.price}',
                 ),
-                onTap: stale || widget.onPriceSelected == null
+                onTap: stale || widget.onLevelSelected == null
                     ? null
                     : () {
                         Tooltip.dismissAllToolTips();
-                        widget.onPriceSelected?.call(row.price);
+                        widget.onLevelSelected?.call(
+                          SwapOrderbookLevel(
+                            priceLtcPerArrr: row.price,
+                            arrrAmount: row.amount,
+                          ),
+                        );
                       },
                 child: Semantics(
                   label: '{side} {price} {ticker}, {amount} ARRR'.trArgs({
@@ -468,7 +472,7 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     'ticker': widget.pair.relTicker,
                     'amount': row.amount.toString(),
                   }),
-                  button: !stale && widget.onPriceSelected != null,
+                  button: !stale && widget.onLevelSelected != null,
                   child: Stack(
                     children: [
                       Positioned.fill(

@@ -485,8 +485,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     unawaited(_refreshReceivingAddress());
   }
 
-  void selectOrderbookPrice(Decimal priceRelPerArrr) {
-    if (priceRelPerArrr <= Decimal.zero ||
+  /// Prefills this row's quantity, never its cumulative depth. The current
+  /// side stays selected; buys express that quantity in the pay asset.
+  void selectOrderbookLevel(SwapOrderbookLevel level) {
+    final priceRelPerArrr = level.priceRelPerArrr;
+    if (_confirming ||
+        state.isExecuting ||
+        priceRelPerArrr <= Decimal.zero ||
+        level.arrrAmount <= Decimal.zero ||
         state.orderbookError != null ||
         state.orderbookUpdatedAt == null ||
         DateTime.now().toUtc().difference(state.orderbookUpdatedAt!.toUtc()) >
@@ -498,6 +504,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     state = state.copyWith(
       advancedOrderType: SwapAdvancedOrderType.limit,
       limitPriceText: priceRelPerArrr.toString(),
+      amountInputMode: SwapAmountInputMode.pay,
+      payAmountText: formatSwapAmount(
+        state.isBuy
+            ? (level.arrrAmount * priceRelPerArrr).ceil(
+                scale: state.payAsset.decimals,
+              )
+            : level.arrrAmount.floor(scale: SwapAsset.arrr.decimals),
+      ),
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
@@ -668,7 +682,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       ltcPayoutAddress: useDefault
           ? _defaultPayoutAddresses[state.pair] ?? ''
           : '',
-      clearQuote: true,
+      // Keep the displayed amounts stable while delivery fees are refreshed.
+      // Every review/funding/confirmation entry point rejects isQuoting.
+      isQuoting: state.quote != null,
       clearErrors: true,
     );
     if (useDefault) unawaited(_refreshReceivingAddress());
@@ -1930,11 +1946,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (amount <= Decimal.zero) {
         throw const FormatException('Enter a positive amount.');
       }
-      state = state.copyWith(
-        isQuoting: true,
-        clearQuote: true,
-        clearErrors: true,
-      );
+      state = state.copyWith(isQuoting: true, clearErrors: true);
       await _warmup.warm(walletId, pair: snapshot.pair);
       if (!current()) return;
       final cap = Decimal.parse(

@@ -52,7 +52,7 @@ List<SwapOrderbookLevel> _bids(SwapPair pair) => pair == SwapPair.arrrLtc
 Widget _app({
   required SwapPair pair,
   required SwapOrderbookPreferenceStore preferences,
-  required ValueChanged<Decimal> onSelected,
+  required ValueChanged<SwapOrderbookLevel> onSelected,
   double textScale = 1,
 }) => MaterialApp(
   theme: PTheme.dark(),
@@ -70,13 +70,13 @@ Widget _app({
         bids: _bids(pair),
         isLoading: false,
         preferenceStore: preferences,
-        onPriceSelected: onSelected,
+        onLevelSelected: onSelected,
       ),
     ),
   ),
 );
 
-void _ignoreSelection(Decimal priceRelPerArrr) {}
+void _ignoreSelection(SwapOrderbookLevel level) {}
 
 Decimal _stat(WidgetTester tester, String key) {
   final text = tester.widget<Text>(find.byKey(ValueKey(key)).last).data!;
@@ -277,6 +277,31 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selection fills the row quantity rather than cumulative depth', (
+    tester,
+  ) async {
+    SwapOrderbookLevel? selected;
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: _MemoryGrouping(),
+        onSelected: (level) => selected = level,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('swap-orderbook-ask-0.002501'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    expect(selected!.priceRelPerArrr, Decimal.parse('0.002501'));
+    expect(selected!.arrrAmount, Decimal.fromInt(111));
+    await _chooseGrouping(tester, '0.001');
+    final grouped = find.byKey(const ValueKey('swap-orderbook-ask-0.003'));
+    await tester.ensureVisible(grouped);
+    await tester.tap(grouped);
+    expect(selected!.priceRelPerArrr, Decimal.parse('0.003'));
+    expect(selected!.arrrAmount, Decimal.fromInt(186));
   });
 
   testWidgets('hover shows weighted totals using original order prices', (

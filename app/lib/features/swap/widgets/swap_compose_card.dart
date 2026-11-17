@@ -259,6 +259,8 @@ class SwapComposeCard extends StatelessWidget {
                     value: totalDebitLabel!,
                   ),
                 ExpansionTile(
+                  key: PageStorageKey('swap-fees-${pair.name}-${side.name}'),
+                  maintainState: true,
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 12),
                   shape: const Border(),
