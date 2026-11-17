@@ -19,6 +19,7 @@ import 'swap_execution_status.dart';
 import 'swap_models.dart';
 
 export 'swap_execution_status.dart';
+import 'kdf_trade_numbers.dart';
 
 class KdfSwapEngineException implements Exception {
   const KdfSwapEngineException(this.message, [this.cause]);
@@ -676,8 +677,12 @@ class KdfSwapEngine {
             base: pair.baseTicker,
             rel: pair.relTicker,
             swapMethod: side == SwapSide.buyArrr ? 'buy' : 'sell',
-            volume: leg.arrrAmount.toString(),
-            price: _fractionPrice(leg.relAmount, leg.arrrAmount),
+            volume: leg.matchAmounts == null
+                ? leg.arrrAmount.toString()
+                : kdfFraction(leg.matchAmounts!.arrr),
+            price: leg.matchAmounts == null
+                ? _fractionPrice(leg.relAmount, leg.arrrAmount)
+                : kdfFraction(leg.matchAmounts!.price),
           ),
         );
 
@@ -726,8 +731,12 @@ class KdfSwapEngine {
         method: side == SwapSide.buyArrr
             ? KdfTradeMethod.buy
             : KdfTradeMethod.sell,
-        volume: leg.arrrAmount.toString(),
-        price: _fractionPrice(leg.relAmount, leg.arrrAmount),
+        volume: leg.matchAmounts == null
+            ? leg.arrrAmount.toString()
+            : kdfFraction(leg.matchAmounts!.arrr),
+        price: leg.matchAmounts == null
+            ? _fractionPrice(leg.relAmount, leg.arrrAmount)
+            : kdfFraction(leg.matchAmounts!.price),
         orderId: id,
       ),
     );

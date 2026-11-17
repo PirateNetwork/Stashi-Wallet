@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../ffi/ffi_bridge.dart';
 import '../i18n/arb_text_localizer.dart';
 import 'kdf_swap_engine.dart';
+import 'kdf_orderbook_parser.dart';
 import 'swap_execution_journal.dart';
 import 'swap_fee_policy.dart';
 import 'swap_intent_store.dart';
@@ -673,6 +674,8 @@ class AtomicSwapService {
       if (actualLeg.isMaker != planned.isMaker ||
           actualLeg.priceRelPerArrr != planned.priceRelPerArrr ||
           actualLeg.orderId != planned.orderId ||
+          actualLeg.matchAmounts?.arrr != planned.matchAmounts?.arrr ||
+          actualLeg.matchAmounts?.rel != planned.matchAmounts?.rel ||
           actualLeg.payAmount(intent.side) <= Decimal.zero ||
           actualLeg.payAmount(intent.side) > planned.payAmount(intent.side) ||
           (planned.isMaker
@@ -867,13 +870,26 @@ class AtomicSwapService {
       final entry = current?.raw['entry'] is Map
           ? Map<String, dynamic>.from(current!.raw['entry'] as Map)
           : current?.raw;
-      final minimum = kdfDecimal(entry?['base_min_volume']);
+      final minimum = current == null
+          ? null
+          : kdfOrderbookNumber(current, 'base_min_volume');
+      final exactPrice = current == null
+          ? null
+          : kdfOrderbookNumber(current, 'price') ??
+                current.priceRelPerArrr.toRational();
+      final maximum = current == null
+          ? null
+          : kdfOrderbookNumber(current, 'base_max_volume') ??
+                current.arrrAmount.toRational();
+      final requested = leg.matchAmounts?.arrr ?? leg.arrrAmount.toRational();
       if (current == null ||
           entry?['is_mine'] == true ||
-          current.priceRelPerArrr != leg.priceRelPerArrr ||
-          current.arrrAmount < leg.arrrAmount ||
+          exactPrice !=
+              (leg.matchAmounts?.price ?? leg.priceRelPerArrr.toRational()) ||
+          maximum == null ||
+          maximum < requested ||
           minimum == null ||
-          leg.arrrAmount < minimum) {
+          requested < minimum) {
         return skip();
       }
     }

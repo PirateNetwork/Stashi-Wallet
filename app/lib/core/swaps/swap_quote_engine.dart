@@ -1,8 +1,9 @@
 import 'package:decimal/decimal.dart';
 
 import '../i18n/arb_text_localizer.dart';
+import 'kdf_orderbook_parser.dart';
+import 'kdf_trade_numbers.dart';
 import 'swap_models.dart';
-import 'swap_execution_status.dart' show kdfDecimal;
 
 class SwapQuoteUnavailableException implements Exception {
   const SwapQuoteUnavailableException(this.message);
@@ -79,12 +80,16 @@ class SwapQuoteEngine {
       );
     }
     final buy = side == SwapSide.buyArrr;
+    final priceLimit = price.toRational();
     final sorted = offers.toList()
-      ..sort(
-        (a, b) => buy
+      ..sort((a, b) {
+        final priceOrder = buy
             ? a.priceRelPerArrr.compareTo(b.priceRelPerArrr)
-            : b.priceRelPerArrr.compareTo(a.priceRelPerArrr),
-      );
+            : b.priceRelPerArrr.compareTo(a.priceRelPerArrr);
+        return priceOrder != 0
+            ? priceOrder
+            : (a.orderId ?? '').compareTo(b.orderId ?? '');
+      });
     var remaining = amount;
     var marketArrr = Decimal.zero;
     var marketRel = Decimal.zero;
@@ -104,32 +109,50 @@ class SwapQuoteEngine {
           ).hasMatch(uuid) ||
           !seen.add(uuid) ||
           offer.priceRelPerArrr <= Decimal.zero ||
-          offer.arrrAmount <= Decimal.zero ||
-          (buy
-              ? offer.priceRelPerArrr > price
-              : offer.priceRelPerArrr < price)) {
+          offer.arrrAmount <= Decimal.zero) {
         continue;
       }
-      final min = kdfDecimal(
-        entry['base_min_volume'] ?? offer.raw['base_min_volume'],
-      );
+      final min = kdfOrderbookNumber(offer, 'base_min_volume');
       // Unknown minimum is not evidence that an advertised partial amount can
       // be matched. Keep that volume in the maker remainder instead.
-      if (min == null || min < Decimal.zero) continue;
-      final arrr = _minDecimal(
-        offer.arrrAmount,
-        buy ? _divide(remaining, offer.priceRelPerArrr, scale: 16) : remaining,
-      ).floor(scale: 8);
-      final rel = buy
-          ? (arrr * offer.priceRelPerArrr).ceil(scale: 8)
-          : (arrr * offer.priceRelPerArrr).floor(scale: 8);
-      if (arrr < min ||
-          arrr <= Decimal.zero ||
-          rel <= Decimal.zero ||
-          (buy && rel > remaining)) {
+      if (min == null || min < Decimal.zero.toRational()) continue;
+      final exactPrice =
+          kdfOrderbookNumber(offer, 'price') ??
+          offer.priceRelPerArrr.toRational();
+      final maximum =
+          kdfOrderbookNumber(offer, 'base_max_volume') ??
+          offer.arrrAmount.toRational();
+      if (exactPrice <= Decimal.zero.toRational() ||
+          maximum <= Decimal.zero.toRational() ||
+          (buy ? exactPrice > priceLimit : exactPrice < priceLimit)) {
         continue;
       }
-      if (legs.length >= 16) {
+      // Taking a complete inverse bid must preserve its exact maker volume.
+      // Rounding to eight places before matching can put it below a min=max
+      // advertisement even though the native builder spends the floored atoms.
+      final fullPay = kdfAtomicAmount(buy ? maximum * exactPrice : maximum);
+      final matchingArrr = fullPay <= remaining
+          ? maximum
+          : kdfAtomicAmount(
+              buy
+                  ? remaining.toRational() / exactPrice
+                  : remaining.toRational(),
+            ).toRational();
+      if (matchingArrr <= Decimal.zero.toRational()) continue;
+      final matching = SwapMatchAmounts(
+        arrr: matchingArrr,
+        rel: matchingArrr * exactPrice,
+      );
+      final arrr = kdfAtomicAmount(matching.arrr);
+      final rel = kdfAtomicAmount(matching.rel);
+      if (matching.arrr < min ||
+          matching.arrr > maximum ||
+          arrr <= Decimal.zero ||
+          rel <= Decimal.zero ||
+          (buy ? rel > remaining : arrr > remaining)) {
+        continue;
+      }
+      if (legs.length >= maxSwapTakerLegs) {
         throw const SwapQuoteUnavailableException(
           'This order spans too many offers. Reduce the amount and try again.',
         );
@@ -137,13 +160,14 @@ class SwapQuoteEngine {
       final leg = SwapExecutionLeg(
         arrrAmount: arrr,
         relAmount: rel,
-        priceRelPerArrr: offer.priceRelPerArrr,
+        priceRelPerArrr: exactPrice.toDecimal(scaleOnInfinitePrecision: 16),
         orderId: uuid,
+        matchAmounts: matching,
       );
       legs.add(leg);
       fills.add(
         SwapMarketFill(
-          priceLtcPerArrr: offer.priceRelPerArrr,
+          priceLtcPerArrr: leg.priceRelPerArrr,
           arrrAmount: arrr,
           ltcAmount: rel,
           orderId: uuid,

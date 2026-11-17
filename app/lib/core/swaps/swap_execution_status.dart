@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
 
+import 'kdf_trade_numbers.dart';
+
 enum KdfSwapPhase {
   matching,
   negotiating,
@@ -144,17 +146,19 @@ class KdfSwapExecution {
           startData[isMaker ? 'taker_coin' : 'maker_coin'] ??
           data[isMaker ? 'taker_coin' : 'maker_coin'],
     );
-    final myAmount = kdfDecimal(
+    final myAmount = _chainAmount(
       data[isMaker ? 'maker_volume' : 'taker_volume'] ??
           info['my_amount'] ??
           startData[isMaker ? 'maker_amount' : 'taker_amount'] ??
           data[isMaker ? 'maker_amount' : 'taker_amount'],
+      myCoin,
     );
-    final otherAmount = kdfDecimal(
+    final otherAmount = _chainAmount(
       data[isMaker ? 'taker_volume' : 'maker_volume'] ??
           info['other_amount'] ??
           startData[isMaker ? 'taker_amount' : 'maker_amount'] ??
           data[isMaker ? 'taker_amount' : 'maker_amount'],
+      otherCoin,
     );
     final refunded = names.any(
       (name) => const {
@@ -522,6 +526,18 @@ Decimal? kdfDecimal(Object? value) {
   } catch (_) {
     return null;
   }
+}
+
+Decimal? _chainAmount(Object? value, String? coin) {
+  final amount = kdfExactNumber(value);
+  if (amount == null || amount < Decimal.zero.toRational()) return null;
+  // These are the only UTXO/shielded assets supported by this integration.
+  // KDF's trade history records exact matching volumes, while its transaction
+  // builders spend whole atoms. Preserve that same conversion at this boundary.
+  return switch (coin?.toUpperCase()) {
+    'ARRR' || 'LTC' || 'VARRR' => kdfAtomicAmount(amount),
+    _ => kdfDecimal(value),
+  };
 }
 
 Map<String, dynamic> _map(Object? value) =>

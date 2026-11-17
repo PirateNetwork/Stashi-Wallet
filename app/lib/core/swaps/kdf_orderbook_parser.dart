@@ -1,6 +1,13 @@
 import 'package:decimal/decimal.dart';
+import 'package:rational/rational.dart';
 
+import 'kdf_trade_numbers.dart';
 import 'swap_models.dart';
+
+Rational? kdfOrderbookNumber(SwapOrderbookLevel level, String key) {
+  final entry = _mapOrNull(level.raw['entry']) ?? level.raw;
+  return kdfExactNumber(entry[key] ?? level.raw[key]);
+}
 
 class KdfOrderbook {
   const KdfOrderbook({required this.asks, required this.bids});

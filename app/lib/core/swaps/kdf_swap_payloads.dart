@@ -26,7 +26,7 @@ class KdfSwapPayloads {
     required String base,
     required String rel,
     required String swapMethod,
-    String? volume,
+    Object? volume,
     Object? price,
     bool? max,
   }) => {
@@ -91,7 +91,7 @@ class KdfSwapPayloads {
     required String base,
     required String rel,
     required KdfTradeMethod method,
-    required String volume,
+    required Object volume,
     required Object price,
     String? orderId,
   }) => {

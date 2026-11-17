@@ -1,4 +1,11 @@
 import 'package:decimal/decimal.dart';
+import 'package:rational/rational.dart';
+
+import 'kdf_trade_numbers.dart';
+
+// A bounded number of separately funded, sequential swaps. The live market's
+// first grouped price level contains forty individual maker advertisements.
+const maxSwapTakerLegs = 64;
 
 Decimal _nonnegativeReceive(Decimal amount) =>
     amount > Decimal.zero ? amount : Decimal.zero;
@@ -426,6 +433,36 @@ class SwapMarketFill {
   };
 }
 
+/// Exact matching terms, kept separately from the whole atoms sent on chain.
+class SwapMatchAmounts {
+  SwapMatchAmounts({required this.arrr, required this.rel}) {
+    if (arrr <= Rational.zero || rel <= Rational.zero) {
+      throw ArgumentError('Matching amounts must be positive.');
+    }
+  }
+
+  factory SwapMatchAmounts.fromJson(Map<String, dynamic> json) {
+    final arrr = kdfExactNumber(json['arrr']);
+    final rel = kdfExactNumber(json['rel']);
+    if (arrr == null || rel == null) {
+      throw const FormatException('Invalid exact matching amounts.');
+    }
+    return SwapMatchAmounts(arrr: arrr, rel: rel);
+  }
+
+  /// Exact order-matching volumes, before the native transaction builder's
+  /// conversion to coin atoms. Inverse bids can have fractional atomic units.
+  final Rational arrr;
+  final Rational rel;
+
+  Rational get price => rel / arrr;
+
+  Map<String, dynamic> toJson() => {
+    'arrr': kdfFraction(arrr),
+    'rel': kdfFraction(rel),
+  };
+}
+
 /// One separately matched KDF order. A taker order can match only one maker,
 /// so a book sweep must preserve each offer's identity and amount durably.
 class SwapExecutionLeg {
@@ -436,6 +473,7 @@ class SwapExecutionLeg {
     this.isMaker = false,
     this.orderId,
     this.feeAssessment,
+    this.matchAmounts,
   });
 
   factory SwapExecutionLeg.fromJson(Map<String, dynamic> json) =>
@@ -445,6 +483,11 @@ class SwapExecutionLeg {
         priceRelPerArrr: decimalFromJson(json['priceRelPerArrr']),
         isMaker: json['isMaker'] == true,
         orderId: json['orderId'] as String?,
+        matchAmounts: json['matchAmounts'] == null
+            ? null
+            : SwapMatchAmounts.fromJson(
+                Map<String, dynamic>.from(json['matchAmounts'] as Map),
+              ),
         feeAssessment: json['feeAssessment'] == null
             ? null
             : SwapFeeAssessment.fromJson(
@@ -458,6 +501,7 @@ class SwapExecutionLeg {
   final bool isMaker;
   final String? orderId;
   final SwapFeeAssessment? feeAssessment;
+  final SwapMatchAmounts? matchAmounts;
 
   Decimal payAmount(SwapSide side) =>
       side == SwapSide.buyArrr ? relAmount : arrrAmount;
@@ -469,6 +513,7 @@ class SwapExecutionLeg {
     isMaker: isMaker,
     orderId: orderId,
     feeAssessment: fees,
+    matchAmounts: matchAmounts,
   );
 
   Map<String, dynamic> toJson() => {
@@ -478,6 +523,7 @@ class SwapExecutionLeg {
     'isMaker': isMaker,
     if (orderId != null) 'orderId': orderId,
     if (feeAssessment != null) 'feeAssessment': feeAssessment!.toJson(),
+    if (matchAmounts != null) 'matchAmounts': matchAmounts!.toJson(),
   };
 }
 
@@ -633,7 +679,7 @@ class SwapPlan {
 
   bool get _executionLegsValid {
     if (executionLegs.isEmpty) return true;
-    if (executionLegs.length > 17 ||
+    if (executionLegs.length > maxSwapTakerLegs + 1 ||
         accountingVersion != 2 ||
         keepRelInSwapBalance && side != SwapSide.sellArrr) {
       return false;
@@ -641,6 +687,7 @@ class SwapPlan {
     var arrr = Decimal.zero;
     var rel = Decimal.zero;
     final makers = executionLegs.where((leg) => leg.isMaker).toList();
+    if (executionLegs.length - makers.length > maxSwapTakerLegs) return false;
     if (limitPriceRelPerArrr == null
         ? makers.isNotEmpty
         : makers.length != 1 ||
@@ -671,7 +718,18 @@ class SwapPlan {
                 )) {
         return false;
       }
-      if (leg.isMaker) {
+      if (leg.matchAmounts case final matching?) {
+        if (leg.isMaker ||
+            kdfAtomicAmount(matching.arrr) != leg.arrrAmount ||
+            kdfAtomicAmount(matching.rel) != leg.relAmount ||
+            (side == SwapSide.buyArrr
+                ? matching.price > executionPriceLimit.toRational()
+                : matching.price < executionPriceLimit.toRational()) ||
+            matching.price.toDecimal(scaleOnInfinitePrecision: 16) !=
+                leg.priceRelPerArrr) {
+          return false;
+        }
+      } else if (leg.isMaker) {
         if (side == SwapSide.buyArrr
             ? leg.arrrAmount !=
                   (leg.relAmount / leg.priceRelPerArrr)

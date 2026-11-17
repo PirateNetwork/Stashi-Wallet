@@ -34,6 +34,30 @@ Map<String, dynamic> _legacy(List<String> events, {String role = 'Taker'}) => {
 
 void main() {
   group('legacy saved swap contract', () {
+    test(
+      'exact matching volumes are converted to native whole-atom payments',
+      () {
+        final response = _legacy(['MakerPaymentSpent', 'Finished']);
+        final data =
+            (((response['result'] as Map)['data'] as Map)['events'] as List)
+                    .first
+                as Map;
+        final start = (data['event'] as Map)['data'] as Map;
+        start['taker_coin'] = 'ARRR';
+        start['taker_amount'] = '3.29860013333219210556';
+        start['maker_coin'] = 'LTC';
+        start['maker_amount'] = '0.01440478';
+        final status = KdfSwapExecution.fromResponse(response, uuid: 'swap-1');
+        expect(status.myAmount, Decimal.parse('3.29860013'));
+        expect(status.otherAmount, Decimal.parse('0.01440478'));
+        start['taker_amount'] = '-0.000000001';
+        expect(
+          KdfSwapExecution.fromResponse(response, uuid: 'swap-1').myAmount,
+          isNull,
+        );
+      },
+    );
+
     test('finished requires positive successful spend evidence', () {
       final status = KdfSwapExecution.fromResponse(
         _legacy([
@@ -170,6 +194,23 @@ void main() {
       expect(parsed.myAmount, Decimal.parse('0.25'));
       expect(parsed.protocolFee, Decimal.parse('0.00032175'));
     });
+
+    test(
+      'canonical volume fraction takes precedence over rounded decimal history',
+      () {
+        final response = status('Completed');
+        final data = (response['result'] as Map)['swap_data'] as Map;
+        data['taker_volume'] = {
+          'decimal': '1',
+          'fraction': {
+            'numer': '99999999999999999999',
+            'denom': '100000000000000000000',
+          },
+        };
+        final parsed = KdfSwapExecution.fromResponse(response, uuid: 'swap-v2');
+        expect(parsed.myAmount, Decimal.parse('0.99999999'));
+      },
+    );
 
     test('is_finished does not turn abort/refund into success', () {
       final aborted = KdfSwapExecution.fromResponse(

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/kdf_trade_numbers.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
@@ -88,6 +90,102 @@ void main() {
     expect(q.plan.feeAssessment!.totalServiceFee.amount, d('0.4'));
   });
 
+  test('live inverse bids retain their exact all-or-nothing matching volumes', () async {
+    final fixture = jsonDecode(
+      File('test/fixtures/swaps/kdf_8762_inverse_bids.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    engine.bids = parseKdfOrderbook(fixture).bids;
+    final q = await service.quoteLimit(
+      walletId: 'wallet',
+      side: SwapSide.sellArrr,
+      pair: SwapPair.arrrLtc,
+      amount: d('100'),
+      price: d('0.0043669'),
+      keepRelInSwapBalance: true,
+    );
+    expect(q.plan.executionLegs.where((leg) => !leg.isMaker), hasLength(32));
+    expect(q.plan.marketArrrAmount, d('99.27841366'));
+    expect(q.plan.remainderArrrAmount, d('0.72158634'));
+    expect(q.plan.feeAssessment!.isMaker, isFalse);
+    expect(q.plan.feeAssessment!.totalServiceFee.amount, d('0.49639206'));
+    expect(q.plan.hasCurrentFeeAssessment, isTrue);
+    final first = q.plan.executionLegs.first;
+    expect(first.arrrAmount, d('3.11143234'));
+    expect(first.relAmount, d('0.01358743'));
+    expect(kdfFraction(first.matchAmounts!.arrr), {
+      'numer': '155571617232758247543',
+      'denom': '50000000000000000000',
+    });
+
+    // Production quote acceptance serializes the exact request before any RPC.
+    var intent = await accept(q);
+    intent = SwapIntent.fromJson(
+      jsonDecode(jsonEncode(intent.toJson())) as Map<String, dynamic>,
+    );
+    await store.upsert(intent);
+    service = AtomicSwapService(engine: engine, intentStore: store);
+    await service.dispatch(intent, maker: false);
+    expect(
+      engine.dispatched.single.matchAmounts!.arrr,
+      first.matchAmounts!.arrr,
+    );
+    expect(engine.dispatched.single.arrrAmount, first.arrrAmount);
+    engine.complete(0);
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(2));
+    expect(engine.dispatched.last.isMaker, isFalse);
+    final fees = await service.assessFills(await service.reload(intent), [
+      engine.fills['execution-0']!,
+    ]);
+    expect(fees.executedPayAmount, first.arrrAmount);
+  });
+
+  test(
+    'exact minimum changed after review prevents dispatch of the old volume',
+    () async {
+      engine.bids = [offer(1, '40', '0.0043')];
+      final intent = await accept(await quote(amount: '20'));
+      engine.bids = [offer(1, '40', '0.0043', minimum: '20.000000000001')];
+      await service.dispatch(intent, maker: false);
+      expect(engine.dispatched.single.isMaker, isTrue);
+      expect(engine.dispatched.single.arrrAmount, d('20'));
+    },
+  );
+
+  test('whole grouped row keeps subminimum atomic remainder in the swap balance', () async {
+    final fixture = jsonDecode(
+      File('test/fixtures/swaps/kdf_8762_inverse_bids.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    engine.bids = parseKdfOrderbook(fixture).bids;
+    // The test backend supplies its canonical minimum through trade_preimage;
+    // production never hardcodes this value or submits a rejected maker order.
+    engine.makerMinimum = d('0.01');
+    final q = await service.quoteLimit(
+      walletId: 'wallet',
+      side: SwapSide.sellArrr,
+      pair: SwapPair.arrrLtc,
+      amount: d('124.65102452'),
+      price: d('0.0043669'),
+      keepRelInSwapBalance: true,
+    );
+    expect(q.plan.executionLegs.where((leg) => !leg.isMaker), hasLength(40));
+    expect(q.plan.remainderArrrAmount, d('0.00000030'));
+    final intent = await accept(q);
+    await service.dispatch(intent, maker: false);
+    for (var index = 0; index < 40; index++) {
+      engine.complete(index);
+      await service.observeExecutionLegs(intent);
+    }
+    final state = await service.observeExecutionLegs(intent);
+    expect(state.closed, isTrue);
+    expect(state.makerOpen, isFalse);
+    expect(engine.dispatched, hasLength(40));
+    expect(engine.dispatched.every((leg) => !leg.isMaker), isTrue);
+    final saved = await service.reload(intent);
+    expect((saved.journal['execution-leg-40'] as Map)['belowMinimum'], isTrue);
+    expect(saved.limitOrderUuid, isNull);
+  });
+
   test('own orders, missing minima and too-small partials cannot become taker fills', () {
     const planner = SwapQuoteEngine();
     final plan = planner.planLimit(
@@ -114,8 +212,11 @@ void main() {
   test(
     'unbounded fragmented advertisements are refused before fee requests',
     () async {
-      engine.bids = List.generate(18, (i) => offer(i + 1, '2', '0.0043'));
-      await expectLater(quote(), throwsA(isA<SwapQuoteUnavailableException>()));
+      engine.bids = List.generate(66, (i) => offer(i + 1, '2', '0.0043'));
+      await expectLater(
+        quote(amount: '140'),
+        throwsA(isA<SwapQuoteUnavailableException>()),
+      );
       expect(engine.previews, 0);
     },
   );
@@ -328,6 +429,12 @@ void main() {
         (plan) =>
             ((plan['executionLegs'] as List)[1] as Map)['orderId'] = offerId(1),
         (plan) => (plan['feeAssessment'] as Map)['takerPayAmount'] = '1',
+        (plan) =>
+            (((plan['executionLegs'] as List)[0] as Map)['matchAmounts']
+                as Map)['arrr'] = {
+              'numer': '1000',
+              'denom': '1',
+            },
         (plan) => ((plan['feeAssessment'] as Map)['networkFees'] as List).add({
           'asset': 'LTC',
           'amount': '0.001',
@@ -407,6 +514,62 @@ void main() {
     expect(requests.last['price'], {'numer': '1', 'denom': '3'});
   });
 
+  test(
+    'preimage and dispatch use the same exact inverse-bid fraction',
+    () async {
+      final fixture = jsonDecode(
+        File('test/fixtures/swaps/kdf_8762_inverse_bids.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      const planner = SwapQuoteEngine();
+      final leg = planner
+          .planLimit(
+            side: SwapSide.sellArrr,
+            pair: SwapPair.arrrLtc,
+            amount: d('4'),
+            price: d('0.0043669'),
+            offers: [parseKdfOrderbook(fixture).bids.first],
+          )
+          .executionLegs
+          .first;
+      final requests = <Map<String, dynamic>>[];
+      final rpc = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          requests.add(request);
+          return {
+            'result': {'uuid': 'saved-order'},
+          };
+        },
+      );
+      await rpc.tradePreimageForLeg(
+        leg,
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+      );
+      await rpc.startExecutionLeg(
+        leg,
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+      );
+      final preview = requests.first['params'] as Map;
+      expect(requests.last['volume'], preview['volume']);
+      expect(requests.last['price'], preview['price']);
+      expect(requests.last['volume'], {
+        'numer': '82465003333304802639',
+        'denom': '25000000000000000000',
+      });
+      expect(requests.last['price'], {
+        'numer': '500000000000',
+        'denom': '114496720301601',
+      });
+      expect(requests.last['method'], 'sell');
+      expect(requests.last['match_by'], {
+        'type': 'Orders',
+        'data': [leg.orderId],
+      });
+    },
+  );
+
   test('HTTP-wrapped minimum volume failures expose only a validated amount and ticker', () async {
     final rpc = KdfSwapEngine(
       rpcForTesting: (_) async => {
@@ -469,6 +632,7 @@ class _Engine extends KdfSwapEngine {
   final Map<String, KdfSwapExecution> fills = {};
   final List<PreparedKdfWithdrawal> withdrawals = [];
   Decimal receiveFee = Decimal.zero;
+  Decimal? makerMinimum;
   int previews = 0;
   bool loseAcknowledgement = false;
   Completer<void>? previewBarrier;
@@ -501,6 +665,14 @@ class _Engine extends KdfSwapEngine {
     required SwapPair pair,
   }) async {
     previews++;
+    if (leg.isMaker &&
+        makerMinimum != null &&
+        leg.payAmount(side) < makerMinimum!) {
+      throw KdfSwapEngineException('Below the native minimum.', {
+        'error_type': 'VolumeTooLow',
+        'error_data': {'coin': 'ARRR', 'threshold': makerMinimum.toString()},
+      });
+    }
     if (previewBarrier != null) {
       if (!previewEntered.isCompleted) previewEntered.complete();
       await previewBarrier!.future;
