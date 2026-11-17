@@ -95,6 +95,8 @@ void main() {
 
   test('an old activation cannot complete in a replacement session', () async {
     final progress = <StreamController<kdf_types.ActivationProgress>>[];
+    final cleanup = Completer<void>();
+    var cancelled = false;
     var versionCalls = 0;
     final engine = KdfSwapEngine(
       rpcForTesting: (request) async {
@@ -105,7 +107,14 @@ void main() {
         if (ticker != 'ARRR') {
           return Stream.value(kdf_types.ActivationProgress.success());
         }
-        final controller = StreamController<kdf_types.ActivationProgress>();
+        final controller = StreamController<kdf_types.ActivationProgress>(
+          onCancel: progress.isEmpty
+              ? () {
+                  cancelled = true;
+                  return cleanup.future;
+                }
+              : null,
+        );
         progress.add(controller);
         return controller.stream;
       },
@@ -117,7 +126,18 @@ void main() {
       throwsA(isA<KdfSwapEngineException>()),
     );
     await _flushActivation();
-    await engine.dispose();
+    var stopped = false;
+    final stopping = engine.stopForTransportChange().then(
+      (_) => stopped = true,
+    );
+    var disposed = false;
+    final disposing = engine.dispose().then((_) => disposed = true);
+    await _flushActivation();
+    expect(cancelled, isTrue);
+    expect(stopped, isFalse);
+    expect(disposed, isFalse);
+    cleanup.complete();
+    await Future.wait([stopping, disposing]);
     final current = engine.activatePair(SwapPair.arrrLtc);
     await _flushActivation();
     expect(progress, hasLength(2));

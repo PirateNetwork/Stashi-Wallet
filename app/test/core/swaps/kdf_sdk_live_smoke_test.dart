@@ -181,7 +181,8 @@ void main() {
             await ensureKdfAssetActivated(
               sdk.assets.activateAsset(arrr),
               ticker: 'ARRR',
-            ).timeout(const Duration(seconds: 100));
+              timeout: const Duration(seconds: 65),
+            );
             Zone.root.print('SDK smoke: ARRR activation complete');
           }, _LiveHttpOverrides());
         } catch (error) {

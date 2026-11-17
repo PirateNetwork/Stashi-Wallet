@@ -73,10 +73,24 @@ typedef KdfSwapAssetActivationForTesting =
 Future<void> ensureKdfAssetActivated(
   Stream<kdf_types.ActivationProgress> progress, {
   required String ticker,
-}) async {
+  Duration? timeout,
+}) => _awaitAssetActivation(StreamIterator(progress), ticker, timeout);
+
+Future<void> _awaitAssetActivation(
+  StreamIterator<kdf_types.ActivationProgress> updates,
+  String ticker, [
+  Duration? timeout,
+]) async {
+  final clock = timeout == null ? null : (Stopwatch()..start());
   var completed = false;
   try {
-    await for (final step in progress) {
+    while (true) {
+      final next = updates.moveNext();
+      final hasUpdate = await (clock == null
+          ? next
+          : next.timeout(timeout! - clock.elapsed));
+      if (!hasUpdate) break;
+      final step = updates.current;
       if (step.isError) {
         throw KdfSwapEngineException(
           '$ticker swap activation failed.',
@@ -89,6 +103,8 @@ Future<void> ensureKdfAssetActivated(
     rethrow;
   } catch (error) {
     throw KdfSwapEngineException('$ticker swap activation failed.', error);
+  } finally {
+    await updates.cancel();
   }
   if (!completed) {
     throw KdfSwapEngineException(
@@ -196,6 +212,7 @@ class KdfSwapEngine {
   final KdfSwapAssetActivationForTesting? _assetActivationForTesting;
   final KdfSwapStopForTesting? _stopForTesting;
   final _assetActivations = <String, Future<void>>{};
+  final _activationUpdates = <StreamIterator<kdf_types.ActivationProgress>>{};
   final _subscribedOrderbooks = <SwapPair>{};
   Future<void>? _runtimeVerification;
   KomodoDefiSdk? _sdk;
@@ -422,13 +439,18 @@ class KdfSwapEngine {
     final progress =
         _assetActivationForTesting?.call(ticker) ??
         sdk!.assets.activateAsset(_findAsset(sdk, ticker));
-    await ensureKdfAssetActivated(
+    final updates = StreamIterator(
       progress.map((step) {
         _assertActivationEpoch(sdk, generation);
         return step;
       }),
-      ticker: ticker,
     );
+    _activationUpdates.add(updates);
+    try {
+      await _awaitAssetActivation(updates, ticker);
+    } finally {
+      _activationUpdates.remove(updates);
+    }
     _assertActivationEpoch(sdk, generation);
   }
 
@@ -1453,22 +1475,37 @@ class KdfSwapEngine {
   }
 
   Future<void> _disposeSdk() async {
+    final pendingDisposal = _sdkDisposal;
+    if (pendingDisposal != null) return pendingDisposal;
     final sdk = _sdk;
     _sdk = null;
     _walletId = null;
     _rpcPassword = null;
     _arrrScan = null;
     _networkPolicy = null;
+    final activations = _assetActivations.values.toList();
     _assetActivations.clear();
+    final updates = _activationUpdates.toList();
     _subscribedOrderbooks.clear();
     _runtimeVerification = null;
-    if (sdk == null) {
-      await _sdkDisposal;
+    if (sdk == null && activations.isEmpty && updates.isEmpty) {
       final stop = _stopForTesting;
       if (stop != null) await _stopFramework(stop);
       return;
     }
-    final disposal = _signOutAndDispose(sdk);
+    final disposal = () async {
+      try {
+        // Let the SDK finish its activation-stream cleanup before disposing
+        // the manager. Its pinned dispose completes pending attempts as errors.
+        await Future.wait([
+          for (final update in updates) update.cancel(),
+          for (final activation in activations)
+            activation.catchError((Object _) {}),
+        ]);
+      } finally {
+        if (sdk != null) await _signOutAndDispose(sdk);
+      }
+    }();
     _sdkDisposal = disposal;
     try {
       await disposal;
