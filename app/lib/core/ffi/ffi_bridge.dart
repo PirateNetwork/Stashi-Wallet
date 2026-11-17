@@ -12,6 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 
 import '../background/background_sync_execution_result.dart';
 import '../i18n/arb_text_localizer.dart';
+import '../network/transport_change_barrier.dart';
 import 'generated/api.dart' as api;
 import 'generated/api/diagnostics.dart' as diagnostics;
 import 'generated/models.dart'
@@ -1107,10 +1108,12 @@ class FfiBridge {
           // Not a socks5 mode, keep original
         }
       }
-      await api.setTunnel(mode: tunnelMode);
-      if (ensureReady && tunnelMode is TunnelMode_Tor) {
-        await api.bootstrapTunnel(mode: tunnelMode);
-      }
+      await transportChangeBarrier.run(() async {
+        await api.setTunnel(mode: tunnelMode);
+        if (ensureReady && tunnelMode is TunnelMode_Tor) {
+          await api.bootstrapTunnel(mode: tunnelMode);
+        }
+      });
       return;
     }
     // Fallback stub (should not be reached if kUseFrbBindings is true)

@@ -10,6 +10,8 @@ import '../ffi/generated/models.dart'
         TunnelMode_Socks5,
         TunnelMode_Tor;
 import '../providers/wallet_providers.dart';
+import '../network/transport_change_barrier.dart';
+import '../network/transport_change_provider.dart';
 import '../i18n/arb_text_localizer.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import 'atomic_swap_service.dart';
@@ -39,7 +41,20 @@ final kdfSwapEngineProvider = Provider<KdfSwapEngine>((ref) {
               .tr,
         );
   final engine = KdfSwapEngine(networkPolicyReader: () => policy);
-  ref.onDispose(() => unawaited(engine.dispose()));
+  final unregister = transportChangeBarrier.register(
+    engine.stopForTransportChange,
+  );
+  ref.onDispose(() {
+    unawaited(
+      engine.shutdown().then(
+        (_) => unregister(),
+        onError: (Object _, StackTrace _) {
+          // Keep failed shutdowns registered so later transport changes also
+          // fail closed while an old process may still be running.
+        },
+      ),
+    );
+  });
   return engine;
 });
 
@@ -86,6 +101,7 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
   final isDecoy = ref.watch(decoyModeProvider);
   final swapApisAllowed = ref.watch(allowKomodoSwapApisProvider);
   final tunnelMode = ref.watch(tunnelModeProvider);
+  final networkSessionsReady = ref.watch(externalNetworkSessionsReadyProvider);
   final warmup = ref.watch(kdfSwapWarmupServiceProvider);
   Timer? retryTimer;
   var disposed = false;
@@ -94,6 +110,10 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
     disposed = true;
     retryTimer?.cancel();
   });
+
+  // The barrier owns and awaits shutdown while a policy change is in flight.
+  // Do not race that shutdown with a new startup or a second disposal here.
+  if (!networkSessionsReady) return;
 
   if (walletId == null ||
       (walletMeta?.watchOnly ?? false) ||

@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:hive_ce/hive.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
+import 'package:komodo_defi_framework/komodo_defi_framework.dart'
+    as kdf_framework;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
@@ -71,8 +73,17 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
 
       var phase = 'initialization';
+      var launched = false;
+      var exited = false;
       final sdk = KomodoDefiSdk(
         host: LocalConfig(https: false, rpcPassword: rpcPassword),
+        onLog: (message) {
+          if (message.startsWith('Launched executable: ')) launched = true;
+          if (RegExp(r'^KDF process exited with code: -?\d+$')
+              .hasMatch(message)) {
+            exited = true;
+          }
+        },
         config: const KomodoDefiSdkConfig(
           defaultAssets: {'ARRR', 'LTC', 'vARRR'},
           preActivateDefaultAssets: false,
@@ -182,9 +193,21 @@ void main() {
           // widget binding's fake HTTP client would otherwise reject stop.
           await HttpOverrides.runWithHttpOverrides(() async {
             try {
-              await sdk.auth.signOut().timeout(const Duration(seconds: 10));
+              final framework = sdk.client as kdf_framework.KomodoDefiFramework;
+              final status = await framework.kdfStop().timeout(
+                const Duration(seconds: 20),
+              );
+              if (status.isError ||
+                  !launched ||
+                  !exited ||
+                  await framework.kdfMainStatus() !=
+                      kdf_framework.MainStatus.notRunning) {
+                failure ??= StateError('SDK engine exit was not verified.');
+              } else {
+                Zone.root.print('SDK smoke: engine stop verified');
+              }
             } catch (_) {
-              // Dispose also stops the engine after a failed login.
+              failure ??= StateError('SDK engine exit was not verified.');
             }
             await sdk.dispose();
             await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -265,7 +288,7 @@ String _password() {
 
 String _failureCategory(Object error) {
   final raw = error is KdfSwapEngineException ? error.cause : error;
-  final text = raw?.toString() ?? '';
+  final text = raw?.toString().toLowerCase() ?? '';
   for (final category in const [
     'NoSuchMethod',
     'InvalidActivationParams',
@@ -275,8 +298,16 @@ String _failureCategory(Object error) {
     'InvalidBip39',
     'MissingPluginException',
     'TimeoutException',
+    'Bad Gateway',
+    'lightwalletd',
+    'Zcash parameters',
+    'ZcashParams',
+    'UnknownCoin',
+    'InvalidProtocol',
+    'NoAvailableServers',
+    'Failed to connect',
   ]) {
-    if (text.contains(category)) return category;
+    if (text.contains(category.toLowerCase())) return category;
   }
   return error.runtimeType.toString();
 }

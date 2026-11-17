@@ -7,6 +7,9 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 
+import '../ffi/ffi_bridge.dart';
+import '../ffi/generated/models.dart' show TunnelMode_Direct;
+import '../network/transport_change_barrier.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_rpc.dart';
 import 'swap_models.dart';
@@ -29,10 +32,13 @@ const _relayTcpPort = 42845; // KDF's TCP port for netid 8762.
 /// Owns a short-lived KDF process and never supplies a Stashi wallet identity.
 /// Even its local RPC credentials belong to the disposable preview session.
 class KdfReloadedSession {
-  KdfReloadedSession({required this._executable, List<String>? relays})
-    : _relays = relays == null ? null : List.unmodifiable(relays.toSet());
+  KdfReloadedSession({
+    required this._executable,
+    List<String>? relays,
+    this._assertNetworkPolicy,
+  }) : _relays = relays == null ? null : List.unmodifiable(relays.toSet());
 
-  factory KdfReloadedSession.fromEnvironment() {
+  factory KdfReloadedSession.fromEnvironment({bool enforceTransport = false}) {
     final relays = (Platform.environment['STASHI_KDF_RELOADED_RELAYS'] ?? '')
         .split(',')
         .map((relay) => relay.trim())
@@ -43,12 +49,24 @@ class KdfReloadedSession {
         Platform.environment['STASHI_KDF_RELOADED_EXECUTABLE'] ?? '',
       ),
       relays: relays.isEmpty ? null : relays,
+      assertNetworkPolicy: enforceTransport ? _assertDirectTransport : null,
     );
+  }
+
+  static Future<void> _assertDirectTransport() async {
+    if (transportChangeBarrier.isChanging ||
+        await FfiBridge.getTunnel() is! TunnelMode_Direct) {
+      throw const KdfReloadedException(
+        'KDF Reloaded requires Direct networking.',
+      );
+    }
   }
 
   final File _executable;
   final List<String>? _relays;
+  final Future<void> Function()? _assertNetworkPolicy;
   Future<KdfReloadedRpc>? _startup;
+  Future<void>? _closing;
   Process? _process;
   Directory? _workspace;
   KdfReloadedRpc? _rpc;
@@ -73,6 +91,8 @@ class KdfReloadedSession {
 
   Future<KdfReloadedRpc> _start() async {
     try {
+      await _assertNetworkPolicy?.call();
+      _checkOpen();
       final expected = _releaseDigests[Abi.current().toString()];
       if (expected == null) {
         throw const KdfReloadedException(
@@ -179,7 +199,9 @@ class KdfReloadedSession {
     }
   }
 
-  Future<void> close() async {
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     _closed = true;
     // Cancel outstanding RPCs and stop networking before awaiting startup.
     _rpc?.close();

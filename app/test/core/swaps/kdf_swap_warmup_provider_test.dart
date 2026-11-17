@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
+import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_market_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
@@ -212,6 +213,49 @@ void main() {
 
     expect(engine.ensureStartedCalls, 1);
     expect(engine.activatedPairs, [SwapPair.arrrLtc]);
+  });
+
+  test(
+    'pauses startup during transport application then warms again',
+    () async {
+      final engine = _FakeKdfSwapEngine();
+      final container = _buildContainer(engine);
+      addTearDown(container.dispose);
+      final subscription = container.listen<void>(
+        kdfSwapWarmupProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      await _waitFor(() => engine.ensureStartedCalls == 1);
+
+      await transportChangeBarrier.run(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(engine.ensureStartedCalls, 1);
+      });
+      await _waitFor(() => engine.ensureStartedCalls == 2);
+    },
+  );
+
+  test('rewarms the prior policy when transport application fails', () async {
+    final engine = _FakeKdfSwapEngine();
+    final container = _buildContainer(engine);
+    addTearDown(container.dispose);
+    final subscription = container.listen<void>(
+      kdfSwapWarmupProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
+    await _waitFor(() => engine.ensureStartedCalls == 1);
+    await expectLater(
+      transportChangeBarrier.run(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        throw StateError('native selection failed');
+      }),
+      throwsStateError,
+    );
+    await _waitFor(() => engine.ensureStartedCalls == 2);
   });
 
   test('Tor readiness never bypasses the unsupported routing policy', () async {

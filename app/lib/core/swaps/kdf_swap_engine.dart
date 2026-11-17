@@ -7,19 +7,23 @@ import 'package:crypto/crypto.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
+import 'package:komodo_defi_framework/komodo_defi_framework.dart'
+    as kdf_framework;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 
 import '../ffi/ffi_bridge.dart';
+import '../ffi/generated/models.dart' show TunnelMode_Direct;
+import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'kdf_swap_payloads.dart';
+import 'kdf_trade_numbers.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
 
 export 'swap_execution_status.dart';
-import 'kdf_trade_numbers.dart';
 
 class KdfSwapEngineException implements Exception {
   const KdfSwapEngineException(this.message, [this.cause]);
@@ -40,6 +44,26 @@ typedef KdfSwapStartupForTesting = Future<void> Function(
 typedef KdfSwapRpcForTesting = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> request,
 );
+
+typedef KdfSwapStopForTesting = Future<kdf_framework.StopStatus> Function();
+
+/// The pinned desktop SDK can catch a process cleanup failure and still return
+/// the successful RPC result. Confirm the SDK's own process-exit event as well.
+/// Its child output is attached with an INFO/ERROR prefix, never as this event.
+class _DesktopKdfProcessStatus {
+  int _launched = 0;
+  int _exited = 0;
+
+  void observe(String message) {
+    if (message.startsWith('Launched executable: ')) _launched++;
+    if (RegExp(r'^KDF process exited with code: -?\d+$').hasMatch(message)) {
+      _exited++;
+    }
+  }
+
+  bool get allExited => _launched == _exited;
+}
+
 typedef KdfSwapAssetActivationForTesting =
     Stream<kdf_types.ActivationProgress> Function(String ticker);
 
@@ -155,6 +179,7 @@ class KdfSwapEngine {
     this._startupForTesting,
     this._rpcForTesting,
     this._assetActivationForTesting,
+    this._stopForTesting,
   }) : _storage = storage ?? appSecureStorage;
 
   static const supportedBase = 'ARRR';
@@ -169,6 +194,7 @@ class KdfSwapEngine {
   final KdfSwapStartupForTesting? _startupForTesting;
   final KdfSwapRpcForTesting? _rpcForTesting;
   final KdfSwapAssetActivationForTesting? _assetActivationForTesting;
+  final KdfSwapStopForTesting? _stopForTesting;
   final _assetActivations = <String, Future<void>>{};
   final _subscribedOrderbooks = <SwapPair>{};
   Future<void>? _runtimeVerification;
@@ -187,6 +213,9 @@ class KdfSwapEngine {
   int _lifecycleGeneration = 0;
   String? _leasedWalletId;
   int _walletLeaseCount = 0;
+  final _ownedFrameworks =
+      <KomodoDefiSdk, Future<kdf_framework.StopStatus> Function()>{};
+  bool _unverifiedShutdown = false;
 
   bool get isRunning => _sdk != null && _walletId != null;
 
@@ -1398,17 +1427,29 @@ class KdfSwapEngine {
     await _disposeSdk();
   }
 
+  /// Finish stopping current and in-flight SDK sessions before applying a new
+  /// transport. SDK disposal alone starts an unawaited desktop process stop.
+  Future<void> stopForTransportChange() async {
+    _assertShutdownVerified();
+    final pending = _pendingStartups.toList();
+    await Future.wait([
+      dispose(),
+      for (final startup in pending) startup.catchError((Object _) {}),
+    ]);
+    // A failed startup can retain an SDK whose shutdown was unverified.
+    _assertShutdownVerified();
+    for (final sdk in _ownedFrameworks.keys.toList()) {
+      await _signOutAndDispose(sdk);
+    }
+  }
+
   /// Close the engine before the desktop process exits. A warmup that has
   /// already started must finish cancelling its SDK before the window closes.
   Future<void> shutdown() => _shutdown ??= _shutdownForExit();
 
   Future<void> _shutdownForExit() async {
     _closing = true;
-    final pending = _pendingStartups.toList();
-    await Future.wait([
-      dispose(),
-      for (final startup in pending) startup.catchError((Object _) {}),
-    ]);
+    await stopForTransportChange();
   }
 
   Future<void> _disposeSdk() async {
@@ -1423,6 +1464,8 @@ class KdfSwapEngine {
     _runtimeVerification = null;
     if (sdk == null) {
       await _sdkDisposal;
+      final stop = _stopForTesting;
+      if (stop != null) await _stopFramework(stop);
       return;
     }
     final disposal = _signOutAndDispose(sdk);
@@ -1435,12 +1478,42 @@ class KdfSwapEngine {
   }
 
   Future<void> _signOutAndDispose(KomodoDefiSdk sdk) async {
-    try {
-      await sdk.auth.signOut();
-    } catch (_) {
-      // The SDK may already be signed out while shutting down.
+    final stop = _ownedFrameworks[sdk];
+    if (stop != null) {
+      await _stopFramework(stop);
     }
     await sdk.dispose();
+    _ownedFrameworks.remove(sdk);
+  }
+
+  void _assertShutdownVerified() {
+    if (_unverifiedShutdown) {
+      throw const KdfSwapEngineException(
+        'The swap engine could not stop. The network setting has not changed.',
+      );
+    }
+  }
+
+  Future<void> _stopFramework(
+    Future<kdf_framework.StopStatus> Function() stop,
+  ) async {
+    _assertShutdownVerified();
+    try {
+      if ((await stop()).isError) {
+        throw const KdfSwapEngineException(
+          'The swap engine could not stop. The network setting has not changed.',
+        );
+      }
+    } catch (error) {
+      // The pinned desktop SDK forgets its Process even when the stop times
+      // out. A later `notRunning` cannot prove that process exited. Keep this
+      // participant failed closed until the app process is restarted.
+      _unverifiedShutdown = true;
+      throw KdfSwapEngineException(
+        'The swap engine could not stop. The network setting has not changed.',
+        error,
+      );
+    }
   }
 
   Future<void> _start(
@@ -1452,6 +1525,14 @@ class KdfSwapEngine {
     if (generation != _lifecycleGeneration) return;
 
     policy.assertSupported();
+    // The transport can be changed through FFI before the UI's provider has
+    // received its new value. Consult the native selection before any launch.
+    if (await FfiBridge.getTunnel() is! TunnelMode_Direct) {
+      throw const KdfSwapEngineException(
+        'Swaps are paused while the network connection changes.',
+      );
+    }
+    if (generation != _lifecycleGeneration) return;
     await _assertDesktopRpcPortAvailable();
     if (generation != _lifecycleGeneration) return;
     // KDF is registered with the same seed as the active Stashi Wallet. If a
@@ -1464,8 +1545,13 @@ class KdfSwapEngine {
     if (generation != _lifecycleGeneration) return;
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
+    final desktopProcess =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux
+        ? _DesktopKdfProcessStatus()
+        : null;
     final sdk = KomodoDefiSdk(
       host: LocalConfig(https: false, rpcPassword: rpcPassword),
+      onLog: desktopProcess?.observe,
       config: const KomodoDefiSdkConfig(
         defaultAssets: {supportedBase, supportedRel, supportedVarrr},
         preActivateDefaultAssets: false,
@@ -1473,11 +1559,33 @@ class KdfSwapEngine {
         preActivateCustomTokenAssets: false,
       ),
     );
+    kdf_framework.KomodoDefiFramework? framework;
+    _ownedFrameworks[sdk] = () async {
+      final activeFramework = framework;
+      // SDK initialization builds managers; authentication starts KDF.
+      final status =
+          await activeFramework?.kdfStop() ??
+          kdf_framework.StopStatus.notRunning;
+      return desktopProcess?.allExited == false ||
+              activeFramework != null &&
+                  await activeFramework.kdfMainStatus() !=
+                      kdf_framework.MainStatus.notRunning
+          ? kdf_framework.StopStatus.errorStopping
+          : status;
+    };
 
     try {
       await sdk.initialize();
+      // In the pinned SDK ApiClient is the same framework used by auth.
+      final client = sdk.client;
+      if (client is! kdf_framework.KomodoDefiFramework) {
+        throw const KdfSwapEngineException(
+          'The bundled swap engine is incompatible. Install the current Stashi testing build with KDF Reloaded before adding swap funds.',
+        );
+      }
+      framework = client;
       if (generation != _lifecycleGeneration) {
-        await sdk.dispose();
+        await _signOutAndDispose(sdk);
         return;
       }
       final options = kdf_types.AuthOptions(
@@ -1532,7 +1640,7 @@ class KdfSwapEngine {
         await _assertKdfSeedMatches(sdk, seed, walletPassword);
       }
       if (generation != _lifecycleGeneration) {
-        await sdk.dispose();
+        await _signOutAndDispose(sdk);
         return;
       }
       final verification = _verifySupportedRuntime(
@@ -1541,7 +1649,7 @@ class KdfSwapEngine {
       );
       await verification;
       if (generation != _lifecycleGeneration) {
-        await sdk.dispose();
+        await _signOutAndDispose(sdk);
         return;
       }
       _sdk = sdk;
@@ -1551,7 +1659,7 @@ class KdfSwapEngine {
       _networkPolicy = policy;
       _runtimeVerification = verification;
     } catch (error) {
-      await sdk.dispose();
+      await _signOutAndDispose(sdk);
       if (error is KdfSwapEngineException) rethrow;
       throw KdfSwapEngineException('Failed to start KDF swap engine', error);
     } finally {
@@ -1811,6 +1919,13 @@ class KdfSwapEngine {
   }
 
   KdfSwapNetworkPolicy _currentNetworkPolicy() {
+    _assertShutdownVerified();
+    if (transportChangeBarrier.isChanging) {
+      return const KdfSwapNetworkPolicy.blocked(
+        'changing',
+        'Swaps are paused while the network connection changes.',
+      );
+    }
     return _networkPolicyReader?.call() ?? const KdfSwapNetworkPolicy.direct();
   }
 

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../ffi/generated/models.dart' show TunnelMode_Direct;
 import '../providers/wallet_providers.dart';
+import '../network/transport_change_barrier.dart';
+import '../network/transport_change_provider.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_rpc.dart';
 import 'kdf_reloaded_session.dart';
@@ -15,6 +17,10 @@ final kdfReloadedBlockReasonProvider = Provider.autoDispose<String?>((ref) {
   final decoy = ref.watch(decoyModeProvider);
   final allowSwapApis = ref.watch(allowKomodoSwapApisProvider);
   final tunnel = ref.watch(tunnelModeProvider);
+  final networkSessionsReady = ref.watch(externalNetworkSessionsReadyProvider);
+  if (!networkSessionsReady) {
+    return 'Swaps are paused while the network connection changes.';
+  }
   if (!unlocked || decoy) {
     return 'The swap preview is unavailable in this session.';
   }
@@ -32,8 +38,18 @@ final kdfReloadedSessionProvider = Provider.autoDispose<KdfReloadedSession>((
 ) {
   final blocked = ref.watch(kdfReloadedBlockReasonProvider);
   if (blocked != null) throw KdfReloadedException(blocked);
-  final session = KdfReloadedSession.fromEnvironment();
-  ref.onDispose(() => unawaited(session.close()));
+  final session = KdfReloadedSession.fromEnvironment(enforceTransport: true);
+  final unregister = transportChangeBarrier.register(session.close);
+  ref.onDispose(() {
+    unawaited(
+      session.close().then(
+        (_) => unregister(),
+        onError: (Object _, StackTrace _) {
+          // Keep a session with an unverified process exit registered.
+        },
+      ),
+    );
+  });
   return session;
 }, retry: (_, _) => null);
 

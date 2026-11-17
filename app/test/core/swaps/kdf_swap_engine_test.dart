@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:decimal/decimal.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
+import 'package:komodo_defi_framework/komodo_defi_framework.dart'
+    as kdf_framework;
+import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
@@ -9,6 +12,79 @@ import 'package:test/test.dart';
 
 void main() {
   group('KDF swap startup coordination', () {
+    test(
+      'a failed child stop stays blocked on repeated transport changes',
+      () async {
+        var stops = 0;
+        final engine = KdfSwapEngine(
+          stopForTesting: () async => ++stops == 1
+              ? kdf_framework.StopStatus.errorStopping
+              : kdf_framework.StopStatus.notRunning,
+        );
+        final unregister = transportChangeBarrier.register(
+          engine.stopForTransportChange,
+        );
+        addTearDown(unregister);
+        var applied = false;
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await expectLater(
+            transportChangeBarrier.run(() async => applied = true),
+            throwsA(isA<KdfSwapEngineException>()),
+          );
+        }
+        expect(stops, 1);
+        expect(applied, isFalse);
+        await expectLater(
+          engine.ensureStarted('wallet-after-failed-stop'),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
+      },
+    );
+
+    test('transport changes wait for every superseded startup', () async {
+      final starter = _StartupRecorder();
+      final engine = KdfSwapEngine(startupForTesting: starter.start);
+      addTearDown(engine.dispose);
+      final unregister = transportChangeBarrier.register(
+        engine.stopForTransportChange,
+      );
+      addTearDown(unregister);
+      final first = engine.ensureStarted('wallet-a');
+      final second = engine.ensureStarted('wallet-b');
+      var applied = false;
+      final change = transportChangeBarrier.run(() async => applied = true);
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(
+        engine.ensureStarted('wallet-c'),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+      starter.complete(1);
+      await second;
+      await Future<void>.delayed(Duration.zero);
+      expect(applied, isFalse);
+      starter.complete(0);
+      await first;
+      await change;
+      expect(applied, isTrue);
+    });
+
+    test('an active transport change blocks RPC before dispatch', () async {
+      var calls = 0;
+      final engine = KdfSwapEngine(
+        rpcForTesting: (_) async {
+          calls += 1;
+          return {'result': true};
+        },
+      );
+      await transportChangeBarrier.run(() async {
+        await expectLater(
+          engine.estimateWithdrawalFee(SwapAsset.ltc),
+          throwsA(isA<KdfSwapEngineException>()),
+        );
+      });
+      expect(calls, 0);
+    });
+
     test(
       'reuses an in-flight startup for the same wallet and network',
       () async {
