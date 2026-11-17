@@ -5220,6 +5220,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn external_http_failure_preserves_the_selected_sync_transport() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let _guard = TRANSPORT_STATE_TEST_LOCK.lock().await;
+        shutdown_transport().await;
+        select_transport(TransportMode::Direct, None).unwrap();
+        let config = build_transport_config_from_mode(TransportMode::Direct, None).unwrap();
+        let manager = GLOBAL_TRANSPORT
+            .clone()
+            .get_or_init(config.clone())
+            .await
+            .unwrap();
+        let generation = transport_selection_generation();
+        let client = LightClient::with_config(LightClientConfig::direct(DEFAULT_LIGHTD_URL));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for status in ["502 Bad Gateway", "429 Too Many Requests", "200 OK"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+
+        for expected in ["502", "429"] {
+            let failure = fetch_http_bytes(
+                format!("http://{address}/"),
+                vec![],
+                TransportMode::Direct,
+                None,
+            )
+            .await
+            .unwrap_err();
+            assert!(failure.to_string().contains(expected));
+            assert_eq!(transport_selection_generation(), generation);
+            assert_eq!(desired_transport_config(), Some(config.clone()));
+            assert!(!manager.is_invalidated());
+            assert!(client.ensure_selected_transport().is_ok());
+            assert!(Arc::ptr_eq(
+                &manager,
+                &GLOBAL_TRANSPORT.clone().get().await.unwrap()
+            ));
+        }
+        assert_eq!(
+            fetch_http_bytes(
+                format!("http://{address}/"),
+                vec![],
+                TransportMode::Direct,
+                None
+            )
+            .await
+            .unwrap(),
+            b"ok"
+        );
+        server.await.unwrap();
+        shutdown_transport().await;
+    }
+
+    #[tokio::test]
     async fn auto_rpc_retry_uses_a_fresh_validated_alternate() {
         let _guard = TRANSPORT_STATE_TEST_LOCK.lock().await;
         clear_desired_transport_config();
@@ -5236,7 +5306,11 @@ mod tests {
             .with_retry(|| async {
                 let index = client.endpoint_pool.read().await.active_index;
                 if index == 0 {
-                    Err(Error::Connection("primary unavailable".into()))
+                    // Tonic can report a proxy's HTTP 502 HTML response as
+                    // Internal, rather than the more usual Unavailable.
+                    Err(Error::Status(tonic::Status::internal(
+                        "protocol error: invalid compression flag: 60; status: 502 Bad Gateway",
+                    )))
                 } else {
                     Ok(index)
                 }
