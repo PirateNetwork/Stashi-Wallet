@@ -276,6 +276,12 @@ void main() {
       expect(dock.width, 1536);
       expect(action.right, closeTo(sheet.right, 1));
       expect(action.top, greaterThan(dock.top));
+      expect(
+        find.textContaining(
+          'Fills can overlap once earlier payments and fees confirm.',
+        ),
+        findsNothing,
+      );
       await _capture(tester, 'review-order-overview-desktop-dark');
       final fees = find.text('Fee breakdown');
       await tester.ensureVisible(fees);
@@ -551,7 +557,7 @@ void main() {
   );
 
   for (final (label, brightness, size) in [
-    ('desktop-dark', Brightness.dark, const Size(1600, 1120)),
+    ('desktop-dark', Brightness.dark, const Size(1600, 1200)),
     ('desktop-light', Brightness.light, const Size(1600, 1120)),
     ('phone-dark', Brightness.dark, const Size(390, 1000)),
     ('live-inverse-desktop-dark', Brightness.dark, const Size(1600, 1360)),
@@ -684,6 +690,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Match existing offers'), findsOneWidget);
       expect(
+        find.textContaining(
+          'Fills can overlap once earlier payments and fees confirm.',
+        ),
+        findsOneWidget,
+      );
+      expect(
         find.text(liveDepth ? 'Stays in swap balance' : 'Post to order book'),
         findsOneWidget,
       );
@@ -714,6 +726,26 @@ void main() {
         await _capture(tester, 'trade-inverse-4d');
       }
       if (label == 'desktop-dark') {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          _app(
+            _fundedState(quote).copyWith(
+              step: SwapUiStep.review,
+              advancedOrderType: SwapAdvancedOrderType.limit,
+            ),
+            advanced: true,
+            brightness: brightness,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 atomic swaps'), findsOneWidget);
+        expect(
+          find.text(
+            'Fills can overlap once earlier payments and fees confirm.',
+          ),
+          findsOneWidget,
+        );
+        await _capture(tester, 'multi-fill-review-desktop-dark');
         await tester.pumpWidget(const SizedBox.shrink());
         final now = DateTime.now().toUtc();
         final intent = SwapIntent(

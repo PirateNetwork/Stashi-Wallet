@@ -74,11 +74,16 @@ class SwapExecutionSummary extends StatelessWidget {
           ],
           Text(
             taker > Decimal.zero
-                ? 'Estimated from current offers. Swaps settle one at a time. Unfilled amounts that meet the minimum go on the order book.'
+                ? 'Estimated from current offers. Unfilled amounts that meet the minimum go on the order book.'
                       .tr
                 : 'Maker order: 0% service fee. Network fees still apply.'.tr,
             style: PTypography.labelSmall(color: colors.textTertiary),
           ),
+          if (swapCount > 1)
+            Text(
+              'Fills can overlap once earlier payments and fees confirm.'.tr,
+              style: PTypography.labelSmall(color: colors.textTertiary),
+            ),
         ],
       ),
     );
