@@ -10,6 +10,7 @@ import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_models.dart';
+import '../../core/swaps/swap_order_progress.dart';
 import '../../core/swaps/swap_candle_providers.dart';
 import '../../design/tokens/spacing.dart';
 import '../../features/settings/providers/preferences_providers.dart';
@@ -47,6 +48,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
 
   Timer? _orderbookRefreshTimer;
   Timer? _fundingBalanceRefreshTimer;
+  Timer? _orderProgressRefreshTimer;
 
   @override
   void initState() {
@@ -62,6 +64,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         unawaited(ref.read(swapViewModelProvider.notifier).refreshOrders());
         _refreshOrderbookIfAdvanced();
       });
+      _orderProgressRefreshTimer = Timer.periodic(const Duration(seconds: 4), (
+        _,
+      ) {
+        unawaited(
+          ref.read(swapViewModelProvider.notifier).refreshActiveOrder(),
+        );
+      });
       _fundingBalanceRefreshTimer = Timer.periodic(
         _fundingBalanceRefreshInterval,
         (_) => unawaited(
@@ -75,6 +84,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   void dispose() {
     _orderbookRefreshTimer?.cancel();
     _fundingBalanceRefreshTimer?.cancel();
+    _orderProgressRefreshTimer?.cancel();
     super.dispose();
   }
 
@@ -256,6 +266,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       case SwapUiStep.error:
         final intent = state.activeIntent;
         final isOpen = intent?.status == SwapIntentStatus.limitOrderPlaced;
+        final orderProgress =
+            intent != null &&
+                (intent.journal['orderDispatch'] != null ||
+                    intent.marketSwapUuid != null ||
+                    intent.limitOrderUuid != null)
+            ? SwapOrderProgress.fromIntent(intent)
+            : null;
         return SwapProgressView(
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
@@ -271,6 +288,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           limitPrice: intent?.plan.limitPriceRelPerArrr?.toString(),
           transactionIds: _transactionReceipts(intent),
           keepsReceivedBalance: intent?.plan.keepRelInSwapBalance ?? false,
+          orderProgress: orderProgress?.fills.isNotEmpty == true
+              ? orderProgress
+              : null,
+          backLabel: isAdvanced ? 'Back to Trade'.tr : 'Back to Swap'.tr,
           isCancelling: state.isCancelling,
           onCancelUnfilled:
               intent != null &&

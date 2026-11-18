@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_models.dart';
+import '../../../core/swaps/swap_order_progress.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
+import 'swap_order_progress_details.dart';
 
 class SwapProgressView extends StatelessWidget {
   const SwapProgressView({
@@ -28,6 +30,8 @@ class SwapProgressView extends StatelessWidget {
     this.onCancelUnfilled,
     this.isCancelling = false,
     this.keepsReceivedBalance = false,
+    this.orderProgress,
+    this.backLabel,
     super.key,
   });
 
@@ -48,6 +52,8 @@ class SwapProgressView extends StatelessWidget {
   final VoidCallback? onCancelUnfilled;
   final bool isCancelling;
   final bool keepsReceivedBalance;
+  final SwapOrderProgress? orderProgress;
+  final String? backLabel;
 
   bool get _isBuy => side == SwapSide.buyArrr;
 
@@ -59,83 +65,94 @@ class SwapProgressView extends StatelessWidget {
     final needsAttention = isError && !isRefunded;
     final isComplete = intentStatus == SwapIntentStatus.completed;
     final steps = _stepsForStage(stage, isError, isComplete);
-
-    return PCard(
+    final details = orderProgress;
+    final title = switch (intentStatus) {
+      SwapIntentStatus.refundPending => 'Refund pending'.tr,
+      SwapIntentStatus.refunded => 'Swap refunded'.tr,
+      SwapIntentStatus.recoveryRequired => 'Funds need attention'.tr,
+      SwapIntentStatus.completed => 'Swap complete'.tr,
+      SwapIntentStatus.cancelled => 'Cancelled'.tr,
+      SwapIntentStatus.limitOrderPlaced => 'Limit order open'.tr,
+      _ when isError => 'Swap needs attention'.tr,
+      _ => 'Swap in progress'.tr,
+    };
+    final content = PCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(PSpacing.sm),
-                decoration: BoxDecoration(
-                  color: needsAttention
-                      ? AppColors.error.withValues(alpha: 0.1)
-                      : isComplete || isRefunded
-                      ? AppColors.success.withValues(alpha: 0.1)
-                      : AppColors.accentPrimary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
+          if (details != null)
+            SwapOrderProgressDetails(
+              progress: details,
+              title:
+                  (_isBuy ? 'Buy ARRR with {ticker}' : 'Sell ARRR for {ticker}')
+                      .trArgs({'ticker': pair.relTicker}),
+              status: stage == SwapProgressStage.withdrawing
+                  ? 'Final settlement pending'.tr
+                  : isComplete || isCancelled || isError || isOpenOrder
+                  ? title
+                  : null,
+              receiveTicker: _isBuy ? pair.baseTicker : pair.relTicker,
+              message: message,
+            )
+          else
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(PSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: needsAttention
+                        ? AppColors.error.withValues(alpha: 0.1)
+                        : isComplete || isRefunded
+                        ? AppColors.success.withValues(alpha: 0.1)
+                        : AppColors.accentPrimary.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: PIcon(
+                    needsAttention
+                        ? Icons.error_outline
+                        : isComplete || isRefunded
+                        ? Icons.check_circle_outline
+                        : isOpenOrder
+                        ? Icons.receipt_long_outlined
+                        : isCancelled
+                        ? Icons.cancel_outlined
+                        : Icons.sync_rounded,
+                    color: needsAttention
+                        ? AppColors.error
+                        : isComplete || isRefunded
+                        ? AppColors.success
+                        : AppColors.accentPrimary,
+                  ),
                 ),
-                child: PIcon(
-                  needsAttention
-                      ? Icons.error_outline
-                      : isComplete || isRefunded
-                      ? Icons.check_circle_outline
-                      : isOpenOrder
-                      ? Icons.receipt_long_outlined
-                      : isCancelled
-                      ? Icons.cancel_outlined
-                      : Icons.sync_rounded,
-                  color: needsAttention
-                      ? AppColors.error
-                      : isComplete || isRefunded
-                      ? AppColors.success
-                      : AppColors.accentPrimary,
-                ),
-              ),
-              const SizedBox(width: PSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      intentStatus == SwapIntentStatus.refundPending
-                          ? 'Refund pending'.tr
-                          : intentStatus == SwapIntentStatus.refunded
-                          ? 'Swap refunded'.tr
-                          : intentStatus == SwapIntentStatus.recoveryRequired
-                          ? 'Funds need attention'.tr
-                          : isComplete
-                          ? 'Swap complete'.tr
-                          : isCancelled
-                          ? 'Cancelled'.tr
-                          : isOpenOrder
-                          ? 'Limit order open'.tr
-                          : isError
-                          ? 'Swap needs attention'.tr
-                          : 'Swap in progress'.tr,
-                      style: PTypography.heading5(
-                        color: needsAttention
-                            ? AppColors.error
-                            : isComplete || isRefunded
-                            ? AppColors.success
-                            : AppColors.textPrimary,
-                      ),
-                    ),
-                    if (message != null) ...[
-                      const SizedBox(height: PSpacing.xs),
+                const SizedBox(width: PSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        message!,
-                        style: PTypography.bodySmall(
-                          color: AppColors.textSecondary,
+                        title,
+                        style: PTypography.heading5(
+                          color: needsAttention
+                              ? AppColors.error
+                              : isComplete || isRefunded
+                              ? AppColors.success
+                              : AppColors.textPrimary,
                         ),
                       ),
+                      if (message != null) ...[
+                        const SizedBox(height: PSpacing.xs),
+                        Text(
+                          message!,
+                          style: PTypography.bodySmall(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           if (isOpenOrder &&
               (requestedPayAmount != null || limitPrice != null)) ...[
             const SizedBox(height: PSpacing.lg),
@@ -160,7 +177,8 @@ class SwapProgressView extends StatelessWidget {
               ],
             ),
           ],
-          if (!isOpenOrder &&
+          if (details == null &&
+              !isOpenOrder &&
               !isCancelled &&
               !isRefunded &&
               stage != SwapProgressStage.failed) ...[
@@ -272,8 +290,11 @@ class SwapProgressView extends StatelessWidget {
                   const SizedBox(width: PSpacing.sm),
                   Expanded(
                     child: Text(
-                      'You can leave this screen. Keep Stashi open and online until settlement finishes.'
-                          .tr,
+                      details == null
+                          ? 'You can leave this screen. Keep Stashi open and online until settlement finishes.'
+                                .tr
+                          : 'Keep Stashi open and online. Follow this order from {section}.'
+                                .trArgs({'section': 'Orders & settlement'.tr}),
                       style: PTypography.bodySmall(color: AppColors.info),
                     ),
                   ),
@@ -360,7 +381,29 @@ class SwapProgressView extends StatelessWidget {
             ] else
               PButton(text: 'Done'.tr, fullWidth: true, onPressed: onDone),
           ],
-          if (onCancelUnfilled != null) ...[
+          if (details != null &&
+              !isComplete &&
+              !isCancelled &&
+              !isError &&
+              (onCancelUnfilled != null || onBack != null)) ...[
+            const SizedBox(height: PSpacing.lg),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: PSpacing.sm,
+              runSpacing: PSpacing.sm,
+              children: [
+                if (onCancelUnfilled != null)
+                  PButton(
+                    text: 'Cancel unfilled order'.tr,
+                    variant: PButtonVariant.outline,
+                    loading: isCancelling,
+                    onPressed: isCancelling ? null : onCancelUnfilled,
+                  ),
+                if (onBack != null)
+                  PButton(text: backLabel ?? 'Back'.tr, onPressed: onBack),
+              ],
+            ),
+          ] else if (onCancelUnfilled != null) ...[
             const SizedBox(height: PSpacing.lg),
             PButton(
               text: 'Cancel unfilled order'.tr,
@@ -370,7 +413,11 @@ class SwapProgressView extends StatelessWidget {
               onPressed: isCancelling ? null : onCancelUnfilled,
             ),
           ],
-          if (!isComplete && !isCancelled && !isError && onBack != null) ...[
+          if (details == null &&
+              !isComplete &&
+              !isCancelled &&
+              !isError &&
+              onBack != null) ...[
             const SizedBox(height: PSpacing.sm),
             PButton(
               text: 'Back'.tr,
@@ -382,6 +429,15 @@ class SwapProgressView extends StatelessWidget {
         ],
       ),
     );
+    return details == null
+        ? content
+        : Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: content,
+            ),
+          );
   }
 
   bool get _hasSummary =>

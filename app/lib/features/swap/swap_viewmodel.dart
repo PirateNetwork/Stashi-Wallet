@@ -436,6 +436,40 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     if (walletId != null) await _loadHistory(walletId);
   }
 
+  /// Refresh only the open order from its local journal between history polls.
+  Future<void> refreshActiveOrder() async {
+    final intent = state.activeIntent;
+    if (intent == null ||
+        !_isShowingOrder(intent) ||
+        intent.status.isTerminal ||
+        intent.plan.executionLegs.isEmpty ||
+        ref.read(activeWalletProvider) != intent.walletId) {
+      return;
+    }
+    final generation = _walletGeneration;
+    try {
+      final current = await _orchestrator.reload(intent);
+      if (_sameWallet(intent.walletId, generation)) {
+        _refreshPresentedIntent(current);
+      }
+    } catch (_) {
+      // A local read may race with locking the wallet. The next poll retries.
+    }
+  }
+
+  void _refreshPresentedIntent(SwapIntent current) {
+    if (!_isShowingOrder(current)) return;
+    final shown = state.activeIntent!;
+    if (!current.updatedAt.isAfter(shown.updatedAt)) return;
+    if (current.status != shown.status ||
+        (current.journal['fill-settlement'] != null) !=
+            (shown.journal['fill-settlement'] != null)) {
+      _presentIntent(current);
+    } else {
+      state = state.copyWith(activeIntent: current);
+    }
+  }
+
   Future<void> _loadHistory(String walletId) async {
     final generation = _walletGeneration;
     final request = ++_historyRequest;
@@ -466,13 +500,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       final current = history
           .where((intent) => intent.id == shown.id)
           .firstOrNull;
-      if (current != null && current.updatedAt.isAfter(shown.updatedAt)) {
-        if (current.status != shown.status) {
-          _presentIntent(current);
-        } else {
-          state = state.copyWith(activeIntent: current);
-        }
-      }
+      if (current != null) _refreshPresentedIntent(current);
     } catch (_) {
       // History is best-effort.
     }

@@ -17,9 +17,11 @@ import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_gate_candles.dart';
 import 'package:pirate_wallet/core/swaps/swap_amount_utils.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
+import 'package:pirate_wallet/core/swaps/swap_execution_journal.dart';
 import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
@@ -247,6 +249,150 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+  for (final (label, size, scale, activeFill) in [
+    (
+      'confirmations-desktop',
+      const Size(1440, 900),
+      1.0,
+      SwapFillStage.awaitingConfirmation,
+    ),
+    ('matching-desktop', const Size(1440, 900), 1.0, SwapFillStage.matching),
+    (
+      'matching-window-elapsed',
+      const Size(1440, 900),
+      1.0,
+      SwapFillStage.matching,
+    ),
+    ('refund-phone', const Size(390, 1080), 1.0, SwapFillStage.refundPending),
+    (
+      'confirmations-large-text',
+      const Size(320, 844),
+      2.0,
+      SwapFillStage.awaitingConfirmation,
+    ),
+  ]) {
+    testWidgets('saved multi-fill progress at $label', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now().toUtc();
+      final startedAt = now.subtract(const Duration(minutes: 18));
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0043'),
+        side: SwapSide.sellArrr,
+      );
+      const count = 82;
+      final plan = quote.plan.withExecutionLegs([
+        for (var index = 0; index < count; index++)
+          SwapExecutionLeg(
+            arrrAmount: Decimal.one,
+            relAmount: Decimal.parse('0.0043'),
+            priceRelPerArrr: Decimal.parse('0.0043'),
+            isMaker: false,
+          ),
+      ]);
+      final current = SwapFillProgress(
+        activeFill,
+        startedAt: activeFill == SwapFillStage.matching
+            ? null
+            : now.subtract(const Duration(minutes: 1)),
+        matchDeadline: activeFill == SwapFillStage.matching
+            ? now.add(
+                Duration(seconds: label == 'matching-window-elapsed' ? -2 : 24),
+              )
+            : null,
+        refundAvailableAt: activeFill == SwapFillStage.refundPending
+            ? now.add(const Duration(minutes: 15))
+            : null,
+      );
+      final refundPending = activeFill == SwapFillStage.refundPending;
+      final intent = SwapIntent(
+        id: 'multi-fill-preview',
+        walletId: quote.walletId,
+        side: quote.side,
+        pair: quote.pair,
+        status: refundPending
+            ? SwapIntentStatus.refundPending
+            : SwapIntentStatus.settling,
+        createdAt: startedAt,
+        updatedAt: now,
+        plan: plan,
+        journal: {
+          'orderDispatch': startedAt.toIso8601String(),
+          for (var index = 0; index < 23; index++)
+            SwapExecutionJournal.legKey(index): {
+              'progress': const SwapFillProgress(SwapFillStage.settled)
+                  .toJournal(),
+            },
+          SwapExecutionJournal.legKey(23): {'progress': current.toJournal()},
+          SwapExecutionJournal.legKey(24): {'skipped': true},
+          SwapExecutionJournal.legKey(25): {'skipped': true},
+        },
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            step: refundPending ? SwapUiStep.error : SwapUiStep.executing,
+            activeIntent: intent,
+            progress: refundPending
+                ? SwapProgressStage.failed
+                : SwapProgressStage.matchingMarketOrder,
+            isExecuting: !refundPending,
+          ),
+          advanced: true,
+          scale: scale,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sell ARRR for LTC'), findsOneWidget);
+      expect(find.text('23 of 82 settled'), findsOneWidget);
+      expect(find.text('56'), findsOneWidget);
+      expect(find.text('Fill 24'), findsOneWidget);
+      switch (activeFill) {
+        case SwapFillStage.awaitingConfirmation:
+          expect(find.text('Waiting for LTC confirmations'), findsOneWidget);
+        case SwapFillStage.matching:
+          if (label == 'matching-window-elapsed') {
+            expect(find.text('Checking match result'), findsOneWidget);
+            expect(find.textContaining('Match window ends'), findsNothing);
+          } else {
+            expect(find.textContaining('Match window ends in'), findsOneWidget);
+          }
+        case SwapFillStage.refundPending:
+          expect(find.textContaining('Refund window opens at'), findsOneWidget);
+          expect(find.text('Swap refunded'), findsNothing);
+        case SwapFillStage.queued ||
+            SwapFillStage.preparing ||
+            SwapFillStage.settling ||
+            SwapFillStage.settled ||
+            SwapFillStage.skipped ||
+            SwapFillStage.failed ||
+            SwapFillStage.refunded ||
+            SwapFillStage.checking:
+          fail('Unexpected progress test case');
+      }
+      if (label != 'confirmations-large-text' &&
+          label != 'matching-window-elapsed') {
+        await _capture(tester, 'order-progress-$label');
+      }
+      if (!refundPending) {
+        expect(
+          find.textContaining('Follow this order from Orders & settlement.'),
+          findsOneWidget,
+        );
+        final back = find.text('Back to Trade');
+        await tester.ensureVisible(back);
+        await tester.tap(back);
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expect(find.text('Trade'), findsOneWidget);
+        expect(find.text('Order progress'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'desktop review dock spans the viewport and keeps fees readable',
     (tester) async {
