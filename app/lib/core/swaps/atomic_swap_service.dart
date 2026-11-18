@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
+import 'package:rational/rational.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ffi/ffi_bridge.dart';
@@ -27,6 +28,7 @@ class AtomicSwapService {
     required SwapIntentStore intentStore,
     SwapQuoteEngine quoteEngine = const SwapQuoteEngine(),
     Future<String> Function(String)? receivingAddress,
+    this._feePreviewTimeout = const Duration(seconds: 25),
   }) : _store = intentStore,
        _planner = quoteEngine,
        _receivingAddress = receivingAddress ?? FfiBridge.currentReceiveAddress,
@@ -35,6 +37,8 @@ class AtomicSwapService {
   final SwapIntentStore _store;
   final SwapQuoteEngine _planner;
   final Future<String> Function(String) _receivingAddress;
+  final Duration _feePreviewTimeout;
+  Future<void> _feePreviewTail = Future<void>.value();
   final SwapExecutionJournal journal;
   final jobs = SwapJobQueue();
   static const _uuid = Uuid();
@@ -49,13 +53,22 @@ class AtomicSwapService {
     required Decimal ltcAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
-  }) => _quote(walletId, SwapSide.buyArrr, ltcAmount, pair, slippageCap);
+    bool Function()? shouldContinue,
+  }) => _quote(
+    walletId,
+    SwapSide.buyArrr,
+    ltcAmount,
+    pair,
+    slippageCap,
+    shouldContinue: shouldContinue,
+  );
   Future<SwapQuote> quoteSellArrr({
     required String walletId,
     required Decimal arrrAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) => _quote(
     walletId,
     SwapSide.sellArrr,
@@ -63,6 +76,7 @@ class AtomicSwapService {
     pair,
     slippageCap,
     keepRelInSwapBalance: keepRelInSwapBalance,
+    shouldContinue: shouldContinue,
   );
 
   Future<SwapQuote> _quote(
@@ -72,9 +86,13 @@ class AtomicSwapService {
     SwapPair pair,
     Decimal? slippage, {
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) => withWallet(walletId, () async {
+    _requireCurrentQuote(shouldContinue);
     await _engine.activatePair(pair);
+    _requireCurrentQuote(shouldContinue);
     final book = await _engine.loadOrderbook(pair);
+    _requireCurrentQuote(shouldContinue);
     var plan = side == SwapSide.buyArrr
         ? _planner.planBuyArrr(
             relAmount: amount,
@@ -97,17 +115,24 @@ class AtomicSwapService {
     if (plan.hasMarketFill) {
       try {
         if (plan.executionLegs.isNotEmpty) {
-          final assessed = await _assessLegs(plan);
+          final assessed = await _assessLegs(plan, shouldContinue);
           return _newQuote(walletId, pair, assessed.plan, assessed.preimage);
         }
         preimage = await _engine.tradePreimageForPlan(plan, pair: pair);
+        _requireCurrentQuote(shouldContinue);
         final fee = _policy.assessTaker(
           payAsset: side == SwapSide.buyArrr ? pair.relAsset : pair.baseAsset,
           executedPayAmount: plan.marketPayAmount,
           preimage: preimage,
           pair: pair,
         );
-        plan = plan.withFeeAssessment(await _deliveryCosts(plan, fee));
+        plan = plan.withFeeAssessment(
+          await _deliveryCosts(
+            plan,
+            fee,
+            requireCurrent: () => _requireCurrentQuote(shouldContinue),
+          ),
+        );
       } catch (error) {
         // A balance-gated preimage is unavailable before an external deposit.
         // This remains indicative and cannot authorise a trade.
@@ -117,8 +142,44 @@ class AtomicSwapService {
     return _newQuote(walletId, pair, plan, preimage);
   });
 
+  void _requireCurrentQuote(bool Function()? shouldContinue) {
+    if (shouldContinue?.call() == false) {
+      throw const SwapQuoteUnavailableException('The quote was cancelled.');
+    }
+  }
+
   Future<({SwapPlan plan, Map<String, dynamic> preimage})> _assessLegs(
+    SwapPlan plan,
+    bool Function()? shouldContinue,
+  ) {
+    var expired = false;
+    final appraisal = _feePreviewTail.then((_) {
+      return _assessLegBatches(plan, () {
+        if (expired) {
+          throw SwapQuoteUnavailableException(
+            'Fee estimates took too long. Try again.'.tr,
+          );
+        }
+        _requireCurrentQuote(shouldContinue);
+      });
+    });
+    // Keep this queue tied to the real batch, even if the result has timed
+    // out for the caller. Read-only RPCs already sent may still be draining.
+    _feePreviewTail = appraisal.then<void>((_) {}, onError: (Object _) {});
+    return appraisal.timeout(
+      _feePreviewTimeout,
+      onTimeout: () {
+        expired = true;
+        throw SwapQuoteUnavailableException(
+          'Fee estimates took too long. Try again.'.tr,
+        );
+      },
+    );
+  }
+
+  Future<({SwapPlan plan, Map<String, dynamic> preimage})> _assessLegBatches(
     SwapPlan initialPlan,
+    void Function() requireCurrent,
   ) async {
     var plan = initialPlan;
     final pay = plan.side == SwapSide.buyArrr
@@ -127,13 +188,13 @@ class AtomicSwapService {
     final estimated = <SwapExecutionLeg>[];
     final network = <SwapFeeAmount>[];
     var protocol = Decimal.zero;
-    for (final leg in plan.executionLegs) {
+    Future<SwapFeeAssessment> assessFee(SwapExecutionLeg leg) async {
       final preview = await _engine.tradePreimageForLeg(
         leg,
         side: plan.side,
         pair: plan.pair,
       );
-      final fee = leg.isMaker
+      return leg.isMaker
           ? _policy.assessMaker(
               payAsset: pay,
               executedPayAmount: leg.payAmount(plan.side),
@@ -146,10 +207,36 @@ class AtomicSwapService {
               preimage: preview,
               pair: plan.pair,
             );
-      estimated.add(leg.withFees(fee));
-      network.addAll(fee.networkFees);
-      protocol += fee.protocolFee.amount;
     }
+
+    // KDF does not receive the maker ID for a fee preview. Exact duplicate
+    // terms share one request in this quote, but every leg retains its fees.
+    final exactFees = <(Rational, Rational), Future<SwapFeeAssessment>>{};
+    Future<SwapExecutionLeg> assessLeg(SwapExecutionLeg leg) async {
+      final terms = leg.isMaker ? null : leg.matchAmounts;
+      final fee = await (terms == null
+          ? assessFee(leg)
+          : exactFees.putIfAbsent((
+              terms.arrr,
+              terms.rel,
+            ), () => assessFee(leg)));
+      return leg.withFees(fee);
+    }
+
+    const batchSize = 4;
+    for (var start = 0; start < plan.executionLegs.length; start += batchSize) {
+      requireCurrent();
+      final batch = await Future.wait(
+        plan.executionLegs.skip(start).take(batchSize).map(assessLeg),
+      );
+      estimated.addAll(batch);
+      for (final leg in batch) {
+        final fee = leg.feeAssessment!;
+        network.addAll(fee.networkFees);
+        protocol += fee.protocolFee.amount;
+      }
+    }
+    requireCurrent();
     plan = plan.withExecutionLegs(estimated);
     final fee = _policy.assessExecuted(
       payAsset: pay,
@@ -165,7 +252,9 @@ class AtomicSwapService {
       pair: plan.pair,
     );
     return (
-      plan: plan.withFeeAssessment(await _deliveryCosts(plan, fee)),
+      plan: plan.withFeeAssessment(
+        await _deliveryCosts(plan, fee, requireCurrent: requireCurrent),
+      ),
       preimage: {
         'executionLegs': estimated.map((leg) => leg.toJson()).toList(),
       },
@@ -179,13 +268,17 @@ class AtomicSwapService {
     required Decimal amount,
     required Decimal price,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) => withWallet(walletId, () async {
     if (amount <= Decimal.zero || price <= Decimal.zero) {
       throw StateError('Enter a positive order amount and price.');
     }
+    _requireCurrentQuote(shouldContinue);
     await _engine.activatePair(pair);
+    _requireCurrentQuote(shouldContinue);
     final buy = side == SwapSide.buyArrr;
     final book = await _engine.loadOrderbook(pair);
+    _requireCurrentQuote(shouldContinue);
     var plan = _planner.planLimit(
       side: side,
       pair: pair,
@@ -204,16 +297,23 @@ class AtomicSwapService {
           amount: amount,
           priceRelPerArrr: price,
         );
+        _requireCurrentQuote(shouldContinue);
         final maker = _policy.assessMaker(
           payAsset: pay,
           executedPayAmount: amount,
           preimage: preimage,
           pair: pair,
         );
-        plan = plan.withFeeAssessment(await _deliveryCosts(plan, maker));
+        plan = plan.withFeeAssessment(
+          await _deliveryCosts(
+            plan,
+            maker,
+            requireCurrent: () => _requireCurrentQuote(shouldContinue),
+          ),
+        );
         return _newQuote(walletId, pair, plan, preimage);
       }
-      final assessed = await _assessLegs(plan);
+      final assessed = await _assessLegs(plan, shouldContinue);
       plan = assessed.plan;
       preimage = assessed.preimage;
     } catch (error) {
@@ -224,11 +324,19 @@ class AtomicSwapService {
 
   Future<SwapFeeAssessment> _deliveryCosts(
     SwapPlan plan,
-    SwapFeeAssessment fee,
-  ) async {
+    SwapFeeAssessment fee, {
+    void Function()? requireCurrent,
+  }) async {
     final receive = plan.side == SwapSide.buyArrr
         ? plan.pair.baseAsset
         : plan.pair.relAsset;
+    Future<Decimal> estimate(SwapAsset asset) async {
+      requireCurrent?.call();
+      final fee = await _engine.estimateWithdrawalFee(asset);
+      requireCurrent?.call();
+      return fee;
+    }
+
     return _policy.assessExecuted(
       payAsset: fee.payAsset,
       executedPayAmount: fee.executedPayAmount,
@@ -241,7 +349,7 @@ class AtomicSwapService {
         if (!plan.keepRelInSwapBalance)
           SwapFeeAmount(
             asset: receive,
-            amount: await _engine.estimateWithdrawalFee(receive),
+            amount: await estimate(receive),
             kind: SwapFeeKind.withdrawal,
             paidFromTradingVolume: true,
             source: 'delivery',
@@ -249,7 +357,7 @@ class AtomicSwapService {
         if (fee.appFee.amount > Decimal.zero)
           SwapFeeAmount(
             asset: fee.payAsset,
-            amount: await _engine.estimateWithdrawalFee(fee.payAsset),
+            amount: await estimate(fee.payAsset),
             source: 'app_fee_transfer',
           ),
       ],
@@ -845,17 +953,11 @@ class AtomicSwapService {
     if (planned.isMaker) {
       final remaining = intent.plan.plannedPayAmount - successfulPay;
       if (remaining <= Decimal.zero) return skip();
-      final arrr = intent.side == SwapSide.buyArrr
-          ? (remaining / planned.priceRelPerArrr)
-                .toDecimal(scaleOnInfinitePrecision: 16)
-                .floor(scale: 8)
-          : remaining;
-      if (arrr <= Decimal.zero) return skip(belowMinimum: true);
+      final receive = intent.plan.limitReceiveForPay(remaining);
+      if (receive <= Decimal.zero) return skip(belowMinimum: true);
       leg = SwapExecutionLeg(
-        arrrAmount: arrr,
-        relAmount: intent.side == SwapSide.buyArrr
-            ? remaining
-            : (remaining * planned.priceRelPerArrr).floor(scale: 8),
+        arrrAmount: intent.side == SwapSide.buyArrr ? receive : remaining,
+        relAmount: intent.side == SwapSide.buyArrr ? remaining : receive,
         priceRelPerArrr: planned.priceRelPerArrr,
         isMaker: true,
       );

@@ -134,11 +134,13 @@ class SwapOrchestrator {
     required Decimal ltcAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
+    bool Function()? shouldContinue,
   }) => _service.quoteBuyArrr(
     walletId: walletId,
     ltcAmount: ltcAmount,
     slippageCap: slippageCap,
     pair: pair,
+    shouldContinue: shouldContinue,
   );
   Future<SwapQuote> quoteSell({
     required String walletId,
@@ -146,12 +148,14 @@ class SwapOrchestrator {
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) => _service.quoteSellArrr(
     walletId: walletId,
     arrrAmount: arrrAmount,
     slippageCap: slippageCap,
     pair: pair,
     keepRelInSwapBalance: keepRelInSwapBalance,
+    shouldContinue: shouldContinue,
   );
   Future<SwapQuote> quoteLimit({
     required String walletId,
@@ -160,6 +164,7 @@ class SwapOrchestrator {
     required Decimal amount,
     required Decimal price,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) => _service.quoteLimit(
     walletId: walletId,
     side: side,
@@ -167,6 +172,7 @@ class SwapOrchestrator {
     amount: amount,
     price: price,
     keepRelInSwapBalance: keepRelInSwapBalance,
+    shouldContinue: shouldContinue,
   );
   Future<SwapIntent> acceptQuote({
     required SwapQuote quote,

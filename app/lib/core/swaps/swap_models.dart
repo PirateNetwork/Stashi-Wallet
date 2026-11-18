@@ -5,7 +5,7 @@ import 'kdf_trade_numbers.dart';
 
 // A bounded number of separately funded, sequential swaps. The live market's
 // first grouped price level contains forty individual maker advertisements.
-const maxSwapTakerLegs = 64;
+const maxSwapTakerLegs = 128;
 
 Decimal _nonnegativeReceive(Decimal amount) =>
     amount > Decimal.zero ? amount : Decimal.zero;
@@ -366,6 +366,13 @@ class SwapFeeBreakdown {
   };
 }
 
+/// A selected price and the depth at that price or better on its book side.
+typedef SwapOrderbookSelection = ({
+  Decimal priceRelPerArrr,
+  Decimal cumulativeArrr,
+  Decimal cumulativeRel,
+});
+
 class SwapOrderbookLevel {
   const SwapOrderbookLevel({
     required this.priceLtcPerArrr,
@@ -622,6 +629,21 @@ class SwapPlan {
           (side == SwapSide.buyArrr
               ? Decimal.one + slippageCap
               : Decimal.one - slippageCap);
+
+  /// Whole receive-chain atoms at the limit price, before fees.
+  Decimal limitReceiveForPay(Decimal payAmount) {
+    final price = limitPriceRelPerArrr;
+    if (price == null || price <= Decimal.zero || payAmount <= Decimal.zero) {
+      return Decimal.zero;
+    }
+    final buy = side == SwapSide.buyArrr;
+    return kdfAtomicAmount(
+      buy
+          ? payAmount.toRational() / price.toRational()
+          : (payAmount * price).toRational(),
+      decimals: (buy ? pair.baseAsset : pair.relAsset).decimals,
+    );
+  }
 
   SwapPlan withExecutionLegs(List<SwapExecutionLeg> legs) => SwapPlan(
     side: side,

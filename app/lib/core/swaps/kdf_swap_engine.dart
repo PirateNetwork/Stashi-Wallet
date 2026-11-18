@@ -13,8 +13,10 @@ import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 
 import '../ffi/ffi_bridge.dart';
 import '../ffi/generated/models.dart' show TunnelMode_Direct;
+import '../i18n/arb_text_localizer.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
+import 'kdf_fee_rpc.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
@@ -189,6 +191,7 @@ bool _hasInsufficientBalance(Object? value, String? normalizedCoin) {
 }
 
 class KdfSwapEngine {
+  static const _rpcPort = 7783;
   KdfSwapEngine({
     FlutterSecureStorage? storage,
     this._networkPolicyReader,
@@ -1719,7 +1722,7 @@ class KdfSwapEngine {
       // version RPC as its own engine. Check before exporting a wallet seed.
       listener = await Socket.connect(
         InternetAddress.loopbackIPv4,
-        7783,
+        _rpcPort,
         timeout: const Duration(milliseconds: 500),
       );
     } on SocketException {
@@ -1851,15 +1854,28 @@ class KdfSwapEngine {
     _assertNoGleecEndpoint(payload);
     final generation = _lifecycleGeneration;
     final walletId = _walletId;
+    final method = payload['method']?.toString() ?? 'KDF RPC';
     final Map<String, dynamic> response;
     try {
-      response = Map<String, dynamic>.from(
-        await (_rpcForTesting?.call(payload) ??
-            _requireSdk().client.executeRpc(payload)),
-      );
+      final testRpc = _rpcForTesting;
+      if (testRpc != null) {
+        response = await testRpc(payload);
+      } else {
+        final sdk = _requireSdk();
+        response = method == 'trade_preimage'
+            ? await readKdfFeePreimage(payload, port: _rpcPort)
+            : await sdk.client.executeRpc(payload);
+      }
     } catch (error) {
+      if (method == 'trade_preimage') {
+        throw KdfSwapEngineException(
+          error is TimeoutException
+              ? 'Fee estimates took too long. Try again.'.tr
+              : 'Could not read trade fees. Try again.'.tr,
+        );
+      }
       throw KdfSwapEngineException(
-        '${payload['method'] ?? 'KDF RPC'} did not complete. Reconcile the saved operation before retrying.',
+        '$method did not complete. Reconcile the saved operation before retrying.',
         error,
       );
     }
@@ -1875,7 +1891,6 @@ class KdfSwapEngine {
         responseMap['error_data'] ??
         responseMap['error_type'];
     if (error != null) {
-      final method = payload['method']?.toString() ?? 'KDF RPC';
       var details = responseMap;
       // The desktop SDK wraps an HTTP 400 RPC body in `message`. Decode its
       // structured error rather than exposing the raw body or losing the

@@ -40,15 +40,19 @@ void main() {
     service = AtomicSwapService(engine: engine, intentStore: store);
   });
 
-  Future<SwapQuote> quote({String amount = '80', bool keep = true}) =>
-      service.quoteLimit(
-        walletId: 'wallet',
-        side: SwapSide.sellArrr,
-        pair: SwapPair.arrrLtc,
-        amount: d(amount),
-        price: d('0.0043'),
-        keepRelInSwapBalance: keep,
-      );
+  Future<SwapQuote> quote({
+    String amount = '80',
+    bool keep = true,
+    bool Function()? shouldContinue,
+  }) => service.quoteLimit(
+    walletId: 'wallet',
+    side: SwapSide.sellArrr,
+    pair: SwapPair.arrrLtc,
+    amount: d(amount),
+    price: d('0.0043'),
+    keepRelInSwapBalance: keep,
+    shouldContinue: shouldContinue,
+  );
   Future<SwapIntent> accept(SwapQuote q) => service.prepareAcceptedQuote(
     quote: q,
     source: 'swapBalance',
@@ -141,6 +145,94 @@ void main() {
   });
 
   test(
+    'fees cover both captured bid levels and reuse only identical previews',
+    () async {
+      final fixture = jsonDecode(
+        File('test/fixtures/swaps/kdf_8762_first_two_bids.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      engine.bids = parseKdfOrderbook(fixture).bids;
+      final quote = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('263.13473498'),
+        price: d('0.0041381'),
+        keepRelInSwapBalance: true,
+      );
+      final plan = quote.plan;
+      expect(plan.executionLegs.where((leg) => !leg.isMaker), hasLength(82));
+      expect(plan.marketArrrAmount, d('263.13473445'));
+      expect(plan.remainderArrrAmount, d('0.00000053'));
+      expect(plan.limitReceiveForPay(plan.remainderArrrAmount), Decimal.zero);
+      expect(plan.hasCurrentFeeAssessment, isTrue);
+      expect(plan.feeAssessment!.totalServiceFee.amount, d('1.31567367'));
+      // 25 distinct exact taker terms plus the maker fallback preview.
+      expect(engine.previews, 26);
+      expect(engine.dispatched, isEmpty);
+    },
+  );
+
+  test(
+    'an outdated preview drains its current batch before the next quote',
+    () async {
+      engine.bids = [for (var i = 1; i <= 8; i++) offer(i, '$i', '0.0043')];
+      final blockedBatch = Completer<void>();
+      engine.previewBarrier = blockedBatch;
+      var current = true;
+      final obsolete = expectLater(
+        quote(amount: '36', shouldContinue: () => current),
+        throwsA(isA<SwapQuoteUnavailableException>()),
+      );
+      await engine.previewEntered.future;
+      expect(engine.previews, 4);
+
+      current = false;
+      final nextQuote = quote(amount: '1');
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.previews, 4);
+      blockedBatch.complete();
+
+      await obsolete;
+      final resolved = await nextQuote;
+      expect(resolved.plan.hasCurrentFeeAssessment, isTrue);
+      expect(resolved.plan.takerPayAmount, Decimal.one);
+      expect(engine.previews, 6);
+    },
+  );
+
+  test(
+    'a timed-out fee preview reports a failure and launches no more batches',
+    () async {
+      service = AtomicSwapService(
+        engine: engine,
+        intentStore: store,
+        feePreviewTimeout: const Duration(milliseconds: 25),
+      );
+      engine.bids = [for (var i = 1; i <= 8; i++) offer(i, '$i', '0.0043')];
+      final blockedBatch = Completer<void>();
+      engine.previewBarrier = blockedBatch;
+      final timedOut = expectLater(
+        quote(amount: '36'),
+        throwsA(
+          isA<SwapQuoteUnavailableException>().having(
+            (error) => error.message,
+            'message',
+            contains('Fee estimates took too long'),
+          ),
+        ),
+      );
+      await engine.previewEntered.future;
+      await timedOut;
+      expect(engine.previews, 4);
+      blockedBatch.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.previews, 4);
+      expect(engine.dispatched, isEmpty);
+    },
+  );
+
+  test(
     'exact minimum changed after review prevents dispatch of the old volume',
     () async {
       engine.bids = [offer(1, '40', '0.0043')];
@@ -152,39 +244,49 @@ void main() {
     },
   );
 
-  test('whole grouped row keeps subminimum atomic remainder in the swap balance', () async {
-    final fixture = jsonDecode(
-      File('test/fixtures/swaps/kdf_8762_inverse_bids.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    engine.bids = parseKdfOrderbook(fixture).bids;
-    // The test backend supplies its canonical minimum through trade_preimage;
-    // production never hardcodes this value or submits a rejected maker order.
-    engine.makerMinimum = d('0.01');
-    final q = await service.quoteLimit(
-      walletId: 'wallet',
-      side: SwapSide.sellArrr,
-      pair: SwapPair.arrrLtc,
-      amount: d('124.65102452'),
-      price: d('0.0043669'),
-      keepRelInSwapBalance: true,
-    );
-    expect(q.plan.executionLegs.where((leg) => !leg.isMaker), hasLength(40));
-    expect(q.plan.remainderArrrAmount, d('0.00000030'));
-    final intent = await accept(q);
-    await service.dispatch(intent, maker: false);
-    for (var index = 0; index < 40; index++) {
-      engine.complete(index);
-      await service.observeExecutionLegs(intent);
-    }
-    final state = await service.observeExecutionLegs(intent);
-    expect(state.closed, isTrue);
-    expect(state.makerOpen, isFalse);
-    expect(engine.dispatched, hasLength(40));
-    expect(engine.dispatched.every((leg) => !leg.isMaker), isTrue);
-    final saved = await service.reload(intent);
-    expect((saved.journal['execution-leg-40'] as Map)['belowMinimum'], isTrue);
-    expect(saved.limitOrderUuid, isNull);
-  });
+  test(
+    'whole grouped row keeps subminimum atomic remainder in the swap balance',
+    () async {
+      final fixture = jsonDecode(
+        File('test/fixtures/swaps/kdf_8762_inverse_bids.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      engine.bids = parseKdfOrderbook(fixture).bids;
+      final q = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('124.65102452'),
+        price: d('0.0043669'),
+        keepRelInSwapBalance: true,
+      );
+      expect(q.plan.executionLegs.where((leg) => !leg.isMaker), hasLength(40));
+      expect(q.plan.remainderArrrAmount, d('0.00000030'));
+      expect(
+        q.plan.limitReceiveForPay(q.plan.remainderArrrAmount),
+        Decimal.zero,
+      );
+      final intent = await accept(q);
+      final previewsBeforeDispatch = engine.previews;
+      await service.dispatch(intent, maker: false);
+      for (var index = 0; index < 40; index++) {
+        engine.complete(index);
+        await service.observeExecutionLegs(intent);
+      }
+      final state = await service.observeExecutionLegs(intent);
+      expect(state.closed, isTrue);
+      expect(state.makerOpen, isFalse);
+      expect(engine.dispatched, hasLength(40));
+      expect(engine.dispatched.every((leg) => !leg.isMaker), isTrue);
+      expect(engine.previews - previewsBeforeDispatch, 40);
+      final saved = await service.reload(intent);
+      expect(
+        (saved.journal['execution-leg-40'] as Map)['belowMinimum'],
+        isTrue,
+      );
+      expect(saved.limitOrderUuid, isNull);
+    },
+  );
 
   test('own orders, missing minima and too-small partials cannot become taker fills', () {
     const planner = SwapQuoteEngine();
@@ -212,9 +314,9 @@ void main() {
   test(
     'unbounded fragmented advertisements are refused before fee requests',
     () async {
-      engine.bids = List.generate(66, (i) => offer(i + 1, '2', '0.0043'));
+      engine.bids = List.generate(130, (i) => offer(i + 1, '2', '0.0043'));
       await expectLater(
-        quote(amount: '140'),
+        quote(amount: '260'),
         throwsA(isA<SwapQuoteUnavailableException>()),
       );
       expect(engine.previews, 0);
