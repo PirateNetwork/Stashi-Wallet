@@ -1002,6 +1002,55 @@ class KdfSwapEngine {
     }
   }
 
+  /// Confirms that both outgoing transactions of a V1 taker fill debited this
+  /// wallet. A local send event, an unmined transaction, or a credit cannot
+  /// release the funding gate for another fill.
+  Future<bool> hasConfirmedTakerFunding(
+    KdfSwapExecution fill,
+    SwapFeeAssessment approved,
+  ) async {
+    final payment = fill.takerPaymentTxHash;
+    final fee = fill.protocolFeeTxHash;
+    final principal = fill.myAmount;
+    final coin = approved.payAsset.ticker;
+    if (fill.role != 'taker' ||
+        fill.myCoin?.toUpperCase() != coin.toUpperCase() ||
+        (fill.phase != KdfSwapPhase.settling && !fill.isSuccessful) ||
+        payment == null ||
+        fee == null ||
+        payment == fee ||
+        principal == null ||
+        principal <= Decimal.zero ||
+        principal > approved.executedPayAmount) {
+      return false;
+    }
+
+    Future<Decimal?> confirmedDebit(String hash) async {
+      final matches = await _findHistoryTransactions(
+        coin,
+        (transaction) =>
+            transaction['coin'] == coin &&
+            transaction['tx_hash']?.toString().toLowerCase() == hash,
+      );
+      if (matches.length != 1) return null;
+      final row = matches.single;
+      final debit = _verifiedBalanceChange(row.transaction);
+      return debit != null &&
+              debit < Decimal.zero &&
+              _historyIsConfirmed(row.transaction, row.currentHeight)
+          ? -debit
+          : null;
+    }
+
+    final paid = await confirmedDebit(payment);
+    if (paid == null || paid < principal) return false;
+    final protocolDebit = await confirmedDebit(fee);
+    return protocolDebit != null &&
+        protocolDebit >= approved.protocolFee.amount &&
+        paid + protocolDebit <=
+            approved.requiredPayAmount - approved.appFee.amount;
+  }
+
   Future<KdfSwapExecution> _settlementFromHistory(
     KdfSwapExecution execution,
     Map<String, dynamic> response,
@@ -1356,6 +1405,28 @@ class KdfSwapEngine {
   Future<Decimal> arrrBalance() => _coinBalance(supportedBase);
 
   Future<Decimal> coinBalance(SwapAsset asset) => _coinBalance(asset.ticker);
+
+  /// Reads the active trading account directly. The SDK's display balance
+  /// may come from cached pubkeys, including while a confirmed spend settles.
+  Future<Decimal> spendableTradingBalance(SwapAsset asset) async {
+    final response = await _rpc({
+      'method': 'my_balance',
+      'userpass': _requireRpcPass(),
+      'coin': asset.ticker,
+    });
+    final balance = response['result'] ?? response;
+    final spendable = balance is Map && balance['coin'] == asset.ticker
+        ? kdfDecimal(balance['balance'])
+        : null;
+    if (spendable == null ||
+        spendable < Decimal.zero ||
+        spendable != spendable.truncate(scale: asset.decimals)) {
+      throw const KdfSwapEngineException(
+        'Could not verify the spendable trading balance.',
+      );
+    }
+    return spendable;
+  }
 
   Future<Decimal> relBalance(SwapPair pair) => coinBalance(pair.relAsset);
 

@@ -31,6 +31,7 @@ class KdfSwapExecution {
     this.protocolFee,
     this.netReceivedAmount,
     this.receiveTxHash,
+    this.takerPaymentTxHash,
     this.protocolFeeTxHash,
     this.receiveNetworkFee,
     this.receiveConfirmed = false,
@@ -55,6 +56,7 @@ class KdfSwapExecution {
   /// Matched trading volumes alone do not prove how much arrived after mining.
   final Decimal? netReceivedAmount;
   final String? receiveTxHash;
+  final String? takerPaymentTxHash;
   final String? protocolFeeTxHash;
   final Decimal? receiveNetworkFee;
   final bool receiveConfirmed;
@@ -89,6 +91,7 @@ class KdfSwapExecution {
     protocolFee: protocolFee ?? this.protocolFee,
     netReceivedAmount: netReceivedAmount ?? this.netReceivedAmount,
     receiveTxHash: receiveTxHash ?? this.receiveTxHash,
+    takerPaymentTxHash: takerPaymentTxHash,
     protocolFeeTxHash: protocolFeeTxHash,
     receiveNetworkFee: receiveNetworkFee ?? this.receiveNetworkFee,
     receiveConfirmed: receiveConfirmed ?? this.receiveConfirmed,
@@ -255,6 +258,9 @@ class KdfSwapExecution {
     final feeEvent = records
         .where((event) => event.name == 'TakerFeeSent')
         .lastOrNull;
+    final paymentEvent = !v2 && role == 'taker'
+        ? records.where((event) => event.name == 'TakerPaymentSent').lastOrNull
+        : null;
     final refundEvent = records
         .where(
           (event) => isMaker
@@ -277,6 +283,7 @@ class KdfSwapExecution {
       otherAmount: otherAmount,
       protocolFee: v2 && role == 'taker' ? kdfDecimal(data['dex_fee']) : null,
       receiveTxHash: _txHash(receiveEvent?.data['tx_hash']),
+      takerPaymentTxHash: _txHash(paymentEvent?.data['tx_hash']),
       protocolFeeTxHash: role == 'taker'
           ? _txHash(feeEvent?.data['tx_hash'])
           : null,

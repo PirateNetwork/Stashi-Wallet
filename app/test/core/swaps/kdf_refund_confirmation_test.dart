@@ -1,5 +1,8 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
+import 'package:pirate_wallet/core/swaps/swap_models.dart';
 
 void main() {
   final refundHash = 'f' * 64;
@@ -89,4 +92,144 @@ void main() {
       expect(result.refundConfirmed, isFalse);
     });
   }
+
+  group('confirmed taker funding', () {
+    final principalHash = 'a' * 64;
+    final protocolFeeHash = 'b' * 64;
+    final approved = const SwapFeePolicy().assessExecuted(
+      pair: SwapPair.arrrLtc,
+      payAsset: SwapAsset.arrr,
+      executedPayAmount: Decimal.fromInt(100),
+      protocolFee: SwapFeeAmount(
+        asset: SwapAsset.arrr,
+        amount: Decimal.parse('0.1'),
+        kind: SwapFeeKind.protocol,
+      ),
+      networkFees: [
+        SwapFeeAmount(asset: SwapAsset.arrr, amount: Decimal.parse('0.00002')),
+      ],
+    );
+
+    Map<String, dynamic> debit(String hash, String amount) => {
+      'coin': 'ARRR',
+      'tx_hash': hash,
+      'spent_by_me': amount,
+      'received_by_me': '0',
+      'my_balance_change': '-$amount',
+      'block_height': 90,
+      'confirmations': 11,
+    };
+    final payment = debit(principalHash, '100.00001');
+    final fee = debit(protocolFeeHash, '0.10001');
+
+    Future<bool> fundingConfirmed(
+      List<Map<String, dynamic>> rows, {
+      String? paymentHash,
+    }) async {
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          if (request['method'] == 'my_swap_status') {
+            return {
+              'result': {
+                'type': 'Taker',
+                'data': {
+                  'uuid': 'swap',
+                  'events': [
+                    {
+                      'event': {
+                        'type': 'Started',
+                        'data': {'taker_coin': 'ARRR', 'taker_amount': '100'},
+                      },
+                    },
+                    {
+                      'event': {
+                        'type': 'TakerFeeSent',
+                        'data': {'tx_hash': protocolFeeHash},
+                      },
+                    },
+                    {
+                      'event': {
+                        'type': 'TakerPaymentSent',
+                        'data': {'tx_hash': paymentHash ?? principalHash},
+                      },
+                    },
+                  ],
+                },
+              },
+            };
+          }
+          expect(request['method'], 'z_coin_tx_history');
+          return {
+            'result': {'current_block': 100, 'transactions': rows},
+          };
+        },
+      );
+      final fill = await engine.inspectSwap('swap');
+      expect(fill.receiveConfirmed, isFalse);
+      return engine.hasConfirmedTakerFunding(fill, approved);
+    }
+
+    test('exact confirmed debits permit overlap before receipt', () async {
+      expect(await fundingConfirmed([payment, fee]), isTrue);
+    });
+
+    for (final entry in {
+      'fee missing': [payment],
+      'unconfirmed payment': [
+        {...payment, 'block_height': 0, 'confirmations': 0},
+        fee,
+      ],
+      'unconfirmed fee': [
+        payment,
+        {...fee, 'block_height': 0, 'confirmations': 0},
+      ],
+      'incorrect payment coin': [
+        {...payment, 'coin': 'LTC'},
+        fee,
+      ],
+      'amount outside the approved budget': [
+        payment,
+        debit(protocolFeeHash, '0.10002'),
+      ],
+      'payment includes only change': [debit(principalHash, '0.00001'), fee],
+      'duplicate payment record': [payment, payment, fee],
+    }.entries) {
+      test('${entry.key} queues the next fill', () async {
+        expect(await fundingConfirmed(entry.value), isFalse);
+      });
+    }
+    test('a single hash cannot prove both debits', () async {
+      expect(
+        await fundingConfirmed([payment, fee], paymentHash: protocolFeeHash),
+        isFalse,
+      );
+    });
+  });
+
+  test(
+    'overlap reads uncached spendable balance for the active trading coin',
+    () async {
+      String reportedCoin = 'LTC';
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async {
+          expect(request['method'], 'my_balance');
+          expect(request['coin'], 'LTC');
+          return {
+            'coin': reportedCoin,
+            'balance': '0.25',
+            'unspendable_balance': '3',
+          };
+        },
+      );
+      expect(
+        await engine.spendableTradingBalance(SwapAsset.ltc),
+        Decimal.parse('0.25'),
+      );
+      reportedCoin = 'ARRR';
+      await expectLater(
+        engine.spendableTradingBalance(SwapAsset.ltc),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+    },
+  );
 }
