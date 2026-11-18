@@ -29,7 +29,9 @@ import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_colors.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_review_sheet.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
+import 'package:pirate_wallet/ui/organisms/primary_action_dock.dart';
 
 import '../../support/test_font_loader.dart';
 
@@ -123,6 +125,9 @@ class _PreviewSwap extends SwapViewModel {
   @override
   Future<void> refreshOrderbook() async {}
 
+  @override
+  Future<void> refreshOrders() async {}
+
   void displayBook(KdfOrderbook book, DateTime observedAt) {
     state = state.copyWith(
       orderbookAsks: book.asks,
@@ -132,14 +137,21 @@ class _PreviewSwap extends SwapViewModel {
   }
 }
 
+class _PreviewWallet extends ActiveWalletNotifier {
+  @override
+  String build() => 'layout-test-wallet';
+}
+
 Widget _app(
   SwapViewModelState state, {
   required bool advanced,
   double scale = 1,
   Brightness brightness = Brightness.dark,
   VoidCallback? onFundingRefresh,
+  bool usePreviewWallet = false,
 }) => ProviderScope(
   overrides: [
+    if (usePreviewWallet) activeWalletProvider.overrideWith(_PreviewWallet.new),
     swapCandleAccessProvider.overrideWithValue(true),
     swapCandleWarmupProvider.overrideWith((ref) {}),
     swapCandleHistoryProvider.overrideWith((ref, interval) async {
@@ -227,10 +239,138 @@ Future<void> _capture(WidgetTester tester, String name) async {
 void main() {
   setUpAll(() async {
     await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
+    await loadTestFont(
+      'JetBrainsMono',
+      'assets/fonts/JetBrainsMono/JetBrainsMono.ttf',
+    );
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+  testWidgets(
+    'desktop review dock spans the viewport and keeps fees readable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1536, 1000);
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0041381'),
+        side: SwapSide.sellArrr,
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            step: SwapUiStep.review,
+            advancedOrderType: SwapAdvancedOrderType.limit,
+          ),
+          advanced: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dock = tester.getRect(find.byType(PrimaryActionDock));
+      final sheet = tester.getRect(find.byType(SwapReviewSheet));
+      final action = tester.getRect(
+        find.widgetWithText(PButton, 'Place order'),
+      );
+      expect(dock.width, 1536);
+      expect(action.right, closeTo(sheet.right, 1));
+      expect(action.top, greaterThan(dock.top));
+      await _capture(tester, 'review-order-overview-desktop-dark');
+      final fees = find.text('Fee breakdown');
+      await tester.ensureVisible(fees);
+      await tester.tap(fees);
+      await tester.pumpAndSettle();
+      final serviceFee = find.textContaining('Service fee:');
+      await tester.ensureVisible(
+        find.text('Spent network fees are not refundable.'),
+      );
+      await tester.pumpAndSettle();
+      expect(serviceFee, findsOneWidget);
+      expect(
+        find.textContaining('Swaps do not have the privacy'),
+        findsNothing,
+      );
+      await _capture(tester, 'review-order-desktop-dark');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'history and open orders both open details and Back returns to Trade',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1450, 940);
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0041381'),
+        side: SwapSide.sellArrr,
+      );
+      final now = DateTime.utc(2026, 11, 18, 15, 44);
+      final intent = SwapIntent(
+        id: 'preview-open-order',
+        walletId: quote.walletId,
+        side: quote.side,
+        pair: quote.pair,
+        status: SwapIntentStatus.limitOrderPlaced,
+        createdAt: now,
+        updatedAt: now,
+        plan: SwapPlan(
+          side: quote.side,
+          referencePriceLtcPerArrr: Decimal.parse('0.0041381'),
+          limitPriceLtcPerArrr: Decimal.parse('0.0041381'),
+          marketArrrAmount: Decimal.zero,
+          marketLtcAmount: Decimal.zero,
+          remainderArrrAmount: Decimal.parse('263.13473498'),
+          remainderLtcAmount: Decimal.parse('1.08846616'),
+          slippageCap: Decimal.zero,
+          realizedSlippage: Decimal.zero,
+          fills: const [],
+          appFeeArrrAmount: Decimal.zero,
+          keepRelInSwapBalance: true,
+        ),
+        limitOrderUuid: 'preview-maker-order',
+      );
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(history: [intent], incompleteIntents: [intent]),
+          advanced: true,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PopupMenuButton<String>), findsNothing);
+      await _capture(tester, 'trade-without-obsolete-menu-desktop-dark');
+
+      final history = find.text('View');
+      await tester.ensureVisible(history);
+      await tester.pumpAndSettle();
+      await _capture(tester, 'orders-and-history-desktop-dark');
+      await tester.tap(history);
+      await tester.pumpAndSettle();
+      expect(find.text('Limit order open'), findsOneWidget);
+      expect(find.text('Swap complete'), findsNothing);
+      expect(find.text('Trade amount · 263.13473498 ARRR'), findsOneWidget);
+      expect(find.text('Limit price · 0.0041381 LTC / ARRR'), findsOneWidget);
+      expect(find.text('Cancel unfilled order'), findsOneWidget);
+      await _capture(tester, 'open-limit-order-desktop-dark');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Trade'), findsOneWidget);
+
+      final activeRow = find.text('Sell ARRR/LTC');
+      await tester.ensureVisible(activeRow);
+      await tester.tap(activeRow);
+      await tester.pumpAndSettle();
+      final details = find.text('View details');
+      await tester.ensureVisible(details);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(find.text('Limit order open'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final entry in [
     ('desktop', const Size(1600, 1000), 1.0),
     ('tablet', const Size(900, 1000), 1.0),
@@ -602,6 +742,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Cancel unfilled order'), findsOneWidget);
         await _capture(tester, 'partial-fill-progress-desktop-dark');
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Trade'), findsOneWidget);
+        expect(find.text('Swap in progress'), findsNothing);
       }
       expect(tester.takeException(), isNull);
     });

@@ -201,8 +201,7 @@ class SwapReviewSheet extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'Swaps do not have the privacy of shielded ARRR payments. Spent network fees are not refundable.'
-                .tr,
+            'Spent network fees are not refundable.'.tr,
             style: PTypography.bodySmall(color: AppColors.textSecondary),
           ),
         ],

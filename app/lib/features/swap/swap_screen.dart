@@ -101,6 +101,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final screenSize = MediaQuery.sizeOf(context);
     final screenWidth = screenSize.width;
     final isMobile = PSpacing.isHandset(screenSize);
+    final maxWidth = isAdvanced ? 1440.0 : 520.0;
 
     final quote = state.quote;
     final rateLabel = quote == null ? null : _tradeRateLabel(quote);
@@ -112,9 +113,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         title: 'Swap'.tr,
         preserveLayout:
             isMobile && MediaQuery.textScalerOf(context).scale(1) > 1.3,
-        subtitle: isAdvanced
-            ? 'Advanced ARRR Atomic Swaps'.tr
-            : 'Simple ARRR Atomic Swaps'.tr,
         showBackButton: true,
         onBack: () {
           if (state.step == SwapUiStep.compose) {
@@ -129,47 +127,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             onTap: () => context.push('/settings/privacy-shield'),
           ),
           if (!isMobile) const WalletSwitcherButton(compact: true),
-          PopupMenuButton<String>(
-            onSelected: (value) async {
-              if (value == 'toggle_mode') {
-                final next = isAdvanced
-                    ? SwapInterfacePreference.simple
-                    : SwapInterfacePreference.advanced;
-                await ref
-                    .read(swapInterfacePreferenceProvider.notifier)
-                    .setPreference(next);
-                ref
-                    .read(swapViewModelProvider.notifier)
-                    .setAdvancedOverride(
-                      value: next == SwapInterfacePreference.advanced,
-                    );
-              } else if (value == 'settings') {
-                if (context.mounted) {
-                  unawaited(context.push('/settings/swap-interface'));
-                }
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'toggle_mode',
-                child: Text(
-                      key: ValueKey(switch (state.step) {
-                        SwapUiStep.executing ||
-                        SwapUiStep.complete ||
-                        SwapUiStep.error => state.activeIntent?.id ?? 'status',
-                        _ => state.step,
-                      }),
-                  isAdvanced
-                      ? 'Switch to simple swap'.tr
-                      : 'Switch to advanced trading'.tr,
-                ),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: Text('Swap interface settings'.tr),
-              ),
-            ],
-          ),
         ],
       ),
       body: isWatchOnly
@@ -194,8 +151,14 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               children: [
                 Expanded(
                   child: PPageBody(
-                    maxWidth: isAdvanced ? 1440 : 520,
+                    maxWidth: maxWidth,
                     builder: (context, padding) => SingleChildScrollView(
+                      key: ValueKey(switch (state.step) {
+                        SwapUiStep.executing ||
+                        SwapUiStep.complete ||
+                        SwapUiStep.error => state.activeIntent?.id ?? 'status',
+                        _ => state.step,
+                      }),
                       padding: padding.copyWith(
                         top: PSpacing.md,
                         bottom: PSpacing.xl,
@@ -212,13 +175,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                   ),
                 ),
                 if (state.step == SwapUiStep.review)
-                  Center(
-                    heightFactor: 1,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 600),
-                      child: _buildDock(state, vm, isAdvanced),
-                    ),
-                  ),
+                  _buildReviewDock(state, vm, isAdvanced, maxWidth),
               ],
             ),
     );
@@ -254,8 +211,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     ];
     return costs.join('\n');
   }
-        final intent = state.activeIntent;
-        final isOpen = intent?.status == SwapIntentStatus.limitOrderPlaced;
 
   String? _tradeRateLabel(SwapQuote quote) {
     final plan = quote.plan;
@@ -281,7 +236,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     switch (state.step) {
       case SwapUiStep.deposit:
         return SwapDepositPanel(
-          onBack: vm.backToCompose,
           ltcAmount:
               state.activeIntent?.journal['fundingRequired']?.toString() ??
               state.activeIntent?.requestedPayAmount.toString() ??
@@ -300,6 +254,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       case SwapUiStep.executing:
       case SwapUiStep.complete:
       case SwapUiStep.error:
+        final intent = state.activeIntent;
+        final isOpen = intent?.status == SwapIntentStatus.limitOrderPlaced;
         return SwapProgressView(
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
@@ -325,6 +281,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               ? () => _confirmCancelUnfilled(vm)
               : null,
           onDone: vm.resetAfterComplete,
+          onBack: vm.backToCompose,
           onRetry: state.step == SwapUiStep.error ? vm.retryAfterError : null,
         );
       case SwapUiStep.review:
@@ -543,8 +500,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final assessment = state.quote?.plan.feeAssessment;
     if (assessment == null) return const [];
     return [
+      '${'Service fee'.tr}: ${formatSwapAmount(assessment.totalServiceFee.amount)} ${assessment.totalServiceFee.asset.ticker}',
       '${'Protocol fee'.tr}: ${formatSwapAmount(assessment.protocolFee.amount)} ${assessment.protocolFee.asset.ticker}',
-      '${'Stashi fee'.tr}: ${formatSwapAmount(assessment.appFee.amount)} ${assessment.appFee.asset.ticker}',
       for (final fee in assessment.networkFees)
         '${fee.kind == SwapFeeKind.withdrawal ? 'Delivery network fee'.tr : 'Blockchain fee'.tr}: ${formatSwapAmount(fee.amount)} ${fee.asset.ticker}',
       if (_walletFundingFee(state) case final fee?)
@@ -609,58 +566,72 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     return receipts;
   }
 
-  Widget _buildDock(
+  Widget _buildReviewDock(
     SwapViewModelState state,
     SwapViewModel vm,
     bool isAdvanced,
+    double maxWidth,
   ) {
     return PrimaryActionDock(
-      child: state.step == SwapUiStep.review
-          ? LayoutBuilder(
-              builder: (context, constraints) {
-                final back = PButton(
-                  text: 'Back'.tr,
-                  variant: PButtonVariant.outline,
-                  fullWidth: true,
-                  onPressed: vm.backToCompose,
-                );
-                final confirm = PButton(
-                  text:
-                      state.quote?.plan.feeAssessment == null &&
-                          state.activeIntent == null
-                      ? 'Continue to funding'.tr
-                      : isAdvanced &&
-                            state.advancedOrderType ==
-                                SwapAdvancedOrderType.limit
-                      ? 'Place order'.tr
-                      : 'Confirm swap'.tr,
-                  fullWidth: true,
-                  loading: state.isExecuting,
-                  onPressed: state.isExecuting || state.isQuoting
-                      ? null
-                      : vm.confirmSwap,
-                );
-                if (constraints.maxWidth < 400 &&
-                    MediaQuery.textScalerOf(context).scale(1) > 1.2) {
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
+      padding: EdgeInsets.zero,
+      child: PPageBody(
+        maxWidth: maxWidth,
+        builder: (context, padding) => Padding(
+          padding: padding.copyWith(top: PSpacing.md, bottom: PSpacing.md),
+          child: Align(
+            heightFactor: 1,
+            alignment: AlignmentDirectional.centerEnd,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final back = PButton(
+                    text: 'Back'.tr,
+                    variant: PButtonVariant.outline,
+                    fullWidth: true,
+                    onPressed: vm.backToCompose,
+                  );
+                  final confirm = PButton(
+                    text:
+                        state.quote?.plan.feeAssessment == null &&
+                            state.activeIntent == null
+                        ? 'Continue to funding'.tr
+                        : isAdvanced &&
+                              state.advancedOrderType ==
+                                  SwapAdvancedOrderType.limit
+                        ? 'Place order'.tr
+                        : 'Confirm swap'.tr,
+                    fullWidth: true,
+                    loading: state.isExecuting,
+                    onPressed: state.isExecuting || state.isQuoting
+                        ? null
+                        : vm.confirmSwap,
+                  );
+                  if (constraints.maxWidth < 280 ||
+                      (constraints.maxWidth < 400 &&
+                          MediaQuery.textScalerOf(context).scale(1) > 1.2)) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        confirm,
+                        const SizedBox(height: PSpacing.sm),
+                        back,
+                      ],
+                    );
+                  }
+                  return Row(
                     children: [
-                      confirm,
-                      const SizedBox(height: PSpacing.sm),
-                      back,
+                      Expanded(child: back),
+                      const SizedBox(width: PSpacing.md),
+                      Expanded(child: confirm),
                     ],
                   );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: back),
-                    const SizedBox(width: PSpacing.md),
-                    Expanded(child: confirm),
-                  ],
-                );
-              },
-            )
-          : _composeAction(state, vm, isAdvanced),
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -801,8 +772,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       runSpacing: 4,
       children: [
         Row(
-    final original = ref.read(swapViewModelProvider).activeIntent;
-    if (original == null) return;
           mainAxisSize: MainAxisSize.min,
           children: [
             const PIcon(Icons.account_balance_wallet_outlined, size: 16),
@@ -832,6 +801,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       );
 
   Future<void> _confirmCancelUnfilled(SwapViewModel vm) async {
+    final original = ref.read(swapViewModelProvider).activeIntent;
+    if (original == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
