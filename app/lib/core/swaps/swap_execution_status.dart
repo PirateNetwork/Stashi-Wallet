@@ -36,6 +36,7 @@ class KdfSwapExecution {
     this.receiveNetworkFee,
     this.receiveConfirmed = false,
     this.recoverable = false,
+    this.startedAt,
     this.refundAvailableAt,
     this.orderUuid,
     this.refundTxHash,
@@ -61,6 +62,7 @@ class KdfSwapExecution {
   final Decimal? receiveNetworkFee;
   final bool receiveConfirmed;
   final bool recoverable;
+  final DateTime? startedAt;
   final DateTime? refundAvailableAt;
   final String? orderUuid;
   final String? refundTxHash;
@@ -96,6 +98,7 @@ class KdfSwapExecution {
     receiveNetworkFee: receiveNetworkFee ?? this.receiveNetworkFee,
     receiveConfirmed: receiveConfirmed ?? this.receiveConfirmed,
     recoverable: recoverable,
+    startedAt: startedAt,
     refundAvailableAt: refundAvailableAt,
     orderUuid: orderUuid,
     refundTxHash: refundTxHash,
@@ -115,18 +118,28 @@ class KdfSwapExecution {
         ? 'taker'
         : null;
     final v2 = type.endsWith('V2');
-    final records = <({String name, Map<String, dynamic> data})>[];
+    final records =
+        <({String name, Map<String, dynamic> data, DateTime? at})>[];
     for (final entry in data['events'] as List? ?? const []) {
       final record = _map(entry);
       final event = record.containsKey('event') ? record['event'] : entry;
+      final at = _dateFromKdfMillis(record['timestamp']);
       if (event is String) {
-        records.add((name: event, data: const {}));
+        records.add((name: event, data: const {}, at: at));
       } else if (event is Map) {
         final json = _map(event);
         if (json['type'] is String) {
-          records.add((name: json['type'] as String, data: _map(json['data'])));
+          records.add((
+            name: json['type'] as String,
+            data: _map(json['data']),
+            at: at,
+          ));
         } else if (json.length == 1) {
-          records.add((name: json.keys.single, data: _map(json.values.single)));
+          records.add((
+            name: json.keys.single,
+            data: _map(json.values.single),
+            at: at,
+          ));
         }
       }
     }
@@ -287,6 +300,7 @@ class KdfSwapExecution {
       protocolFeeTxHash: role == 'taker'
           ? _txHash(feeEvent?.data['tx_hash'])
           : null,
+      startedAt: started?.at,
       // A Finished error after publishing an HTLC does not prove funds are
       // free again. Recovery might require an explicit engine action after
       // its timelock, so keep it nonterminal until a refund/redemption exists.
@@ -294,7 +308,7 @@ class KdfSwapExecution {
           !refunded && (fundedFailure || result['recoverable'] == true),
       refundAvailableAt: waitUntil == null
           ? null
-          : DateTime.fromMillisecondsSinceEpoch(waitUntil * 1000, isUtc: true),
+          : _dateFromKdfMillis(waitUntil * 1000),
       orderUuid: _nonempty(data['my_order_uuid']),
       refundTxHash: _txHash(refundEvent?.data['tx_hash']),
     );
@@ -302,6 +316,12 @@ class KdfSwapExecution {
 }
 
 enum KdfOrderPhase { active, matching, filled, cancelled, expired, unknown }
+
+DateTime? _dateFromKdfMillis(Object? value) {
+  // Keep display timestamps within calendar year 9999, with room for deadlines.
+  if (value is! int || value <= 0 || value > 253402300799999) return null;
+  return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+}
 
 class KdfOrderSnapshot {
   const KdfOrderSnapshot({
@@ -313,6 +333,7 @@ class KdfOrderSnapshot {
     this.price,
     this.originalVolume,
     this.remainingVolume,
+    this.createdAt,
     this.startedSwaps = const [],
     this.cancellable = false,
   });
@@ -325,6 +346,7 @@ class KdfOrderSnapshot {
   final Decimal? price;
   final Decimal? originalVolume;
   final Decimal? remainingVolume;
+  final DateTime? createdAt;
   final List<String> startedSwaps;
   final bool cancellable;
 
@@ -378,6 +400,7 @@ class KdfOrderSnapshot {
         order['max_base_vol'] ?? request['base_amount'],
       ),
       remainingVolume: kdfDecimal(order['available_amount']),
+      createdAt: _dateFromKdfMillis(order['created_at']),
       startedSwaps: List.unmodifiable(swaps),
       cancellable:
           order['cancellable'] == true && (reason == null || reason.isEmpty),

@@ -34,6 +34,9 @@ class SwapExecutionJournal {
   SwapExecutionJournal(this.store);
   final SwapIntentStore store;
 
+  static const legKeyPrefix = 'execution-leg-';
+  static String legKey(int index) => '$legKeyPrefix$index';
+
   Future<SwapIntent> patch(SwapIntent intent, String key, Object value) =>
       store.update(
         intent.walletId,

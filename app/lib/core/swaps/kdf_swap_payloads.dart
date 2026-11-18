@@ -10,6 +10,9 @@ enum KdfTradeMethod {
 class KdfSwapPayloads {
   const KdfSwapPayloads._();
 
+  // Keep the pinned engine's default, explicitly, for tracked taker attempts.
+  static const targetedMatchWindow = Duration(seconds: 30);
+
   static Map<String, dynamic> orderbook({
     required String rpcPass,
     required String base,
@@ -102,6 +105,7 @@ class KdfSwapPayloads {
     'volume': volume,
     'price': price,
     'order_type': {'type': 'FillOrKill'},
+    if (orderId != null) 'timeout': targetedMatchWindow.inSeconds,
     if (orderId != null)
       'match_by': {
         'type': 'Orders',

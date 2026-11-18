@@ -11,6 +11,7 @@ import 'package:pirate_wallet/core/swaps/kdf_trade_numbers.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
+import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -322,6 +323,59 @@ void main() {
       expect(engine.previews, 0);
     },
   );
+
+  test('order progress follows KDF through restart, overlap, timeout and confirmation', () async {
+    final intent = await accept(await quote());
+    await service.dispatch(intent, maker: false);
+    await service.observeExecutionLegs(intent);
+    Future<SwapOrderProgress> observedProgress() async {
+      final saved = await service.reload(intent);
+      final restored = SwapIntent.fromJson(
+        jsonDecode(jsonEncode(saved.toJson())) as Map<String, dynamic>,
+      );
+      return SwapOrderProgress.fromIntent(restored);
+    }
+
+    final matching = await observedProgress();
+    expect(matching.fills.map((fill) => fill.stage), [
+      SwapFillStage.matching,
+      SwapFillStage.queued,
+    ]);
+    expect(
+      matching.fills.first.matchDeadline,
+      engine.orders['execution-0']!.createdAt!.add(const Duration(seconds: 30)),
+    );
+
+    engine.complete(0, confirmed: false);
+    engine.confirmedFunding.add('execution-0');
+    await service.observeExecutionLegs(intent);
+    await service.observeExecutionLegs(intent);
+    final overlapping = await observedProgress();
+    expect(overlapping.fills.map((fill) => fill.stage), [
+      SwapFillStage.awaitingConfirmation,
+      SwapFillStage.matching,
+    ]);
+    expect(overlapping.fills.first.startedAt, isNotNull);
+    expect(overlapping.fills.first.matchDeadline, isNull);
+
+    engine.orders['execution-1'] = const KdfOrderSnapshot(
+      uuid: 'execution-1',
+      phase: KdfOrderPhase.expired,
+      role: 'taker',
+    );
+    await service.observeExecutionLegs(intent);
+    final timedOut = await observedProgress();
+    expect(timedOut.fills.last.stage, SwapFillStage.skipped);
+    expect(timedOut.fills.last.matchDeadline, isNull);
+
+    engine.complete(0);
+    await service.observeExecutionLegs(intent);
+    final settled = await observedProgress();
+    expect(settled.fills.map((fill) => fill.stage), [
+      SwapFillStage.settled,
+      SwapFillStage.skipped,
+    ]);
+  });
 
   test('two taker children settle sequentially then only unsold principal becomes maker', () async {
     var intent = await accept(await quote());
@@ -736,6 +790,7 @@ void main() {
       'data': [offerId(1)],
     });
     expect(requests.last['order_type'], {'type': 'FillOrKill'});
+    expect(requests.last['timeout'], 30);
     await rpc.startExecutionLeg(
       SwapExecutionLeg(
         arrrAmount: d('0.33333333'),
@@ -747,6 +802,7 @@ void main() {
       pair: SwapPair.arrrLtc,
     );
     expect(requests.last['method'], 'setprice');
+    expect(requests.last.containsKey('timeout'), isFalse);
     expect(requests.last['price'], {'numer': '1', 'denom': '3'});
   });
 
@@ -958,6 +1014,7 @@ class _Engine extends KdfSwapEngine {
       uuid: uuid,
       phase: KdfOrderPhase.active,
       role: leg.isMaker ? 'maker' : 'taker',
+      createdAt: DateTime.now().toUtc(),
       cancellable: true,
     );
     return uuid;
@@ -989,6 +1046,8 @@ class _Engine extends KdfSwapEngine {
           ? Decimal.zero
           : (leg.payAmount(side) * d('0.001')).floor(scale: 8),
       netReceivedAmount: buy ? leg.arrrAmount : leg.relAmount,
+      startedAt: DateTime.now().toUtc(),
+      receiveTxHash: List.filled(64, 'a').join(),
       receiveConfirmed: confirmed,
     );
   }

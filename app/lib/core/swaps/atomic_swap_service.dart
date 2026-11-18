@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:rational/rational.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +13,7 @@ import 'swap_execution_journal.dart';
 import 'swap_fee_policy.dart';
 import 'swap_intent_store.dart';
 import 'swap_models.dart';
+import 'swap_order_progress.dart';
 import 'swap_quote_engine.dart';
 
 class SwapQuoteChanged implements Exception {
@@ -725,8 +727,6 @@ class AtomicSwapService {
     );
   }
 
-  static String _legKey(int index) => 'execution-leg-$index';
-
   /// Resume a saved sweep. A new taker may overlap settlement only when prior
   /// pending takers' outgoing payments and fees are confirmed and KDF reports
   /// enough spendable balance. A maker remainder requires every taker to close.
@@ -757,7 +757,7 @@ class AtomicSwapService {
     var makerOpen = false;
     var successfulPay = Decimal.zero;
     for (var index = 0; index < intent.plan.executionLegs.length; index++) {
-      final key = _legKey(index);
+      final key = SwapExecutionJournal.legKey(index);
       final planned = intent.plan.executionLegs[index];
       var record = intent.journal[key] is Map
           ? Map<String, dynamic>.from(intent.journal[key] as Map)
@@ -880,6 +880,7 @@ class AtomicSwapService {
           closed && !(order.phase == KdfOrderPhase.filled && children.isEmpty);
       var paid = Decimal.zero;
       KdfSwapExecution? pendingTaker;
+      KdfSwapExecution? observedTaker;
       for (final child in children) {
         if (!observedChildren.add(child)) {
           throw StateError('A matched swap belongs to multiple saved orders.');
@@ -893,6 +894,7 @@ class AtomicSwapService {
             'The matched swap does not belong to its saved order role.',
           );
         }
+        if (!planned.isMaker && children.length == 1) observedTaker = fill;
         if (fill.isSuccessful &&
             fill.receiveConfirmed &&
             fill.myAmount != null &&
@@ -945,9 +947,27 @@ class AtomicSwapService {
         throw StateError('Matched volume exceeds the approved order.');
       }
       final recordedChildren = record['children'] as List? ?? const [];
+      final progress = planned.isMaker
+          ? null
+          : children.length > 1
+          ? const SwapFillProgress(SwapFillStage.checking).toJournal()
+          : SwapFillProgress.observed(
+              order: order,
+              fill: observedTaker,
+              receiptVerified: terminal && paid > Decimal.zero,
+              preFundingFailure:
+                  terminal &&
+                  observedTaker != null &&
+                  _preFundingFailure(observedTaker),
+            ).toJournal();
+      final recordedProgress = record['progress'];
       if (children.length != recordedChildren.length ||
           record['completed'] != terminal ||
           record['successfulPay'] != paid.toString() ||
+          !mapEquals(
+            recordedProgress is Map ? recordedProgress : null,
+            progress,
+          ) ||
           !allChildren.every(intent.childSwapUuids.contains)) {
         intent = await update(
           intent,
@@ -960,6 +980,7 @@ class AtomicSwapService {
                 'children': children.toList(),
                 'completed': terminal,
                 'successfulPay': paid.toString(),
+                'progress': ?progress,
               },
             },
           ),
@@ -986,7 +1007,7 @@ class AtomicSwapService {
     required bool overlapsSettlement,
   }) async {
     var intent = supplied;
-    final key = _legKey(index);
+    final key = SwapExecutionJournal.legKey(index);
     final planned = intent.plan.executionLegs[index];
     Future<SwapIntent> skip({bool belowMinimum = false}) => update(
       intent,
@@ -1240,7 +1261,7 @@ class AtomicSwapService {
         final owners = intent.journal.entries
             .where(
               (entry) =>
-                  entry.key.startsWith('execution-leg-') &&
+                  entry.key.startsWith(SwapExecutionJournal.legKeyPrefix) &&
                   entry.value is Map &&
                   ((entry.value as Map)['uuid'] == fill.uuid ||
                       ((entry.value as Map)['children'] as List? ?? const [])

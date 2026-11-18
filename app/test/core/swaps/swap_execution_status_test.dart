@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 import 'package:pirate_wallet/core/swaps/swap_execution_status.dart';
+import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> _legacy(List<String> events, {String role = 'Taker'}) => {
@@ -269,6 +270,53 @@ void main() {
   });
 
   group('order lifecycle contract', () {
+    test(
+      'projects native match and refund timing without assuming settlement',
+      () {
+        final started = DateTime.utc(2026, 11, 18, 15, 21);
+        final refund = started.add(const Duration(hours: 2));
+        final order = KdfOrderSnapshot.fromResponse({
+          'type': 'Taker',
+          'order': {
+            'uuid': 'order-1',
+            'created_at': started.millisecondsSinceEpoch,
+          },
+        }, uuid: 'order-1');
+        final response = _legacy([]);
+        final data = (response['result'] as Map)['data'] as Map;
+        final events = data['events'] as List;
+        (events.first as Map)['timestamp'] = started.millisecondsSinceEpoch;
+        events.add({
+          'event': {
+            'type': 'TakerPaymentWaitRefundStarted',
+            'data': {'wait_until': refund.millisecondsSinceEpoch ~/ 1000},
+          },
+        });
+        final fill = KdfSwapExecution.fromResponse(response, uuid: 'swap-1');
+        final progress = SwapFillProgress.observed(
+          order: order,
+          fill: fill,
+          receiptVerified: false,
+          preFundingFailure: false,
+        );
+        expect(order.createdAt, started);
+        expect(progress.startedAt, started);
+        expect(progress.refundAvailableAt, refund);
+        expect(progress.matchDeadline, isNull);
+        expect(progress.stage, SwapFillStage.refundPending);
+        final unverifiedRefund = SwapFillProgress.observed(
+          order: order,
+          fill: KdfSwapExecution.fromResponse(
+            _legacy(['TakerPaymentRefunded', 'Finished']),
+            uuid: 'swap-1',
+          ),
+          receiptVerified: false,
+          preFundingFailure: false,
+        );
+        expect(unverifiedRefund.stage, SwapFillStage.refundPending);
+      },
+    );
+
     test(
       'maker partial fills expose child swap IDs and available quantity',
       () {
