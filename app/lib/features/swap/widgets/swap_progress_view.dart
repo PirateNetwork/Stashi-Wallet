@@ -16,12 +16,14 @@ class SwapProgressView extends StatelessWidget {
     required this.isError,
     required this.onDone,
     this.onRetry,
-    this.isLimitOrder = false,
+    this.onBack,
     this.side = SwapSide.buyArrr,
     this.pair = SwapPair.arrrLtc,
     this.payAmount,
     this.receiveAmount,
     this.intentStatus,
+    this.requestedPayAmount,
+    this.limitPrice,
     this.transactionIds = const {},
     this.onCancelUnfilled,
     this.isCancelling = false,
@@ -34,12 +36,14 @@ class SwapProgressView extends StatelessWidget {
   final bool isError;
   final VoidCallback onDone;
   final VoidCallback? onRetry;
-  final bool isLimitOrder;
+  final VoidCallback? onBack;
   final SwapSide side;
   final SwapPair pair;
   final String? payAmount;
   final String? receiveAmount;
   final SwapIntentStatus? intentStatus;
+  final String? requestedPayAmount;
+  final String? limitPrice;
   final Map<String, String> transactionIds;
   final VoidCallback? onCancelUnfilled;
   final bool isCancelling;
@@ -50,12 +54,10 @@ class SwapProgressView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isRefunded = intentStatus == SwapIntentStatus.refunded;
+    final isCancelled = intentStatus == SwapIntentStatus.cancelled;
+    final isOpenOrder = intentStatus == SwapIntentStatus.limitOrderPlaced;
     final needsAttention = isError && !isRefunded;
-    final isComplete =
-        (stage == SwapProgressStage.complete &&
-            (intentStatus == null ||
-                intentStatus == SwapIntentStatus.completed)) ||
-        (isLimitOrder && stage == SwapProgressStage.placingLimitRemainder);
+    final isComplete = intentStatus == SwapIntentStatus.completed;
     final steps = _stepsForStage(stage, isError, isComplete);
 
     return PCard(
@@ -79,6 +81,10 @@ class SwapProgressView extends StatelessWidget {
                       ? Icons.error_outline
                       : isComplete || isRefunded
                       ? Icons.check_circle_outline
+                      : isOpenOrder
+                      ? Icons.receipt_long_outlined
+                      : isCancelled
+                      ? Icons.cancel_outlined
                       : Icons.sync_rounded,
                   color: needsAttention
                       ? AppColors.error
@@ -99,12 +105,14 @@ class SwapProgressView extends StatelessWidget {
                           ? 'Swap refunded'.tr
                           : intentStatus == SwapIntentStatus.recoveryRequired
                           ? 'Funds need attention'.tr
+                          : isComplete
+                          ? 'Swap complete'.tr
+                          : isCancelled
+                          ? 'Cancelled'.tr
+                          : isOpenOrder
+                          ? 'Limit order open'.tr
                           : isError
                           ? 'Swap needs attention'.tr
-                          : isComplete
-                          ? (isLimitOrder
-                                ? 'Limit order placed'.tr
-                                : 'Swap complete'.tr)
                           : 'Swap in progress'.tr,
                       style: PTypography.heading5(
                         color: needsAttention
@@ -128,7 +136,34 @@ class SwapProgressView extends StatelessWidget {
               ),
             ],
           ),
-          if (!isRefunded && stage != SwapProgressStage.failed) ...[
+          if (isOpenOrder &&
+              (requestedPayAmount != null || limitPrice != null)) ...[
+            const SizedBox(height: PSpacing.lg),
+            Wrap(
+              spacing: PSpacing.lg,
+              runSpacing: PSpacing.sm,
+              children: [
+                if (requestedPayAmount != null)
+                  Text(
+                    '${'Trade amount'.tr} · $requestedPayAmount ${_isBuy ? pair.relTicker : 'ARRR'}',
+                    style: PTypography.bodyMedium(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                if (limitPrice != null)
+                  Text(
+                    '${'Limit price'.tr} · $limitPrice ${pair.relTicker} / ARRR',
+                    style: PTypography.bodyMedium(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (!isOpenOrder &&
+              !isCancelled &&
+              !isRefunded &&
+              stage != SwapProgressStage.failed) ...[
             const SizedBox(height: PSpacing.xl),
             Container(
               padding: const EdgeInsets.all(PSpacing.lg),
@@ -219,7 +254,7 @@ class SwapProgressView extends StatelessWidget {
               ),
             ),
           ],
-          if (!isComplete && !isError) ...[
+          if (!isComplete && !isCancelled && !isError) ...[
             const SizedBox(height: PSpacing.lg),
             Container(
               padding: const EdgeInsets.all(PSpacing.md),
@@ -246,7 +281,7 @@ class SwapProgressView extends StatelessWidget {
               ),
             ),
           ],
-          if (isComplete && !isLimitOrder && _hasSummary) ...[
+          if (isComplete && _hasSummary) ...[
             const SizedBox(height: PSpacing.lg),
             _SummaryBox(
               payLabel:
@@ -305,6 +340,7 @@ class SwapProgressView extends StatelessWidget {
             ),
           ],
           if (isComplete ||
+              isCancelled ||
               isError ||
               intentStatus == SwapIntentStatus.refunded) ...[
             const SizedBox(height: PSpacing.xl),
@@ -334,6 +370,15 @@ class SwapProgressView extends StatelessWidget {
               onPressed: isCancelling ? null : onCancelUnfilled,
             ),
           ],
+          if (!isComplete && !isCancelled && !isError && onBack != null) ...[
+            const SizedBox(height: PSpacing.sm),
+            PButton(
+              text: 'Back'.tr,
+              variant: PButtonVariant.ghost,
+              fullWidth: true,
+              onPressed: onBack,
+            ),
+          ],
         ],
       ),
     );
@@ -361,7 +406,8 @@ class SwapProgressView extends StatelessWidget {
       SwapProgressStage.waitingForDeposit => 1,
       SwapProgressStage.matchingMarketOrder ||
       SwapProgressStage.placingLimitRemainder => 2,
-      SwapProgressStage.withdrawing || SwapProgressStage.complete => 3,
+      SwapProgressStage.withdrawing => 3,
+      SwapProgressStage.complete => isComplete ? 3 : 2,
       SwapProgressStage.failed || null => isError ? 2 : 0,
     };
     return List.generate(labels.length, (i) {

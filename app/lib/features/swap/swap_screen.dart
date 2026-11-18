@@ -52,14 +52,16 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       unawaited(
         ref.read(swapViewModelProvider.notifier).refreshFundingBalances(),
       );
+      unawaited(ref.read(swapViewModelProvider.notifier).refreshOrders());
       _refreshOrderbookIfAdvanced();
-      _orderbookRefreshTimer = Timer.periodic(
-        _orderbookRefreshInterval,
-        (_) => _refreshOrderbookIfAdvanced(),
-      );
+      _orderbookRefreshTimer = Timer.periodic(_orderbookRefreshInterval, (_) {
+        unawaited(ref.read(swapViewModelProvider.notifier).refreshOrders());
+        _refreshOrderbookIfAdvanced();
+      });
       _fundingBalanceRefreshTimer = Timer.periodic(
         _fundingBalanceRefreshInterval,
         (_) => unawaited(
@@ -151,6 +153,12 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               PopupMenuItem(
                 value: 'toggle_mode',
                 child: Text(
+                      key: ValueKey(switch (state.step) {
+                        SwapUiStep.executing ||
+                        SwapUiStep.complete ||
+                        SwapUiStep.error => state.activeIntent?.id ?? 'status',
+                        _ => state.step,
+                      }),
                   isAdvanced
                       ? 'Switch to simple swap'.tr
                       : 'Switch to advanced trading'.tr,
@@ -246,6 +254,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     ];
     return costs.join('\n');
   }
+        final intent = state.activeIntent;
+        final isOpen = intent?.status == SwapIntentStatus.limitOrderPlaced;
 
   String? _tradeRateLabel(SwapQuote quote) {
     final plan = quote.plan;
@@ -271,6 +281,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     switch (state.step) {
       case SwapUiStep.deposit:
         return SwapDepositPanel(
+          onBack: vm.backToCompose,
           ltcAmount:
               state.activeIntent?.journal['fundingRequired']?.toString() ??
               state.activeIntent?.requestedPayAmount.toString() ??
@@ -293,28 +304,24 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
           isError: state.step == SwapUiStep.error,
-          isLimitOrder: state.completionKind == SwapCompletionKind.limitOrder,
-          side: state.side,
-          pair: state.pair,
-          payAmount:
-              state.activeIntent?.actualPayAmount?.toString() ??
-              state.payAmountText,
-          receiveAmount:
-              state.activeIntent?.actualReceiveAmount?.toString() ??
-              state.receiveAmountText,
-          intentStatus: state.activeIntent?.status,
-          transactionIds: _transactionReceipts(state.activeIntent),
-          keepsReceivedBalance:
-              state.activeIntent?.plan.keepRelInSwapBalance ?? false,
+          side: intent?.side ?? state.side,
+          pair: intent?.pair ?? state.pair,
+          payAmount: intent?.actualPayAmount?.toString(),
+          receiveAmount: intent?.actualReceiveAmount?.toString(),
+          intentStatus: intent?.status,
+          requestedPayAmount: intent == null
+              ? null
+              : formatSwapAmount(intent.plan.plannedPayAmount),
+          limitPrice: intent?.plan.limitPriceRelPerArrr?.toString(),
+          transactionIds: _transactionReceipts(intent),
+          keepsReceivedBalance: intent?.plan.keepRelInSwapBalance ?? false,
           isCancelling: state.isCancelling,
           onCancelUnfilled:
-              state.activeIntent != null &&
-                  state.activeIntent!.plan.executionLegs.isNotEmpty &&
-                  state.activeIntent!.journal['executionCancelled'] != true &&
-                  !{
-                    SwapIntentStatus.completed,
-                    SwapIntentStatus.cancelled,
-                  }.contains(state.activeIntent!.status)
+              intent != null &&
+                  !intent.status.isTerminal &&
+                  (isOpen || intent.plan.executionLegs.isNotEmpty) &&
+                  intent.journal['executionCancelled'] != true &&
+                  intent.journal['remainderCancelled'] != true
               ? () => _confirmCancelUnfilled(vm)
               : null,
           onDone: vm.resetAfterComplete,
@@ -794,6 +801,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       runSpacing: 4,
       children: [
         Row(
+    final original = ref.read(swapViewModelProvider).activeIntent;
+    if (original == null) return;
           mainAxisSize: MainAxisSize.min,
           children: [
             const PIcon(Icons.account_balance_wallet_outlined, size: 16),
@@ -843,7 +852,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         ],
       ),
     );
-    if (confirmed == true && mounted) await vm.cancelUnfilledOrders();
+    if (confirmed != true || !mounted) return;
+    final current = ref.read(swapViewModelProvider).activeIntent;
+    if (current?.id == original.id && current?.walletId == original.walletId) {
+      await vm.cancelUnfilledOrders();
+    }
   }
 
   bool _destinationAddressOk(SwapViewModelState state) {

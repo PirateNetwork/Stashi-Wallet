@@ -102,9 +102,9 @@ void main() {
       expect(state.step, SwapUiStep.complete);
       expect(state.activeIntent, intent);
       expect(state.progress, SwapProgressStage.complete);
-      expect(state.completionKind, SwapCompletionKind.swap);
-      expect(state.payAmountText, '1.25');
-      expect(state.receiveAmountText, '99.5');
+      expect(state.activeIntent?.actualPayAmount, Decimal.parse('1.24'));
+      expect(state.activeIntent?.actualReceiveAmount, Decimal.parse('99'));
+      expect(state.payAmountText, isEmpty);
     });
   });
 
@@ -197,6 +197,8 @@ SwapIntent _completedIntent() {
     status: SwapIntentStatus.completed,
     createdAt: now.subtract(const Duration(minutes: 10)),
     updatedAt: now,
+    actualPayAmount: Decimal.parse('1.24'),
+    actualReceiveAmount: Decimal.parse('99'),
     plan: SwapPlan(
       accountingVersion: 1,
       side: SwapSide.buyArrr,

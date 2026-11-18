@@ -25,10 +25,6 @@ enum SwapAmountInputMode { pay, receive }
 
 enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
-/// What kind of action just finished, so the completion screen can use the
-/// right copy (an instant swap vs. a resting limit order that was placed).
-enum SwapCompletionKind { swap, limitOrder }
-
 Duration _swapBootstrapRetryDelay(int attempt) {
   if (attempt < 2) return const Duration(seconds: 2);
   if (attempt < 5) return const Duration(seconds: 5);
@@ -73,7 +69,6 @@ class SwapViewModelState {
     this.useAdvancedOverride,
     this.capNotice,
     this.limitPriceError,
-    this.completionKind,
     this.depositDetected = false,
     this.orderbookUpdatedAt,
     this.orderbookError,
@@ -133,10 +128,6 @@ class SwapViewModelState {
 
   /// Validation message for the limit-price field (advanced limit orders).
   final String? limitPriceError;
-
-  /// Set when [SwapUiStep.complete] is reached so the UI can show the right
-  /// copy for a finished swap vs. a placed limit order.
-  final SwapCompletionKind? completionKind;
 
   /// True once the awaited LTC deposit has been seen on the deposit screen.
   final bool depositDetected;
@@ -200,7 +191,6 @@ class SwapViewModelState {
     bool? useAdvancedOverride,
     String? capNotice,
     String? limitPriceError,
-    SwapCompletionKind? completionKind,
     bool? depositDetected,
     bool clearQuote = false,
     bool clearIntent = false,
@@ -208,7 +198,7 @@ class SwapViewModelState {
     bool clearCapNotice = false,
     bool clearFundingMessages = false,
     bool clearLimitPriceError = false,
-    bool clearCompletionKind = false,
+    bool clearProgress = false,
     bool clearOrderbookError = false,
     bool clearOrderbook = false,
   }) {
@@ -254,8 +244,10 @@ class SwapViewModelState {
           : (executionError ?? this.executionError),
       quote: clearQuote ? null : (quote ?? this.quote),
       activeIntent: clearIntent ? null : (activeIntent ?? this.activeIntent),
-      progress: progress ?? this.progress,
-      progressMessage: progressMessage ?? this.progressMessage,
+      progress: clearProgress ? progress : progress ?? this.progress,
+      progressMessage: clearProgress
+          ? progressMessage
+          : progressMessage ?? this.progressMessage,
       orderbookAsks: clearOrderbook
           ? const []
           : orderbookAsks ?? this.orderbookAsks,
@@ -283,17 +275,13 @@ class SwapViewModelState {
       limitPriceError: clearLimitPriceError
           ? null
           : (limitPriceError ?? this.limitPriceError),
-      completionKind: clearCompletionKind
-          ? null
-          : (completionKind ?? this.completionKind),
       depositDetected: depositDetected ?? this.depositDetected,
     );
   }
 }
 
 class SwapViewModel extends Notifier<SwapViewModelState> {
-  SwapViewModel({Duration quoteTimeout = const Duration(seconds: 45)})
-    : _quoteTimeout = quoteTimeout;
+  SwapViewModel({this._quoteTimeout = const Duration(seconds: 45)});
 
   static const _depositPollInterval = Duration(seconds: 8);
   final Duration _quoteTimeout;
@@ -308,6 +296,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   int _quoteGeneration = 0;
   int _bookGeneration = 0;
   int _walletGeneration = 0;
+  int _historyRequest = 0;
   bool _confirming = false;
   bool _disposed = false;
   bool _limitPriceWasEdited = false;
@@ -442,12 +431,48 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     });
   }
 
+  Future<void> refreshOrders() async {
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId != null) await _loadHistory(walletId);
+  }
+
   Future<void> _loadHistory(String walletId) async {
     final generation = _walletGeneration;
+    final request = ++_historyRequest;
     try {
       final history = await _orchestrator.loadHistory(walletId);
-      if (!_sameWallet(walletId, generation)) return;
-      state = state.copyWith(history: history);
+      if (!_sameWallet(walletId, generation) || request != _historyRequest) {
+        return;
+      }
+      final previouslyOpen = state.incompleteIntents
+          .map((intent) => intent.id)
+          .toSet();
+      state = state.copyWith(
+        history: history,
+        incompleteIntents: [
+          for (final intent in history)
+            if (!intent.status.isTerminal) intent,
+        ],
+      );
+      if (history.any(
+        (intent) =>
+            intent.status == SwapIntentStatus.completed &&
+            previouslyOpen.contains(intent.id),
+      )) {
+        unawaited(refreshFundingBalances(clearMessages: false));
+      }
+      final shown = state.activeIntent;
+      if (shown == null || !_isShowingOrder(shown)) return;
+      final current = history
+          .where((intent) => intent.id == shown.id)
+          .firstOrNull;
+      if (current != null && current.updatedAt.isAfter(shown.updatedAt)) {
+        if (current.status != shown.status) {
+          _presentIntent(current);
+        } else {
+          state = state.copyWith(activeIntent: current);
+        }
+      }
     } catch (_) {
       // History is best-effort.
     }
@@ -872,8 +897,23 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void backToCompose() {
-    if (state.isExecuting || _confirming) return;
-    state = state.copyWith(step: SwapUiStep.compose, clearErrors: true);
+    if (state.step == SwapUiStep.review) {
+      if (state.isExecuting || _confirming) return;
+      state = state.copyWith(step: SwapUiStep.compose, clearErrors: true);
+      return;
+    }
+    _stopDepositPolling();
+    _invalidateQuote();
+    state = state.copyWith(
+      step: SwapUiStep.compose,
+      isCancelling: false,
+      clearIntent: true,
+      clearQuote: true,
+      clearErrors: true,
+      clearProgress: true,
+    );
+    unawaited(refreshOrders());
+    _scheduleQuote();
   }
 
   Future<void> refreshOrderbook() async {
@@ -1225,10 +1265,21 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     state = state.copyWith(
       isExecuting: true,
       clearErrors: true,
-      clearCompletionKind: true,
+      clearProgress: true,
     );
     _executionWalletId = walletId;
     _cancelRequested = false;
+    SwapIntent? acceptedIntent;
+    bool showResult() {
+      final intent = acceptedIntent;
+      return _sameWallet(walletId, generation) &&
+          (intent == null
+              ? state.step == SwapUiStep.review
+              : _isShowingOrder(intent) ||
+                    state.step == SwapUiStep.review &&
+                        state.activeIntent?.id == intent.id);
+    }
+
     try {
       final intent = await _orchestrator.acceptQuote(
         quote: quote,
@@ -1245,6 +1296,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
             : null,
       );
       if (!_sameWallet(walletId, generation)) return;
+      acceptedIntent = intent;
       state = state.copyWith(activeIntent: intent);
       if (source == SwapFundingSource.externalDeposit) {
         final balance = await _orchestrator.currentRelDepositBalance(
@@ -1260,13 +1312,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       }
       await _runAcceptedIntent(intent, generation);
     } on SwapQuoteChanged catch (changed) {
-      if (_sameWallet(walletId, generation)) _showChangedQuote(changed.quote);
+      if (showResult()) _showChangedQuote(changed.quote);
     } catch (error) {
-      if (_sameWallet(walletId, generation)) _failWith(error);
+      if (showResult()) _failWith(error);
     } finally {
       _confirming = false;
       if (_sameWallet(walletId, generation)) {
         state = state.copyWith(isExecuting: false);
+        if (acceptedIntent != null) _refreshOrdersAndBalances(walletId);
+        if (state.step == SwapUiStep.compose) _scheduleQuote();
       }
     }
   }
@@ -1290,48 +1344,50 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       step: SwapUiStep.executing,
       isExecuting: true,
       activeIntent: intent,
+      clearProgress: true,
     );
+    void onProgress(SwapProgress progress) =>
+        _onProgress(intent, generation, progress);
     if (intent.side == SwapSide.sellArrr) {
       await _orchestrator.executeSellFlow(
         intent: intent,
         arrrAmount: intent.plan.marketPayAmount,
         signPending: (pending) => _signForWallet(intent.walletId, pending),
         isCancelled: () => _cancelRequested,
-        onProgress: _onProgress,
+        onProgress: onProgress,
       );
     } else if (!intent.plan.hasMarketFill) {
       await _orchestrator.executeBuyLimitFlow(
         intent: intent,
         requiredLtc: intent.requestedPayAmount,
         isCancelled: () => _cancelRequested,
-        onProgress: _onProgress,
+        onProgress: onProgress,
       );
     } else {
       await _orchestrator.executeBuyFlow(
         intent: intent,
         requiredLtc: intent.requestedPayAmount,
         isCancelled: () => _cancelRequested,
-        onProgress: _onProgress,
+        onProgress: onProgress,
       );
     }
-    if (!_sameWallet(intent.walletId, generation)) return;
-    await _presentIntent(await _orchestrator.reload(intent));
+    final saved = await _orchestrator.reload(intent);
+    if (_sameWallet(intent.walletId, generation) && _isShowingOrder(saved)) {
+      _presentIntent(saved);
+    }
   }
 
-  Future<void> _presentIntent(SwapIntent intent) async {
+  bool _isShowingOrder(SwapIntent intent) =>
+      state.activeIntent?.id == intent.id &&
+      switch (state.step) {
+        SwapUiStep.executing || SwapUiStep.complete || SwapUiStep.error => true,
+        _ => false,
+      };
+
+  void _presentIntent(SwapIntent intent) {
     if (_disposed || ref.read(activeWalletProvider) != intent.walletId) return;
-    if (intent.status == SwapIntentStatus.cancelled) {
-      state = state.copyWith(
-        step: SwapUiStep.compose,
-        isExecuting: false,
-        clearIntent: true,
-        clearQuote: true,
-        clearErrors: true,
-      );
-      _refreshAfterTerminal(intent.walletId);
-      return;
-    }
     final complete = intent.status == SwapIntentStatus.completed;
+    final cancelled = intent.status == SwapIntentStatus.cancelled;
     final maker = intent.status == SwapIntentStatus.limitOrderPlaced;
     final needsRecovery = {
       SwapIntentStatus.failed,
@@ -1339,10 +1395,24 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       SwapIntentStatus.refunded,
       SwapIntentStatus.refundPending,
     }.contains(intent.status);
+    final message = switch (intent.status) {
+      SwapIntentStatus.completed =>
+        intent.plan.keepRelInSwapBalance
+            ? 'Received funds stay in your swap balance.'.tr
+            : 'Settlement and delivery confirmed.'.tr,
+      SwapIntentStatus.cancelled => 'Swap cancelled.'.tr,
+      SwapIntentStatus.limitOrderPlaced =>
+        intent.childSwapUuids.isEmpty
+            ? 'No fills recorded yet. Your limit order is on the order book.'.tr
+            : 'Limit order open. Matched fills settle separately.'.tr,
+      _ =>
+        intent.lastError ??
+            'Delivery or matching is still being confirmed. This swap remains recoverable.'
+                .tr,
+    };
     state = state.copyWith(
       activeIntent: intent,
-      isExecuting: false,
-      step: complete || maker
+      step: complete || cancelled
           ? SwapUiStep.complete
           : needsRecovery
           ? SwapUiStep.error
@@ -1351,26 +1421,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           ? SwapProgressStage.complete
           : maker
           ? SwapProgressStage.placingLimitRemainder
-          : needsRecovery
+          : needsRecovery || cancelled
           ? SwapProgressStage.failed
-          : SwapProgressStage.withdrawing,
-      progressMessage:
-          intent.lastError ??
-          (complete
-              ? (intent.plan.keepRelInSwapBalance
-                    ? 'Received funds stay in your swap balance.'.tr
-                    : 'Settlement and delivery confirmed.'.tr)
-              : maker
-              ? 'Limit order open. Matched fills settle separately.'.tr
-              : 'Delivery or matching is still being confirmed. This swap remains recoverable.'
-                    .tr),
-      executionError: needsRecovery ? intent.lastError : null,
-      clearErrors: !needsRecovery,
-      completionKind: maker
-          ? SwapCompletionKind.limitOrder
-          : SwapCompletionKind.swap,
+          : intent.journal['fill-settlement'] != null
+          ? SwapProgressStage.withdrawing
+          : SwapProgressStage.matchingMarketOrder,
+      progressMessage: message,
+      clearErrors: true,
     );
-    _refreshAfterTerminal(intent.walletId);
   }
 
   Future<void> confirmDepositAndExecute() async {
@@ -1383,10 +1441,16 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     _confirming = true;
     try {
       final quote = await _orchestrator.refreshIntentQuote(intent);
-      if (!_sameWallet(intent.walletId, generation)) return;
+      if (!_sameWallet(intent.walletId, generation) ||
+          state.activeIntent?.id != intent.id) {
+        return;
+      }
       _showChangedQuote(quote);
     } catch (error) {
-      if (_sameWallet(intent.walletId, generation)) _failWith(error);
+      if (_sameWallet(intent.walletId, generation) &&
+          state.activeIntent?.id == intent.id) {
+        _failWith(error);
+      }
     } finally {
       _confirming = false;
     }
@@ -1412,21 +1476,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       progress: SwapProgressStage.failed,
     );
     final walletId = ref.read(activeWalletProvider);
-    if (walletId != null) _refreshAfterTerminal(walletId);
+    if (walletId != null) _refreshOrdersAndBalances(walletId);
   }
 
-  void _refreshAfterTerminal(String walletId) {
-    final generation = _walletGeneration;
+  void _refreshOrdersAndBalances(String walletId) {
     unawaited(_loadHistory(walletId));
-    unawaited(() async {
-      try {
-        final incomplete = await _orchestrator.resumeIncomplete(walletId);
-        if (!_sameWallet(walletId, generation)) return;
-        state = state.copyWith(incompleteIntents: incomplete);
-      } catch (_) {
-        // best-effort
-      }
-    }());
+    unawaited(refreshFundingBalances(clearMessages: false));
   }
 
   Future<void> cancelSwap() async {
@@ -1450,7 +1505,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearQuote: true,
     );
     final walletId = ref.read(activeWalletProvider);
-    if (walletId != null) _refreshAfterTerminal(walletId);
+    if (walletId != null) _refreshOrdersAndBalances(walletId);
   }
 
   Future<void> cancelUnfilledOrders() async {
@@ -1463,16 +1518,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!_sameWallet(intent.walletId, generation)) return;
       // Keep the saved operation visible while any dispatched swaps settle.
       // Cancellation removes only work that has not already matched.
-      state = state.copyWith(activeIntent: updated);
-      if (!state.isExecuting || updated.status == SwapIntentStatus.cancelled) {
-        await _presentIntent(updated);
-      }
+      if (_isShowingOrder(intent)) _presentIntent(updated);
+      _refreshOrdersAndBalances(intent.walletId);
     } catch (error) {
-      if (_sameWallet(intent.walletId, generation)) {
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
         state = state.copyWith(progressMessage: friendlySwapError(error));
       }
     } finally {
-      if (_sameWallet(intent.walletId, generation)) {
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
         state = state.copyWith(isCancelling: false);
       }
     }
@@ -1493,8 +1546,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearIntent: true,
       clearQuote: true,
       clearErrors: true,
-      clearCompletionKind: true,
-      progress: null,
+      clearProgress: true,
     );
     unawaited(_warmThenRefresh());
   }
@@ -1526,7 +1578,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearIntent: true,
       clearQuote: true,
       clearErrors: true,
-      clearCompletionKind: true,
+      clearProgress: true,
       payAmountText: '',
       receiveAmountText: '',
       limitPriceText: '',
@@ -1569,52 +1621,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       return;
     }
 
-    if (intent.status == SwapIntentStatus.limitOrderPlaced) {
-      state = state.copyWith(
-        activeIntent: intent,
-        pair: intent.pair,
-        side: intent.side,
-        ltcPayoutAddress: intent.destinationLtcAddress ?? '',
-        useSwapReceivingAddress: intent.plan.keepRelInSwapBalance,
-        fundingSource: SwapFundingSource.values.firstWhere(
-          (source) => source.name == intent.journal['source'],
-          orElse: () => SwapFundingSource.swapBalance,
-        ),
-        step: SwapUiStep.compose,
-        payAmountText: formatSwapAmount(intent.requestedPayAmount),
-        receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
-        amountInputMode: SwapAmountInputMode.pay,
-        progress: SwapProgressStage.placingLimitRemainder,
-        progressMessage:
-            'Limit order is open. You can cancel it from Open swap orders.'.tr,
-        clearErrors: true,
-        clearQuote: true,
-      );
-      unawaited(refreshOrderbook());
-      return;
-    }
-
-    if (intent.status == SwapIntentStatus.completed) {
-      state = state.copyWith(
-        activeIntent: intent,
-        pair: intent.pair,
-        side: intent.side,
-        ltcPayoutAddress: intent.destinationLtcAddress ?? '',
-        useSwapReceivingAddress: intent.plan.keepRelInSwapBalance,
-        fundingSource: SwapFundingSource.values.firstWhere(
-          (source) => source.name == intent.journal['source'],
-          orElse: () => SwapFundingSource.swapBalance,
-        ),
-        step: SwapUiStep.complete,
-        payAmountText: formatSwapAmount(intent.requestedPayAmount),
-        receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
-        amountInputMode: SwapAmountInputMode.pay,
-        progress: SwapProgressStage.complete,
-        progressMessage: 'Swap completed successfully.'.tr,
-        completionKind: SwapCompletionKind.swap,
-        clearErrors: true,
-        clearQuote: true,
-      );
+    if (intent.status.isTerminal ||
+        intent.status == SwapIntentStatus.limitOrderPlaced) {
+      _presentIntent(intent);
+      unawaited(refreshOrders());
       return;
     }
 
@@ -1641,32 +1651,30 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   Future<void> _continueStartedSwap(SwapIntent intent) async {
     final generation = _walletGeneration;
-    state = state.copyWith(
-      activeIntent: intent,
-      pair: intent.pair,
-      side: intent.side,
-      step: SwapUiStep.executing,
-      isExecuting: true,
-      clearErrors: true,
-    );
+    _presentIntent(intent);
     try {
-      await _orchestrator.reconcile(intent, onProgress: _onProgress);
-      if (_sameWallet(intent.walletId, generation)) {
-        await _presentIntent(await _orchestrator.reload(intent));
+      final current = await _orchestrator.reconcile(
+        intent,
+        onProgress: (progress) => _onProgress(intent, generation, progress),
+      );
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
+        _presentIntent(current);
       }
     } catch (error) {
-      if (_sameWallet(intent.walletId, generation)) _failWith(error);
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
+        _failWith(error);
+      }
+    } finally {
+      if (_sameWallet(intent.walletId, generation)) {
+        _refreshOrdersAndBalances(intent.walletId);
+      }
     }
   }
 
   Future<void> cancelIntent(SwapIntent intent) async {
     await _orchestrator.cancelIntent(intent);
-    await _loadHistory(intent.walletId);
     if (!_disposed && ref.read(activeWalletProvider) == intent.walletId) {
-      final active = await _orchestrator.resumeIncomplete(intent.walletId);
-      if (!_disposed && ref.read(activeWalletProvider) == intent.walletId) {
-        state = state.copyWith(incompleteIntents: active);
-      }
+      _refreshOrdersAndBalances(intent.walletId);
     }
   }
 
@@ -2161,11 +2169,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     return FfiBridge.signTx(walletId, pending);
   }
 
-  void _onProgress(SwapProgress progress) {
-    if (_disposed || ref.read(activeWalletProvider) != _executionWalletId) {
+  void _onProgress(SwapIntent intent, int generation, SwapProgress progress) {
+    if (!_sameWallet(intent.walletId, generation) ||
+        !_isShowingOrder(intent) ||
+        state.step != SwapUiStep.executing ||
+        progress.intentId != intent.id) {
       return;
     }
-    if (state.activeIntent?.id != progress.intentId) return;
     state = state.copyWith(
       progress: progress.stage,
       progressMessage: progress.message,

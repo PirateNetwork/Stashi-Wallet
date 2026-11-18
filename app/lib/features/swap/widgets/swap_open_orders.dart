@@ -95,6 +95,7 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
           const SizedBox(height: PSpacing.md),
           ...intents.map(
             (intent) => Padding(
+              key: ValueKey(intent.id),
               padding: const EdgeInsets.only(bottom: PSpacing.sm),
               child: ExpansionTile(
                 tilePadding: EdgeInsets.zero,
@@ -130,7 +131,8 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                       value:
                           '${formatSwapAmount(intent.actualPayAmount!)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
                     ),
-                  if (intent.actualReceiveAmount != null)
+                  if (intent.status == SwapIntentStatus.completed &&
+                      intent.actualReceiveAmount != null)
                     _OrderDetail(
                       label: 'Confirmed received amount'.tr,
                       value:
@@ -148,7 +150,8 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                         intent.marketSwapUuid ??
                         intent.id,
                   ),
-                  if (intent.lastError != null)
+                  if (intent.status != SwapIntentStatus.limitOrderPlaced &&
+                      intent.lastError != null)
                     Text(
                       intent.lastError!,
                       style: PTypography.bodySmall(color: AppColors.warning),
@@ -549,20 +552,20 @@ class _HistoryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isBuy = intent.side == SwapSide.buyArrr;
     final status = _statusFor(intent.status);
-    final pay = formatSwapAmount(
-      intent.actualPayAmount ?? intent.requestedPayAmount,
-      fractionDigits: 8,
-    );
-    final receive = formatSwapAmount(
-      intent.actualReceiveAmount ?? intent.expectedReceiveAmount,
-      fractionDigits: 8,
-    );
-    final relTicker = intent.pair.relTicker;
+    final payTicker = isBuy ? intent.pair.relTicker : 'ARRR';
+    final receiveTicker = isBuy ? 'ARRR' : intent.pair.relTicker;
+    final summary =
+        intent.status == SwapIntentStatus.completed &&
+            intent.actualPayAmount != null &&
+            intent.actualReceiveAmount != null
+        ? '${formatSwapAmount(intent.actualPayAmount!)} $payTicker → '
+              '${formatSwapAmount(intent.actualReceiveAmount!)} $receiveTicker'
+        : '${'Trade amount'.tr} · ${formatSwapAmount(intent.plan.plannedPayAmount)} $payTicker';
     final actionLabel = _actionLabel(intent.status);
     final canResume = onResume != null && actionLabel != null;
 
     final content = Padding(
-      padding: const EdgeInsets.only(bottom: PSpacing.sm),
+      padding: const EdgeInsets.all(PSpacing.sm),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -576,9 +579,7 @@ class _HistoryRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  isBuy
-                      ? '$pay $relTicker -> $receive ARRR'
-                      : '$pay ARRR -> $receive $relTicker',
+                  summary,
                   style: PTypography.bodySmall(color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 2),

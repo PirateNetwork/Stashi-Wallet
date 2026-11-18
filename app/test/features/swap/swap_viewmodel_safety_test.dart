@@ -359,7 +359,9 @@ void main() {
     final harness = _Harness(engine);
     addTearDown(harness.dispose);
     await harness.ready();
-    final intent = _intent().copyWith(status: SwapIntentStatus.prepared);
+    final intent = _intent().copyWith(
+      status: SwapIntentStatus.limitOrderPlaced,
+    );
     harness.vm.resumeIntent(intent);
     final cancellation = harness.vm.cancelUnfilledOrders();
     expect(harness.state.isCancelling, isTrue);
@@ -376,6 +378,59 @@ void main() {
     expect(harness.state.isCancelling, isFalse);
     expect(engine.executeCalls, 0);
   });
+
+  test(
+    'back during matching leaves the saved order running and reopenable',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..executionBarrier = Completer<void>();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.updatePayAmount('0.5');
+      await _until(() => harness.state.quote != null);
+      await harness.vm.goToReview();
+      expect(harness.state.step, SwapUiStep.review);
+      final execution = harness.vm.confirmSwap();
+      await _until(() => engine.executeCalls == 1);
+      expect(harness.state.step, SwapUiStep.executing);
+      expect(harness.state.isExecuting, isTrue);
+
+      harness.vm.backToCompose();
+      expect(harness.state.step, SwapUiStep.compose);
+      expect(harness.state.activeIntent, isNull);
+      engine.executionOutcome = SwapIntentStatus.limitOrderPlaced;
+      engine.executionBarrier!.complete();
+      await execution;
+      await harness.vm.refreshOrders();
+      expect(harness.state.step, SwapUiStep.compose);
+      expect(harness.state.isExecuting, isFalse);
+      final open = harness.state.incompleteIntents.single;
+      expect(open.status, SwapIntentStatus.limitOrderPlaced);
+      expect(harness.state.history.single.status, open.status);
+
+      harness.vm.resumeIntent(open);
+      expect(harness.state.step, SwapUiStep.executing);
+      expect(harness.state.activeIntent, open);
+      expect(harness.state.progressMessage, contains('No fills recorded yet'));
+
+      engine.saved = open.copyWith(
+        status: SwapIntentStatus.completed,
+        updatedAt: open.updatedAt.add(const Duration(seconds: 1)),
+        actualPayAmount: Decimal.parse('0.5'),
+        actualReceiveAmount: Decimal.parse('10'),
+      );
+      await harness.vm.refreshOrders();
+      expect(harness.state.step, SwapUiStep.complete);
+      expect(
+        harness.state.activeIntent?.actualReceiveAmount,
+        Decimal.fromInt(10),
+      );
+      expect(harness.state.history.single.status, SwapIntentStatus.completed);
+      expect(harness.state.incompleteIntents, isEmpty);
+      expect(engine.executeCalls, 1);
+    },
+  );
 
   test('empty balances still default to the swap balance without starting a transfer', () async {
     final engine = _ControlledOrchestrator()..balanceOverride = Decimal.zero;
@@ -698,6 +753,8 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   final quotes = <Completer<SwapQuote>>[];
   final quoteMayContinue = <bool Function()?>[];
   Completer<SwapIntent>? cancelResult;
+  Completer<void>? executionBarrier;
+  SwapIntentStatus executionOutcome = SwapIntentStatus.completed;
   SwapIntent? saved;
   int executeCalls = 0;
   int refreshCalls = 0;
@@ -735,7 +792,11 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   @override
   Future<List<SwapIntent>> resumeIncomplete(String walletId) async => [];
   @override
-  Future<List<SwapIntent>> loadHistory(String walletId) async => [];
+  Future<List<SwapIntent>> loadHistory(String walletId) async {
+    final intent = saved;
+    return intent == null || intent.walletId != walletId ? [] : [intent];
+  }
+
   @override
   Future<Decimal> currentFundingBalance(
     String walletId, {
@@ -830,7 +891,8 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     bool Function()? isCancelled,
   }) async {
     executeCalls += 1;
-    saved = intent.copyWith(status: SwapIntentStatus.completed);
+    await executionBarrier?.future;
+    saved = intent.copyWith(status: executionOutcome);
   }
 
   @override
