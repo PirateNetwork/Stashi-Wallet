@@ -415,6 +415,7 @@ void main() {
     ('desktop-light', Brightness.light, const Size(1600, 1120)),
     ('phone-dark', Brightness.dark, const Size(390, 1000)),
     ('live-inverse-desktop-dark', Brightness.dark, const Size(1600, 1360)),
+    ('live-depth-desktop-dark', Brightness.dark, const Size(1600, 1360)),
   ]) {
     testWidgets('limit order explains matching and remainder at $label', (
       tester,
@@ -423,12 +424,16 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       final liveInverse = label.startsWith('live-inverse');
-      final bids = liveInverse
+      final liveDepth = label.startsWith('live-depth');
+      final bids = liveInverse || liveDepth
           ? parseKdfOrderbook(
               Map<String, dynamic>.from(
                 jsonDecode(
-                  File('test/fixtures/swaps/kdf_8762_inverse_bids.json')
-                      .readAsStringSync(),
+                  File(
+                    liveDepth
+                        ? 'test/fixtures/swaps/kdf_8762_first_two_bids.json'
+                        : 'test/fixtures/swaps/kdf_8762_inverse_bids.json',
+                  ).readAsStringSync(),
                 ) as Map,
               ),
             ).bids
@@ -444,11 +449,16 @@ void main() {
                   raw: const {'base_min_volume': '1', 'is_mine': false},
                 ),
             ];
+      final limit = liveDepth
+          ? '0.0041381'
+          : (liveInverse ? '0.0043669' : '0.0043');
       var plan = const SwapQuoteEngine().planLimit(
         side: SwapSide.sellArrr,
         pair: SwapPair.arrrLtc,
-        amount: Decimal.fromInt(liveInverse ? 100 : 80),
-        price: Decimal.parse(liveInverse ? '0.0043669' : '0.0043'),
+        amount: liveDepth
+            ? Decimal.parse('263.13473498')
+            : Decimal.fromInt(liveInverse ? 100 : 80),
+        price: Decimal.parse(limit),
         offers: bids,
         keepRelInSwapBalance: true,
       );
@@ -516,7 +526,8 @@ void main() {
         _app(
           _fundedState(quote).copyWith(
             advancedOrderType: SwapAdvancedOrderType.limit,
-            limitPriceText: liveInverse ? '0.0043669' : '0.0043',
+            limitPriceText: limit,
+            fundingArrrBalance: liveDepth ? Decimal.fromInt(350) : null,
             orderbookBids: bids,
             orderbookAsks: [
               SwapOrderbookLevel(
@@ -532,8 +543,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Match existing offers'), findsOneWidget);
-      expect(find.text('Post to order book'), findsOneWidget);
+      expect(
+        find.text(liveDepth ? 'Stays in swap balance' : 'Post to order book'),
+        findsOneWidget,
+      );
       expect(find.text('Selected depth'), findsNothing);
+      if (liveDepth) {
+        expect(find.text('263.13473498'), findsOneWidget);
+        expect(find.text('82 atomic swaps'), findsOneWidget);
+        expect(find.text('Service fee'), findsOneWidget);
+        final action = tester.widget<PButton>(
+          find.widgetWithText(PButton, 'Sell ARRR'),
+        );
+        expect(action.onPressed, isNotNull);
+        final grouping = find.byKey(const ValueKey('swap-orderbook-grouping'));
+        await tester.tap(grouping);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('0.0000001').last);
+        await tester.pumpAndSettle();
+      }
       if (size.width >= 1280) {
         expect(find.byIcon(Icons.info_outline), findsOneWidget);
       }

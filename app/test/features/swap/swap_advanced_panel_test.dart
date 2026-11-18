@@ -152,6 +152,8 @@ void main() {
       payAmountText: '100',
     );
     late StateSetter update;
+    String? feeLabel = 'Estimated blockchain costs';
+    var retries = 0;
     await _pump(
       tester,
       MaterialApp(
@@ -164,7 +166,8 @@ void main() {
                 return SwapAdvancedPanel(
                   state: state,
                   walletBalance: '250',
-                  feeLabel: 'Estimated blockchain costs',
+                  feeLabel: feeLabel,
+                  onRetryQuote: () => retries++,
                   onPayAmountChanged: (_) {},
                   onLtcAddressChanged: (_) {},
                   onSlippageChanged: (_) {},
@@ -197,6 +200,7 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.text('Estimating…'), findsOneWidget);
     expect(
       ExpansibleController.of(tester.element(find.text('Fees'))).isExpanded,
       isTrue,
@@ -208,6 +212,16 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('100'), findsOneWidget);
+    update(() {
+      feeLabel = null;
+      state = state.copyWith(quoteError: 'Quote timed out. Try again.');
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Fees'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.tap(find.text('Retry'));
+    expect(retries, 1);
     expect(tester.takeException(), isNull);
   });
 

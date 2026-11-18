@@ -52,7 +52,8 @@ List<SwapOrderbookLevel> _bids(SwapPair pair) => pair == SwapPair.arrrLtc
 Widget _app({
   required SwapPair pair,
   required SwapOrderbookPreferenceStore preferences,
-  required ValueChanged<SwapOrderbookLevel> onSelected,
+  required ValueChanged<SwapOrderbookSelection> onSelected,
+  List<SwapOrderbookLevel>? bids,
   double textScale = 1,
 }) => MaterialApp(
   theme: PTheme.dark(),
@@ -67,7 +68,7 @@ Widget _app({
         key: const ValueKey('tested-orderbook'),
         pair: pair,
         asks: _asks(pair),
-        bids: _bids(pair),
+        bids: bids ?? _bids(pair),
         isLoading: false,
         preferenceStore: preferences,
         onLevelSelected: onSelected,
@@ -76,7 +77,7 @@ Widget _app({
   ),
 );
 
-void _ignoreSelection(SwapOrderbookLevel level) {}
+void _ignoreSelection(SwapOrderbookSelection level) {}
 
 Decimal _stat(WidgetTester tester, String key) {
   final text = tester.widget<Text>(find.byKey(ValueKey(key)).last).data!;
@@ -279,10 +280,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('selection fills the row quantity rather than cumulative depth', (
+  testWidgets('selection fills the depth through that price on either side', (
     tester,
   ) async {
-    SwapOrderbookLevel? selected;
+    SwapOrderbookSelection? selected;
     await tester.pumpWidget(
       _app(
         pair: SwapPair.arrrLtc,
@@ -291,17 +292,63 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final row = find.byKey(const ValueKey('swap-orderbook-ask-0.002501'));
-    await tester.ensureVisible(row);
-    await tester.tap(row);
-    expect(selected!.priceRelPerArrr, Decimal.parse('0.002501'));
-    expect(selected!.arrrAmount, Decimal.fromInt(111));
+    for (final (side, price, arrr, rel) in [
+      ('bid', '0.002498', 60, '0.14988'),
+      ('bid', '0.002497', 150, '0.37461'),
+      ('ask', '0.0025', 75, '0.1875'),
+      ('ask', '0.002501', 186, '0.465111'),
+    ]) {
+      final row = find.byKey(ValueKey('swap-orderbook-$side-$price'));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      expect(selected, (
+        priceRelPerArrr: Decimal.parse(price),
+        cumulativeArrr: Decimal.fromInt(arrr),
+        cumulativeRel: Decimal.parse(rel),
+      ));
+    }
     await _chooseGrouping(tester, '0.001');
     final grouped = find.byKey(const ValueKey('swap-orderbook-ask-0.003'));
     await tester.ensureVisible(grouped);
     await tester.tap(grouped);
-    expect(selected!.priceRelPerArrr, Decimal.parse('0.003'));
-    expect(selected!.arrrAmount, Decimal.fromInt(186));
+    expect(selected, (
+      priceRelPerArrr: Decimal.parse('0.003'),
+      cumulativeArrr: Decimal.fromInt(186),
+      cumulativeRel: Decimal.parse('0.465111'),
+    ));
+  });
+
+  testWidgets('the second bid adds each level at ARRR ticket precision', (
+    tester,
+  ) async {
+    SwapOrderbookSelection? selected;
+    await tester.pumpWidget(
+      _app(
+        pair: SwapPair.arrrLtc,
+        preferences: _MemoryGrouping({
+          SwapPair.arrrLtc: Decimal.parse('0.0000001'),
+        }),
+        bids: [
+          _level('0.0043669373', '124.624390299815'),
+          _level('0.0041381313', '138.510344697216'),
+          _level('0.0039113282', '1'),
+        ],
+        onSelected: (level) => selected = level,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('swap-orderbook-bid-0.0043669'));
+    final second = find.byKey(const ValueKey('swap-orderbook-bid-0.0041381'));
+    await tester.ensureVisible(first);
+    await tester.tap(first);
+    expect(selected!.cumulativeArrr, Decimal.parse('124.62439029'));
+    await tester.ensureVisible(second);
+    await tester.tap(second);
+    expect(selected, (
+      priceRelPerArrr: Decimal.parse('0.0041381'),
+      cumulativeArrr: Decimal.parse('263.13473498'),
+      cumulativeRel: Decimal.parse('1.1174008912553588590603'),
+    ));
   });
 
   testWidgets('hover shows weighted totals using original order prices', (

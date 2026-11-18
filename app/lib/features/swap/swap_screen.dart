@@ -417,6 +417,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 updatedAt: state.orderbookUpdatedAt,
                 marketError: state.orderbookError,
                 onRefreshMarket: () => unawaited(vm.refreshOrderbook()),
+                onRetryQuote: () => unawaited(vm.retryQuote()),
                 feeLabel: feeLabel,
                 tradeAction: _composeAction(state, vm, true),
                 fundingControl: _fundingSource(state, vm),

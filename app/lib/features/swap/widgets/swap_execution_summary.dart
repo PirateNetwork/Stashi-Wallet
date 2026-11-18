@@ -18,6 +18,9 @@ class SwapExecutionSummary extends StatelessWidget {
     final colors = AppColors.of(context);
     final taker = plan.takerPayAmount;
     final remainder = plan.plannedPayAmount - taker;
+    final remainderBelowOneAtom =
+        remainder > Decimal.zero &&
+        plan.limitReceiveForPay(remainder) == Decimal.zero;
     final swapCount = plan.executionLegs.where((leg) => !leg.isMaker).length;
     final payTicker = plan.side == SwapSide.buyArrr
         ? plan.pair.relTicker
@@ -35,7 +38,13 @@ class SwapExecutionSummary extends StatelessWidget {
         children: [
           for (final entry in [
             if (taker > Decimal.zero) ('Match existing offers'.tr, taker),
-            if (remainder > Decimal.zero) ('Post to order book'.tr, remainder),
+            if (remainder > Decimal.zero)
+              (
+                remainderBelowOneAtom
+                    ? 'Stays in swap balance'.tr
+                    : 'Post to order book'.tr,
+                remainder,
+              ),
           ])
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
@@ -65,7 +74,7 @@ class SwapExecutionSummary extends StatelessWidget {
           ],
           Text(
             taker > Decimal.zero
-                ? 'Estimated from current offers. Swaps settle one at a time. Unfilled limit amounts go on the order book.'
+                ? 'Estimated from current offers. Swaps settle one at a time. Unfilled amounts that meet the minimum go on the order book.'
                       .tr
                 : 'Maker order: 0% service fee. Network fees still apply.'.tr,
             style: PTypography.labelSmall(color: colors.textTertiary),

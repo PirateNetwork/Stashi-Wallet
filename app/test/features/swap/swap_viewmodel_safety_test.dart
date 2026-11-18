@@ -43,29 +43,27 @@ void main() {
       expect(harness.state.orderbookUpdatedAt, snapshotTime);
       expect(harness.state.orderbookBids, hasLength(2));
       expect(harness.state.orderbookError, isNotNull);
-      harness.vm.selectOrderbookLevel(
-        SwapOrderbookLevel(
-          priceLtcPerArrr: Decimal.parse('0.002500001'),
-          arrrAmount: Decimal.one,
-        ),
-      );
+      harness.vm.selectOrderbookLevel((
+        priceRelPerArrr: Decimal.parse('0.002500001'),
+        cumulativeArrr: Decimal.one,
+        cumulativeRel: Decimal.parse('0.002500001'),
+      ));
       expect(harness.state.limitPriceText, isEmpty);
       engine.marketUnavailable = false;
       await harness.vm.refreshOrderbook();
       expect(harness.state.orderbookError, isNull);
-      harness.vm.selectOrderbookLevel(
-        SwapOrderbookLevel(
-          priceLtcPerArrr: Decimal.parse('0.002500001'),
-          arrrAmount: Decimal.one,
-        ),
-      );
+      harness.vm.selectOrderbookLevel((
+        priceRelPerArrr: Decimal.parse('0.002500001'),
+        cumulativeArrr: Decimal.one,
+        cumulativeRel: Decimal.parse('0.002500001'),
+      ));
       expect(harness.state.limitPriceText, '0.002500001');
       expect(engine.executeCalls, 0);
     },
   );
 
   test(
-    'row selection fills the current side in its pay units without execution',
+    'row selection fills cumulative depth in the current pay currency',
     () async {
       final engine = _DepthOrchestrator();
       final harness = _Harness(engine);
@@ -75,23 +73,79 @@ void main() {
       await _until(() => harness.state.orderbookUpdatedAt != null);
       harness.vm.updatePayAmount('0.25');
       final side = harness.state.side;
-      final level = SwapOrderbookLevel(
-        priceLtcPerArrr: Decimal.parse('0.0043669'),
-        arrrAmount: Decimal.parse('124.65'),
+      final level = (
+        priceRelPerArrr: Decimal.parse('0.0041381'),
+        cumulativeArrr: Decimal.parse('263.13473498'),
+        cumulativeRel: Decimal.parse('1.1174008912553588590603'),
       );
       harness.vm.selectOrderbookLevel(level);
-      expect(harness.state.limitPriceText, '0.0043669');
-      expect(harness.state.payAmountText, '0.54433409');
+      expect(harness.state.limitPriceText, '0.0041381');
+      expect(harness.state.payAmountText, '1.11740089');
       expect(harness.state.amountInputMode, SwapAmountInputMode.pay);
       expect(harness.state.side, side);
       harness.vm.setSide(SwapSide.sellArrr);
       harness.vm.selectOrderbookLevel(level);
-      expect(harness.state.payAmountText, '124.65');
+      expect(harness.state.payAmountText, '263.13473498');
       expect(harness.state.side, SwapSide.sellArrr);
       expect(engine.acceptedReceivingAddress, isNull);
       expect(engine.executeCalls, 0);
     },
   );
+
+  test(
+    'switching sides clears an unfinished quote and accepts a new one',
+    () async {
+      final engine = _ControlledOrchestrator()..deferQuotes = true;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setSide(SwapSide.sellArrr);
+      harness.vm.updatePayAmount('138.51034469');
+      await _until(() => engine.quotes.length == 1);
+      expect(harness.state.isQuoting, isTrue);
+      harness.vm.setSide(SwapSide.buyArrr);
+      expect(harness.state.isQuoting, isFalse);
+      expect(harness.state.payAmountText, isEmpty);
+      expect(engine.quoteMayContinue.single!(), isFalse);
+      engine.quotes.first.complete(
+        _quote(Decimal.one, side: SwapSide.sellArrr),
+      );
+      harness.vm.updatePayAmount('0.5');
+      await _until(() => engine.quotes.length == 2);
+      engine.quotes.last.complete(
+        _quote(Decimal.parse('0.5'), id: 'fresh-buy'),
+      );
+      await _until(() => harness.state.quote?.id == 'fresh-buy');
+      expect(harness.state.isQuoting, isFalse);
+      expect(harness.state.quote!.plan.feeAssessment, isNotNull);
+    },
+  );
+
+  test('quote timeout allows retry while excluding the late result', () async {
+    final engine = _ControlledOrchestrator()..deferQuotes = true;
+    final harness = _Harness(
+      engine,
+      quoteTimeout: const Duration(milliseconds: 120),
+    );
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => engine.quotes.isNotEmpty);
+    await _until(() => harness.state.quoteError != null);
+    expect(harness.state.isQuoting, isFalse);
+    expect(harness.state.quote, isNull);
+    expect(harness.state.quoteError, 'Quote timed out. Try again.');
+    expect(engine.quoteMayContinue.single!(), isFalse);
+    final retry = harness.vm.retryQuote();
+    await _until(() => engine.quotes.length == 2);
+    engine.quotes.last.complete(_quote(Decimal.parse('0.5'), id: 'retry'));
+    await retry;
+    engine.quotes.first.complete(_quote(Decimal.one, id: 'timed-out'));
+    await Future<void>.delayed(Duration.zero);
+    expect(harness.state.quote?.id, 'retry');
+    expect(harness.state.quoteError, isNull);
+    expect(harness.state.isQuoting, isFalse);
+  });
 
   test(
     'returning users start with their available pay-asset swap balance',
@@ -555,6 +609,7 @@ class _Harness {
     Future<String?>? receivingAddress,
     KdfSwapWarmupService? warmup,
     BigInt? nativeSpendable,
+    Duration? quoteTimeout,
   }) {
     container = ProviderContainer(
       overrides: [
@@ -577,6 +632,10 @@ class _Harness {
         swapInterfacePreferenceProvider.overrideWith(_Interface.new),
         kdfSwapWarmupServiceProvider.overrideWith((ref) => warmup ?? _Warmup()),
         swapOrchestratorProvider.overrideWith((ref) => engine),
+        if (quoteTimeout != null)
+          swapViewModelProvider.overrideWith(
+            () => SwapViewModel(quoteTimeout: quoteTimeout),
+          ),
       ],
     );
     subscription = container.listen(
@@ -637,6 +696,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Decimal? balanceOverride;
   bool deferQuotes = false;
   final quotes = <Completer<SwapQuote>>[];
+  final quoteMayContinue = <bool Function()?>[];
   Completer<SwapIntent>? cancelResult;
   SwapIntent? saved;
   int executeCalls = 0;
@@ -666,6 +726,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     required Decimal amount,
     required Decimal price,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) async {
     limitPrices.add(price);
     return _quote(amount, side: side);
@@ -700,8 +761,10 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     required Decimal ltcAmount,
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
+    bool Function()? shouldContinue,
   }) async {
     if (deferQuotes) {
+      quoteMayContinue.add(shouldContinue);
       final pending = Completer<SwapQuote>();
       quotes.add(pending);
       return pending.future;
@@ -719,8 +782,10 @@ class _ControlledOrchestrator extends SwapOrchestrator {
     Decimal? slippageCap,
     SwapPair pair = SwapPair.arrrLtc,
     bool keepRelInSwapBalance = false,
+    bool Function()? shouldContinue,
   }) async {
     if (deferQuotes) {
+      quoteMayContinue.add(shouldContinue);
       final pending = Completer<SwapQuote>();
       quotes.add(pending);
       return pending.future;

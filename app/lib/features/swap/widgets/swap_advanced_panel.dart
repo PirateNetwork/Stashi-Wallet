@@ -44,6 +44,7 @@ class SwapAdvancedPanel extends StatefulWidget {
     this.updatedAt,
     this.marketError,
     this.onRefreshMarket,
+    this.onRetryQuote,
     this.fundingControl,
     this.fundingStatus,
     this.totalDebitLabel,
@@ -60,7 +61,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final ValueChanged<String> onLimitPriceChanged;
   final ValueChanged<SwapAdvancedOrderType> onOrderTypeChanged;
   final ValueChanged<SwapSide> onSideChanged;
-  final ValueChanged<SwapOrderbookLevel> onOrderbookLevelSelected;
+  final ValueChanged<SwapOrderbookSelection> onOrderbookLevelSelected;
   final String? tradeRateLabel;
   final VoidCallback? onMax;
   final Widget? tradeAction;
@@ -68,6 +69,7 @@ class SwapAdvancedPanel extends StatefulWidget {
   final DateTime? updatedAt;
   final String? marketError;
   final VoidCallback? onRefreshMarket;
+  final VoidCallback? onRetryQuote;
   final Widget? fundingControl;
   final Widget? fundingStatus;
   final String? totalDebitLabel;
@@ -415,6 +417,11 @@ class _TradeForm extends StatelessWidget {
         MediaQuery.sizeOf(context).width < 800 &&
         MediaQuery.textScalerOf(context).scale(1) <= 1.3;
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final feeAssessment = state.quote?.plan.feeAssessment;
+    final showFees =
+        widget.feeLabel != null ||
+        state.isQuoting ||
+        state.payAmountText.trim().isNotEmpty;
     final sideTabs = _TerminalTabs(
       labels: ['Buy'.tr, 'Sell'.tr],
       selected: state.isBuy ? 0 : 1,
@@ -642,23 +649,24 @@ class _TradeForm extends StatelessWidget {
                 onChanged: widget.onSlippageChanged,
                 compact: true,
               ),
-            if (widget.feeLabel != null)
+            if (showFees)
               ExpansionTile(
                 key: PageStorageKey(
                   'trade-fees-${state.pair.name}-${state.side.name}',
                 ),
                 maintainState: true,
+                enabled: widget.feeLabel != null || state.isQuoting,
                 dense: true,
                 tilePadding: EdgeInsets.zero,
                 title: _TicketValue(
-                  label: state.quote?.plan.feeAssessment == null
-                      ? 'Fees'.tr
-                      : 'Service fee'.tr,
+                  label: feeAssessment == null ? 'Fees'.tr : 'Service fee'.tr,
                   value: state.isQuoting
-                      ? '—'
-                      : state.quote?.plan.feeAssessment == null
+                      ? 'Estimating…'.tr
+                      : state.quote == null
+                      ? (state.quoteError == null ? '—' : 'Unavailable'.tr)
+                      : feeAssessment == null
                       ? 'After funding'.tr
-                      : '${formatSwapAmount(state.quote!.plan.feeAssessment!.totalServiceFee.amount)} $payAsset',
+                      : '${formatSwapAmount(feeAssessment.totalServiceFee.amount)} $payAsset',
                 ),
                 children: [
                   Align(
@@ -667,6 +675,8 @@ class _TradeForm extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 14),
                       child: state.isQuoting
                           ? const LinearProgressIndicator(minHeight: 2)
+                          : widget.feeLabel == null
+                          ? null
                           : Text(
                               widget.feeLabel!,
                               style: PTypography.bodySmall(
@@ -702,6 +712,18 @@ class _TradeForm extends StatelessWidget {
                 ),
               ),
             ],
+            if (state.quoteError != null &&
+                state.quote == null &&
+                !state.isQuoting &&
+                state.payAmountText.trim().isNotEmpty &&
+                widget.onRetryQuote != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: widget.onRetryQuote,
+                  child: Text('Retry'.tr),
+                ),
+              ),
             if (!compactTicket) ...[
               const SizedBox(height: PSpacing.lg),
               ?tradeAction,

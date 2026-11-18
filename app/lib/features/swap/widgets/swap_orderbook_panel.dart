@@ -35,7 +35,7 @@ class SwapOrderBookPanel extends StatefulWidget {
   final List<SwapOrderbookLevel> asks;
   final List<SwapOrderbookLevel> bids;
   final bool isLoading;
-  final ValueChanged<SwapOrderbookLevel>? onLevelSelected;
+  final ValueChanged<SwapOrderbookSelection>? onLevelSelected;
   final DateTime? updatedAt;
   final String? error;
   final VoidCallback? onRefresh;
@@ -426,6 +426,18 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       ? swapMarketNumber(row.price)
       : '< ${swapMarketNumber(row.zeroBucketUpperBound!)}';
 
+  Iterable<({SwapDepthLevel row, Decimal cumulativeArrr})> _selectableRows(
+    Iterable<SwapDepthLevel> bestFirst,
+  ) sync* {
+    var cumulativeArrr = Decimal.zero;
+    for (final row in bestFirst) {
+      // Add each level at the ticket's precision so selecting two levels
+      // gives the same base quantity as adding their individual amounts.
+      cumulativeArrr += row.amount.floor(scale: widget.pair.baseAsset.decimals);
+      yield (row: row, cumulativeArrr: cumulativeArrr);
+    }
+  }
+
   Widget _rows(
     List<SwapDepthLevel> rows,
     bool bid,
@@ -445,7 +457,9 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
       reverse: !bid,
       padding: const EdgeInsetsDirectional.only(end: _scrollbarGutter),
       children: [
-        for (final row in (bid ? rows : rows.reversed))
+        for (final (:row, :cumulativeArrr) in _selectableRows(
+          bid ? rows : rows.reversed,
+        ))
           _OrderDepthTooltip(
             row: row,
             pair: widget.pair,
@@ -459,12 +473,11 @@ class _SwapOrderBookPanelState extends State<SwapOrderBookPanel> {
                     ? null
                     : () {
                         Tooltip.dismissAllToolTips();
-                        widget.onLevelSelected?.call(
-                          SwapOrderbookLevel(
-                            priceLtcPerArrr: row.price,
-                            arrrAmount: row.amount,
-                          ),
-                        );
+                        widget.onLevelSelected?.call((
+                          priceRelPerArrr: row.price,
+                          cumulativeArrr: cumulativeArrr,
+                          cumulativeRel: row.cumulativeCost,
+                        ));
                       },
                 child: Semantics(
                   label: '{side} {price} {ticker}, {amount} ARRR'.trArgs({

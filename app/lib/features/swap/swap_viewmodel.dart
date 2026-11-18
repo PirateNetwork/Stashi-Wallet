@@ -245,7 +245,7 @@ class SwapViewModelState {
           : arrReceivingAddress ?? this.arrReceivingAddress,
       advancedOrderType: advancedOrderType ?? this.advancedOrderType,
       limitPriceText: limitPriceText ?? this.limitPriceText,
-      isQuoting: isQuoting ?? this.isQuoting,
+      isQuoting: isQuoting ?? (!clearQuote && this.isQuoting),
       isExecuting: isExecuting ?? this.isExecuting,
       isCancelling: isCancelling ?? this.isCancelling,
       quoteError: clearErrors ? null : (quoteError ?? this.quoteError),
@@ -292,9 +292,14 @@ class SwapViewModelState {
 }
 
 class SwapViewModel extends Notifier<SwapViewModelState> {
+  SwapViewModel({Duration quoteTimeout = const Duration(seconds: 45)})
+    : _quoteTimeout = quoteTimeout;
+
   static const _depositPollInterval = Duration(seconds: 8);
+  final Duration _quoteTimeout;
 
   Timer? _quoteDebounce;
+  Timer? _quoteDeadline;
   Timer? _depositPollTimer;
   Timer? _bootstrapRetryTimer;
   bool _cancelRequested = false;
@@ -313,6 +318,25 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   void _invalidateQuote() {
     _quoteGeneration++;
     _quoteDebounce?.cancel();
+    _quoteDeadline?.cancel();
+  }
+
+  void _startQuoteDeadline(int request) {
+    _quoteDeadline = Timer(_quoteTimeout, () {
+      if (_disposed || request != _quoteGeneration) return;
+      _invalidateQuote();
+      state = state.copyWith(
+        clearQuote: true,
+        receiveAmountText: state.amountInputMode == SwapAmountInputMode.pay
+            ? ''
+            : null,
+        quoteError: 'Quote timed out. Try again.'.tr,
+      );
+    });
+  }
+
+  void _finishQuoteDeadline(int request) {
+    if (request == _quoteGeneration) _quoteDeadline?.cancel();
   }
 
   bool _sameWallet(String walletId, int generation) =>
@@ -339,9 +363,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     ref
       ..onDispose(() {
         _disposed = true;
-        _quoteGeneration++;
+        _invalidateQuote();
         _bookGeneration++;
-        _quoteDebounce?.cancel();
         _depositPollTimer?.cancel();
         _bootstrapRetryTimer?.cancel();
       })
@@ -450,6 +473,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       side: side,
       clearQuote: true,
       clearErrors: true,
+      clearCapNotice: true,
+      clearLimitPriceError: true,
       payAmountText: '',
       receiveAmountText: '',
       amountInputMode: SwapAmountInputMode.pay,
@@ -485,14 +510,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     unawaited(_refreshReceivingAddress());
   }
 
-  /// Prefills this row's quantity, never its cumulative depth. The current
-  /// side stays selected; buys express that quantity in the pay asset.
-  void selectOrderbookLevel(SwapOrderbookLevel level) {
+  /// Prefills the visible depth through this row in the ticket's pay asset.
+  void selectOrderbookLevel(SwapOrderbookSelection level) {
     final priceRelPerArrr = level.priceRelPerArrr;
+    final payAmount = (state.isBuy ? level.cumulativeRel : level.cumulativeArrr)
+        .floor(scale: state.payAsset.decimals);
     if (_confirming ||
         state.isExecuting ||
         priceRelPerArrr <= Decimal.zero ||
-        level.arrrAmount <= Decimal.zero ||
+        payAmount <= Decimal.zero ||
         state.orderbookError != null ||
         state.orderbookUpdatedAt == null ||
         DateTime.now().toUtc().difference(state.orderbookUpdatedAt!.toUtc()) >
@@ -505,13 +531,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       advancedOrderType: SwapAdvancedOrderType.limit,
       limitPriceText: priceRelPerArrr.toString(),
       amountInputMode: SwapAmountInputMode.pay,
-      payAmountText: formatSwapAmount(
-        state.isBuy
-            ? (level.arrrAmount * priceRelPerArrr).ceil(
-                scale: state.payAsset.decimals,
-              )
-            : level.arrrAmount.floor(scale: SwapAsset.arrr.decimals),
-      ),
+      payAmountText: formatSwapAmount(payAmount),
+      receiveAmountText: '',
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
@@ -625,6 +646,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       side: state.isBuy ? SwapSide.sellArrr : SwapSide.buyArrr,
       clearQuote: true,
       clearErrors: true,
+      clearCapNotice: true,
+      clearLimitPriceError: true,
       payAmountText: '',
       receiveAmountText: '',
       amountInputMode: SwapAmountInputMode.pay,
@@ -638,6 +661,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     _invalidateQuote();
     state = state.copyWith(
       payAmountText: value,
+      receiveAmountText: '',
       amountInputMode: SwapAmountInputMode.pay,
       clearQuote: true,
       clearErrors: true,
@@ -739,6 +763,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     _limitPriceWasEdited = true;
     state = state.copyWith(
       limitPriceText: value,
+      receiveAmountText: state.amountInputMode == SwapAmountInputMode.pay
+          ? ''
+          : null,
       clearQuote: true,
       clearLimitPriceError: true,
     );
@@ -1169,10 +1196,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
     if (!_validateSellAddressOrReport()) return;
     if (quote.isExpired(DateTime.now().toUtc())) {
-      await _refreshQuote();
-      if (!_disposed) {
+      final refreshing = _refreshQuote();
+      final request = _quoteGeneration;
+      await refreshing;
+      if (!_disposed &&
+          request == _quoteGeneration &&
+          state.step == SwapUiStep.review &&
+          state.quote != null) {
         state = state.copyWith(
-          step: SwapUiStep.review,
           quoteError: 'The quote expired. Review the refreshed amounts before confirming.',
         );
       }
@@ -1817,6 +1848,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearQuote: true,
       clearErrors: true,
     );
+    _startQuoteDeadline(generation);
     try {
       // Starting at half the budget can violate a maker's minimum even when
       // the user's full budget supports a valid trade. Begin at the requested
@@ -1834,6 +1866,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 price: _parseDecimal(snapshot.limitPriceText),
                 keepRelInSwapBalance:
                     !snapshot.isBuy && snapshot.useSwapReceivingAddress,
+                shouldContinue: current,
               )
             : snapshot.isBuy
             ? await _orchestrator.quoteBuy(
@@ -1843,6 +1876,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 slippageCap: Decimal.parse(
                   (snapshot.slippagePercent / 100).toStringAsFixed(4),
                 ),
+                shouldContinue: current,
               )
             : await _orchestrator.quoteSell(
                 walletId: walletId,
@@ -1852,6 +1886,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 slippageCap: Decimal.parse(
                   (snapshot.slippagePercent / 100).toStringAsFixed(4),
                 ),
+                shouldContinue: current,
               );
         if (!current()) return;
         if (!limit &&
@@ -1911,6 +1946,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           quoteError: friendlySwapError(error),
         );
       }
+    } finally {
+      _finishQuoteDeadline(generation);
     }
   }
 
@@ -1922,8 +1959,18 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     });
   }
 
+  Future<void> retryQuote() async {
+    if (state.step == SwapUiStep.compose &&
+        !state.isQuoting &&
+        !state.isExecuting &&
+        !_confirming) {
+      await _refreshQuote();
+    }
+  }
+
   Future<void> _refreshQuote() async {
-    final request = ++_quoteGeneration;
+    _invalidateQuote();
+    final request = _quoteGeneration;
     final walletGeneration = _walletGeneration;
     final walletId = ref.read(activeWalletProvider);
     final snapshot = state;
@@ -1947,8 +1994,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         throw const FormatException('Enter a positive amount.');
       }
       state = state.copyWith(isQuoting: true, clearErrors: true);
-      await _warmup.warm(walletId, pair: snapshot.pair);
-      if (!current()) return;
+      _startQuoteDeadline(request);
       final cap = Decimal.parse(
         (snapshot.slippagePercent / 100).toStringAsFixed(4),
       );
@@ -1958,12 +2004,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
               ltcAmount: principal,
               slippageCap: cap,
               pair: snapshot.pair,
+              shouldContinue: current,
             )
           : _orchestrator.quoteSell(
               walletId: walletId,
               arrrAmount: principal,
               keepRelInSwapBalance: snapshot.useSwapReceivingAddress,
               slippageCap: cap,
+              shouldContinue: current,
               pair: snapshot.pair,
             );
       late SwapQuote quote;
@@ -1983,6 +2031,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           price: _parseDecimal(snapshot.limitPriceText),
           keepRelInSwapBalance:
               !snapshot.isBuy && snapshot.useSwapReceivingAddress,
+          shouldContinue: current,
         );
       } else if (snapshot.amountInputMode == SwapAmountInputMode.pay) {
         quote = await quotePay(amount);
@@ -1991,6 +2040,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           walletId,
           pair: snapshot.pair,
         );
+        if (!current()) return;
         final levels = (snapshot.isBuy ? book.asks : book.bids).toList()
           ..sort(
             (a, b) => snapshot.isBuy
@@ -2070,9 +2120,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!current()) return;
       state = state.copyWith(
         isQuoting: false,
+        receiveAmountText: snapshot.amountInputMode == SwapAmountInputMode.pay
+            ? ''
+            : null,
         quoteError: friendlySwapError(error),
         clearQuote: true,
       );
+    } finally {
+      _finishQuoteDeadline(request);
     }
   }
 
