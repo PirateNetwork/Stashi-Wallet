@@ -354,6 +354,33 @@ void main() {
     expect((await service.reload(intent)).limitOrderUuid, 'execution-2');
   });
 
+  test('unmatched taker timeouts leave a full maker order open without collecting fees', () async {
+    final intent = await accept(await quote());
+    final orchestrator = SwapOrchestrator(service: service);
+    addTearDown(orchestrator.dispose);
+    await service.dispatch(intent, maker: false);
+    for (var index = 0; index < 2; index++) {
+      final uuid = 'execution-$index';
+      engine.orders[uuid] = KdfOrderSnapshot(
+        uuid: uuid,
+        role: 'taker',
+        phase: KdfOrderPhase.expired,
+      );
+      await orchestrator.reconcile(intent);
+    }
+    final open = await orchestrator.reconcile(intent);
+    expect(open.status, SwapIntentStatus.limitOrderPlaced);
+    expect(open.childSwapUuids, isEmpty);
+    expect(open.actualPayAmount, isNull);
+    expect(open.actualReceiveAmount, isNull);
+    expect(engine.dispatched.map((leg) => leg.arrrAmount), [
+      d('40'),
+      d('30'),
+      d('80'),
+    ]);
+    expect(engine.withdrawals, isEmpty);
+  });
+
   test(
     'lost dispatch acknowledgement is never retried after restart',
     () async {

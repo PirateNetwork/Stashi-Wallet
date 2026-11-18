@@ -1335,14 +1335,7 @@ class AtomicSwapService {
   Future<List<SwapIntent>> resumeIncompleteIntents(String walletId) async {
     final active = <SwapIntent>[];
     for (var intent in await loadIntentHistory(walletId)) {
-      if ({
-        SwapIntentStatus.completed,
-        SwapIntentStatus.cancelled,
-        SwapIntentStatus.failed,
-        SwapIntentStatus.refunded,
-      }.contains(intent.status)) {
-        continue;
-      }
+      if (intent.status.isTerminal) continue;
       if (intent.executionVersion != 2) {
         intent = await update(
           intent,

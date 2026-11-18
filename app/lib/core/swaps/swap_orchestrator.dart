@@ -65,12 +65,7 @@ class SwapOrchestrator {
   bool _disposed = false;
 
   bool _needsMonitoring(SwapIntent intent) =>
-      !{
-        SwapIntentStatus.completed,
-        SwapIntentStatus.cancelled,
-        SwapIntentStatus.failed,
-        SwapIntentStatus.refunded,
-      }.contains(intent.status) &&
+      !intent.status.isTerminal &&
       (intent.marketSwapUuid != null ||
           intent.limitOrderUuid != null ||
           intent.journal['recoveryWithdrawal'] == true ||

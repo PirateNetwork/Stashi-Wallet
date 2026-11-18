@@ -101,7 +101,18 @@ enum SwapIntentStatus {
   settling,
   refundPending,
   refunded,
-  recoveryRequired,
+  recoveryRequired;
+
+  bool get isTerminal => switch (this) {
+    completed || cancelled || failed || refunded => true,
+    prepared ||
+    waitingForDeposit ||
+    marketSwapStarted ||
+    limitOrderPlaced ||
+    settling ||
+    refundPending ||
+    recoveryRequired => false,
+  };
 }
 
 enum SwapProgressStage {
