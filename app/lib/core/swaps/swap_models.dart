@@ -3,7 +3,7 @@ import 'package:rational/rational.dart';
 
 import 'kdf_trade_numbers.dart';
 
-// A bounded number of separately funded, sequential swaps. The live market's
+// A bounded number of separately funded swaps. The live market's
 // first grouped price level contains forty individual maker advertisements.
 const maxSwapTakerLegs = 128;
 

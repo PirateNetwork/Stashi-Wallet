@@ -354,6 +354,113 @@ void main() {
     expect((await service.reload(intent)).limitOrderUuid, 'execution-2');
   });
 
+  test('verified funding allows overlap while the maker remainder waits for all fills', () async {
+    engine.bids = [...engine.bids, offer(3, '5', '0.0043')];
+    final intent = await accept(await quote());
+    await service.dispatch(intent, maker: false);
+    engine.complete(0, confirmed: false);
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(1));
+
+    engine.confirmedFunding.add('execution-0');
+    engine.spendable = d('30');
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(1));
+    final queued = await service.reload(intent);
+    expect(queued.journal.containsKey('execution-leg-1'), isFalse);
+
+    // Reopen while a previous fill is still settling. The funding proof is
+    // read again, so an unavailable/reorged receipt cannot start another fill.
+    await store.upsert(
+      SwapIntent.fromJson(
+        jsonDecode(jsonEncode(queued.toJson())) as Map<String, dynamic>,
+      ),
+    );
+    service = AtomicSwapService(engine: engine, intentStore: store);
+    engine.spendable = d('100');
+    engine.confirmedFunding.clear();
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(1));
+
+    engine.confirmedFunding.add('execution-0');
+    final started = await service.observeExecutionLegs(intent);
+    expect(started.closed, isFalse);
+    expect(started.children, {'execution-0'});
+    expect(engine.dispatched.map((leg) => leg.arrrAmount), [d('40'), d('30')]);
+
+    // The next order is still matching. Its uncommitted funding can't be
+    // used by a third order even though the first one's debits are confirmed.
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(2));
+
+    engine.complete(1);
+    final pending = await service.observeExecutionLegs(intent);
+    expect(pending.closed, isFalse);
+    expect(pending.children, {'execution-0', 'execution-1'});
+    expect(engine.dispatched, hasLength(3));
+    expect(engine.dispatched.last.isMaker, isFalse);
+    engine.complete(2);
+    expect((await service.observeExecutionLegs(intent)).closed, isFalse);
+    expect(engine.dispatched, hasLength(3));
+    expect(engine.withdrawals, isEmpty);
+
+    engine.complete(0);
+    final maker = await service.observeExecutionLegs(intent);
+    expect(maker.makerOpen, isTrue);
+    expect(engine.dispatched.last.arrrAmount, d('5'));
+    expect(engine.dispatched.last.isMaker, isTrue);
+  });
+
+  test('confirmed LTC funding lets an ARRR buy start its next fill', () async {
+    final quote = await service.quoteLimit(
+      walletId: 'wallet',
+      side: SwapSide.buyArrr,
+      pair: SwapPair.arrrLtc,
+      amount: d('0.32'),
+      price: d('0.0045'),
+    );
+    final intent = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'swapBalance',
+      receivingAddress: 'fixture arrr address',
+    );
+    await service.dispatch(intent, maker: false);
+    expect(engine.dispatched, hasLength(1));
+    engine.complete(0, confirmed: false, side: SwapSide.buyArrr);
+    engine.confirmedFunding.add('execution-0');
+    await service.observeExecutionLegs(intent);
+    expect(engine.dispatched, hasLength(2));
+    expect(engine.dispatched.every((leg) => !leg.isMaker), isTrue);
+  });
+
+  test('cancelling overlapping fills preserves every started swap', () async {
+    final intent = await accept(await quote());
+    final orchestrator = SwapOrchestrator(service: service);
+    addTearDown(orchestrator.dispose);
+    await service.dispatch(intent, maker: false);
+    engine.complete(0, confirmed: false);
+    engine.confirmedFunding.add('execution-0');
+    await service.observeExecutionLegs(intent);
+    engine.complete(1, confirmed: false);
+
+    final cancelled = await service.cancelIntent(intent);
+    expect(cancelled.status, SwapIntentStatus.settling);
+    expect(cancelled.childSwapUuids.toSet(), {'execution-0', 'execution-1'});
+    engine.complete(1);
+    expect(
+      (await orchestrator.reconcile(intent)).status,
+      SwapIntentStatus.settling,
+    );
+    expect(engine.withdrawals, isEmpty);
+
+    engine.complete(0);
+    final complete = await orchestrator.reconcile(intent);
+    expect(complete.status, SwapIntentStatus.completed);
+    expect(complete.actualPayAmount, d('70'));
+    expect(engine.dispatched, hasLength(2));
+    expect(engine.withdrawals, hasLength(1));
+  });
+
   test('unmatched taker timeouts leave a full maker order open without collecting fees', () async {
     final intent = await accept(await quote());
     final orchestrator = SwapOrchestrator(service: service);
@@ -759,8 +866,10 @@ class _Engine extends KdfSwapEngine {
   final List<SwapExecutionLeg> dispatched = [];
   final Map<String, KdfOrderSnapshot> orders = {};
   final Map<String, KdfSwapExecution> fills = {};
+  final confirmedFunding = <String>{};
   final List<PreparedKdfWithdrawal> withdrawals = [];
   Decimal receiveFee = Decimal.zero;
+  Decimal spendable = d('1000');
   Decimal? makerMinimum;
   int previews = 0;
   bool loseAcknowledgement = false;
@@ -777,7 +886,9 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<void> validateAddress(SwapAsset asset, String address) async {}
   @override
-  Future<Decimal> coinBalance(SwapAsset asset) async => d('1000');
+  Future<Decimal> coinBalance(SwapAsset asset) async => spendable;
+  @override
+  Future<Decimal> spendableTradingBalance(SwapAsset asset) async => spendable;
   @override
   Future<String> getDepositAddress(SwapAsset asset) async =>
       'funding-${asset.ticker}';
@@ -852,8 +963,13 @@ class _Engine extends KdfSwapEngine {
     return uuid;
   }
 
-  void complete(int index, {bool confirmed = true}) {
+  void complete(
+    int index, {
+    bool confirmed = true,
+    SwapSide side = SwapSide.sellArrr,
+  }) {
     final leg = dispatched[index];
+    final buy = side == SwapSide.buyArrr;
     final uuid = 'execution-$index';
     orders[uuid] = KdfOrderSnapshot(
       uuid: uuid,
@@ -865,14 +981,14 @@ class _Engine extends KdfSwapEngine {
       uuid: uuid,
       phase: KdfSwapPhase.succeeded,
       role: leg.isMaker ? 'maker' : 'taker',
-      myCoin: 'ARRR',
-      myAmount: leg.arrrAmount,
-      otherCoin: 'LTC',
-      otherAmount: leg.relAmount,
+      myCoin: buy ? 'LTC' : 'ARRR',
+      myAmount: leg.payAmount(side),
+      otherCoin: buy ? 'ARRR' : 'LTC',
+      otherAmount: buy ? leg.arrrAmount : leg.relAmount,
       protocolFee: leg.isMaker
           ? Decimal.zero
-          : (leg.arrrAmount * d('0.001')).floor(scale: 8),
-      netReceivedAmount: leg.relAmount,
+          : (leg.payAmount(side) * d('0.001')).floor(scale: 8),
+      netReceivedAmount: buy ? leg.arrrAmount : leg.relAmount,
       receiveConfirmed: confirmed,
     );
   }
@@ -883,6 +999,11 @@ class _Engine extends KdfSwapEngine {
   Future<KdfSwapExecution> inspectSwap(String uuid) async =>
       fills[uuid] ??
       KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.matching, role: 'taker');
+  @override
+  Future<bool> hasConfirmedTakerFunding(
+    KdfSwapExecution fill,
+    SwapFeeAssessment approved,
+  ) async => confirmedFunding.contains(fill.uuid);
   @override
   Future<void> cancelOrder(String uuid) async {
     final old = orders[uuid]!;

@@ -727,9 +727,9 @@ class AtomicSwapService {
 
   static String _legKey(int index) => 'execution-leg-$index';
 
-  /// Resume the saved sweep one order at a time. Later orders can use only
-  /// principal proven free by confirmed redemption/refund or pre-funding
-  /// failure. Missing acknowledgements and ambiguous chain state stop here.
+  /// Resume a saved sweep. A new taker may overlap settlement only when prior
+  /// pending takers' outgoing payments and fees are confirmed and KDF reports
+  /// enough spendable balance. A maker remainder requires every taker to close.
   Future<({Set<String> children, bool closed, bool makerOpen})>
   observeExecutionLegs(SwapIntent supplied) async {
     var intent = await reload(supplied);
@@ -743,6 +743,18 @@ class AtomicSwapService {
       );
     }
     final allChildren = <String>{...intent.childSwapUuids};
+    final observedChildren = <String>{};
+    final observedOrders = <String>{};
+    final unsettledFunding = <(KdfSwapExecution, SwapFeeAssessment)>[];
+    final pay = intent.side == SwapSide.buyArrr
+        ? intent.pair.relAsset
+        : SwapAsset.arrr;
+    final receive = intent.side == SwapSide.buyArrr
+        ? SwapAsset.arrr
+        : intent.pair.relAsset;
+    var waitingForFunding = false;
+    var allTerminal = true;
+    var makerOpen = false;
     var successfulPay = Decimal.zero;
     for (var index = 0; index < intent.plan.executionLegs.length; index++) {
       final key = _legKey(index);
@@ -752,7 +764,30 @@ class AtomicSwapService {
           : null;
       if (record == null) {
         if (intent.journal['executionCancelled'] == true) continue;
-        intent = await _dispatchExecutionLeg(intent, index, successfulPay);
+        if (!allTerminal) {
+          if (planned.isMaker || waitingForFunding) {
+            return (children: allChildren, closed: false, makerOpen: makerOpen);
+          }
+          for (final (fill, fees) in unsettledFunding) {
+            if (!await _engine.hasConfirmedTakerFunding(fill, fees)) {
+              return (
+                children: allChildren,
+                closed: false,
+                makerOpen: makerOpen,
+              );
+            }
+          }
+        }
+        final dispatched = await _dispatchExecutionLeg(
+          intent,
+          index,
+          successfulPay,
+          overlapsSettlement: !allTerminal,
+        );
+        if (dispatched == null) {
+          return (children: allChildren, closed: false, makerOpen: makerOpen);
+        }
+        intent = dispatched;
         record = Map<String, dynamic>.from(intent.journal[key] as Map);
         if (record['skipped'] == true) continue;
         return (
@@ -772,12 +807,12 @@ class AtomicSwapService {
           'Order acknowledgement is uncertain. Reconcile the existing order before continuing.',
         );
       }
+      if (!observedOrders.add(uuid)) {
+        throw StateError('Multiple fills have the same saved order identity.');
+      }
       final actualLeg = SwapExecutionLeg.fromJson(
         Map<String, dynamic>.from(record['leg'] as Map),
       );
-      final pay = intent.side == SwapSide.buyArrr
-          ? intent.pair.relAsset
-          : SwapAsset.arrr;
       final savedFees = actualLeg.feeAssessment;
       if (actualLeg.isMaker != planned.isMaker ||
           actualLeg.priceRelPerArrr != planned.priceRelPerArrr ||
@@ -844,7 +879,11 @@ class AtomicSwapService {
       var terminal =
           closed && !(order.phase == KdfOrderPhase.filled && children.isEmpty);
       var paid = Decimal.zero;
+      KdfSwapExecution? pendingTaker;
       for (final child in children) {
+        if (!observedChildren.add(child)) {
+          throw StateError('A matched swap belongs to multiple saved orders.');
+        }
         final fill = await _engine.inspectSwap(child);
         if (fill.uuid != child ||
             fill.orderUuid != null && fill.orderUuid != uuid ||
@@ -865,19 +904,11 @@ class AtomicSwapService {
               ? fill.myAmount!
               : fill.otherAmount!;
           final bound = intent.plan.executionPriceLimit * base;
-          final payAsset = intent.side == SwapSide.buyArrr
-              ? intent.pair.relAsset
-              : SwapAsset.arrr;
-          final receiveAsset = intent.side == SwapSide.buyArrr
-              ? SwapAsset.arrr
-              : intent.pair.relAsset;
-          if (fill.myCoin?.toUpperCase() != payAsset.ticker.toUpperCase() ||
-              fill.otherCoin?.toUpperCase() !=
-                  receiveAsset.ticker.toUpperCase() ||
-              fill.myAmount !=
-                  fill.myAmount!.truncate(scale: payAsset.decimals) ||
+          if (fill.myCoin?.toUpperCase() != pay.ticker.toUpperCase() ||
+              fill.otherCoin?.toUpperCase() != receive.ticker.toUpperCase() ||
+              fill.myAmount != fill.myAmount!.truncate(scale: pay.decimals) ||
               fill.otherAmount !=
-                  fill.otherAmount!.truncate(scale: receiveAsset.decimals) ||
+                  fill.otherAmount!.truncate(scale: receive.decimals) ||
               base <= Decimal.zero ||
               rel <= Decimal.zero ||
               (intent.side == SwapSide.buyArrr
@@ -895,43 +926,65 @@ class AtomicSwapService {
                 fill.refundConfirmed ||
             _preFundingFailure(fill))) {
           terminal = false;
+          if (!planned.isMaker &&
+              order.phase == KdfOrderPhase.filled &&
+              children.length == 1 &&
+              child == uuid &&
+              savedFees.additionalBalanceRequired(receive) == Decimal.zero &&
+              fill.otherCoin?.toUpperCase() == receive.ticker.toUpperCase() &&
+              fill.myAmount == actualLeg.payAmount(intent.side) &&
+              fill.otherAmount ==
+                  (intent.side == SwapSide.buyArrr
+                      ? actualLeg.arrrAmount
+                      : actualLeg.relAmount)) {
+            pendingTaker = fill;
+          }
         }
       }
       if (paid > actualLeg.payAmount(intent.side)) {
         throw StateError('Matched volume exceeds the approved order.');
       }
-      intent = await update(
-        intent,
-        (latest) => latest.copyWith(
-          childSwapUuids: {...latest.childSwapUuids, ...allChildren}.toList(),
-          journal: {
-            ...latest.journal,
-            key: {
-              ...record!,
-              'children': children.toList(),
-              'completed': terminal,
-              'successfulPay': paid.toString(),
+      final recordedChildren = record['children'] as List? ?? const [];
+      if (children.length != recordedChildren.length ||
+          record['completed'] != terminal ||
+          record['successfulPay'] != paid.toString() ||
+          !allChildren.every(intent.childSwapUuids.contains)) {
+        intent = await update(
+          intent,
+          (latest) => latest.copyWith(
+            childSwapUuids: {...latest.childSwapUuids, ...allChildren}.toList(),
+            journal: {
+              ...latest.journal,
+              key: {
+                ...record!,
+                'children': children.toList(),
+                'completed': terminal,
+                'successfulPay': paid.toString(),
+              },
             },
-          },
-        ),
-      );
-      successfulPay += paid;
-      if (!terminal) {
-        return (
-          children: allChildren,
-          closed: false,
-          makerOpen: planned.isMaker && !closed,
+          ),
         );
       }
+      successfulPay += paid;
+      if (!terminal) {
+        allTerminal = false;
+        makerOpen |= planned.isMaker && !closed;
+        if (pendingTaker == null) {
+          waitingForFunding = true;
+        } else {
+          unsettledFunding.add((pendingTaker, savedFees));
+        }
+      }
     }
-    return (children: allChildren, closed: true, makerOpen: false);
+    return (children: allChildren, closed: allTerminal, makerOpen: makerOpen);
   }
 
-  Future<SwapIntent> _dispatchExecutionLeg(
+  Future<SwapIntent?> _dispatchExecutionLeg(
     SwapIntent supplied,
     int index,
-    Decimal successfulPay,
-  ) async {
+    Decimal successfulPay, {
+    required bool overlapsSettlement,
+  }) async {
     var intent = supplied;
     final key = _legKey(index);
     final planned = intent.plan.executionLegs[index];
@@ -995,6 +1048,9 @@ class AtomicSwapService {
         return skip();
       }
     }
+    final pay = intent.side == SwapSide.buyArrr
+        ? intent.pair.relAsset
+        : SwapAsset.arrr;
     final SwapFeeAssessment fresh;
     try {
       final preview = await _engine.tradePreimageForLeg(
@@ -1002,9 +1058,6 @@ class AtomicSwapService {
         side: intent.side,
         pair: intent.pair,
       );
-      final pay = intent.side == SwapSide.buyArrr
-          ? intent.pair.relAsset
-          : SwapAsset.arrr;
       fresh = leg.isMaker
           ? _policy.assessMaker(
               payAsset: pay,
@@ -1019,6 +1072,9 @@ class AtomicSwapService {
               pair: intent.pair,
             );
     } on KdfSwapEngineException catch (error) {
+      if (overlapsSettlement && isKdfInsufficientBalanceError(error)) {
+        return null;
+      }
       // The canonical minimum rejection proves no order was submitted.
       final cause = error.cause;
       if (!leg.isMaker ||
@@ -1045,6 +1101,25 @@ class AtomicSwapService {
       throw StateError(
         'Order costs changed. Review the saved order before continuing.',
       );
+    }
+    if (overlapsSettlement) {
+      final reviewed = intent.plan.feeAssessment!;
+      final receive = intent.side == SwapSide.buyArrr
+          ? SwapAsset.arrr
+          : intent.pair.relAsset;
+      final feeReserve =
+          reviewed.appFee.amount +
+          reviewed.networkFees
+              .where((fee) => fee.source == 'app_fee_transfer')
+              .fold(Decimal.zero, (sum, fee) => sum + fee.amount);
+      final additionalReceiveBalance = fresh.additionalBalanceRequired(receive);
+      if (await _engine.spendableTradingBalance(pay) <
+              fresh.requiredPayAmount - fresh.appFee.amount + feeReserve ||
+          (additionalReceiveBalance > Decimal.zero &&
+              await _engine.spendableTradingBalance(receive) <
+                  additionalReceiveBalance)) {
+        return null;
+      }
     }
     final record = {
       'dispatch': DateTime.now().toUtc().toIso8601String(),
