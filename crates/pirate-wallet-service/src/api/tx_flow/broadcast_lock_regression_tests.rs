@@ -62,7 +62,6 @@ fn accepted_broadcast_keeps_its_reservation_and_intent_when_the_app_locks() {
             sent_amount: 100_000_000,
             fee: 10_000,
             change_amount: 100_000_000,
-            expiry_height: 1_000_020,
             created_at_ms: unix_timestamp_millis(),
         },
     );
@@ -75,7 +74,7 @@ fn accepted_broadcast_keeps_its_reservation_and_intent_when_the_app_locks() {
         1
     );
 
-    record_accepted_broadcast(&signed, &broadcast_repo);
+    record_accepted_broadcast(&signed, 1_000_020, &broadcast_repo);
     assert!(broadcast_repo
         .get_unspent_notes(account_id)
         .unwrap()

@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 
 pub(super) fn primary_signing_key_material(
     repo: &Repository<'_>,
@@ -33,6 +34,14 @@ fn extract_sapling_anchor_from_raw_tx(raw_tx_bytes: &[u8]) -> Option<[u8; 32]> {
         .shielded_spends()
         .first()
         .map(|spend| spend.anchor().to_bytes())
+}
+
+fn signed_transaction_expiry_height(signed: &SignedTx) -> Result<u32> {
+    let tx = read_pirate_transaction(&signed.raw).context("Read transaction before broadcast")?;
+    if tx.txid().to_string() != signed.txid {
+        return Err(anyhow!("Signed transaction ID does not match its bytes"));
+    }
+    Ok(u32::from(tx.expiry_height()))
 }
 
 fn parse_sapling_root_from_tree_state(
@@ -434,7 +443,8 @@ const PENDING_SIGN_CONTEXT_MAX_ENTRIES: usize = 128;
 const BUILD_AND_SIGN_TIMEOUT_BASE_SECS: u64 = 5 * 60;
 const BUILD_AND_SIGN_TIMEOUT_PER_INPUT_SECS: u64 = 15;
 const BUILD_AND_SIGN_TIMEOUT_MAX_SECS: u64 = 30 * 60;
-pub(super) const TRANSACTION_EXPIRY_BLOCKS: u32 = 40;
+pub(super) const TRANSACTION_EXPIRY_BLOCKS: u32 =
+    zcash_primitives::transaction::builder::DEFAULT_TX_EXPIRY_DELTA;
 
 #[derive(Debug)]
 struct PendingSignContext {
@@ -532,7 +542,6 @@ struct BroadcastContext {
     sent_amount: u64,
     fee: u64,
     change_amount: u64,
-    expiry_height: u32,
     created_at_ms: u64,
 }
 
@@ -956,10 +965,11 @@ fn build_tx_internal(
         .checked_add(effective_fee)
         .ok_or_else(|| anyhow!("Amount + effective fee overflow"))?;
 
-    let sync_storage = pirate_storage_sqlite::SyncStateStorage::new(&db);
-    let sync_state = sync_storage.load_sync_state()?;
-    let current_height = sync_state.local_height as u32;
-    let expiry_height = current_height.saturating_add(TRANSACTION_EXPIRY_BLOCKS);
+    // The review is an estimate; signing revalidates spendability and the
+    // outgoing record uses the expiry read from the signed bytes.
+    let expiry_height = u32::try_from(spendability.target_height)?
+        .checked_add(TRANSACTION_EXPIRY_BLOCKS)
+        .ok_or_else(|| anyhow!("Transaction expiry height overflow"))?;
 
     let pending = PendingTx {
         id: uuid::Uuid::new_v4().to_string(),
@@ -1831,7 +1841,6 @@ fn sign_tx_internal(
             sent_amount: pending.total_amount,
             fee: pending.fee,
             change_amount: pending.change,
-            expiry_height: pending.expiry_height,
             created_at_ms: unix_timestamp_millis(),
         },
     );
@@ -1864,7 +1873,7 @@ pub(super) fn sign_tx_filtered(
     sign_tx_internal(wallet_id, pending, key_ids_filter, address_ids_filter)
 }
 
-fn record_accepted_broadcast(signed: &SignedTx, repo: &Repository<'_>) {
+fn record_accepted_broadcast(signed: &SignedTx, expiry_height: u32, repo: &Repository<'_>) {
     let Some(ctx) = take_broadcast_context(&signed.txid) else {
         return;
     };
@@ -1921,7 +1930,7 @@ fn record_accepted_broadcast(signed: &SignedTx, repo: &Repository<'_>) {
         ctx.sent_amount,
         ctx.fee,
         broadcast_at,
-        ctx.expiry_height,
+        expiry_height,
     ) {
         // The transaction is already accepted by the network. Never turn a
         // local history-write failure into a resend prompt.
@@ -1965,6 +1974,7 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
     };
     let wallet_id = resolve_broadcast_wallet(wallet_id, context_wallet, active_wallet)?;
     get_wallet_meta(&wallet_id)?;
+    let expiry_height = signed_transaction_expiry_height(&signed)?;
     // Authorize storage access before any network await. If the app locks while
     // the node is accepting this already-signed transaction, its reservation
     // and outgoing intent still need to be recorded. This local handle does not
@@ -2117,7 +2127,7 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
                 };
 
                 if retry_succeeded {
-                    record_accepted_broadcast(&signed, &broadcast_repo);
+                    record_accepted_broadcast(&signed, expiry_height, &broadcast_repo);
                     return Ok(signed.txid);
                 } else {
                     {
@@ -2168,7 +2178,7 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
         );
     });
 
-    record_accepted_broadcast(&signed, &broadcast_repo);
+    record_accepted_broadcast(&signed, expiry_height, &broadcast_repo);
 
     Ok(signed.txid)
 }
@@ -2207,5 +2217,40 @@ mod broadcast_scope_tests {
         let selected =
             resolve_broadcast_wallet(None, None, Some("wallet-active".to_string())).unwrap();
         assert_eq!(selected, "wallet-active");
+    }
+
+    #[test]
+    fn outgoing_expiry_comes_from_the_serialized_ironwood_transaction() {
+        use super::SignedTx;
+        use zcash_primitives::transaction::{Authorized, TransactionData};
+        use zcash_protocol::consensus::{BlockHeight, BranchId};
+
+        // Serialization fixture only; not a valid payment and never broadcast.
+        let tx = TransactionData::<Authorized>::from_parts_v6(
+            BranchId::Nu6_3,
+            0,
+            BlockHeight::from_u32(4_200_040),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+        let mut raw = Vec::new();
+        tx.write(&mut raw).unwrap();
+        let mut signed = SignedTx {
+            txid: tx.txid().to_string(),
+            size: raw.len(),
+            raw,
+        };
+        assert_eq!(
+            super::signed_transaction_expiry_height(&signed).unwrap(),
+            4_200_040
+        );
+        signed.txid = hex::encode([0x12; 32]);
+        assert!(super::signed_transaction_expiry_height(&signed).is_err());
+        signed.raw.truncate(12);
+        assert!(super::signed_transaction_expiry_height(&signed).is_err());
     }
 }
