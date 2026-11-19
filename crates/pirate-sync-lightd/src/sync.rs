@@ -110,6 +110,7 @@ use self::shardtree_support::{
 type StorageNoteType = pirate_storage_sqlite::models::NoteType;
 type NullifierBytes = [u8; 32];
 type TxidBytes = [u8; 32];
+type TypedNullifier = (StorageNoteType, NullifierBytes);
 type TypedSpendEntry = (StorageNoteType, NullifierBytes, TxidBytes);
 type RecoveredSpend = (i64, NullifierBytes, TxidBytes);
 type TypedRecoveredSpend = (i64, StorageNoteType, NullifierBytes, TxidBytes);
@@ -469,7 +470,7 @@ pub struct SyncEngine {
     storage: Option<StorageSink>,
     keys: Vec<WalletKeyGroup>,
     trial_decrypt_keys: TrialDecryptKeys,
-    nullifier_cache: HashMap<[u8; 32], i64>,
+    nullifier_cache: HashMap<TypedNullifier, i64>,
     nullifier_cache_loaded: bool,
     tracked_wallet_txids: HashSet<[u8; 32]>,
     /// Next Sapling commitment position (sequential counter, init from frontier)
@@ -1720,9 +1721,6 @@ impl SyncEngine {
                 Some(v) => v,
                 None => continue,
             };
-            if note.spent && note.spent_txid.is_some() {
-                continue;
-            }
             if note.nullifier.len() != 32 {
                 continue;
             }
@@ -1731,7 +1729,7 @@ impl SyncEngine {
             if nf.iter().all(|b| *b == 0) {
                 continue;
             }
-            self.nullifier_cache.insert(nf, id);
+            self.nullifier_cache.insert((note.note_type, nf), id);
             loaded += 1;
         }
         self.nullifier_cache_loaded = true;
@@ -1751,7 +1749,7 @@ impl SyncEngine {
         Ok(())
     }
 
-    fn update_nullifier_cache(&mut self, entries: &[([u8; 32], i64)]) {
+    fn update_nullifier_cache(&mut self, entries: &[(TypedNullifier, i64)]) {
         for (nf, id) in entries {
             self.nullifier_cache.insert(*nf, *id);
         }
@@ -9464,8 +9462,8 @@ impl SyncEngine {
         let mut max_height: Option<u64> = None;
         let mut matched_spend_txids: HashSet<[u8; 32]> = HashSet::new();
         let mut spend_tx_meta: HashMap<[u8; 32], (i64, i64, i64)> = HashMap::new();
-        let mut recovered_nullifiers: Vec<[u8; 32]> = Vec::new();
-        let mut matched_cache_nullifiers: Vec<[u8; 32]> = Vec::new();
+        let mut recovered_nullifiers: Vec<TypedNullifier> = Vec::new();
+        let mut matched_cache_nullifiers: Vec<TypedNullifier> = Vec::new();
 
         for block in blocks {
             min_height = Some(min_height.map_or(block.height, |h| h.min(block.height)));
@@ -9495,9 +9493,9 @@ impl SyncEngine {
                         nf.copy_from_slice(&spend.nf[..32]);
                         if !nf.iter().all(|b| *b == 0) {
                             let note_type = pirate_storage_sqlite::models::NoteType::Sapling;
-                            if let Some(id) = self.nullifier_cache.get(&nf).copied() {
+                            if let Some(id) = self.nullifier_cache.get(&(note_type, nf)).copied() {
                                 spend_updates.push((id, txid));
-                                matched_cache_nullifiers.push(nf);
+                                matched_cache_nullifiers.push((note_type, nf));
                                 matched_nullifiers.insert((note_type, nf));
                                 has_spend = true;
                                 matched_spend_txids.insert(txid);
@@ -9517,9 +9515,9 @@ impl SyncEngine {
                         nf.copy_from_slice(&action.nullifier[..32]);
                         if !nf.iter().all(|b| *b == 0) {
                             let note_type = pirate_storage_sqlite::models::NoteType::Ironwood;
-                            if let Some(id) = self.nullifier_cache.get(&nf).copied() {
+                            if let Some(id) = self.nullifier_cache.get(&(note_type, nf)).copied() {
                                 spend_updates.push((id, txid));
-                                matched_cache_nullifiers.push(nf);
+                                matched_cache_nullifiers.push((note_type, nf));
                                 matched_nullifiers.insert((note_type, nf));
                                 has_spend = true;
                                 matched_spend_txids.insert(txid);
@@ -9566,9 +9564,7 @@ impl SyncEngine {
             return Ok(());
         }
 
-        let mut updated_count = 0u64;
-        let mut fallback_updates = 0u64;
-        let mut fallback_entries: Vec<([u8; 32], [u8; 32])> = Vec::new();
+        let mut fallback_entries: Vec<TypedSpendEntry> = Vec::new();
         if !spend_nullifiers.is_empty() {
             let has_sapling_rederive_keys = self.keys.iter().any(|k| k.sapling_dfvk.is_some());
             let has_orchard_rederive_keys = self.keys.iter().any(|k| k.orchard_fvk.is_some());
@@ -9620,8 +9616,8 @@ impl SyncEngine {
                                 .collect();
                             if !recover_updates.is_empty() {
                                 spend_updates.extend(recover_updates);
-                                for (_, _, nf, _) in &recovered {
-                                    recovered_nullifiers.push(*nf);
+                                for (_, pool, nf, _) in &recovered {
+                                    recovered_nullifiers.push((*pool, *nf));
                                 }
                             }
 
@@ -9644,33 +9640,11 @@ impl SyncEngine {
                 }
             }
 
-            for (_, nf, txid) in &unlinked_entries {
-                fallback_entries.push((*nf, *txid));
-            }
-            if !unlinked_entries.is_empty() {
-                let result = if let Some(worker) = persistence_worker {
-                    let worker_sink = sink.clone();
-                    let worker_entries = unlinked_entries.clone();
-                    worker
-                        .execute(move |worker_db| {
-                            let repo = Repository::new(worker_db);
-                            Ok(repo.upsert_unlinked_spend_nullifiers_with_txid(
-                                worker_sink.account_id,
-                                &worker_entries,
-                            )?)
-                        })
-                        .await
-                } else {
-                    sink.upsert_unlinked_spend_nullifiers_with_txid(&unlinked_entries)
-                };
-                if let Err(e) = result {
-                    tracing::warn!("Failed to store unlinked spend nullifiers: {}", e);
-                }
-            }
+            fallback_entries = unlinked_entries;
         }
 
         let mut wallet_relevant_spend_txids: HashSet<[u8; 32]> = matched_spend_txids;
-        for (_, txid) in &fallback_entries {
+        for (_, _, txid) in &fallback_entries {
             wallet_relevant_spend_txids.insert(*txid);
         }
 
@@ -9725,33 +9699,26 @@ impl SyncEngine {
                 ),
             }
         };
-        match apply_result {
-            Ok((updated, fallback)) => {
-                updated_count = updated;
-                fallback_updates = fallback;
-                if updated_count > 0 || fallback_updates > 0 {
-                    for nf in matched_cache_nullifiers {
-                        self.nullifier_cache.remove(&nf);
-                    }
-                    for nf in recovered_nullifiers {
-                        self.nullifier_cache.remove(&nf);
-                    }
-                    for (nf, _) in &fallback_entries {
-                        self.nullifier_cache.remove(nf);
-                    }
-                }
-                tracing::debug!(
-                    "Applied spend updates in {}ms (id_updates={}, fallback_updates={}, tx_meta={})",
-                    spend_apply_start.elapsed().as_millis(),
-                    updated_count,
-                    fallback_updates,
-                    tx_updates.len()
-                );
+        // The caller can only advance scan coverage after these writes commit.
+        let (updated_count, fallback_updates) = apply_result?;
+        if updated_count > 0 || fallback_updates > 0 {
+            for nf in matched_cache_nullifiers {
+                self.nullifier_cache.remove(&nf);
             }
-            Err(e) => {
-                tracing::warn!("Failed batched spend apply for batch: {}", e);
+            for nf in recovered_nullifiers {
+                self.nullifier_cache.remove(&nf);
+            }
+            for (pool, nf, _) in &fallback_entries {
+                self.nullifier_cache.remove(&(*pool, *nf));
             }
         }
+        tracing::debug!(
+            "Applied spend updates in {}ms (id_updates={}, fallback_updates={}, tx_meta={})",
+            spend_apply_start.elapsed().as_millis(),
+            updated_count,
+            fallback_updates,
+            tx_updates.len()
+        );
 
         if verbose_sync_batch_logging_enabled()
             || matched_spends > 0
@@ -9908,7 +9875,7 @@ impl SyncEngine {
                     note_changed = true;
                 }
                 if note_changed {
-                    let _ = repo.update_note_by_id(&note);
+                    repo.update_note_by_id(&note)?;
                 }
                 recovered.push((id, nf, spent_txid));
                 spend_map.remove(&nf);
@@ -10037,7 +10004,7 @@ impl SyncEngine {
                     note_changed = true;
                 }
                 if note_changed {
-                    let _ = repo.update_note_by_id(&note);
+                    repo.update_note_by_id(&note)?;
                 }
                 recovered.push((id, nf, spent_txid));
                 spend_map.remove(&nf);
@@ -10870,8 +10837,8 @@ struct StorageSink {
 }
 
 struct PersistNotesResult {
-    inserted: Vec<([u8; 32], i64)>,
-    remove_from_cache: Vec<[u8; 32]>,
+    inserted: Vec<(TypedNullifier, i64)>,
+    remove_from_cache: Vec<TypedNullifier>,
 }
 
 struct SyncAuxState {
@@ -10943,8 +10910,8 @@ impl StorageSink {
         position_mappings: &PositionMaps,
     ) -> Result<PersistNotesResult> {
         let repo = Repository::new(db);
-        let mut inserted: Vec<([u8; 32], i64)> = Vec::new();
-        let mut remove_from_cache: Vec<[u8; 32]> = Vec::new();
+        let mut inserted = Vec::new();
+        let mut remove_from_cache = Vec::new();
         let mut shard_metadata_updates: Vec<(StorageNoteType, Option<i64>, i64)> =
             Vec::with_capacity(notes.len());
         // Fast path: most batches have no owned notes.
@@ -11150,7 +11117,7 @@ impl StorageSink {
 
             // Upsert tx metadata (timestamp is used for transaction history UI).
             if upserted_txids.insert(txid_hex.clone()) {
-                let _ = repo.upsert_transaction(&txid_hex, n.height as i64, timestamp, fee);
+                repo.upsert_transaction(&txid_hex, n.height as i64, timestamp, fee)?;
             }
 
             let address_id = derive_address_id(n, timestamp, &mut address_cache)?;
@@ -11248,13 +11215,13 @@ impl StorageSink {
                     }
                 }
 
-                if old_nullifier != updated.nullifier
+                if (old_nullifier != updated.nullifier || existing.note_type != note_type)
                     && old_nullifier.len() == 32
                     && !old_nullifier.iter().all(|b| *b == 0)
                 {
                     let mut old_nf = [0u8; 32];
                     old_nf.copy_from_slice(&old_nullifier[..32]);
-                    remove_from_cache.push(old_nf);
+                    remove_from_cache.push((existing.note_type, old_nf));
                 }
                 if updated.nullifier.len() == 32 && !updated.nullifier.iter().all(|b| *b == 0) {
                     let mut nf = [0u8; 32];
@@ -11272,11 +11239,11 @@ impl StorageSink {
                             changed = true;
                         }
                         if changed || !updated.spent {
-                            remove_from_cache.push(nf);
+                            remove_from_cache.push((note_type, nf));
                         }
                     } else if !updated.spent {
                         if let Some(id) = existing_id {
-                            inserted.push((nf, id));
+                            inserted.push(((note_type, nf), id));
                         }
                     }
                 }
@@ -11344,9 +11311,9 @@ impl StorageSink {
                         let mut nf = [0u8; 32];
                         nf.copy_from_slice(&record.nullifier[..32]);
                         if stored.spent {
-                            remove_from_cache.push(nf);
+                            remove_from_cache.push((note_type, nf));
                         } else {
-                            inserted.push((nf, id));
+                            inserted.push(((note_type, nf), id));
                         }
                     }
                     shard_metadata_updates.push((stored.note_type, stored.position, stored.height));
@@ -11449,7 +11416,7 @@ impl StorageSink {
     fn apply_spend_updates_with_txmeta(
         &self,
         spend_updates: &[(i64, [u8; 32])],
-        fallback_entries: &[([u8; 32], [u8; 32])],
+        fallback_entries: &[TypedSpendEntry],
         tx_meta: &[(String, i64, i64, i64)],
     ) -> Result<(u64, u64)> {
         let db = Database::open_existing(&self.db_path, &self.key, self.master_key.clone())?;
@@ -11460,7 +11427,7 @@ impl StorageSink {
         &self,
         db: &Database,
         spend_updates: &[(i64, [u8; 32])],
-        fallback_entries: &[([u8; 32], [u8; 32])],
+        fallback_entries: &[TypedSpendEntry],
         tx_meta: &[(String, i64, i64, i64)],
     ) -> Result<(u64, u64)> {
         let repo = Repository::new(db);
@@ -11470,18 +11437,6 @@ impl StorageSink {
             fallback_entries,
             tx_meta,
         )?)
-    }
-
-    fn upsert_unlinked_spend_nullifiers_with_txid(
-        &self,
-        entries: &[(pirate_storage_sqlite::models::NoteType, [u8; 32], [u8; 32])],
-    ) -> Result<u64> {
-        if entries.is_empty() {
-            return Ok(0);
-        }
-        let db = Database::open_existing(&self.db_path, &self.key, self.master_key.clone())?;
-        let repo = Repository::new(&db);
-        Ok(repo.upsert_unlinked_spend_nullifiers_with_txid(self.account_id, entries)?)
     }
 
     fn upsert_tx_memo(&self, txid_hex: &str, memo: &[u8]) -> Result<()> {
@@ -12461,6 +12416,7 @@ mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
 
+    mod outgoing_spend_regressions;
     mod repair_regressions;
     mod resume_regressions;
 

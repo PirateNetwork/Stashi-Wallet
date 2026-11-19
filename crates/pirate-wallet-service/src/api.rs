@@ -2950,14 +2950,13 @@ pub fn get_balance(wallet_id: WalletId) -> Result<Balance> {
     // Standard confirmation depth for wallet spendability.
     const MIN_DEPTH: u64 = 1;
 
-    if !suppress_live_reads {
+    if !suppress_live_reads && !sync_state.scan_writes_pending {
         let initialized_legacy = repo.initialize_legacy_outgoing_expiries(
             secret.account_id,
             current_height,
             tx_flow::TRANSACTION_EXPIRY_BLOCKS,
         )?;
-        let released_notes =
-            repo.release_expired_outgoing_notes(secret.account_id, current_height)?;
+        let released_notes = repo.release_expired_outgoing_notes(secret.account_id)?;
         if initialized_legacy > 0 || released_notes > 0 {
             tracing::info!(
                 wallet_id = %wallet_id,
@@ -3195,15 +3194,18 @@ pub fn list_transactions(wallet_id: WalletId, limit: Option<u32>) -> Result<Vec<
     let local_height = sync_state.local_height;
     let current_height = local_height.max(sync_state.target_height);
 
-    let lifecycle_height = if suppress_live_reads { 0 } else { local_height };
-    if !suppress_live_reads {
+    let lifecycle_height = if suppress_live_reads || sync_state.scan_writes_pending {
+        0
+    } else {
+        local_height
+    };
+    if lifecycle_height > 0 {
         let initialized_legacy = repo.initialize_legacy_outgoing_expiries(
             secret.account_id,
             local_height,
             tx_flow::TRANSACTION_EXPIRY_BLOCKS,
         )?;
-        let released_notes =
-            repo.release_expired_outgoing_notes(secret.account_id, local_height)?;
+        let released_notes = repo.release_expired_outgoing_notes(secret.account_id)?;
         if initialized_legacy > 0 || released_notes > 0 {
             tracing::info!(
                 wallet_id = %wallet_id,

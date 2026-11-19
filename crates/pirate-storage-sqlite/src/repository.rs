@@ -9,7 +9,7 @@ use crate::address_book::ColorTag;
 use crate::frontier_witness::{
     construct_anchor_witnesses_from_db_state, resolve_orchard_anchor_from_db_state,
 };
-use crate::{models::*, spending_protection, Database, Error, MasterKey, Result};
+use crate::{models::*, spending_protection, Database, Error, MasterKey, Result, SyncStateStorage};
 use pirate_core::keys::{
     ExtendedSpendingKey, IronwoodExtendedFullViewingKey, IronwoodExtendedSpendingKey,
 };
@@ -1373,17 +1373,21 @@ impl<'a> Repository<'a> {
     }
 
     /// Release notes locked by wallet-authored transactions that are now
-    /// consensus-invalid because the locally scanned chain passed their expiry
-    /// height without observing a confirmation.
-    pub fn release_expired_outgoing_notes(
-        &self,
-        account_id: i64,
-        local_height: u64,
-    ) -> Result<u64> {
+    /// consensus-invalid because the durable scan passed their expiry height
+    /// without observing a confirmation. Do not use the remote tip or a scan
+    /// cursor that is being rebuilt.
+    pub fn release_expired_outgoing_notes(&self, account_id: i64) -> Result<u64> {
+        // Read coverage, confirmations, and reservations under one SQLite
+        // write lock so a rewind or a conflicting spend cannot race release.
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let scan = SyncStateStorage::new(&self.db).load_sync_state()?;
+        if scan.scan_writes_pending {
+            return Ok(0);
+        }
         let mut expired_txids = std::collections::HashSet::<[u8; 32]>::new();
         for intent in self.get_outgoing_transaction_intents(account_id)? {
             if intent.expiry_height == 0
-                || local_height <= u64::from(intent.expiry_height)
+                || scan.local_height <= u64::from(intent.expiry_height)
                 || self.outgoing_transaction_is_confirmed(&intent.txid)?
             {
                 continue;
@@ -1406,7 +1410,7 @@ impl<'a> Repository<'a> {
             return Ok(0);
         }
 
-        let mut stmt = self.db.conn().prepare(
+        let mut stmt = tx.prepare(
             "SELECT id, account_id, spent, spent_txid
              FROM notes
              WHERE spent_txid IS NOT NULL",
@@ -1446,20 +1450,15 @@ impl<'a> Repository<'a> {
         }
 
         let encrypted_unspent = self.encrypt_bool(false)?;
-        let conn = self.db.conn();
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
-        let mut released = 0u64;
-        for id in release_ids {
-            if let Err(error) = conn.execute(
-                "UPDATE notes SET spent = ?1, spent_txid = NULL WHERE id = ?2",
-                params![encrypted_unspent.clone(), id],
-            ) {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(error.into());
+        let mut released = 0;
+        {
+            let mut clear_spent =
+                tx.prepare("UPDATE notes SET spent = ?1, spent_txid = NULL WHERE id = ?2")?;
+            for id in release_ids {
+                released += clear_spent.execute(params![&encrypted_unspent, id])? as u64;
             }
-            released = released.saturating_add(1);
         }
-        conn.execute_batch("COMMIT;")?;
+        tx.commit()?;
 
         Ok(released)
     }
@@ -1919,13 +1918,22 @@ impl<'a> Repository<'a> {
     /// Get notes that are eligible for spend reconciliation.
     ///
     /// This returns a canonical per-output view used by sync spend matching:
-    /// - prefer unspent rows
-    /// - otherwise allow spent rows missing `spent_txid` (unresolved local state)
-    /// - ignore rows already spent with a known `spent_txid`
+    /// - prefer unspent rows, then rows with a local reservation, then spent
+    ///   rows without a linked transaction
+    /// - exclude chain-confirmed spends, not inputs reserved at broadcast
     ///
     /// If duplicates exist for a single output key, the latest row id wins within
     /// the same priority class.
     pub fn get_spend_reconciliation_notes(&self, account_id: i64) -> Result<Vec<NoteRecord>> {
+        // Reservations and mined spends share the note's spent fields. Only
+        // chain-derived transaction metadata can rule a note out of matching.
+        let mut confirmed = self
+            .db
+            .conn()
+            .prepare("SELECT txid FROM transactions WHERE height > 0")?;
+        let confirmed: HashSet<String> = confirmed
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
         let mut stmt = self.db.conn().prepare(
             "SELECT id, account_id, note_type, value, nullifier, commitment, spent, height, txid, output_index, spent_txid, diversifier, note, position, memo, address_id, key_id FROM notes",
         )?;
@@ -1960,8 +1968,6 @@ impl<'a> Repository<'a> {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        // (txid, output_index, note_type) -> (priority, note)
-        // priority: 2=unspent, 1=spent without spent_txid
         let mut canonical: HashMap<(Vec<u8>, i64, crate::models::NoteType), (u8, NoteRecord)> =
             HashMap::new();
 
@@ -1992,16 +1998,18 @@ impl<'a> Repository<'a> {
 
             let spent = self.decrypt_bool(&enc_spent)?;
             let spent_txid = self.decrypt_optional_blob(enc_spent_txid)?;
-            let priority = if !spent {
-                2
-            } else if spent_txid.is_none() {
-                1
-            } else {
-                0
+            let priority = match (spent, spent_txid.as_deref()) {
+                (false, _) => 3,
+                (true, Some(txid)) => {
+                    if confirmed.contains(&hex::encode(txid))
+                        || confirmed.contains(&txid_hex_from_bytes(txid))
+                    {
+                        continue;
+                    }
+                    2
+                }
+                (true, None) => 1,
             };
-            if priority == 0 {
-                continue;
-            }
 
             let txid = self.decrypt_blob(&enc_txid)?;
             let output_index = self.decrypt_int64(&enc_output_index)?;
@@ -5782,8 +5790,23 @@ impl<'a> Repository<'a> {
         if entries.is_empty() {
             return Ok(0);
         }
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let changed = self.upsert_unlinked_spends(&tx, account_id, entries)?;
+        tx.commit()?;
+        Ok(changed)
+    }
 
-        let mut stmt = self.db.conn().prepare(
+    fn upsert_unlinked_spends(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        account_id: i64,
+        entries: &[TypedUnlinkedSpend],
+    ) -> Result<u64> {
+        if entries.is_empty() {
+            return Ok(0);
+        }
+
+        let mut stmt = tx.prepare(
             "SELECT id, account_id, note_type, nullifier, spending_txid
              FROM unlinked_spend_nullifiers",
         )?;
@@ -5835,20 +5858,13 @@ impl<'a> Repository<'a> {
             }
         }
 
-        let conn = self.db.conn();
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
-
         let mut changed = 0u64;
         let now = chrono::Utc::now().timestamp();
         for duplicate_id in duplicate_ids {
-            if let Err(e) = conn.execute(
+            changed += tx.execute(
                 "DELETE FROM unlinked_spend_nullifiers WHERE id = ?1",
                 params![duplicate_id],
-            ) {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(e.into());
-            }
-            changed += 1;
+            )? as u64;
         }
 
         let encrypted_account_id = self.encrypt_int64(account_id)?;
@@ -5862,16 +5878,12 @@ impl<'a> Repository<'a> {
                     continue;
                 }
                 let encrypted_spending_txid = self.encrypt_blob(spending_txid)?;
-                if let Err(e) = conn.execute(
+                changed += tx.execute(
                     "UPDATE unlinked_spend_nullifiers
                      SET spending_txid = ?1, updated_at = ?2
                      WHERE id = ?3",
                     params![encrypted_spending_txid, now, row_id],
-                ) {
-                    let _ = conn.execute_batch("ROLLBACK;");
-                    return Err(e.into());
-                }
-                changed += 1;
+                )? as u64;
                 existing.insert(key, (row_id, *spending_txid));
                 continue;
             }
@@ -5882,7 +5894,7 @@ impl<'a> Repository<'a> {
             };
             let encrypted_nullifier = self.encrypt_blob(nullifier)?;
             let encrypted_spending_txid = self.encrypt_blob(spending_txid)?;
-            if let Err(e) = conn.execute(
+            changed += tx.execute(
                 "INSERT INTO unlinked_spend_nullifiers
                  (account_id, note_type, nullifier, spending_txid, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -5894,14 +5906,9 @@ impl<'a> Repository<'a> {
                     now,
                     now
                 ],
-            ) {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(e.into());
-            }
-            changed += 1;
+            )? as u64;
         }
 
-        conn.execute_batch("COMMIT;")?;
         Ok(changed)
     }
 
@@ -6381,7 +6388,7 @@ impl<'a> Repository<'a> {
     ///
     /// This combines:
     /// - direct note-id spend marks
-    /// - fallback nullifier-based spend marks
+    /// - fallback nullifier-based spend marks and unresolved spend records
     /// - transaction metadata upserts for matched spending txids
     ///
     /// Returns `(updated_by_id, updated_by_nullifier)`.
@@ -6389,7 +6396,7 @@ impl<'a> Repository<'a> {
         &self,
         account_id: i64,
         spend_updates: &[(i64, [u8; 32])],
-        fallback_entries: &[([u8; 32], [u8; 32])],
+        fallback_entries: &[TypedUnlinkedSpend],
         tx_meta: &[(String, i64, i64, i64)],
     ) -> Result<(u64, u64)> {
         if spend_updates.is_empty() && fallback_entries.is_empty() && tx_meta.is_empty() {
@@ -6397,14 +6404,13 @@ impl<'a> Repository<'a> {
         }
 
         let encrypted_spent = self.encrypt_bool(true)?;
-        let conn = self.db.conn();
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let tx = self.db.unchecked_immediate_transaction()?;
 
-        let result = (|| -> Result<(u64, u64)> {
+        let counts = (|| -> Result<(u64, u64)> {
             let mut updated_by_id = 0u64;
             if !spend_updates.is_empty() {
                 let mut update_stmt =
-                    conn.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
+                    tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
                 for (id, spent_txid) in spend_updates {
                     let encrypted_spent_txid = self.encrypt_blob(spent_txid)?;
                     let rows =
@@ -6415,14 +6421,14 @@ impl<'a> Repository<'a> {
 
             let mut updated_by_nullifier = 0u64;
             if !fallback_entries.is_empty() {
-                let mut spend_map: HashMap<[u8; 32], [u8; 32]> =
+                let mut spend_map: TypedUnlinkedSpendMap =
                     HashMap::with_capacity(fallback_entries.len());
-                for (nullifier, txid) in fallback_entries {
-                    spend_map.insert(*nullifier, *txid);
+                for (pool, nullifier, txid) in fallback_entries {
+                    spend_map.insert((*pool, *nullifier), *txid);
                 }
 
                 let mut stmt =
-                    conn.prepare("SELECT id, account_id, nullifier, spent FROM notes")?;
+                    tx.prepare("SELECT id, account_id, nullifier, spent, note_type FROM notes")?;
                 let notes = stmt
                     .query_map([], |row| {
                         Ok((
@@ -6430,16 +6436,17 @@ impl<'a> Repository<'a> {
                             row.get::<_, Vec<u8>>(1)?, // encrypted account_id
                             row.get::<_, Vec<u8>>(2)?, // encrypted nullifier
                             row.get::<_, Vec<u8>>(3)?, // encrypted spent
+                            row.get::<_, String>(4)?,
                         ))
                     })?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 drop(stmt);
 
                 let mut update_spent_txid_stmt =
-                    conn.prepare("UPDATE notes SET spent_txid = ?1 WHERE id = ?2")?;
+                    tx.prepare("UPDATE notes SET spent_txid = ?1 WHERE id = ?2")?;
                 let mut update_spent_with_txid_stmt =
-                    conn.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
-                for (id, enc_account_id, enc_nullifier, enc_spent) in notes {
+                    tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
+                for (id, enc_account_id, enc_nullifier, enc_spent, pool) in notes {
                     let decrypted_account_id = self.decrypt_int64(&enc_account_id)?;
                     if decrypted_account_id != account_id {
                         continue;
@@ -6451,7 +6458,12 @@ impl<'a> Repository<'a> {
                     }
                     let mut nf = [0u8; 32];
                     nf.copy_from_slice(&decrypted_nullifier[..32]);
-                    let spent_txid = match spend_map.get(&nf) {
+                    let pool = match pool.as_str() {
+                        "Sapling" => NoteType::Sapling,
+                        "Orchard" => NoteType::Ironwood,
+                        _ => continue,
+                    };
+                    let spent_txid = match spend_map.get(&(pool, nf)) {
                         Some(txid) => txid,
                         None => continue,
                     };
@@ -6472,7 +6484,7 @@ impl<'a> Repository<'a> {
             }
 
             if !tx_meta.is_empty() {
-                let mut tx_stmt = conn.prepare(
+                let mut tx_stmt = tx.prepare(
                     "INSERT INTO transactions (txid, height, timestamp, fee)
                      VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT(txid) DO UPDATE SET
@@ -6485,19 +6497,11 @@ impl<'a> Repository<'a> {
                 }
             }
 
+            self.upsert_unlinked_spends(&tx, account_id, fallback_entries)?;
             Ok((updated_by_id, updated_by_nullifier))
-        })();
-
-        match result {
-            Ok(v) => {
-                conn.execute_batch("COMMIT;")?;
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK;");
-                Err(e)
-            }
-        }
+        })()?;
+        tx.commit()?;
+        Ok(counts)
     }
 
     fn get_account_notes_matching_outputs(
@@ -9303,16 +9307,14 @@ mod tests {
         .unwrap();
 
         assert!(repo.get_unspent_notes(account_id).unwrap().is_empty());
-        assert_eq!(
-            repo.release_expired_outgoing_notes(account_id, 140)
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            repo.release_expired_outgoing_notes(account_id, 141)
-                .unwrap(),
-            1
-        );
+        let sync = SyncStateStorage::new(&db);
+        sync.save_sync_progress(&[], 140, 141, 140, 0).unwrap();
+        assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
+        sync.mark_scan_writes_pending().unwrap();
+        sync.save_sync_state(141, 141, 141).unwrap();
+        assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
+        sync.save_sync_progress(&[], 141, 141, 141, 0).unwrap();
+        assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 1);
         assert_eq!(repo.get_unspent_notes(account_id).unwrap().len(), 1);
 
         let history = repo
@@ -9367,11 +9369,10 @@ mod tests {
         repo.upsert_transaction(&spend_txid_hex, 130, 2_100, 10_000)
             .unwrap();
 
-        assert_eq!(
-            repo.release_expired_outgoing_notes(account_id, 141)
-                .unwrap(),
-            0
-        );
+        SyncStateStorage::new(&db)
+            .save_sync_progress(&[], 141, 141, 141, 0)
+            .unwrap();
+        assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
         assert!(repo.get_unspent_notes(account_id).unwrap().is_empty());
         let history = repo
             .get_transactions_with_options(account_id, None, 141, 1, true)
@@ -9422,18 +9423,34 @@ mod tests {
         .unwrap();
         // Sync's fallback must replace the provisional spending txid with the
         // actual chain spend even though the note was already locally locked.
-        repo.apply_spend_updates_with_txmeta(
-            account_id,
-            &[],
-            &[([0x31; 32], confirmed_txid)],
-            &[(txid_hex_from_bytes(&confirmed_txid), 130, 2_100, 10_000)],
-        )
-        .unwrap();
+        let fallback = [(NoteType::Sapling, [0x31; 32], confirmed_txid)];
+        let metadata = [(txid_hex_from_bytes(&confirmed_txid), 130, 2_100, 10_000)];
+        db.conn()
+            .execute_batch(
+                "CREATE TEMP TRIGGER reject_unlinked BEFORE INSERT ON unlinked_spend_nullifiers
+                BEGIN SELECT RAISE(ABORT, 'test unresolved spend write failure'); END;",
+            )
+            .unwrap();
+        assert!(repo
+            .apply_spend_updates_with_txmeta(account_id, &[], &fallback, &metadata)
+            .is_err());
+        let original = repo.get_notes_by_txid(account_id, &[0x11; 32]).unwrap();
         assert_eq!(
-            repo.release_expired_outgoing_notes(account_id, 141)
-                .unwrap(),
-            0
+            original[0].spent_txid.as_deref(),
+            Some(pending_txid.as_slice())
         );
+        assert!(!repo
+            .outgoing_transaction_is_confirmed(&metadata[0].0)
+            .unwrap());
+        db.conn()
+            .execute_batch("DROP TRIGGER reject_unlinked;")
+            .unwrap();
+        repo.apply_spend_updates_with_txmeta(account_id, &[], &fallback, &metadata)
+            .unwrap();
+        SyncStateStorage::new(&db)
+            .save_sync_progress(&[], 141, 141, 141, 0)
+            .unwrap();
+        assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
         assert!(repo.get_unspent_notes(account_id).unwrap().is_empty());
     }
 
