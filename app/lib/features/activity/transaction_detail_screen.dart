@@ -333,7 +333,7 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
                           ),
                           const SizedBox(height: PSpacing.xs),
                           Text(
-                            'This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.'
+                            'Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.'
                                 .tr,
                             style: PTypography.bodySmall(
                               color: AppColors.textSecondary,

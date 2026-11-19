@@ -1451,7 +1451,7 @@
   "This key belongs to a different network than the current wallet.": "This key belongs to a different network than the current wallet.",
   "This key may still control funds. Move the funds and finish synchronisation before removing the key.": "This key may still control funds. Move the funds and finish synchronisation before removing the key.",
   "This older swap needs reconciliation. Its funds and records were preserved.": "This older swap needs reconciliation. Its funds and records were preserved.",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.",
   "This replaces the amount in the matching trade direction. Available depth can change.": "This replaces the amount in the matching trade direction. Available depth can change.",
   "This request stays open for {time}. Deposits remain yours after it closes.": "This request stays open for {time}. Deposits remain yours after it closes.",
   "This seed phrase matches multiple languages. Choose the correct language to continue.": "This seed phrase matches multiple languages. Choose the correct language to continue.",

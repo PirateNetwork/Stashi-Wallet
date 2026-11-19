@@ -410,7 +410,7 @@
   "Expected:": "预期：",
   "Expired": "已过期",
   "Expiry": "到期",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "这笔付款在到期前未获确认。锁定的资金现在可以再次使用。如果仍要发送，请创建一笔新付款。",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi 未找到这笔付款在到期前的确认记录。重新发送前请先向收款方核实，以免重复付款。",
   "Export CSV": "导出 CSV",
   "Export keys": "导出密钥",
   "Failed": "失败",

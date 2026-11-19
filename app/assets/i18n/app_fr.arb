@@ -410,7 +410,7 @@
   "Expected:": "Attendu :",
   "Expired": "Expirée",
   "Expiry": "Expiration",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "Ce paiement n’a pas été confirmé avant son expiration. Les fonds bloqués sont de nouveau disponibles. Créez un nouveau paiement si vous souhaitez toujours l’envoyer.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi n’a trouvé aucune confirmation avant l’expiration. Vérifiez auprès du destinataire avant de renvoyer le paiement pour éviter de payer deux fois.",
   "Export CSV": "Exporter au format CSV",
   "Export keys": "Exporter les clés",
   "Failed": "Échec",

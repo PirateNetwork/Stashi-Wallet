@@ -410,7 +410,7 @@
   "Expected:": "예상:",
   "Expired": "만료됨",
   "Expiry": "만료",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "이 결제는 만료되기 전에 확인되지 않았습니다. 잠겼던 자금을 다시 사용할 수 있습니다. 계속 보내려면 새 결제를 만드세요.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi에서 만료 전 확인 기록을 찾지 못했습니다. 이중 결제를 피하려면 다시 보내기 전에 받는 사람에게 확인하세요.",
   "Export CSV": "CSV 내보내기",
   "Export keys": "키 내보내기",
   "Failed": "실패",

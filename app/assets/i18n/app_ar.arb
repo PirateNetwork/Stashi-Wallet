@@ -410,7 +410,7 @@
   "Expected:": "المتوقع:",
   "Expired": "منتهية الصلاحية",
   "Expiry": "انتهاء الصلاحية",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "لم يتم تأكيد هذه الدفعة قبل انتهاء صلاحيتها. أصبحت الأموال المحجوزة متاحة للإنفاق مرة أخرى. أنشئ دفعة جديدة إذا كنت لا تزال تريد إرسالها.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "لم يعثر Stashi على تأكيد قبل انتهاء الصلاحية. تحقّق مع المستلِم قبل إعادة الإرسال لتجنّب الدفع مرتين.",
   "Export CSV": "تصدير ملف CSV",
   "Export keys": "مفاتيح التصدير",
   "Failed": "فشل",

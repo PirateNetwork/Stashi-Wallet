@@ -410,7 +410,7 @@
   "Expected:": "Verwacht:",
   "Expired": "Verlopen",
   "Expiry": "Vervaldatum",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "Deze betaling is niet bevestigd voordat deze verliep. De geblokkeerde middelen zijn weer beschikbaar. Maak een nieuwe betaling als u deze nog steeds wilt verzenden.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi heeft vóór het verstrijken van de termijn geen bevestiging gevonden. Vraag het de ontvanger voordat je opnieuw verzendt, zodat je niet dubbel betaalt.",
   "Export CSV": "CSV exporteren",
   "Export keys": "Sleutels exporteren",
   "Failed": "Mislukt",

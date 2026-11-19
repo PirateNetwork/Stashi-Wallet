@@ -410,7 +410,7 @@
   "Expected:": "متوقع:",
   "Expired": "میعاد ختم",
   "Expiry": "ختم",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "اس ادائیگی کی میعاد ختم ہونے سے پہلے تصدیق نہیں ہوئی۔ مقفل فنڈز دوبارہ خرچ کرنے کے لیے دستیاب ہیں۔ اگر آپ اب بھی اسے بھیجنا چاہتے ہیں تو نئی ادائیگی بنائیں۔",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi کو میعاد ختم ہونے سے پہلے تصدیق نہیں ملی۔ دو بار ادائیگی سے بچنے کے لیے دوبارہ بھیجنے سے پہلے وصول کنندہ سے تصدیق کر لیں۔",
   "Export CSV": "CSV برآمد کریں۔",
   "Export keys": "چابیاں برآمد کریں۔",
   "Failed": "ناکام",

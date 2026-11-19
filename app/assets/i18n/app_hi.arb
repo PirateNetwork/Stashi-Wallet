@@ -410,7 +410,7 @@
   "Expected:": "अपेक्षित:",
   "Expired": "समाप्त",
   "Expiry": "समाप्ति",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "यह भुगतान समाप्त होने से पहले पक्का नहीं हुआ। रोकी गई राशि फिर से खर्च करने के लिए उपलब्ध है। यदि आप अभी भी इसे भेजना चाहते हैं तो नया भुगतान बनाएं।",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi को समय सीमा समाप्त होने से पहले कोई पुष्टि नहीं मिली। दो बार भुगतान से बचने के लिए दोबारा भेजने से पहले प्राप्तकर्ता से पुष्टि करें।",
   "Export CSV": "सीएसवी निर्यात करें",
   "Export keys": "कुंजियाँ निर्यात करें",
   "Failed": "असफल",

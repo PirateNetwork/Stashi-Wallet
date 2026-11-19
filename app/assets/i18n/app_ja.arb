@@ -410,7 +410,7 @@
   "Expected:": "期待される:",
   "Expired": "期限切れ",
   "Expiry": "有効期限",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "この支払いは有効期限までに承認されませんでした。ロックされていた資金は再び使用できます。引き続き送金する場合は、新しい支払いを作成してください。",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi は有効期限までの承認を確認できませんでした。二重払いを防ぐため、再送する前に受取人に確認してください。",
   "Export CSV": "CSVのエクスポート",
   "Export keys": "キーをエクスポートする",
   "Failed": "失敗しました",

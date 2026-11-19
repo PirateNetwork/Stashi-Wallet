@@ -410,7 +410,7 @@
   "Expected:": "Diharapkan:",
   "Expired": "Kedaluwarsa",
   "Expiry": "Kedaluwarsa",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "Pembayaran ini tidak terkonfirmasi sebelum kedaluwarsa. Dana yang terkunci kini dapat digunakan kembali. Buat pembayaran baru jika Anda masih ingin mengirimkannya.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi tidak menemukan konfirmasi sebelum transaksi kedaluwarsa. Hubungi penerima sebelum mengirim ulang agar tidak membayar dua kali.",
   "Export CSV": "Ekspor CSV",
   "Export keys": "Ekspor kunci",
   "Failed": "Gagal",

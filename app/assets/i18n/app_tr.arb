@@ -410,7 +410,7 @@
   "Expected:": "Beklenen:",
   "Expired": "Süresi doldu",
   "Expiry": "Sona Erme",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "Bu ödeme süresi dolmadan onaylanmadı. Kilitli fonlar yeniden kullanılabilir. Hâlâ göndermek istiyorsanız yeni bir ödeme oluşturun.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi, süre dolmadan önce bir onay bulamadı. İki kez ödeme yapmamak için yeniden göndermeden önce alıcıya danışın.",
   "Export CSV": "CSV'yi dışa aktar",
   "Export keys": "Anahtarları dışa aktar",
   "Failed": "Başarısız",

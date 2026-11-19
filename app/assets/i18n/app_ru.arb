@@ -410,7 +410,7 @@
   "Expected:": "Ожидается:",
   "Expired": "Истекла",
   "Expiry": "Срок действия",
-  "This payment did not confirm before it expired. Its locked funds are available to spend again. Create a new payment if you still want to send it.": "Этот платеж не был подтвержден до истечения срока действия. Заблокированные средства снова доступны. Создайте новый платеж, если вы по-прежнему хотите его отправить.",
+  "Stashi did not find a confirmation before expiry. Check with the recipient before sending again to avoid paying twice.": "Stashi не нашёл подтверждения до истечения срока. Прежде чем отправлять платёж снова, уточните у получателя, чтобы не заплатить дважды.",
   "Export CSV": "Экспорт в CSV",
   "Export keys": "Экспортировать ключи",
   "Failed": "Не удалось",
