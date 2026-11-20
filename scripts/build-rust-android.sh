@@ -85,6 +85,12 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android21
 export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android21-clang"
 export CC_armv7_linux_androideabi="$NDK_BIN/armv7a-linux-androideabi21-clang"
 export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android21-clang"
+export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+export AR_armv7_linux_androideabi="$NDK_BIN/llvm-ar"
+export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
+export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
+export RANLIB_armv7_linux_androideabi="$NDK_BIN/llvm-ranlib"
+export RANLIB_x86_64_linux_android="$NDK_BIN/llvm-ranlib"
 
 strip_binary() {
     local bin="$1"

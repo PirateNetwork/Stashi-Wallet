@@ -225,6 +225,9 @@ configure_linkers() {
   export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
   export AR_armv7_linux_androideabi="$ndk_bin/llvm-ar"
   export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
+  export RANLIB_aarch64_linux_android="$ndk_bin/llvm-ranlib"
+  export RANLIB_armv7_linux_androideabi="$ndk_bin/llvm-ranlib"
+  export RANLIB_x86_64_linux_android="$ndk_bin/llvm-ranlib"
 }
 
 find_gradle() {
