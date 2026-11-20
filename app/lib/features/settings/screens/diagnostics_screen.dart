@@ -41,7 +41,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  StreamSubscription<SyncStatus>? _syncSubscription;
+  StreamSubscription<SyncStatus?>? _syncSubscription;
   SyncStatus? _rescanStatus;
 
   @override
