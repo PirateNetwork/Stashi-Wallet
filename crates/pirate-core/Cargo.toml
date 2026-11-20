@@ -31,7 +31,6 @@ bls12_381 = { workspace = true }
 secp256k1 = "0.27"
 
 # Crypto primitives
-bip32 = { workspace = true }
 bip39 = { workspace = true }
 blake2b_simd = { workspace = true }
 blake2s_simd = { workspace = true }

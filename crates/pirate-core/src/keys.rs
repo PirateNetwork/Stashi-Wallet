@@ -1,6 +1,6 @@
 //! Key derivation and management
 //!
-//! Implements BIP-32/BIP-39/BIP-44 HD wallet key derivation for Pirate Chain.
+//! Derives Sapling and Ironwood ZIP-32 keys from BIP-39 mnemonics.
 
 use crate::{mnemonic, Error, Result};
 use bech32::{Bech32, Hrp};
