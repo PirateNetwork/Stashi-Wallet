@@ -15,7 +15,7 @@ use super::*;
 use tempfile::tempdir;
 
 #[test]
-fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
+fn mainnet_receive_stays_ironwood_before_sync_and_during_history_replay() {
     let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
     reset_global_wallet_state_for_tests();
     let temp_dir = tempdir().unwrap();
@@ -25,27 +25,52 @@ fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
     )
     .unwrap();
     let seed_wallet = create_wallet("source".into(), None, Some(1_000_000), None).unwrap();
+    let restored_wallet = restore_wallet(
+        "restored".into(),
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".into(),
+        Some(1_000_000),
+        None,
+    ).unwrap();
+    let sapling_viewing_key = export_sapling_viewing_key(seed_wallet.clone()).unwrap();
+    let ironwood_viewing_key = export_ironwood_viewing_key(seed_wallet.clone()).unwrap();
     let viewing_wallet = import_viewing_wallet(
         "watch".into(),
-        Some(export_sapling_viewing_key(seed_wallet.clone()).unwrap()),
-        Some(export_ironwood_viewing_key(seed_wallet.clone()).unwrap()),
+        Some(sapling_viewing_key.clone()),
+        Some(ironwood_viewing_key.clone()),
         1_000_000,
     )
     .unwrap();
 
+    for (sapling, ironwood, expected_prefix) in [
+        (Some(sapling_viewing_key), None, "zs1"),
+        (None, Some(ironwood_viewing_key), "pirate1"),
+    ] {
+        let wallet =
+            import_viewing_wallet("single pool".into(), sapling, ironwood, 1_000_000).unwrap();
+        let current = current_receive_address(wallet.clone()).unwrap();
+        let rotated = next_receive_address(wallet.clone()).unwrap();
+        assert!(current.starts_with(expected_prefix));
+        assert!(rotated.starts_with(expected_prefix));
+        assert_ne!(current, rotated);
+    }
+
+    assert!(current_receive_address(restored_wallet)
+        .unwrap()
+        .starts_with("pirate1"));
+
     for wallet_id in [seed_wallet, viewing_wallet] {
-        let first_sapling = current_receive_address(wallet_id.clone()).unwrap();
-        let last_sapling = next_receive_address(wallet_id.clone()).unwrap();
+        let (db, repo) = open_wallet_db_for(&wallet_id).unwrap();
+        let secret = repo.get_wallet_secret(&wallet_id).unwrap().unwrap();
+        let key_id = ensure_primary_account_key(&repo, &wallet_id, &secret).unwrap();
+        let key = repo.get_account_key_by_id(key_id).unwrap().unwrap();
+        let first_sapling = generate_address_for_key(wallet_id.clone(), key_id, false).unwrap();
+        let last_sapling = generate_address_for_key(wallet_id.clone(), key_id, false).unwrap();
         label_address(
             wallet_id.clone(),
             last_sapling.clone(),
             "Old invoice".into(),
         )
         .unwrap();
-        let (db, repo) = open_wallet_db_for(&wallet_id).unwrap();
-        let secret = repo.get_wallet_secret(&wallet_id).unwrap().unwrap();
-        let key_id = ensure_primary_account_key(&repo, &wallet_id, &secret).unwrap();
-        let key = repo.get_account_key_by_id(key_id).unwrap().unwrap();
         let expected_first_ironwood =
             IronwoodExtendedFullViewingKey::from_bytes(key.orchard_fvk.as_deref().unwrap())
                 .unwrap()
@@ -54,18 +79,23 @@ fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
                 .unwrap();
 
         let storage = pirate_storage_sqlite::SyncStateStorage::new(&db);
+        let unsynced = storage.load_sync_state().unwrap();
+        assert_eq!(unsynced.local_height, 0);
+        assert_eq!(unsynced.ironwood_activation_height, None);
+        assert!(!is_ironwood_active_for_wallet(wallet_id.clone()).unwrap());
+        let first_ironwood = current_receive_address(wallet_id.clone()).unwrap();
+        assert_eq!(first_ironwood, expected_first_ironwood);
         storage
-            .set_ironwood_activation_height(Some(4_200_000))
+            .set_ironwood_activation_height(Some(4_161_185))
             .unwrap();
-        storage.save_sync_state(4_199_999, 4_200_100, 0).unwrap();
+        storage.save_sync_state(4_161_184, 4_200_100, 0).unwrap();
         assert_eq!(
             current_receive_address(wallet_id.clone()).unwrap(),
-            last_sapling
+            first_ironwood
         );
 
         storage.save_sync_state(4_200_000, 4_200_100, 0).unwrap();
-        let first_ironwood = current_receive_address(wallet_id.clone()).unwrap();
-        assert_eq!(first_ironwood, expected_first_ironwood);
+        assert!(is_ironwood_active_for_wallet(wallet_id.clone()).unwrap());
         let addresses = list_address_balances(wallet_id.clone(), None).unwrap();
         for saved in [&first_sapling, &last_sapling, &first_ironwood] {
             assert!(addresses.iter().any(|entry| &entry.address == saved));
@@ -86,13 +116,13 @@ fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
             next_ironwood
         );
 
-        // Historical scanning can temporarily return to the Sapling pool.
-        // This must retain shared addresses from both pools without rewinding
-        // either pool's independent address-rotation sequence.
-        storage.save_sync_state(2_000_000, 4_200_100, 0).unwrap();
+        // Rewind derived chain state as a manual rescan does, without changing
+        // the published address or rewinding either pool's independent index.
+        pirate_storage_sqlite::truncate_above_height(&db, 2_000_000).unwrap();
+        assert!(!is_ironwood_active_for_wallet(wallet_id.clone()).unwrap());
         assert_eq!(
             current_receive_address(wallet_id.clone()).unwrap(),
-            last_sapling
+            next_ironwood
         );
         let addresses = list_address_balances(wallet_id.clone(), None).unwrap();
         for saved in [
@@ -103,11 +133,68 @@ fn receive_pool_switch_preserves_both_histories_and_pool_indices() {
         ] {
             assert!(addresses.iter().any(|entry| &entry.address == saved));
         }
+        let rotated_during_replay =
+            generate_address_for_key(wallet_id.clone(), key_id, true).unwrap();
+        assert_ne!(rotated_during_replay, next_ironwood);
         storage.save_sync_state(4_200_100, 4_200_100, 0).unwrap();
         assert_eq!(
             current_receive_address(wallet_id.clone()).unwrap(),
-            next_ironwood
+            rotated_during_replay
         );
+    }
+    reset_global_wallet_state_for_tests();
+}
+
+#[test]
+fn receive_policy_on_development_networks_keeps_the_activation_boundary() {
+    let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+    reset_global_wallet_state_for_tests();
+    let temp_dir = tempdir().unwrap();
+    configure_wallet_storage(
+        temp_dir.path().to_string_lossy().to_string(),
+        "test-passphrase-123".into(),
+    )
+    .unwrap();
+    let wallet = create_wallet("development".into(), None, Some(100), None).unwrap();
+    // The deployed Ironwood testnet deliberately uses mainnet-looking addresses.
+    for (endpoint, network, activation, sapling_prefix, ironwood_prefix) in [
+        (
+            "https://testlightwalletd1.cryptoforge.cc:443",
+            NetworkType::Testnet,
+            297,
+            "zs1",
+            "pirate1",
+        ),
+        (
+            "http://regtest.local:9067",
+            NetworkType::Regtest,
+            200,
+            "zregtestsapling1",
+            "pirate-regtest1",
+        ),
+    ] {
+        set_lightd_endpoint(wallet.clone(), endpoint.into(), None).unwrap();
+        assert_eq!(wallet_network_type(&wallet).unwrap(), network);
+        let (db, repo) = open_wallet_db_for(&wallet).unwrap();
+        let secret = repo.get_wallet_secret(&wallet).unwrap().unwrap();
+        let key_id = ensure_primary_account_key(&repo, &wallet, &secret).unwrap();
+        let storage = pirate_storage_sqlite::SyncStateStorage::new(&db);
+        storage
+            .save_sync_state(activation - 1, activation + 1, 0)
+            .unwrap();
+        assert!(current_receive_address(wallet.clone())
+            .unwrap()
+            .starts_with(sapling_prefix));
+        assert!(generate_address_for_key(wallet.clone(), key_id, true).is_err());
+        storage
+            .save_sync_state(activation, activation + 1, 0)
+            .unwrap();
+        assert!(current_receive_address(wallet.clone())
+            .unwrap()
+            .starts_with(ironwood_prefix));
+        assert!(generate_address_for_key(wallet.clone(), key_id, true)
+            .unwrap()
+            .starts_with(ironwood_prefix));
     }
     reset_global_wallet_state_for_tests();
 }
@@ -230,7 +317,7 @@ fn watch_only_wallet_supports_balance_listing_and_address_generation() {
     );
 
     let current = current_receive_address(watch_wallet.clone()).unwrap();
-    assert!(current.starts_with("zs1"));
+    assert!(current.starts_with("pirate1"));
     let next = next_receive_address(watch_wallet.clone()).unwrap();
     assert_ne!(current, next);
     assert_eq!(current_receive_address(watch_wallet.clone()).unwrap(), next);

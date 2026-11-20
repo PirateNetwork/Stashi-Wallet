@@ -23,9 +23,8 @@ class _NormalMode extends DecoyModeNotifier {
   bool build() => false;
 }
 
-class _ActivatingApi extends RestoredWalletApi {
-  bool ironwoodActive = false;
-  String currentAddress = _saplingAddress;
+class _IronwoodReceiveApi extends RestoredWalletApi {
+  String currentAddress = _ironwoodAddress;
   final storedAddresses = <String>[_saplingAddress];
   Completer<List<AddressBalanceInfo>>? delayedBalances;
   final balanceRequestStarted = Completer<void>();
@@ -66,8 +65,7 @@ class _ActivatingApi extends RestoredWalletApi {
   Future<String> crateApiCurrentReceiveAddress({
     required String walletId,
   }) async {
-    if (ironwoodActive && currentAddress == _saplingAddress) {
-      currentAddress = _ironwoodAddress;
+    if (!storedAddresses.contains(currentAddress)) {
       storedAddresses.add(currentAddress);
     }
     return currentAddress;
@@ -111,7 +109,7 @@ class _ActivatingApi extends RestoredWalletApi {
   }
 }
 
-Future<ProviderContainer> _initializedContainer(_ActivatingApi api) async {
+Future<ProviderContainer> _initializedContainer(_IronwoodReceiveApi api) async {
   RustLib.initMock(api: api);
   addTearDown(RustLib.dispose);
   final container = ProviderContainer.test(
@@ -127,16 +125,15 @@ Future<ProviderContainer> _initializedContainer(_ActivatingApi api) async {
 
 void main() {
   test(
-    'activation switches current address and preserves both pool histories',
+    'shows Ironwood on first load without hiding the Sapling address',
     () async {
-      final api = _ActivatingApi();
+      final api = _IronwoodReceiveApi();
       final container = await _initializedContainer(api);
       expect(
         container.read(receiveViewModelProvider).currentAddress,
-        _saplingAddress,
+        _ironwoodAddress,
       );
 
-      api.ironwoodActive = true;
       await container
           .read(receiveViewModelProvider.notifier)
           .refreshAddressHistory(force: true);
@@ -178,7 +175,7 @@ void main() {
   test(
     'an earlier balance refresh cannot undo a completed manual rotation',
     () async {
-      final api = _ActivatingApi()..ironwoodActive = true;
+      final api = _IronwoodReceiveApi();
       final container = await _initializedContainer(api);
       final notifier = container.read(receiveViewModelProvider.notifier);
       final oldBalances = api.balances();

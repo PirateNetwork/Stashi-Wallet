@@ -659,8 +659,8 @@ class ReceiveViewModel extends Notifier<ReceiveState> {
         }
       }
 
-      // Resolving the current address can create the first address in the newly
-      // active pool. Include it in this history snapshot, alongside old addresses.
+      // Resolving the current address can create the first address in the
+      // preferred pool. Include it alongside previously shared addresses.
       final currentAddress =
           forceCurrentAddress && currentAddressOverride != null
           ? currentAddressOverride

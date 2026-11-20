@@ -1250,9 +1250,8 @@ fn address_prefix_network_type(wallet_id: &WalletId) -> Result<NetworkType> {
     ))
 }
 
-fn should_generate_ironwood(wallet_id: &WalletId) -> Result<bool> {
+fn ironwood_active_at_wallet_height(wallet_id: &WalletId, network: NetworkType) -> Result<bool> {
     let wallet = get_wallet_meta(wallet_id)?;
-    let network = Network::from_type(wallet_network_type(wallet_id)?);
 
     // Get current block height from sync state
     let (_db, _repo) = open_wallet_db_for(wallet_id)?;
@@ -1265,26 +1264,33 @@ fn should_generate_ironwood(wallet_id: &WalletId) -> Result<bool> {
         current_height
     };
 
-    Ok(network.is_ironwood_active_with_resolved_height(
-        effective_height,
-        sync_state.ironwood_activation_height,
-    ))
+    Ok(
+        Network::from_type(network).is_ironwood_active_with_resolved_height(
+            effective_height,
+            sync_state.ironwood_activation_height,
+        ),
+    )
 }
 
-/// Whether new receive addresses for this wallet should be Ironwood
-/// (Orchard) rather than Sapling, based on the wallet's synced height.
-///
-/// Exposed so callers deriving addresses through a spend-key-independent
-/// path (e.g. `generate_address_for_key`, for watch-only wallets) can match
-/// the same Sapling/Ironwood switchover `next_receive_address` applies for
-/// spend-capable wallets.
+/// Whether Ironwood is active at the wallet's locally scanned height (or its
+/// birthday before the first scan). This does not select the receive pool or
+/// establish that the wallet is ready to spend.
 pub fn is_ironwood_active_for_wallet(wallet_id: WalletId) -> Result<bool> {
-    should_generate_ironwood(&wallet_id)
+    ironwood_active_at_wallet_height(&wallet_id, wallet_network_type(&wallet_id)?)
+}
+
+fn ironwood_receive_enabled(wallet_id: &WalletId) -> Result<bool> {
+    // Ironwood is deployed on mainnet. Replaying old blocks does not change
+    // which addresses someone can use to pay this wallet today. Other networks
+    // can still be operated before activation; distinguish their chain identity
+    // from their display prefix (some testnet endpoints use mainnet prefixes).
+    let network = wallet_network_type(wallet_id)?;
+    Ok(network == NetworkType::Mainnet || ironwood_active_at_wallet_height(wallet_id, network)?)
 }
 
 /// Get current receive address for wallet
 ///
-/// Returns the current external address for the active shielded pool.
+/// Returns the current external address for the wallet's receive pool.
 /// If no address exists in that pool, generates and stores its first address.
 /// Call `next_receive_address` to rotate to a new unlinkable address.
 pub fn current_receive_address(wallet_id: WalletId) -> Result<String> {
@@ -1294,7 +1300,7 @@ pub fn current_receive_address(wallet_id: WalletId) -> Result<String> {
 /// Generate next receive address (diversifier rotation)
 ///
 /// Increments the diversifier index to generate a fresh, unlinkable address.
-/// Address type (Sapling or Ironwood) is determined by network and current block height.
+/// Mainnet prefers Ironwood when the wallet has the corresponding key.
 /// Previous addresses remain valid for receiving funds.
 pub fn next_receive_address(wallet_id: WalletId) -> Result<String> {
     addresses::next_receive_address(wallet_id)
@@ -3309,7 +3315,7 @@ fn addressed_deposit_from_record(
 ) -> Result<AddressedDeposit> {
     let linked_address = record.address_id.and_then(|id| addresses_by_id.get(&id));
     let derived_address = record.note.as_deref().and_then(|note_bytes| {
-        addresses::note_address_string(record.note_type, note_bytes, network_type, true)
+        addresses::note_address_string(record.note_type, note_bytes, network_type)
     });
 
     if let (Some(derived), Some(linked)) = (derived_address.as_ref(), linked_address) {

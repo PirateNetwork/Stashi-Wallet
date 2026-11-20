@@ -1,7 +1,7 @@
 use super::{
     address_book_color_to_ffi, address_matches_expected_network_prefix,
-    address_prefix_network_type, ensure_primary_account_key, is_decoy_mode_active,
-    open_wallet_db_for, should_generate_ironwood,
+    address_prefix_network_type, ensure_primary_account_key, ironwood_receive_enabled,
+    is_decoy_mode_active, open_wallet_db_for,
 };
 use crate::models::{AddressBalanceInfo, AddressInfo, WalletId};
 use anyhow::{anyhow, Result};
@@ -122,7 +122,7 @@ pub(super) fn current_receive_address(wallet_id: WalletId) -> Result<String> {
         .get_account_key_by_id(key_id)?
         .ok_or_else(|| anyhow!("Primary key group not found"))?;
     let viewing_keys = viewing_keys_for_account_key(&key)?;
-    let address_type = receive_address_type(&viewing_keys, should_generate_ironwood(&wallet_id)?)?;
+    let address_type = receive_address_type(&viewing_keys, ironwood_receive_enabled(&wallet_id)?)?;
     let network_type = address_prefix_network_type(&wallet_id)?;
     backfill_full_diversifier_indices(&repo, secret.account_id, network_type, &viewing_keys)?;
     let current_index = repo.get_current_diversifier_index_for_scope_and_type(
@@ -193,7 +193,7 @@ pub(super) fn next_receive_address(wallet_id: WalletId) -> Result<String> {
         .get_account_key_by_id(key_id)?
         .ok_or_else(|| anyhow!("Primary key group not found"))?;
     let viewing_keys = viewing_keys_for_account_key(&key)?;
-    let address_type = receive_address_type(&viewing_keys, should_generate_ironwood(&wallet_id)?)?;
+    let address_type = receive_address_type(&viewing_keys, ironwood_receive_enabled(&wallet_id)?)?;
     let network_type = address_prefix_network_type(&wallet_id)?;
     backfill_full_diversifier_indices(&repo, secret.account_id, network_type, &viewing_keys)?;
     let account_id = secret.account_id;
@@ -279,7 +279,6 @@ pub(super) fn list_address_balances(
         .ok_or_else(|| anyhow!("Wallet secret not found for {}", wallet_id))?;
     ensure_primary_account_key(&repo, &wallet_id, &secret)?;
     let network_type = address_prefix_network_type(&wallet_id)?;
-    let orchard_active = should_generate_ironwood(&wallet_id)?;
     let selected_key_id = key_id;
     let account_keys = repo.get_account_keys(secret.account_id)?;
     if let Some(id) = selected_key_id {
@@ -301,15 +300,6 @@ pub(super) fn list_address_balances(
     }
 
     let mut notes = repo.get_unspent_notes(secret.account_id)?;
-    let has_orchard_note_bytes = notes.iter().any(|note| {
-        note.note_type == pirate_storage_sqlite::models::NoteType::Ironwood
-            && note
-                .note
-                .as_ref()
-                .map(|bytes| !bytes.is_empty())
-                .unwrap_or(false)
-    });
-    let orchard_enabled_for_balance = orchard_active || has_orchard_note_bytes;
     let sync_storage = pirate_storage_sqlite::SyncStateStorage::new(&db);
     let sync_state = sync_storage.load_sync_state()?;
     let current_height = sync_state.local_height;
@@ -321,12 +311,8 @@ pub(super) fn list_address_balances(
         let Some(note_bytes) = note.note.as_deref() else {
             continue;
         };
-        let Some(address_string) = note_address_string(
-            note.note_type,
-            note_bytes,
-            network_type,
-            orchard_enabled_for_balance,
-        ) else {
+        let Some(address_string) = note_address_string(note.note_type, note_bytes, network_type)
+        else {
             continue;
         };
         let address_type = match note.note_type {
@@ -395,9 +381,7 @@ pub(super) fn list_address_balances(
     } else {
         repo.get_all_addresses(secret.account_id)?
     };
-    // Activation controls new address generation, not saved receive history.
-    // A rescan below activation must not hide previously shared Ironwood
-    // addresses, just as switching to Ironwood must retain Sapling addresses.
+    // Receive policy does not hide previously shared addresses in either pool.
     addresses.retain(|addr| {
         address_matches_expected_network_prefix(&addr.address, addr.address_type, network_type)
     });
@@ -460,8 +444,8 @@ pub(super) fn list_address_balances(
         .collect())
 }
 
-fn receive_address_type(keys: &AddressViewingKeys, ironwood_active: bool) -> Result<AddressType> {
-    if ironwood_active && keys.ironwood.is_some() {
+fn receive_address_type(keys: &AddressViewingKeys, ironwood_enabled: bool) -> Result<AddressType> {
+    if ironwood_enabled && keys.ironwood.is_some() {
         Ok(AddressType::Ironwood)
     } else if keys.sapling.is_some() {
         // An existing Sapling-only viewing wallet remains usable after the fork.
@@ -505,7 +489,6 @@ pub(super) fn note_address_string(
     note_type: pirate_storage_sqlite::models::NoteType,
     note_bytes: &[u8],
     network_type: NetworkType,
-    orchard_enabled_for_balance: bool,
 ) -> Option<String> {
     match note_type {
         pirate_storage_sqlite::models::NoteType::Sapling => {
@@ -514,17 +497,13 @@ pub(super) fn note_address_string(
                 .map(|addr| PaymentAddress { inner: addr }.encode_for_network(network_type))
         }
         pirate_storage_sqlite::models::NoteType::Ironwood => {
-            if !orchard_enabled_for_balance {
-                None
-            } else {
-                decode_orchard_address_bytes_from_note_bytes(note_bytes)
-                    .and_then(|bytes| Option::from(IronwoodAddress::from_raw_address_bytes(&bytes)))
-                    .and_then(|addr| {
-                        IronwoodPaymentAddress { inner: addr }
-                            .encode_for_network(network_type)
-                            .ok()
-                    })
-            }
+            decode_orchard_address_bytes_from_note_bytes(note_bytes)
+                .and_then(|bytes| Option::from(IronwoodAddress::from_raw_address_bytes(&bytes)))
+                .and_then(|addr| {
+                    IronwoodPaymentAddress { inner: addr }
+                        .encode_for_network(network_type)
+                        .ok()
+                })
         }
     }
 }

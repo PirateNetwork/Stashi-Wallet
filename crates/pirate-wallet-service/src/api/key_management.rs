@@ -306,7 +306,7 @@ pub(super) fn generate_address_for_key(
     key_id: i64,
     use_ironwood: bool,
 ) -> Result<String> {
-    if use_ironwood && !should_generate_ironwood(&wallet_id)? {
+    if use_ironwood && !ironwood_receive_enabled(&wallet_id)? {
         return Err(anyhow!("Ironwood is not active for this wallet"));
     }
     let (_db, repo) = open_wallet_db_for(&wallet_id)?;
