@@ -118,6 +118,10 @@ class _GuideOnboardingController extends OnboardingController {
   OnboardingState build() => initialState;
 }
 
+// Public orchard test vector encoded with Pirate's mainnet Ironwood prefix.
+const _guideIronwoodReceiveAddress =
+    'pirate13lens6t3edjt3emcnyydmr4a0h5j5689s635mw874xv7l5spd7h8vag2ltn7a9qkg67tjz3um7w';
+
 class _GuideReceiveViewModel extends ReceiveViewModel {
   _GuideReceiveViewModel({this.error});
 
@@ -126,7 +130,7 @@ class _GuideReceiveViewModel extends ReceiveViewModel {
   @override
   ReceiveState build() => ReceiveState(
     error: error,
-    currentAddress: 'zs1stashi9x4y0ku3z7g5m2r8e6p0q4w7t9n3c5v8b2x6a0s4d7f9h3j5k8l2p6q0w4e7r9t',
+    currentAddress: _guideIronwoodReceiveAddress,
     addressHistory: [
       AddressInfo(
         addressId: 2,
@@ -920,6 +924,7 @@ void main() {
           tester.widget<AddressQRWidget>(find.byType(AddressQRWidget)).qrData!,
         );
         expect(uri.scheme, 'pirate');
+        expect(uri.path, _guideIronwoodReceiveAddress);
         expect(uri.queryParameters, {
           'amount': '1.23456789',
           'memo': 'Invoice 1042',
