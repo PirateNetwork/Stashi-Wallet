@@ -107,7 +107,7 @@ The project is built and tested in CI with these pinned versions:
 - Flutter `3.47.9`
 - Dart `3.13.7` (bundled with Flutter)
 - `flutter_rust_bridge_codegen` `2.13.0`
-- Go `1.26.10` for desktop Tor bridge transports and macOS 12 compatibility
+- Go `1.26.11` for desktop Tor bridge transports and macOS 12 compatibility
 - CocoaPods `1.17.0` for macOS and iOS builds
 
 The Rust pin is defined in `rust-toolchain.toml`. CI pins are defined in `.github/workflows/ci.yml`.
