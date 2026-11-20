@@ -1,0 +1,25 @@
+[package]
+# Local copy of the build adapter from alexcrichton/openssl-src-rs at 64c38cc.
+# OpenSSL source is prepared independently using source.json.
+name = "openssl-src"
+version = "300.6.2+3.5.9"
+authors = ["Alex Crichton <alex@alexcrichton.com>"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/alexcrichton/openssl-src-rs"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+legacy = []
+weak-crypto = []
+ssl3 = []
+camellia = []
+idea = []
+seed = []
+force-engine = []
+ktls = []
+no-dso = []
+
+[dependencies]
+cc = "1.0.79"

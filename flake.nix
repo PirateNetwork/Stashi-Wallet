@@ -41,6 +41,11 @@
 
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         flutterPkg = flutter-nix.packages.${system}.flutter;
+        opensslPin = builtins.fromJSON (builtins.readFile ./crates/third_party/openssl-src/source.json);
+        opensslSource = pkgs.fetchurl {
+          url = "https://github.com/openssl/openssl/releases/download/openssl-${opensslPin.version}/openssl-${opensslPin.version}.tar.gz";
+          sha256 = opensslPin.sha256;
+        };
 
         androidSdk =
           if pkgs.stdenv.isLinux then
@@ -71,6 +76,7 @@
             pkg-config
             cmake
             ninja
+            python3
             protobuf
             rustToolchain
             flutterPkg
@@ -133,6 +139,7 @@
                 export PUB_CACHE="$TMPDIR/pub-cache"
                 mkdir -p "$HOME" "$PUB_CACHE"
                 export SOURCE_DATE_EPOCH="${toString self.lastModified}"
+                python3 scripts/prepare-openssl-source.py --archive ${opensslSource}
                 chmod +x ./scripts/*.sh
                 bash ${script} ${args}
               '';

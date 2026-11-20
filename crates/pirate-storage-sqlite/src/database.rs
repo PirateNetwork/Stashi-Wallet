@@ -287,6 +287,19 @@ mod tests {
             .query_row("PRAGMA cipher_version", [], |row| row.get(0))
             .unwrap();
         assert!(!version.is_empty(), "SQLCipher version should be non-empty");
+
+        let provider_version: String = db
+            .conn()
+            .query_row("PRAGMA cipher_provider_version", [], |row| row.get(0))
+            .unwrap();
+        let pin: serde_json::Value =
+            serde_json::from_str(include_str!("../../third_party/openssl-src/source.json"))
+                .unwrap();
+        let expected_version = pin["version"].as_str().unwrap();
+        assert!(
+            provider_version.starts_with(&format!("OpenSSL {expected_version} ")),
+            "SQLCipher uses {provider_version}, expected OpenSSL {expected_version}"
+        );
     }
 
     #[test]

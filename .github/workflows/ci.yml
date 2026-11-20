@@ -25,7 +25,7 @@ env:
   APPIMAGE_RUNTIME_SHA256: "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
   ANDROID_BUILD_TOOLS_VERSION: "36.0.0"
   ANDROID_PLATFORM_VERSION: "36"
-  # Match Flutter 3.47.9; NDK r26 cannot assemble OpenSSL 3.6's x86 SM3 routines.
+  # Match Flutter 3.47.9.
   ANDROID_NDK_VERSION: "28.2.13676358"
   SYFT_VERSION: "1.40.1"
   SYFT_SHA256_LINUX_AMD64: "c229137c919f22aa926c1c015388db5ec64e99c078e0baac053808e8f36e2e00"
@@ -96,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -144,6 +146,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -178,6 +182,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -255,6 +261,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -300,6 +308,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -324,6 +334,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -348,6 +360,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -519,6 +533,8 @@ jobs:
     if: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -885,6 +901,8 @@ jobs:
             artifact-name: cli-windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-openssl-source.py
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -957,6 +975,8 @@ jobs:
             artifact-name: qortal-jni-windows-x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/prepare-openssl-source.py
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -999,6 +1019,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -1043,6 +1065,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -1115,6 +1139,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
@@ -1431,6 +1457,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0  # Full history for SOURCE_DATE_EPOCH
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Java
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
@@ -1579,6 +1607,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -1711,6 +1741,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -1840,6 +1872,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -1958,6 +1992,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -2118,6 +2154,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       # Flutter publishes ARM64 Linux engine artifacts but not a prebuilt ARM64
       # Linux SDK archive. Bootstrapping the pinned framework tag on this host
@@ -2508,6 +2546,8 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         if: steps.signing.outputs.enabled == 'true'
@@ -2704,6 +2744,8 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         with:
           fetch-depth: 0
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
         if: steps.signing.outputs.enabled == 'true'

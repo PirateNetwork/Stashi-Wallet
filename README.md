@@ -112,6 +112,12 @@ The project is built and tested in CI with these pinned versions:
 
 The Rust pin is defined in `rust-toolchain.toml`. CI pins are defined in `.github/workflows/ci.yml`.
 
+Before the first native Rust build, run `python3 scripts/prepare-openssl-source.py`
+on macOS or Linux, or `py -3 scripts/prepare-openssl-source.py` on Windows.
+The script checks the official OpenSSL source archive against the repository's
+SHA-256 pin. For offline builds, prepare the source first or pass an existing
+archive with `--archive`.
+
 To check local tools against the current pins:
 
 ```bash
