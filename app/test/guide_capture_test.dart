@@ -1091,8 +1091,11 @@ void main() {
   });
 
   testWidgets('captures the Reloaded beta entry points', (tester) async {
+    final previousPlatform = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    if (!kKdfReloadedPreviewEnabled) return;
+    final reloadedPreviewEnabled = kKdfReloadedPreviewEnabled;
+    debugDefaultTargetPlatformOverride = previousPlatform;
+    if (!reloadedPreviewEnabled) return;
     for (final (file, widget) in [
       ('reloaded-wallets.png', const PayScreen()),
       (
