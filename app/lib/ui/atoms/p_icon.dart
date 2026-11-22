@@ -87,6 +87,7 @@ class PIcon extends StatelessWidget {
     Icons.circle_outlined: StashiGlyph.circle,
     Icons.radio_button_unchecked: StashiGlyph.circle,
     Icons.radio_button_checked: StashiGlyph.selected,
+    Icons.cancel_outlined: StashiGlyph.close,
     Icons.clear: StashiGlyph.close,
     Icons.close: StashiGlyph.close,
     Icons.code: StashiGlyph.code,
