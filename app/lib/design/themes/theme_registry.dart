@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
 import 'default_palette.dart';

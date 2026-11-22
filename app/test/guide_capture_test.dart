@@ -47,12 +47,12 @@ import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 import 'support/restored_wallet_api.dart';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/features/receive/widgets/address_qr_widget.dart';
 import 'package:pirate_wallet/ui/atoms/p_input.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
@@ -96,6 +96,8 @@ import 'package:pirate_wallet/features/settings/screens/node_settings_screen.dar
 import 'package:pirate_wallet/features/settings/screens/outbound_api_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/privacy_shield_screen.dart';
 import 'package:pirate_wallet/features/settings/settings_screen.dart';
+
+import 'support/tooltip_finder.dart';
 
 const _captureBoundaryKey = ValueKey('guide-capture-boundary');
 
@@ -658,7 +660,7 @@ void main() {
       await tester.tap(find.text('Add recipient'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(3), '3');
-      final picker = find.byTooltip('Address Book').last;
+      final picker = findMaterialTooltip('Address Book').last;
       await tester.ensureVisible(picker);
       await tester.pumpAndSettle();
       await tester.tap(picker);
@@ -1902,7 +1904,7 @@ class _ReviewDebugLogging extends DebugLoggingPreferenceNotifier {
 
 Future<void> _openReviewOverlay(WidgetTester tester, String page) async {
   if (page == 'send-contact-picker') {
-    await tester.tap(find.byTooltip('Address Book'));
+    await tester.tap(findMaterialTooltip('Address Book'));
     await tester.pumpAndSettle();
     expect(find.text('Alex'), findsOneWidget);
   } else if (page == 'contact-add') {
@@ -2683,7 +2685,7 @@ void _registerPaymentQualityCaptures() {
                 );
                 FocusManager.instance.primaryFocus?.unfocus();
                 expect(find.text('Recipient 2'), findsOneWidget);
-                expect(find.byTooltip('Remove'), findsWidgets);
+                expect(findMaterialTooltip('Remove'), findsWidgets);
               } else {
                 await tester.ensureVisible(find.text('Review transaction'));
                 await tester.tap(find.text('Review transaction'));

@@ -1,8 +1,8 @@
 // Accessibility tests (WCAG AA compliance)
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/features/home/home_screen.dart';
 import 'package:pirate_wallet/features/send/send_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';

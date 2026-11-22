@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../themes/onyx_palette.dart';
 import '../themes/wallet_palette.dart';

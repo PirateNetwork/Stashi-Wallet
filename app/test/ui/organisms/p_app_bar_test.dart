@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/ui/atoms/p_icon_button.dart';
 import 'package:pirate_wallet/ui/atoms/theme_toggle_button.dart';
 import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';

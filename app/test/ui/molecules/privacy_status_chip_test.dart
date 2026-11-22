@@ -1,10 +1,12 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/molecules/privacy_status_chip.dart';
+
+import '../../support/tooltip_finder.dart';
 
 void main() {
   testWidgets('quiet connected dot has a named 44-pixel interactive target', (
@@ -29,7 +31,7 @@ void main() {
     final target = find.byType(InkWell);
     expect(tester.getSize(target), const Size(44, 44));
     expect(find.text('Connected - Secure'), findsNothing);
-    expect(find.byTooltip('Connected - Secure'), findsOneWidget);
+    expect(findMaterialTooltip('Connected - Secure'), findsOneWidget);
     expect(find.bySemanticsLabel('Connected - Secure'), findsOneWidget);
     final data = tester
         .getSemantics(find.bySemanticsLabel('Connected - Secure'))

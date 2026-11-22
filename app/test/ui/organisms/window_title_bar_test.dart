@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 import 'package:window_manager/window_manager.dart';
+
+import '../../support/tooltip_finder.dart';
 
 const _customFramePlatforms = TargetPlatformVariant({
   TargetPlatform.windows,
@@ -85,17 +87,17 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tester.tap(find.byTooltip('Minimise'));
+    await tester.tap(findMaterialTooltip('Minimise'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Maximize'));
+    await tester.tap(findMaterialTooltip('Maximize'));
     await tester.pumpAndSettle();
     expect(maximized, isTrue);
-    expect(find.byTooltip('Restore'), findsOneWidget);
-    await tester.tap(find.byTooltip('Restore'));
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('Restore'));
     await tester.pumpAndSettle();
     expect(maximized, isFalse);
-    expect(find.byTooltip('Maximize'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close'));
+    expect(findMaterialTooltip('Maximize'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('Close'));
     await tester.pumpAndSettle();
     expect(calls, [
       'isMaximized',
@@ -112,8 +114,8 @@ void main() {
     maximized = true;
     await pump(tester);
 
-    expect(find.byTooltip('Restore'), findsOneWidget);
-    expect(find.byTooltip('Maximize'), findsNothing);
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
+    expect(findMaterialTooltip('Maximize'), findsNothing);
     expect(find.byKey(const ValueKey('caption-restore-glyph')), findsOneWidget);
     expect(calls, ['isMaximized']);
   });
@@ -124,12 +126,12 @@ void main() {
     failInitialQuery = true;
     await pump(tester);
 
-    await tester.tap(find.byTooltip('Minimise'));
+    await tester.tap(findMaterialTooltip('Minimise'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Maximize'));
+    await tester.tap(findMaterialTooltip('Maximize'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Restore'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close'));
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('Close'));
     await tester.pumpAndSettle();
 
     expect(calls, [
@@ -148,15 +150,15 @@ void main() {
     await pump(tester);
     maximized = true;
     await event(tester, 'maximize');
-    expect(find.byTooltip('Restore'), findsOneWidget);
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
 
     maximized = false;
     await event(tester, 'unmaximize');
-    expect(find.byTooltip('Maximize'), findsOneWidget);
+    expect(findMaterialTooltip('Maximize'), findsOneWidget);
 
     maximized = true;
     await event(tester, 'restore');
-    expect(find.byTooltip('Restore'), findsOneWidget);
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: _customFramePlatforms);
 
@@ -169,12 +171,12 @@ void main() {
 
     maximized = true;
     await event(tester, 'maximize');
-    expect(find.byTooltip('Restore'), findsOneWidget);
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
 
     pending.complete(false);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Restore'), findsOneWidget);
-    expect(find.byTooltip('Maximize'), findsNothing);
+    expect(findMaterialTooltip('Restore'), findsOneWidget);
+    expect(findMaterialTooltip('Maximize'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -184,18 +186,18 @@ void main() {
     final pending = Completer<void>();
     maximizeCompletion = pending;
     await pump(tester);
-    await tester.tap(find.byTooltip('Maximize'));
+    await tester.tap(findMaterialTooltip('Maximize'));
     await tester.pump();
 
     await event(tester, 'maximize');
     maximized = false;
     await event(tester, 'unmaximize');
-    expect(find.byTooltip('Maximize'), findsOneWidget);
+    expect(findMaterialTooltip('Maximize'), findsOneWidget);
 
     pending.complete();
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Maximize'), findsOneWidget);
-    expect(find.byTooltip('Restore'), findsNothing);
+    expect(findMaterialTooltip('Maximize'), findsOneWidget);
+    expect(findMaterialTooltip('Restore'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -210,7 +212,7 @@ void main() {
 
     await event(tester, 'blur');
     expect(glyphColor(), isNot(active));
-    await tester.tap(find.byTooltip('Minimise'));
+    await tester.tap(findMaterialTooltip('Minimise'));
     await tester.pumpAndSettle();
     expect(calls, contains('minimize'));
 
@@ -262,7 +264,7 @@ void main() {
       await pump(tester);
       for (final label in ['Minimise', 'Maximize', 'Close']) {
         final data = tester
-            .getSemantics(find.byTooltip(label))
+            .getSemantics(findMaterialTooltip(label))
             .getSemanticsData();
         expect(data.tooltip, label);
         expect(data.hasFlag(ui.SemanticsFlag.isButton), isTrue);

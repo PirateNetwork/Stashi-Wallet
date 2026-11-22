@@ -2,11 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -21,6 +20,7 @@ import 'package:pirate_wallet/features/settings/settings_screen.dart';
 import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 class _TestLocalePreferenceNotifier extends LocalePreferenceNotifier {
   @override
@@ -87,11 +87,7 @@ Widget _testApp({required ProviderContainer container, required Widget home}) {
       supportedLocales: AppLocalePreference.values.map(
         (preference) => preference.locale,
       ),
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: home,
     ),
   );
@@ -157,7 +153,7 @@ void main() {
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Wallets'), findsOneWidget);
     expect(find.text('Activity'), findsOneWidget);
-    expect(find.byTooltip('Settings'), findsOneWidget);
+    expect(findMaterialTooltip('Settings'), findsOneWidget);
     expect(find.byKey(DesktopStatusBar.barKey), findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-nav-item-3')), findsOneWidget);
 
@@ -171,7 +167,7 @@ void main() {
     expect(find.text('Beranda'), findsOneWidget);
     expect(find.text('Dompet'), findsOneWidget);
     expect(find.text('Aktivitas'), findsOneWidget);
-    expect(find.byTooltip('Pengaturan'), findsOneWidget);
+    expect(findMaterialTooltip('Pengaturan'), findsOneWidget);
     expect(find.text('Home'), findsNothing);
     expect(find.text('Settings'), findsNothing);
     debugDefaultTargetPlatformOverride = null;

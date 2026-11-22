@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/receive/widgets/address_qr_widget.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 void main() {
   setUpAll(() async {
@@ -57,8 +58,8 @@ void main() {
           await tester.tap(find.text('Share'));
           expect(copies, 1);
           expect(shares, 1);
-          expect(find.byTooltip('Copy request'), findsOneWidget);
-          expect(find.byTooltip('Share request'), findsOneWidget);
+          expect(findMaterialTooltip('Copy request'), findsOneWidget);
+          expect(findMaterialTooltip('Share request'), findsOneWidget);
           final qrFrame = tester.getSize(
             find.byKey(const Key('receive-qr-frame')),
           );

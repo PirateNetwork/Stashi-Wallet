@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
@@ -8,6 +8,7 @@ import 'package:pirate_wallet/features/settings/screens/passphrase_change_screen
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 
 import '../../support/restored_wallet_api.dart';
+import '../../support/tooltip_finder.dart';
 
 class _PassphraseApi extends RestoredWalletApi {
   final verified = <String>[];
@@ -64,7 +65,7 @@ void main() {
       const current = '  Current-passphrase-927!  ';
       const replacement = '  New-passphrase-529!  ';
       await tester.enterText(find.byType(TextField).first, current);
-      await tester.tap(find.byTooltip('Show passphrase'));
+      await tester.tap(findMaterialTooltip('Show passphrase'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField).first).obscureText,

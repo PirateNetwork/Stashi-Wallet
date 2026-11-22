@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_availability.dart';
@@ -13,6 +13,7 @@ import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:pirate_wallet/ui/state/balance_visibility_provider.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 const _daily = WalletMeta(
   id: 'daily',
@@ -285,7 +286,7 @@ void main() {
     final handle = tester.ensureSemantics();
     try {
       await pumpInventory(tester, wallets: const [_daily]);
-      await tester.tap(find.byTooltip('Hide balance'));
+      await tester.tap(findMaterialTooltip('Hide balance'));
       await tester.pump();
       expect(find.bySemanticsLabel(RegExp('22,475|22475')), findsNothing);
       expect(find.bySemanticsLabel('••••••••'), findsOneWidget);

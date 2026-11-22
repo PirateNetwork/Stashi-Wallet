@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';

@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/config/endpoints.dart' as endpoints;
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -9,6 +9,8 @@ import 'package:pirate_wallet/features/settings/providers/transport_providers.da
 import 'package:pirate_wallet/features/settings/screens/node_settings_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_input.dart';
 import 'package:pirate_wallet/ui/atoms/p_icon.dart';
+
+import '../../support/tooltip_finder.dart';
 
 class _TestTransportConfigNotifier extends TransportConfigNotifier {
   @override
@@ -196,7 +198,7 @@ void main() {
       expect(find.text('Automatic server selection'), findsOneWidget);
       expect(find.text('Auto'), findsOneWidget);
       expect(
-        find.byTooltip(
+        findMaterialTooltip(
           'Auto can sync faster by downloading different parts of the blockchain from several trusted servers at the same time.',
         ),
         findsNWidgets(2),

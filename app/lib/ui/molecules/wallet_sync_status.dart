@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
 import '../../core/providers/wallet_sync_presentation_provider.dart';

@@ -1,9 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';

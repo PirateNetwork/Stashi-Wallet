@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/themes/theme_registry.dart';
 
 // Test-only style verifies future contributions without shipping another theme.

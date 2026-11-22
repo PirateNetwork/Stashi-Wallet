@@ -1,12 +1,14 @@
 import 'package:decimal/decimal.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_funding_balance_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_deposit_panel.dart';
+
+import '../../support/tooltip_finder.dart';
 
 Widget _app(Widget child, {double scale = 1}) => MaterialApp(
   theme: PTheme.dark(),
@@ -94,7 +96,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final flip = find.byTooltip('Swap direction');
+      final flip = findMaterialTooltip('Swap direction');
       expect(tester.getSize(flip).height, greaterThanOrEqualTo(44));
       await tester.tapAt(tester.getCenter(flip) + const Offset(0, 15));
       await tester.pump();
@@ -270,7 +272,7 @@ void main() {
       tester.getSize(find.text(description)).width,
       greaterThanOrEqualTo(250),
     );
-    final refresh = find.byTooltip('Refresh swap balances');
+    final refresh = findMaterialTooltip('Refresh swap balances');
     final bounds = tester.getRect(refresh);
     expect(bounds.size, const Size.square(48));
     await tester.tap(refresh);

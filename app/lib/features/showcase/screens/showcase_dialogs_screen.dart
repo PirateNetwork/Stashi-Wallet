@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../ui/organisms/p_hero_header.dart';

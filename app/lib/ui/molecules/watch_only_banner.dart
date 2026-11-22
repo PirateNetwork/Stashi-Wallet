@@ -2,7 +2,7 @@
 //
 // Displays a clear "View only" label for watch-only wallets.
 // Used in wallet headers, transaction screens, and send screens.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../atoms/p_icon.dart';
 

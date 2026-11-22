@@ -1,12 +1,13 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 void main() {
   setUpAll(() => loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf'));
@@ -31,7 +32,7 @@ void main() {
     await tester.tap(find.byKey(BalanceHero.amountKey));
     await tester.pump();
     expect(copied, 1);
-    expect(find.byTooltip('Copy balance'), findsOneWidget);
+    expect(findMaterialTooltip('Copy balance'), findsOneWidget);
     final control = tester.element(find.byKey(BalanceHero.amountKey));
     Focus.of(control).requestFocus();
     await tester.pump();
@@ -59,7 +60,7 @@ void main() {
     );
     await tester.tap(find.byKey(BalanceHero.amountKey));
     expect(copied, 0);
-    expect(find.byTooltip('Copy balance'), findsNothing);
+    expect(findMaterialTooltip('Copy balance'), findsNothing);
   });
 
   testWidgets('selecting an amount does not trigger its one-click copy', (
@@ -123,7 +124,7 @@ void main() {
     selection.selectAll(SelectionChangedCause.keyboard);
     await tester.pump();
     expect(selected?.plainText, contains('12.34567890'));
-    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.tap(findMaterialTooltip('Hide balance'));
     await tester.pump();
     expect(selected?.plainText ?? '', isNot(contains('12.34567890')));
     expect(tester.takeException(), isNull);
@@ -203,10 +204,10 @@ void main() {
       );
       expect(painted.left, closeTo(16, .1));
       expect(painted.right, lessThanOrEqualTo(304.1));
-      expect(find.byTooltip('Hide balance'), findsOneWidget);
-      expect(find.byTooltip('Swap balance display'), findsOneWidget);
+      expect(findMaterialTooltip('Hide balance'), findsOneWidget);
+      expect(findMaterialTooltip('Swap balance display'), findsOneWidget);
       final conversion = tester.getRect(find.text(r'USD $5,618.81'));
-      final swap = tester.getRect(find.byTooltip('Swap balance display'));
+      final swap = tester.getRect(findMaterialTooltip('Swap balance display'));
       final currency = tester.getRect(find.text('ARRR'));
       expect(
         swap.center.dy,
@@ -239,7 +240,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.tap(findMaterialTooltip('Hide balance'));
     await tester.pump(); // No animation time may be required for privacy.
     expect(find.text('12.34567890 ARRR'), findsNothing);
     expect(find.text(r'$25.00'), findsNothing);
@@ -249,7 +250,7 @@ void main() {
       findsNothing,
     );
     expect(find.text('*******'), findsNWidgets(2));
-    await tester.tap(find.byTooltip('Show balance'));
+    await tester.tap(findMaterialTooltip('Show balance'));
     await tester.pump();
     expect(find.bySemanticsLabel('12.34567890 ARRR'), findsOneWidget);
     expect(find.text('Pending: 0.12345678 ARRR'), findsOneWidget);

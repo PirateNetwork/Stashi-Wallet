@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/background/background_sync_handler.dart';
 import 'package:pirate_wallet/core/desktop/desktop_menu_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
@@ -18,6 +18,8 @@ import 'package:pirate_wallet/features/settings/providers/theme_preferences.dart
 import 'package:pirate_wallet/main.dart';
 import 'package:pirate_wallet/routes/app_router.dart';
 import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
+
+import '../../support/tooltip_finder.dart';
 
 void main() {
   testWidgets('desktop hidden resume renews sync, ordinary focus does not', (
@@ -63,8 +65,8 @@ void main() {
       final settingsContext = tester.element(find.text('Settings page'));
       expect(Navigator.of(settingsContext).canPop(), isFalse);
       expect(fixture.router.canPop(), isTrue);
-      expect(find.byTooltip('Back'), findsOneWidget);
-      await tester.tap(find.byTooltip('Back'));
+      expect(findMaterialTooltip('Back'), findsOneWidget);
+      await tester.tap(findMaterialTooltip('Back'));
       await tester.pumpAndSettle();
 
       expect(fixture.router.routeInformationProvider.value.uri.path, '/send');
@@ -98,7 +100,7 @@ void main() {
         Brightness.light,
       );
 
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(findMaterialTooltip('Back'));
       await tester.pumpAndSettle();
 
       expect(tester.state(find.byType(_DraftPage)), same(originalState));
@@ -138,7 +140,7 @@ void main() {
     await fixture.nativeSettings();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(findMaterialTooltip('Back'));
     await tester.pumpAndSettle();
 
     expect(find.text('Settings page'), findsOneWidget);
@@ -153,7 +155,7 @@ void main() {
       await tester.pumpAndSettle();
       await fixture.nativeSettings();
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(findMaterialTooltip('Back'));
       await tester.pumpAndSettle();
       expect(fixture.router.routeInformationProvider.value.uri.path, '/send');
       expect(fixture.router.canPop(), isFalse);

@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/tokens/typography.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 
@@ -135,11 +134,7 @@ void main() {
           supportedLocales: AppLocalePreference.values.map(
             (supportedPreference) => supportedPreference.locale,
           ),
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-          ],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Builder(
             builder: (context) {
               direction = Directionality.of(context);

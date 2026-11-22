@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';

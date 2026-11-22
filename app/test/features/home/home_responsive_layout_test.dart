@@ -3,12 +3,12 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
@@ -29,6 +29,7 @@ import 'package:pirate_wallet/ui/molecules/wallet_sync_status.dart';
 import 'package:pirate_wallet/ui/organisms/balance_hero.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 class _TestTunnelModeNotifier extends TunnelModeNotifier {
   @override
@@ -403,18 +404,18 @@ void main() {
     final copied = _recordClipboard(tester);
     await tester.pumpWidget(_testApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Swap balance display'));
+    await tester.tap(findMaterialTooltip('Swap balance display'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(BalanceHero.amountKey));
     await tester.pump();
     expect(copied.last, '0.25');
-    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.tap(findMaterialTooltip('Hide balance'));
     await tester.pumpAndSettle();
     await Clipboard.setData(const ClipboardData(text: 'unrelated clipboard'));
     await tester.tap(find.byKey(BalanceHero.amountKey));
     await tester.pump();
     expect(copied.last, 'unrelated clipboard');
-    expect(find.byTooltip('Copy balance'), findsNothing);
+    expect(findMaterialTooltip('Copy balance'), findsNothing);
     expect(tester.takeException(), isNull);
     ClipboardManager.cancelAutoClear();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -435,7 +436,7 @@ void main() {
         tester.widget<BalanceHero>(find.byType(BalanceHero)).onCopy,
         isNull,
       );
-      expect(find.byTooltip('Copy balance'), findsNothing);
+      expect(findMaterialTooltip('Copy balance'), findsNothing);
       expect(tester.takeException(), isNull);
     }
     await tester.pumpWidget(const SizedBox.shrink());
@@ -665,7 +666,7 @@ void main() {
     await tester.pumpWidget(_testApp(transactions: _recentTransactions()));
     await tester.pumpAndSettle();
     final homeState = tester.state(find.byType(HomeScreen));
-    await tester.tap(find.byTooltip('Hide balance'));
+    await tester.tap(findMaterialTooltip('Hide balance'));
     await tester.pumpAndSettle();
 
     for (final size in const [
@@ -684,9 +685,9 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     }
-    await tester.tap(find.byTooltip('Show balance'));
+    await tester.tap(findMaterialTooltip('Show balance'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Swap balance display'));
+    await tester.tap(findMaterialTooltip('Swap balance display'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<BalanceHero>(find.byType(BalanceHero)).balanceText,

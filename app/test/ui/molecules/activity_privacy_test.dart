@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/ui/molecules/transaction_row_v2.dart';
+
+import '../../support/tooltip_finder.dart';
 
 void main() {
   testWidgets('activity never reveals a memo in text or accessibility labels', (
@@ -26,7 +28,7 @@ void main() {
     expect(find.text('Has memo'), findsNothing);
     // The presence of a memo remains discoverable without displaying or
     // announcing the memo content itself.
-    expect(find.byTooltip('Has memo'), findsOneWidget);
+    expect(findMaterialTooltip('Has memo'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Has memo')), findsOneWidget);
     expect(find.text('Confirmed'), findsOneWidget);
     semantics.dispose();

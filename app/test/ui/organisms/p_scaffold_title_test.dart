@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pirate_wallet/core/providers/app_version_provider.dart';
 import 'package:pirate_wallet/design/theme.dart';
@@ -14,6 +14,8 @@ import 'package:pirate_wallet/features/settings/settings_screen.dart'
     show SettingsScreen;
 import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
+
+import '../../support/tooltip_finder.dart';
 
 void main() {
   setUpAll(() async {
@@ -59,9 +61,9 @@ void main() {
 
     expect(find.text('Stashi Wallet v1.2.6'), findsOneWidget);
     expect(find.text('Wallet content'), findsOneWidget);
-    expect(find.byTooltip('Minimise'), findsOneWidget);
-    expect(find.byTooltip('Maximize'), findsOneWidget);
-    expect(find.byTooltip('Close'), findsOneWidget);
+    expect(findMaterialTooltip('Minimise'), findsOneWidget);
+    expect(findMaterialTooltip('Maximize'), findsOneWidget);
+    expect(findMaterialTooltip('Close'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -140,10 +142,10 @@ void main() {
     expect(text.overflow, TextOverflow.ellipsis);
     expect(
       tester.getRect(title).right,
-      lessThanOrEqualTo(tester.getRect(find.byTooltip('Minimise')).left),
+      lessThanOrEqualTo(tester.getRect(findMaterialTooltip('Minimise')).left),
     );
     for (final label in ['Minimise', 'Maximize', 'Close']) {
-      expect(find.byTooltip(label).hitTestable(), findsOneWidget);
+      expect(findMaterialTooltip(label).hitTestable(), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });

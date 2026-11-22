@@ -3,11 +3,11 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:decimal/decimal.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -36,6 +36,7 @@ import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/organisms/primary_action_dock.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 SwapQuote _fundedQuote(
   SwapPair pair,
@@ -507,7 +508,7 @@ void main() {
       expect(find.text('Limit price · 0.0041381 LTC / ARRR'), findsOneWidget);
       expect(find.text('Cancel unfilled order'), findsOneWidget);
       await _capture(tester, 'open-limit-order-desktop-dark');
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(findMaterialTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Trade'), findsOneWidget);
 
@@ -920,7 +921,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Cancel unfilled order'), findsOneWidget);
         await _capture(tester, 'partial-fill-progress-desktop-dark');
-        await tester.tap(find.byTooltip('Back'));
+        await tester.tap(findMaterialTooltip('Back'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Trade'), findsOneWidget);
         expect(find.text('Swap in progress'), findsNothing);

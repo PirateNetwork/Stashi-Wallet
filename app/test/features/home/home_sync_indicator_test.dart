@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/home/widgets/home_sync_indicator.dart';
+
+import '../../support/tooltip_finder.dart';
 
 Widget _testApp({
   double width = 328,
@@ -190,9 +192,9 @@ void main() {
     await tester.pumpWidget(_testApp(width: 1000, blocksPerSecond: 21543.7));
     await tester.pump();
 
-    expect(find.byTooltip('Current wallet block height'), findsOneWidget);
-    expect(find.byTooltip('Current chain tip'), findsOneWidget);
-    expect(find.byTooltip('Estimated time remaining'), findsOneWidget);
-    expect(find.byTooltip('Current sync speed'), findsOneWidget);
+    expect(findMaterialTooltip('Current wallet block height'), findsOneWidget);
+    expect(findMaterialTooltip('Current chain tip'), findsOneWidget);
+    expect(findMaterialTooltip('Estimated time remaining'), findsOneWidget);
+    expect(findMaterialTooltip('Current sync speed'), findsOneWidget);
   });
 }

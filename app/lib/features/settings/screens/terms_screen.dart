@@ -1,7 +1,7 @@
 /// Terms and privacy screen.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../design/deep_space_theme.dart';
 import '../../../ui/molecules/p_card.dart';

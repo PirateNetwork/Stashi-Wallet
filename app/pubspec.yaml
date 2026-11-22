@@ -11,6 +11,7 @@ dependencies:
   archive: ^4.2.0
   crypto: ^3.0.7
   cupertino_icons: ^1.0.9
+  cupertino_ui: ^1.0.2
   dart_pg: ^2.1.0
   decimal: ^3.2.6
   ffi: ^2.2.0
@@ -19,8 +20,6 @@ dependencies:
     sdk: flutter
   flutter_acrylic: ^1.1.4
   flutter_animate: ^4.5.0
-  flutter_localizations:
-    sdk: flutter
   flutter_riverpod: ^3.4.3
   # Must match the Rust workspace and FRB_CODEGEN_VERSION in CI.
   flutter_rust_bridge: 2.13.0
@@ -58,6 +57,7 @@ dependencies:
       ref: main
       path: packages/komodo_defi_types
   local_auth: ^3.0.2
+  material_ui: ^1.1.1
   package_info_plus: ^10.2.1
   path: ^1.9.1
   path_provider: ^2.1.6

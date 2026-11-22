@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/features/onboarding/screens/seed_import_screen.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+
+import '../../support/tooltip_finder.dart';
 
 const _mnemonic =
     'abandon abandon abandon abandon abandon abandon abandon abandon '
@@ -111,7 +113,7 @@ Future<void> _pumpSeedImport(
 }
 
 Future<void> _pasteAndContinue(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Paste seed phrase'));
+  await tester.tap(findMaterialTooltip('Paste seed phrase'));
   await tester.pump();
   final continueButton = find.text('Continue');
   await tester.dragUntilVisible(

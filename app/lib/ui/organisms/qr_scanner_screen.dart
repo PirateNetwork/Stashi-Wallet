@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../atoms/p_icon.dart';
 
@@ -92,7 +92,7 @@ class _QrScannerScreenState extends State<QrScannerScreen>
 
     final builder = widget.readerBuilder;
     if (builder != null) return builder(onScan, onControllerCreated);
-    return ReaderWidget(
+    final reader = ReaderWidget(
       key: ValueKey(_generation),
       onScan: onScan,
       onControllerCreated: onControllerCreated,
@@ -120,6 +120,9 @@ class _QrScannerScreenState extends State<QrScannerScreen>
         child: const PIcon(Icons.flashlight_off, color: Colors.white),
       ),
     );
+    // The camera plugin still reads the SDK Material theme for its controls.
+    // ignore: deprecated_member_use
+    return MaterialUiCompatibilityBridge(child: reader);
   }
 
   @override

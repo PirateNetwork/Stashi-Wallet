@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
@@ -13,6 +13,7 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:pirate_wallet/ui/molecules/p_card.dart';
 
 import '../../support/restored_wallet_api.dart';
+import '../../support/tooltip_finder.dart';
 
 const _recipient =
     'zs1stashi9x4y0ku3z7g5m2r8e6p0q4w7t9n3c5v8b2x6a0s4d7f9h3j5k8l2p6q0w4e7r9t';
@@ -177,7 +178,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), _recipient);
     if (useFiat) {
-      await tester.tap(find.byTooltip('Enter amount in USD'));
+      await tester.tap(findMaterialTooltip('Enter amount in USD'));
       await tester.pumpAndSettle();
     }
     await tester.enterText(find.byType(TextField).at(1), amount);

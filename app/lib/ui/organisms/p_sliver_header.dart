@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Generic delegate for building custom sliver headers without relying on
 /// Material's SliverAppBar implementation.

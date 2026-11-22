@@ -1,7 +1,7 @@
 /// Settings-only selection for bundled wallet themes and brightness.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 

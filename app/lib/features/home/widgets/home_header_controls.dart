@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens/spacing.dart';
 import '../../../ui/molecules/connection_status_indicator.dart';

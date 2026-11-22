@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Market direction has a stronger visual role than ordinary wallet status.
 /// Keep trading colors local so a market change cannot restyle wallet alerts.

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/security/app_authentication_session.dart';
 import 'package:pirate_wallet/design/deep_space_theme.dart';
@@ -14,6 +14,7 @@ import 'package:pirate_wallet/features/unlock/unlock_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 class _EnabledBiometrics extends BiometricsPreferenceNotifier {
   @override
@@ -107,7 +108,7 @@ void main() {
           tester
               .widget<IconButton>(
                 find.ancestor(
-                  of: find.byTooltip('Show passphrase'),
+                  of: findMaterialTooltip('Show passphrase'),
                   matching: find.byType(IconButton),
                 ),
               )

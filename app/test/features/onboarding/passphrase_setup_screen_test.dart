@@ -1,10 +1,12 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/onboarding/onboarding_flow.dart';
 import 'package:pirate_wallet/features/onboarding/screens/passphrase_setup_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
+
+import '../../support/tooltip_finder.dart';
 
 Future<void> _pumpSetup(
   WidgetTester tester, {
@@ -151,7 +153,7 @@ void main() {
   ) async {
     await _pumpSetup(tester);
     for (var index = 0; index < 2; index++) {
-      await tester.tap(find.byTooltip('Show passphrase').first);
+      await tester.tap(findMaterialTooltip('Show passphrase').first);
       await tester.pumpAndSettle();
     }
     for (final field in tester.widgetList<TextField>(find.byType(TextField))) {

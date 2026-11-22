@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_zxing/flutter_zxing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/ui/organisms/qr_scanner_screen.dart';
+
+import '../../support/tooltip_finder.dart';
 
 void main() {
   late ValueChanged<Code> detect;
@@ -66,7 +68,7 @@ void main() {
 
   testWidgets('close cancels and ignores a late callback', (tester) async {
     await openScanner(tester);
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(findMaterialTooltip('Close'));
     await tester.pumpAndSettle();
     detect(qr('late-recipient'));
     await tester.pump();

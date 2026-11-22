@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Stashi's own 24-unit, round-stroke icon family. Material IconData is accepted
 /// only as a semantic identifier so existing feature code keeps its API. No

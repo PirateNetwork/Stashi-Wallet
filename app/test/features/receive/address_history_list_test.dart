@@ -2,9 +2,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart'
     show AddressBookColorTag;
 import 'package:pirate_wallet/design/theme.dart';
@@ -17,6 +17,7 @@ import 'package:pirate_wallet/ui/molecules/p_card.dart';
 import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
 
 import '../../support/test_font_loader.dart';
+import '../../support/tooltip_finder.dart';
 
 AddressInfo _address(int index, {bool archived = false}) {
   return AddressInfo(
@@ -305,7 +306,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byTooltip('Pin address'));
+    await tester.tap(findMaterialTooltip('Pin address'));
     expect(toggled, same(address));
   });
 
@@ -316,7 +317,7 @@ void main() {
     await tester.pump();
 
     for (final tooltip in ['Pin address', 'Copy address']) {
-      final button = find.byTooltip(tooltip);
+      final button = findMaterialTooltip(tooltip);
       final size = tester.getSize(button);
       expect(size.width, greaterThanOrEqualTo(44));
       expect(size.height, greaterThanOrEqualTo(44));

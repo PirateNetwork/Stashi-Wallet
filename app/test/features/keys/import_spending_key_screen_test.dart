@@ -1,13 +1,15 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/keys/import_spending_key_screen.dart';
 import 'package:pirate_wallet/ui/atoms/p_input.dart';
+
+import '../../support/tooltip_finder.dart';
 
 class _ActiveWallet extends ActiveWalletNotifier {
   @override
@@ -230,7 +232,7 @@ void main() {
       tester.widget<TextField>(_field('Spending key')).obscureText,
       isTrue,
     );
-    await tester.tap(find.byTooltip('Show key'));
+    await tester.tap(findMaterialTooltip('Show key'));
     await tester.pump();
     final field = tester.widget<TextField>(_field('Spending key'));
     expect(field.obscureText, isFalse);

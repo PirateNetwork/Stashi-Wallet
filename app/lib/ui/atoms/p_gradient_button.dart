@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../design/deep_space_theme.dart';
 import '../../design/tokens/colors.dart' as palette;
