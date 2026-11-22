@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/i18n/arb_text_localizer.dart';
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -15,6 +16,7 @@ import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/app_shell/app_shell.dart';
 import 'package:pirate_wallet/features/app_shell/desktop_status_bar.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
 import 'package:pirate_wallet/features/settings/screens/language_screen.dart';
 import 'package:pirate_wallet/features/settings/settings_screen.dart';
 import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
@@ -47,6 +49,11 @@ class _TestThemeModeNotifier extends ThemeModeNotifier {
   AppThemeMode build() => AppThemeMode.dark;
 }
 
+class _ReadyTorStatus extends TorStatusNotifier {
+  @override
+  TorStatusDetails build() => const TorStatusDetails(status: 'ready');
+}
+
 ProviderContainer _createContainer({
   bool includeShellOverrides = false,
   bool resolvedBiometricsEnabled = false,
@@ -69,6 +76,7 @@ ProviderContainer _createContainer({
         syncCompletionRotationWatcherProvider.overrideWith((ref) {}),
         walletInitRotationWatcherProvider.overrideWith((ref) {}),
         kdfSwapWarmupProvider.overrideWith((ref) {}),
+        torStatusProvider.overrideWith(_ReadyTorStatus.new),
         connectionStatusLevelProvider.overrideWithValue(
           ConnectionStatusLevel.secure,
         ),
