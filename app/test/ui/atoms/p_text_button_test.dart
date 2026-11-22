@@ -6,15 +6,19 @@ import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/ui/atoms/p_text_button.dart';
 
 void main() {
+  setUpAll(() async {
+    // Load before widget tests so the engine's font notification runs outside fake async.
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
+  });
+
   testWidgets(
     'full-width recovery actions reflow at 320 pixels and 160 percent text',
     (tester) async {
       tester.view.physicalSize = const Size(320, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await (FontLoader(
-        'Inter',
-      )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
       const label = 'Manage keys & addresses';
       var activations = 0;
       final semantics = tester.ensureSemantics();

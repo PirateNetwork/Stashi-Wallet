@@ -8,12 +8,16 @@ import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/ui/organisms/p_scaffold.dart';
 
 void main() {
+  setUpAll(() async {
+    // Load before widget tests so the engine's font notification runs outside fake async.
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
+  });
+
   testWidgets('constant desktop title bar follows live theme changes', (
     tester,
   ) async {
-    final textFont = FontLoader('Inter')
-      ..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'));
-    await textFont.load();
     tester.view.physicalSize = const Size(900, 180);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

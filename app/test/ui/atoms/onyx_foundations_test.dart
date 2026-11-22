@@ -23,6 +23,13 @@ import 'package:pirate_wallet/ui/molecules/p_card.dart';
 import 'package:pirate_wallet/ui/molecules/p_list_tile.dart';
 
 void main() {
+  setUpAll(() async {
+    // Load before widget tests so the engine's font notification runs outside fake async.
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
+  });
+
   testWidgets('Inter attribution is included in the distributable assets', (
     tester,
   ) async {
@@ -322,9 +329,6 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        await (FontLoader(
-          'Inter',
-        )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
         final boundaryKey = GlobalKey();
         await tester.pumpWidget(
           MaterialApp(
@@ -383,9 +387,6 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        await (FontLoader(
-          'Inter',
-        )..addFont(rootBundle.load('assets/fonts/Inter/Inter.ttf'))).load();
         final boundaryKey = GlobalKey();
         await tester.pumpWidget(
           MaterialApp(
