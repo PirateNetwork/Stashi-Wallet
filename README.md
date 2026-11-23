@@ -104,8 +104,8 @@ Toolchain
 The project is built and tested in CI with these pinned versions:
 
 - Rust `1.92.0`
-- Flutter `3.47.9`
-- Dart `3.13.7` (bundled with Flutter)
+- Flutter `3.50.1`
+- Dart `3.14.0` (bundled with Flutter)
 - `flutter_rust_bridge_codegen` `2.13.0`
 - Go `1.26.11` for desktop Tor bridge transports and macOS 12 compatibility
 - CocoaPods `1.17.0` for macOS and iOS builds
@@ -121,8 +121,8 @@ archive with `--archive`.
 To check local tools against the current pins:
 
 ```bash
-FLUTTER_VERSION=3.47.9 \
-DART_VERSION=3.13.7 \
+FLUTTER_VERSION=3.50.1 \
+DART_VERSION=3.14.0 \
 COCOAPODS_VERSION=1.17.0 \
 scripts/verify-toolchain.sh
 ```
