@@ -47,18 +47,20 @@ String friendlySwapError(Object? error) {
         .tr;
   }
 
+  if (text.contains('no asks') ||
+      text.contains('no bids') ||
+      text.contains('orderbook') && text.contains('empty') ||
+      text.contains('no liquidity') ||
+      text.contains('no matching liquidity') ||
+      text.contains('not enough liquidity')) {
+    return "There aren't enough orders on the book to fill this trade right now. Try a smaller amount or check back shortly."
+        .tr;
+  }
+
   if (text.contains('notsufficientbalance') ||
       text.contains('insufficient') ||
       text.contains('not enough')) {
     return "There isn't enough balance to complete this swap, including network fees. Try a smaller amount."
-        .tr;
-  }
-
-  if (text.contains('no asks') ||
-      text.contains('no bids') ||
-      text.contains('orderbook') && text.contains('empty') ||
-      text.contains('no liquidity')) {
-    return "There aren't enough orders on the book to fill this trade right now. Try a smaller amount or check back shortly."
         .tr;
   }
 

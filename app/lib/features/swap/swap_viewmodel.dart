@@ -25,6 +25,8 @@ enum SwapAmountInputMode { pay, receive }
 
 enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
+const swapLimitPriceDecimals = 8;
+
 Duration _swapBootstrapRetryDelay(int attempt) {
   if (attempt < 2) return const Duration(seconds: 2);
   if (attempt < 5) return const Duration(seconds: 5);
@@ -851,9 +853,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         (state.isBuy ? market.bestAsk : market.bestBid) ??
         market.bestAsk ??
         market.bestBid;
-    if (price != null) {
+    final suggested = price?.round(scale: swapLimitPriceDecimals);
+    if (suggested != null && suggested > Decimal.zero) {
       state = state.copyWith(
-        limitPriceText: price.toString(),
+        limitPriceText: suggested.toString(),
         clearLimitPriceError: true,
       );
     }
@@ -1883,6 +1886,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       isQuoting: true,
       clearQuote: true,
       clearErrors: true,
+      clearCapNotice: true,
     );
     _startQuoteDeadline(generation);
     try {
@@ -1890,8 +1894,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       // the user's full budget supports a valid trade. Begin at the requested
       // budget and let the engine's cost assessment reduce the principal.
       var principal = budget;
-      SwapQuote? approved;
-      Decimal? fundingFee;
+      var marketCeiling = budget;
+      ({SwapQuote quote, Decimal fundingFee})? approved;
       for (var attempt = 0; attempt < 5; attempt++) {
         final quote = limit
             ? await _orchestrator.quoteLimit(
@@ -1925,26 +1929,41 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 shouldContinue: current,
               );
         if (!current()) return;
-        if (!limit &&
-            quote.plan.hasMarketFill &&
-            quote.plan.hasLimitRemainder) {
-          throw StateError(
-            'There is not enough liquidity for this balance. Enter a smaller amount.',
+        if (!limit && quote.plan.hasLimitRemainder) {
+          final fillable = quote.plan.marketPayAmount.floor(
+            scale: pay.decimals,
           );
+          if (fillable <= Decimal.zero || fillable >= principal) {
+            throw const SwapOrchestratorException(
+              'No matching liquidity is available.',
+            );
+          }
+          // Request a fresh quote for the fillable amount. A market order
+          // must not carry an unfilled remainder into review or execution.
+          marketCeiling = fillable;
+          principal = fillable;
+          approved = null;
+          continue;
         }
         final required = await _orchestrator.fundingRequirement(quote);
-        fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
+        if (!current()) return;
+        final fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
             ? (await _orchestrator.previewNativeFunding(quote)).networkFee
             : Decimal.zero;
-        final next = (principal + budget - required - fundingFee).floor(
+        if (!current()) return;
+        final affordable = (principal + budget - required - fundingFee).floor(
           scale: pay.decimals,
         );
+        final next = affordable < marketCeiling ? affordable : marketCeiling;
         if (next <= Decimal.zero) {
           throw StateError('This balance does not cover the blockchain costs.');
         }
         if (quote.plan.hasCurrentFeeAssessment &&
-            required + fundingFee <= budget) {
-          approved = quote;
+            required + fundingFee <= budget &&
+            (approved == null ||
+                quote.plan.plannedPayAmount >
+                    approved.quote.plan.plannedPayAmount)) {
+          approved = (quote: quote, fundingFee: fundingFee);
         }
         if (next == principal) break;
         principal = next;
@@ -1955,25 +1974,23 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           'A fee-aware maximum is unavailable. Enter a smaller amount and review its costs.',
         );
       }
+      final quote = approved.quote;
       state = state.copyWith(
         step: SwapUiStep.compose,
         isQuoting: false,
         amountInputMode: SwapAmountInputMode.pay,
         payAmountText: formatSwapAmount(
-          approved.plan.feeAssessment?.executedPayAmount ??
-              approved.plan.marketPayAmount +
-                  (snapshot.isBuy
-                      ? approved.plan.remainderRelAmount
-                      : approved.plan.remainderArrrAmount),
+          quote.plan.feeAssessment!.executedPayAmount,
         ),
-        receiveAmountText: formatSwapAmount(
-          approved.plan.expectedReceiveAmount,
-        ),
-        quote: approved,
-        quoteExpiresAt: approved.expiresAt,
-        minReceiveAmountText: formatSwapAmount(approved.minimumReceiveAmount),
-        fundingNetworkFee: fundingFee,
-        clearCapNotice: true,
+        receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
+        quote: quote,
+        quoteExpiresAt: quote.expiresAt,
+        minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
+        fundingNetworkFee: approved.fundingFee,
+        capNotice: marketCeiling < budget
+            ? 'Amount reduced to what the order book can fill within your slippage limit.'
+                  .tr
+            : null,
       );
     } catch (error) {
       if (current()) {

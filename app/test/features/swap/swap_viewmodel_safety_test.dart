@@ -454,7 +454,7 @@ void main() {
       harness.vm.setAdvancedOverride(value: true);
       await _until(() => harness.state.orderbookUpdatedAt != null);
       harness.vm.setAdvancedOrderType(SwapAdvancedOrderType.limit);
-      expect(harness.state.limitPriceText, '0.002500001');
+      expect(harness.state.limitPriceText, '0.0025');
       harness.vm.updateLimitPrice('0.0043');
       await harness.vm.refreshOrderbook();
       expect(harness.state.limitPriceText, '0.0043');
@@ -478,7 +478,7 @@ void main() {
     await harness.vm.usePayBalancePortion(25);
     final quote = harness.state.quote!;
     expect(harness.state.quoteError, isNull);
-    expect(engine.limitPrices, everyElement(Decimal.parse('0.002500001')));
+    expect(engine.limitPrices, everyElement(Decimal.parse('0.0025')));
     expect(quote.plan.feeAssessment!.isMaker, isFalse);
     expect(
       quote.plan.requestedPayAmount,
@@ -569,6 +569,33 @@ void main() {
     expect(harness.state.fundingSource, SwapFundingSource.swapBalance);
   });
 
+  test(
+    'market sell Max uses the available depth within the slippage limit',
+    () async {
+      final marketCapacity = Decimal.parse('275.62');
+      final engine = _ControlledOrchestrator()
+        ..balanceOverride = Decimal.parse('351.2516')
+        ..sellMarketCapacity = marketCapacity;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setSide(SwapSide.sellArrr);
+
+      await harness.vm.usePayBalancePortion(100);
+
+      expect(harness.state.quoteError, isNull);
+      expect(harness.state.capNotice, isNotNull);
+      expect(harness.state.payAmountText, '275.62');
+      final quote = harness.state.quote!;
+      expect(quote.plan.hasLimitRemainder, isFalse);
+      expect(
+        await engine.fundingRequirement(quote),
+        lessThan(engine.balanceOverride!),
+      );
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test('Max does not add two views of the same Sapling balance', () async {
     final engine = _ControlledOrchestrator()
       ..balanceOverride = Decimal.fromInt(78);
@@ -602,6 +629,7 @@ SwapQuote _quote(
   Decimal principal, {
   String id = 'quote',
   SwapSide side = SwapSide.buyArrr,
+  Decimal? remainderArrr,
 }) {
   final buy = side == SwapSide.buyArrr;
   final pay = buy ? SwapAsset.ltc : SwapAsset.arrr;
@@ -630,7 +658,7 @@ SwapQuote _quote(
       marketArrrAmount: buy ? principal * Decimal.fromInt(100) : principal,
       marketLtcAmount: buy ? principal : principal * Decimal.parse('0.01'),
       remainderLtcAmount: Decimal.zero,
-      remainderArrrAmount: Decimal.zero,
+      remainderArrrAmount: remainderArrr ?? Decimal.zero,
       slippageCap: Decimal.parse('0.05'),
       realizedSlippage: Decimal.zero,
       fills: const [],
@@ -749,6 +777,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   final balanceCalls = <String>[];
   Completer<Decimal>? blockedBalance;
   Decimal? balanceOverride;
+  Decimal? sellMarketCapacity;
   bool deferQuotes = false;
   final quotes = <Completer<SwapQuote>>[];
   final quoteMayContinue = <bool Function()?>[];
@@ -851,7 +880,14 @@ class _ControlledOrchestrator extends SwapOrchestrator {
       quotes.add(pending);
       return pending.future;
     }
-    return _quote(arrrAmount, side: SwapSide.sellArrr);
+    final capacity = sellMarketCapacity;
+    return capacity != null && arrrAmount > capacity
+        ? _quote(
+            capacity,
+            side: SwapSide.sellArrr,
+            remainderArrr: arrrAmount - capacity,
+          )
+        : _quote(arrrAmount, side: SwapSide.sellArrr);
   }
 
   @override

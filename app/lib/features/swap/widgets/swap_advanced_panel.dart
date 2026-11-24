@@ -507,7 +507,9 @@ class _TradeForm extends StatelessWidget {
                   decimal: true,
                 ),
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
+                  FilteringTextInputFormatter.allow(
+                    RegExp('^\\d*\\.?\\d{0,$swapLimitPriceDecimals}'),
+                  ),
                 ],
               ),
               const SizedBox(height: PSpacing.md),
