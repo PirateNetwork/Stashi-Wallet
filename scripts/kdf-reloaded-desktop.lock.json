@@ -1,23 +1,23 @@
 {
-  "release": "v0.4.0-beta.1",
-  "commit": "d8b108e1ce99bbd4a32a0e8348209a60874000e8",
-  "base_url": "https://github.com/kdf-reloaded/kdf/releases/download/v0.4.0-beta.1/",
+  "release": "v0.4.1-beta.1",
+  "commit": "0625aa1e04bdfa7791b8ed46ecc5a3151e2c79c1",
+  "base_url": "https://github.com/kdf-reloaded/kdf/releases/download/v0.4.1-beta.1/",
   "artifacts": {
     "windows": {
-      "name": "kdf-v0.4.0-beta.1-x86_64-pc-windows-msvc.exe",
-      "sha256": "38e022564fc9c56e4a7472a331149fa5e5b21da758ebbd2ac8c0fdcc9dcd272a"
+      "name": "kdf-v0.4.1-beta.1-x86_64-pc-windows-msvc.exe",
+      "sha256": "3477e63ef41eb45e4a291ec373f28e2af4cbe837dbd520509a333af546c9394e"
     },
     "linux": {
-      "name": "kdf-v0.4.0-beta.1-x86_64-unknown-linux-gnu",
-      "sha256": "8d00adc92515fd324874119c3e59d35c6b3c36ac73676af0c728827788fe33af"
+      "name": "kdf-v0.4.1-beta.1-x86_64-unknown-linux-gnu",
+      "sha256": "10fb388ac1346c99c6cc4d96ff5f16e78cfb3bd32fcf44c4210523cbd00068a1"
     },
     "macos-x64": {
-      "name": "kdf-v0.4.0-beta.1-x86_64-apple-darwin",
-      "sha256": "07b83727ae45383537dbd4cdb94fdc5a30131078785137a19e53d8e90bb1026c"
+      "name": "kdf-v0.4.1-beta.1-x86_64-apple-darwin",
+      "sha256": "7f3053a7b547f6596e4b9f6851e29046c839a760b0d5c8e3a501337fa569c35d"
     },
     "macos-arm64": {
-      "name": "kdf-v0.4.0-beta.1-aarch64-apple-darwin",
-      "sha256": "2fe4f7564175bdcd33a08ab392c22e05710add03b24e6be416a1f0604cc278b9"
+      "name": "kdf-v0.4.1-beta.1-aarch64-apple-darwin",
+      "sha256": "1ef16b48b07a6218954de64f2f26c9ad212a83bdef15a60cdb41a2b0c524c608"
     }
   },
   "licenses": {

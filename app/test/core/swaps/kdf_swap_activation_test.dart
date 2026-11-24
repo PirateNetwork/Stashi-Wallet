@@ -20,7 +20,7 @@ Future<Map<String, dynamic>> _reloadedVersion(
     };
   }
   expect(request['method'], 'version');
-  return {'result': 'd8b108e'};
+  return {'result': '0625aa1'};
 }
 
 void main() {
@@ -184,7 +184,7 @@ void main() {
         var activationStarted = false;
         final engine = KdfSwapEngine(
           rpcForTesting: (request) async {
-            if (request['method'] == 'version') return {'result': 'd8b108e'};
+            if (request['method'] == 'version') return {'result': '0625aa1'};
             return {
               'base': 'ARRR',
               'rel': 'LTC',
