@@ -518,11 +518,23 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   List<String> _feeDetails(SwapViewModelState state) {
     final assessment = state.quote?.plan.feeAssessment;
     if (assessment == null) return const [];
+    final networkTotals = <({SwapAsset asset, bool isDelivery}), Decimal>{};
+    for (final fee in assessment.networkFees) {
+      final group = (
+        asset: fee.asset,
+        isDelivery: fee.kind == SwapFeeKind.withdrawal,
+      );
+      networkTotals.update(
+        group,
+        (total) => total + fee.amount,
+        ifAbsent: () => fee.amount,
+      );
+    }
     return [
       '${'Service fee'.tr}: ${formatSwapAmount(assessment.totalServiceFee.amount)} ${assessment.totalServiceFee.asset.ticker}',
       '${'Protocol fee'.tr}: ${formatSwapAmount(assessment.protocolFee.amount)} ${assessment.protocolFee.asset.ticker}',
-      for (final fee in assessment.networkFees)
-        '${fee.kind == SwapFeeKind.withdrawal ? 'Delivery network fee'.tr : 'Blockchain fee'.tr}: ${formatSwapAmount(fee.amount)} ${fee.asset.ticker}',
+      for (final entry in networkTotals.entries)
+        '${entry.key.isDelivery ? 'Delivery network fee'.tr : 'Blockchain fee'.tr}: ${formatSwapAmount(entry.value)} ${entry.key.asset.ticker}',
       if (_walletFundingFee(state) case final fee?)
         '${'Wallet funding network fee'.tr}: ${formatSwapAmount(fee)} ARRR',
       'The protocol fee is included in the service fee. Blockchain fees are additional.'

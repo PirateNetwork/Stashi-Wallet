@@ -43,6 +43,8 @@ SwapQuote _fundedQuote(
   Decimal price, {
   SwapSide side = SwapSide.buyArrr,
   Decimal? arrrAmount,
+  List<SwapFeeAmount>? networkFees,
+  bool? keepRelInSwapBalance,
 }) {
   final arrr = arrrAmount ?? Decimal.fromInt(100);
   final rel = price * arrr;
@@ -58,18 +60,20 @@ SwapQuote _fundedQuote(
       amount: (principal * Decimal.parse('0.0013')).floor(scale: 8),
       kind: SwapFeeKind.protocol,
     ),
-    networkFees: [
-      SwapFeeAmount(
-        asset: pair.relAsset,
-        amount: Decimal.parse('0.00003'),
-        paidFromTradingVolume: !buy,
-      ),
-      SwapFeeAmount(
-        asset: SwapAsset.arrr,
-        amount: Decimal.parse('0.00001'),
-        paidFromTradingVolume: buy,
-      ),
-    ],
+    networkFees:
+        networkFees ??
+        [
+          SwapFeeAmount(
+            asset: pair.relAsset,
+            amount: Decimal.parse('0.00003'),
+            paidFromTradingVolume: !buy,
+          ),
+          SwapFeeAmount(
+            asset: SwapAsset.arrr,
+            amount: Decimal.parse('0.00001'),
+            paidFromTradingVolume: buy,
+          ),
+        ],
   );
   return SwapQuote(
     walletId: 'layout-test-wallet',
@@ -83,7 +87,7 @@ SwapQuote _fundedQuote(
     plan: SwapPlan(
       side: side,
       pair: pair,
-      keepRelInSwapBalance: !buy,
+      keepRelInSwapBalance: keepRelInSwapBalance ?? !buy,
       referencePriceLtcPerArrr: price,
       marketArrrAmount: arrr,
       marketLtcAmount: rel,
@@ -405,12 +409,38 @@ void main() {
         SwapPair.arrrLtc,
         Decimal.parse('0.0041381'),
         side: SwapSide.sellArrr,
+        arrrAmount: Decimal.fromInt(25),
+        keepRelInSwapBalance: false,
+        networkFees: [
+          for (var fill = 0; fill < 2; fill++) ...[
+            SwapFeeAmount(
+              asset: SwapAsset.arrr,
+              amount: Decimal.parse('0.00001'),
+            ),
+            SwapFeeAmount(
+              asset: SwapAsset.ltc,
+              amount: Decimal.parse('0.00000496'),
+              paidFromTradingVolume: true,
+            ),
+            SwapFeeAmount(
+              asset: SwapAsset.arrr,
+              amount: Decimal.parse('0.00001'),
+            ),
+          ],
+          SwapFeeAmount(
+            asset: SwapAsset.ltc,
+            amount: Decimal.parse('0.00002'),
+            kind: SwapFeeKind.withdrawal,
+            paidFromTradingVolume: true,
+          ),
+        ],
       );
       await tester.pumpWidget(
         _app(
           _fundedState(quote).copyWith(
             step: SwapUiStep.review,
             advancedOrderType: SwapAdvancedOrderType.limit,
+            useSwapReceivingAddress: false,
           ),
           advanced: true,
         ),
@@ -441,6 +471,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(serviceFee, findsOneWidget);
+      expect(find.text('Blockchain fee: 0.00004 ARRR'), findsOneWidget);
+      expect(find.text('Blockchain fee: 0.00000992 LTC'), findsOneWidget);
+      expect(find.textContaining('Blockchain fee:'), findsNWidgets(2));
+      expect(find.text('Delivery network fee: 0.00002 LTC'), findsOneWidget);
       expect(
         find.textContaining('Swaps do not have the privacy'),
         findsNothing,
