@@ -12,6 +12,7 @@ import '../ffi/generated/models.dart' show TunnelMode_Direct;
 import '../network/transport_change_barrier.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_rpc.dart';
+import 'kdf_seed_nodes.dart';
 import 'swap_models.dart';
 
 // SHA-256 of the separately distributed upstream v0.4.1-beta.1 executables.
@@ -251,17 +252,7 @@ Future<List<Map<String, dynamic>>> _coinDefinitions() async {
 }
 
 Future<List<String>> _relayHosts() async {
-  final encoded = await rootBundle.loadString(
-    '$_registryAssets/seed_nodes.json',
-  );
-  final entries = jsonDecode(encoded) as List;
-  final hosts = entries
-      .whereType<Map<String, dynamic>>()
-      .where((entry) => entry['netid'] == kdfReloadedNetId)
-      .map((entry) => entry['host'])
-      .whereType<String>()
-      .toSet()
-      .toList(growable: false);
+  final hosts = await loadKdfSeedHosts();
   if (hosts.isEmpty) {
     throw const KdfReloadedException('No netid 8762 relays are configured.');
   }

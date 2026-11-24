@@ -15,6 +15,7 @@ import 'package:komodo_defi_framework/komodo_defi_framework.dart'
     as kdf_framework;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/kdf_seed_nodes.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_payloads.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -98,17 +99,19 @@ void main() {
         try {
           await HttpOverrides.runWithHttpOverrides(() async {
             Zone.root.print('SDK smoke: initialization');
-            await sdk.initialize().timeout(const Duration(seconds: 45));
-            phase = 'HD registration';
-            Zone.root.print('SDK smoke: HD registration');
-            await sdk.auth.register(
-              walletName: 'disposable-smoke',
-              password: walletPassword,
-              options: const kdf_types.AuthOptions(
-                derivationMethod: kdf_types.DerivationMethod.hdWallet,
-                allowWeakPassword: true,
-              ),
-            );
+            await withKdfSeedRegistry(() async {
+              await sdk.initialize().timeout(const Duration(seconds: 45));
+              phase = 'HD registration';
+              Zone.root.print('SDK smoke: HD registration');
+              await sdk.auth.register(
+                walletName: 'disposable-smoke',
+                password: walletPassword,
+                options: const kdf_types.AuthOptions(
+                  derivationMethod: kdf_types.DerivationMethod.hdWallet,
+                  allowWeakPassword: true,
+                ),
+              );
+            });
             phase = 'runtime verification';
             Zone.root.print('SDK smoke: runtime verification');
             final version = await sdk.client.executeRpc({

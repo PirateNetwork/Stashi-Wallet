@@ -20,6 +20,7 @@ import 'kdf_fee_rpc.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
+import 'kdf_seed_nodes.dart';
 import 'kdf_swap_payloads.dart';
 import 'kdf_trade_numbers.dart';
 import 'swap_execution_status.dart';
@@ -243,7 +244,7 @@ class KdfSwapEngine {
     if (_closing) {
       throw const KdfSwapEngineException('The swap engine is shutting down.');
     }
-    // The pinned SDK filters its remote seed registry to this compiled default.
+    // The pinned SDK filters its seed registry to this compiled default.
     // Refuse a future dependency change before it can launch another network.
     if (kdf_types.kDefaultNetId != kdfReloadedNetId) {
       throw const KdfSwapEngineException(
@@ -270,7 +271,7 @@ class KdfSwapEngine {
     final generation = ++_lifecycleGeneration;
     final startup =
         _startupForTesting?.call(walletId, policy, generation) ??
-        _start(walletId, policy, generation);
+        withKdfSeedRegistry(() => _start(walletId, policy, generation));
     _pendingStartups.add(startup);
     _startup = startup;
     _startupWalletId = walletId;
