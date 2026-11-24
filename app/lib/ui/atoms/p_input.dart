@@ -109,14 +109,12 @@ class _PInputState extends State<PInput> {
       final newValue = widget.value ?? '';
       if (_internalController.text != newValue) {
         final selection = _internalController.selection;
-        _internalController.text = newValue;
-        if (selection.isValid && selection.baseOffset <= newValue.length) {
-          _internalController.selection = selection;
-        } else {
-          _internalController.selection = TextSelection.collapsed(
-            offset: newValue.length,
-          );
-        }
+        _internalController.value = TextEditingValue(
+          text: newValue,
+          selection: selection.isValid && selection.end <= newValue.length
+              ? selection
+              : TextSelection.collapsed(offset: newValue.length),
+        );
       }
     }
     if (oldWidget.focusNode != widget.focusNode) {
