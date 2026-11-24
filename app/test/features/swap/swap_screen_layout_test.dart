@@ -42,8 +42,9 @@ SwapQuote _fundedQuote(
   SwapPair pair,
   Decimal price, {
   SwapSide side = SwapSide.buyArrr,
+  Decimal? arrrAmount,
 }) {
-  final arrr = Decimal.fromInt(100);
+  final arrr = arrrAmount ?? Decimal.fromInt(100);
   final rel = price * arrr;
   final buy = side == SwapSide.buyArrr;
   final principal = buy ? rel : arrr;
@@ -622,6 +623,18 @@ void main() {
       expect(find.text('ARRR swap activation failed.'), findsNothing);
       await tester.ensureVisible(action);
       expect(action.hitTestable(), findsOneWidget);
+      if (size.width > 600) {
+        final fees = find.text('Rate and fees');
+        await tester.ensureVisible(fees);
+        await tester.tap(fees);
+        await tester.pumpAndSettle();
+        expect(find.text('Costs'), findsOneWidget);
+        expect(
+          find.textContaining('0.5% applies to matched taker amounts'),
+          findsNothing,
+        );
+        await _capture(tester, 'swap-rate-and-fees');
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -659,6 +672,82 @@ void main() {
       expect(find.text('Move ARRR to Stashi'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'desktop Trade shows the capped Max and the rounded limit suggestion',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1560, 1120);
+      addTearDown(tester.view.reset);
+      const capNotice =
+          'Amount reduced to what the order book can fill within your slippage limit.';
+      final bestBid = Decimal.parse('0.00271366');
+      final capacity = Decimal.parse('275.62');
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        bestBid,
+        side: SwapSide.sellArrr,
+        arrrAmount: capacity,
+      );
+      final ticket = _fundedState(quote).copyWith(
+        fundingArrrBalance: Decimal.parse('351.2516'),
+        capNotice: capNotice,
+        orderbookBids: [
+          SwapOrderbookLevel(priceLtcPerArrr: bestBid, arrrAmount: capacity),
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.0026509'),
+            arrrAmount: Decimal.parse('563.99'),
+          ),
+        ],
+        orderbookAsks: [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.0034174309173402460592'),
+            arrrAmount: Decimal.parse('122.19'),
+          ),
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.0034832'),
+            arrrAmount: Decimal.parse('261.7'),
+          ),
+        ],
+        orderbookUpdatedAt: DateTime.now().toUtc(),
+      );
+      await tester.pumpWidget(_app(ticket, advanced: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Depth').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Service fee'));
+      await tester.pumpAndSettle();
+      expect(find.text(capNotice), findsOneWidget);
+      expect(
+        find.textContaining('0.5% applies to matched taker amounts'),
+        findsNothing,
+      );
+      expect(find.widgetWithText(PButton, 'Sell ARRR'), findsOneWidget);
+      await _capture(tester, 'trade-market-max');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _app(
+          ticket.copyWith(
+            clearQuote: true,
+            clearCapNotice: true,
+            payAmountText: '',
+            receiveAmountText: '',
+          ),
+          advanced: true,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Market'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Limit').last);
+      await tester.pumpAndSettle();
+      expect(find.text('0.00306555'), findsOneWidget);
+      await _capture(tester, 'trade-limit-default');
+      expect(tester.takeException(), isNull);
     },
   );
 

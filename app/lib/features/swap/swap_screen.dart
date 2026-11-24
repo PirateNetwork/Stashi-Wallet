@@ -211,9 +211,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     }
     final costs = <String>[
       '${formatSwapAmount(service.amount)} ${service.asset.ticker} ${assessment.isMaker ? 'maker service fee (0%)'.tr : 'service fee (0.5%)'.tr}',
-      if (!assessment.isMaker)
-        '0.5% applies to matched taker amounts; posted maker amounts pay 0%.'
-            .tr,
       for (final entry in network.entries)
         '${formatSwapAmount(entry.value)} ${entry.key.ticker} ${'network fees'.tr}',
       if (_walletFundingFee(state) case final fee?)
