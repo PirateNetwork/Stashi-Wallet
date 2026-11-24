@@ -461,9 +461,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               minimumReceiveLabel: state.minReceiveAmountText == null
                   ? null
                   : '${state.minReceiveAmountText} ${state.receiveAsset.ticker}',
-              onUseAvailableLiquidity: state.capNotice == null
-                  ? null
-                  : vm.useAvailableLiquidity,
+              onUseAvailableLiquidity:
+                  (state.availablePayAmount ?? Decimal.zero) > Decimal.zero
+                  ? vm.useAvailableLiquidity
+                  : null,
               totalDebitLabel: _totalDebitLabel(state),
               paymentTotalTitle: _paymentTotalTitle(state),
               fundingControl: _fundingSource(state, vm),
@@ -672,11 +673,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         !state.isExecuting &&
         _destinationAddressOk(state) &&
         state.quote != null &&
+        state.quoteError == null &&
         state.quote!.pair == state.pair &&
         state.quote!.side == state.side &&
         (isLimit
-            ? vm.hasValidLimitInputs && state.quoteError == null
-            : state.payAmountText.trim().isNotEmpty && state.capNotice == null);
+            ? vm.hasValidLimitInputs
+            : state.payAmountText.trim().isNotEmpty &&
+                  !state.quote!.plan.hasLimitRemainder);
     return PButton(
       text:
           needsFunds || state.fundingSource == SwapFundingSource.externalDeposit

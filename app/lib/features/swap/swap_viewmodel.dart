@@ -863,13 +863,16 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   Future<void> goToReview() async {
-    if (state.quote == null ||
-        state.isQuoting ||
-        (_limit && !hasValidLimitInputs)) {
+    final quote = state.quote;
+    if (quote == null || state.isQuoting || (_limit && !hasValidLimitInputs)) {
+      return;
+    }
+    if (state.step == SwapUiStep.compose &&
+        (state.quoteError != null ||
+            (!_limit && quote.plan.hasLimitRemainder))) {
       return;
     }
     if (!_validateSellAddressOrReport()) return;
-    final quote = state.quote!;
     if (state.fundingSource == SwapFundingSource.swapBalance &&
         (quote.plan.feeAssessment == null ||
             (state.paySwapBalance ?? Decimal.zero) <

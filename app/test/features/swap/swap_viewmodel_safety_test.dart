@@ -592,6 +592,8 @@ void main() {
         await engine.fundingRequirement(quote),
         lessThan(engine.balanceOverride!),
       );
+      await harness.vm.goToReview();
+      expect(harness.state.step, SwapUiStep.review);
       expect(engine.executeCalls, 0);
     },
   );

@@ -694,6 +694,7 @@ void main() {
       final ticket = _fundedState(quote).copyWith(
         fundingArrrBalance: Decimal.parse('351.2516'),
         capNotice: capNotice,
+        receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
         orderbookBids: [
           SwapOrderbookLevel(priceLtcPerArrr: bestBid, arrrAmount: capacity),
           SwapOrderbookLevel(
@@ -724,7 +725,8 @@ void main() {
         find.textContaining('0.5% applies to matched taker amounts'),
         findsNothing,
       );
-      expect(find.widgetWithText(PButton, 'Sell ARRR'), findsOneWidget);
+      final action = find.widgetWithText(PButton, 'Sell ARRR');
+      expect(tester.widget<PButton>(action).onPressed, isNotNull);
       await _capture(tester, 'trade-market-max');
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -740,6 +742,8 @@ void main() {
           usePreviewWallet: true,
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Depth').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Market'));
       await tester.pumpAndSettle();
