@@ -43,6 +43,7 @@ flutter_build_macos_release() {
       FLUTTER_XCODE_CODE_SIGNING_ALLOWED=NO \
       FLUTTER_XCODE_CODE_SIGNING_REQUIRED=NO \
       flutter build macos --release \
+        --dart-define=STASHI_ENABLE_SWAPS=true \
         --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"; then
       # Keep license/source metadata with the finished app before signing it.
       python3 "$SCRIPT_DIR/prefetch-kdf-reloaded.py" macos --copy-notices-to \
