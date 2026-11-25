@@ -28,6 +28,7 @@ class SwapProgressView extends StatelessWidget {
     this.limitPrice,
     this.transactionIds = const {},
     this.onCancelUnfilled,
+    this.noUnfilledOrders = false,
     this.isCancelling = false,
     this.keepsReceivedBalance = false,
     this.orderProgress,
@@ -50,6 +51,7 @@ class SwapProgressView extends StatelessWidget {
   final String? limitPrice;
   final Map<String, String> transactionIds;
   final VoidCallback? onCancelUnfilled;
+  final bool noUnfilledOrders;
   final bool isCancelling;
   final bool keepsReceivedBalance;
   final SwapOrderProgress? orderProgress;
@@ -66,6 +68,7 @@ class SwapProgressView extends StatelessWidget {
     final isComplete = intentStatus == SwapIntentStatus.completed;
     final steps = _stepsForStage(stage, isError, isComplete);
     final details = orderProgress;
+    final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final title = switch (intentStatus) {
       SwapIntentStatus.refundPending => 'Refund pending'.tr,
       SwapIntentStatus.refunded => 'Swap refunded'.tr,
@@ -385,33 +388,21 @@ class SwapProgressView extends StatelessWidget {
               !isComplete &&
               !isCancelled &&
               !isError &&
-              (onCancelUnfilled != null || onBack != null)) ...[
+              (showCancel || onBack != null)) ...[
             const SizedBox(height: PSpacing.lg),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: PSpacing.sm,
               runSpacing: PSpacing.sm,
               children: [
-                if (onCancelUnfilled != null)
-                  PButton(
-                    text: 'Cancel unfilled order'.tr,
-                    variant: PButtonVariant.outline,
-                    loading: isCancelling,
-                    onPressed: isCancelling ? null : onCancelUnfilled,
-                  ),
+                if (showCancel) _cancelButton(),
                 if (onBack != null)
                   PButton(text: backLabel ?? 'Back'.tr, onPressed: onBack),
               ],
             ),
-          ] else if (onCancelUnfilled != null) ...[
+          ] else if (showCancel) ...[
             const SizedBox(height: PSpacing.lg),
-            PButton(
-              text: 'Cancel unfilled order'.tr,
-              variant: PButtonVariant.outline,
-              fullWidth: true,
-              loading: isCancelling,
-              onPressed: isCancelling ? null : onCancelUnfilled,
-            ),
+            _cancelButton(fullWidth: true),
           ],
           if (details == null &&
               !isComplete &&
@@ -439,6 +430,17 @@ class SwapProgressView extends StatelessWidget {
             ),
           );
   }
+
+  Widget _cancelButton({bool fullWidth = false}) => PButton(
+    text: 'Cancel unfilled order'.tr,
+    variant: PButtonVariant.outline,
+    fullWidth: fullWidth,
+    loading: isCancelling,
+    disabledTooltip: noUnfilledOrders
+        ? 'No unfilled orders to cancel.'.tr
+        : null,
+    onPressed: isCancelling || noUnfilledOrders ? null : onCancelUnfilled,
+  );
 
   bool get _hasSummary =>
       (payAmount?.isNotEmpty ?? false) && (receiveAmount?.isNotEmpty ?? false);

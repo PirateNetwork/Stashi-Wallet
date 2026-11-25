@@ -17,6 +17,7 @@ class PButton extends StatefulWidget {
     bool? isLoading,
     this.icon,
     this.autofocus = false,
+    this.disabledTooltip,
     super.key,
   }) : loading = isLoading ?? loading ?? false,
        assert(child != null || text != null, 'Provide child or text');
@@ -30,6 +31,7 @@ class PButton extends StatefulWidget {
   final bool loading;
   final Widget? icon;
   final bool autofocus;
+  final String? disabledTooltip;
 
   @override
   State<PButton> createState() => _PButtonState();
@@ -60,7 +62,7 @@ class _PButtonState extends State<PButton> {
             PButtonVariant.ghost => Colors.transparent,
           };
     const radius = BorderRadius.all(Radius.circular(PSpacing.radiusFull));
-    return AnimatedScale(
+    final button = AnimatedScale(
       scale: _isPressed && !disabled ? 0.985 : 1,
       duration: reduceMotion
           ? Duration.zero
@@ -143,6 +145,20 @@ class _PButtonState extends State<PButton> {
             ),
           ),
         ),
+      ),
+    );
+    final tooltip = widget.disabledTooltip;
+    if (!unavailable || tooltip == null) return button;
+    return Semantics(
+      button: true,
+      enabled: false,
+      tooltip: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        excludeFromSemantics: true,
+        triggerMode: TooltipTriggerMode.longPress,
+        preferBelow: false,
+        child: button,
       ),
     );
   }

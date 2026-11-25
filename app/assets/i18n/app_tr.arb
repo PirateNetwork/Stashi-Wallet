@@ -1,5 +1,6 @@
 {
   "@@locale": "tr",
+  "No unfilled orders to cancel.": "İptal edilecek gerçekleşmemiş emir yok.",
   "Observed at": "Algılanma zamanı",
   "Step": "Adım",
   "Time in step": "Adım süresi",

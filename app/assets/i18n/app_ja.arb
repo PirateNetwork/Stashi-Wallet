@@ -1,5 +1,6 @@
 {
   "@@locale": "ja",
+  "No unfilled orders to cancel.": "キャンセルできる未約定の注文はありません。",
   "Observed at": "検知時刻",
   "Step": "ステップ",
   "Time in step": "ステップの所要時間",

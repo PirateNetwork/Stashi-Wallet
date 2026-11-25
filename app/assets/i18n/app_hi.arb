@@ -1,5 +1,6 @@
 {
   "@@locale": "hi",
+  "No unfilled orders to cancel.": "रद्द करने के लिए कोई अधूरा ऑर्डर नहीं है।",
   "Observed at": "पता चलने का समय",
   "Step": "चरण",
   "Time in step": "चरण की अवधि",

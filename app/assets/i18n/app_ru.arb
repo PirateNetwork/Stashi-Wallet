@@ -1,5 +1,6 @@
 {
   "@@locale": "ru",
+  "No unfilled orders to cancel.": "Нет неисполненных ордеров для отмены.",
   "Observed at": "Время обнаружения",
   "Step": "Этап",
   "Time in step": "Длительность этапа",

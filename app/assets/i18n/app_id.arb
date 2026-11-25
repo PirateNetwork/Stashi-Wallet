@@ -1,5 +1,6 @@
 {
   "@@locale": "id",
+  "No unfilled orders to cancel.": "Tidak ada order yang belum terisi untuk dibatalkan.",
   "Observed at": "Waktu terdeteksi",
   "Step": "Tahap",
   "Time in step": "Durasi tahap",

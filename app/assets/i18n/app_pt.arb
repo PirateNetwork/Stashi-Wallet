@@ -1,5 +1,6 @@
 {
   "@@locale": "pt",
+  "No unfilled orders to cancel.": "Não há ordens por executar para cancelar.",
   "Observed at": "Detectado às",
   "Step": "Etapa",
   "Time in step": "Duração da etapa",

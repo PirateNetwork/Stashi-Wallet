@@ -9,6 +9,7 @@ import '../../core/i18n/arb_text_localizer.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/swap_amount_utils.dart';
+import '../../core/swaps/swap_execution_journal.dart';
 import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_order_progress.dart';
 import '../../core/swaps/swap_candle_providers.dart';
@@ -262,7 +263,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       case SwapUiStep.complete:
       case SwapUiStep.error:
         final intent = state.activeIntent;
-        final isOpen = intent?.status == SwapIntentStatus.limitOrderPlaced;
+        final cancellation = intent == null
+            ? SwapUnfilledCancellation.unavailable
+            : SwapUnfilledCancellation.forIntent(intent);
         final orderProgress =
             intent != null &&
                 (intent.journal['orderDispatch'] != null ||
@@ -290,12 +293,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               : null,
           backLabel: isAdvanced ? 'Back to Trade'.tr : 'Back to Swap'.tr,
           isCancelling: state.isCancelling,
-          onCancelUnfilled:
-              intent != null &&
-                  !intent.status.isTerminal &&
-                  (isOpen || intent.plan.executionLegs.isNotEmpty) &&
-                  intent.journal['executionCancelled'] != true &&
-                  intent.journal['remainderCancelled'] != true
+          noUnfilledOrders:
+              cancellation == SwapUnfilledCancellation.noneRemaining,
+          onCancelUnfilled: cancellation == SwapUnfilledCancellation.available
               ? () => _confirmCancelUnfilled(vm)
               : null,
           onDone: vm.resetAfterComplete,

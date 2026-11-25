@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
+import '../../../core/swaps/swap_execution_journal.dart';
 import '../../../core/swaps/swap_history_csv.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
@@ -93,8 +94,9 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
             style: PTypography.heading6(color: AppColors.textPrimary),
           ),
           const SizedBox(height: PSpacing.md),
-          ...intents.map(
-            (intent) => Padding(
+          ...intents.map((intent) {
+            final cancellation = SwapUnfilledCancellation.forIntent(intent);
+            return Padding(
               key: ValueKey(intent.id),
               padding: const EdgeInsets.only(bottom: PSpacing.sm),
               child: ExpansionTile(
@@ -156,7 +158,8 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                       intent.lastError!,
                       style: PTypography.bodySmall(color: AppColors.warning),
                     ),
-                  if (intent.status == SwapIntentStatus.limitOrderPlaced) ...[
+                  if (intent.status == SwapIntentStatus.limitOrderPlaced &&
+                      cancellation == SwapUnfilledCancellation.available) ...[
                     const SizedBox(height: PSpacing.sm),
                     Text(
                       'Matched proceeds are delivered when the order closes. Cancel the unfilled remainder to settle earlier.'
@@ -181,24 +184,30 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                         variant: PButtonVariant.outline,
                         onPressed: () => widget.onResume(intent),
                       ),
-                      if (intent.status == SwapIntentStatus.limitOrderPlaced ||
-                          intent.plan.executionLegs.isNotEmpty &&
-                              intent.journal['executionCancelled'] != true)
+                      if (cancellation != SwapUnfilledCancellation.unavailable)
                         PButton(
                           text: 'Cancel order'.tr,
                           variant: PButtonVariant.ghost,
                           loading: _pending.contains(intent.id),
-                          onPressed: _pending.contains(intent.id)
-                              ? null
-                              : () => _cancel(intent),
+                          disabledTooltip:
+                              cancellation ==
+                                  SwapUnfilledCancellation.noneRemaining
+                              ? 'No unfilled orders to cancel.'.tr
+                              : null,
+                          onPressed:
+                              cancellation ==
+                                      SwapUnfilledCancellation.available &&
+                                  !_pending.contains(intent.id)
+                              ? () => _cancel(intent)
+                              : null,
                         ),
                     ],
                   ),
                   const SizedBox(height: PSpacing.md),
                 ],
               ),
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );

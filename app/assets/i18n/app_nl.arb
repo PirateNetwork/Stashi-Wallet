@@ -1,5 +1,6 @@
 {
   "@@locale": "nl",
+  "No unfilled orders to cancel.": "Er zijn geen openstaande orders om te annuleren.",
   "Observed at": "Waargenomen om",
   "Step": "Stap",
   "Time in step": "Duur van de stap",

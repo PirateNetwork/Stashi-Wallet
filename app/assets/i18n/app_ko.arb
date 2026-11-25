@@ -1,5 +1,6 @@
 {
   "@@locale": "ko",
+  "No unfilled orders to cancel.": "취소할 미체결 주문이 없습니다.",
   "Observed at": "감지 시각",
   "Step": "단계",
   "Time in step": "단계별 소요 시간",

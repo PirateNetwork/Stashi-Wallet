@@ -1,5 +1,6 @@
 {
   "@@locale": "de",
+  "No unfilled orders to cancel.": "Keine offenen Aufträge zum Stornieren.",
   "Observed at": "Erfasst um",
   "Step": "Schritt",
   "Time in step": "Dauer",

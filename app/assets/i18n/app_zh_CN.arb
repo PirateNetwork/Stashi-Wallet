@@ -1,5 +1,6 @@
 {
   "@@locale": "zh_CN",
+  "No unfilled orders to cancel.": "没有可取消的未成交订单。",
   "Observed at": "记录时间",
   "Step": "步骤",
   "Time in step": "步骤耗时",

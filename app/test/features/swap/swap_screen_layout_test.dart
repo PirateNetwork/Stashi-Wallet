@@ -257,6 +257,56 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
+const _nothingToCancel = 'No unfilled orders to cancel.';
+
+Future<void> _checkDisabledCancelTooltip(
+  WidgetTester tester,
+  Finder button, {
+  required bool useMouse,
+  String? capture,
+}) async {
+  final tooltip = find.descendant(
+    of: button,
+    matching: findMaterialTooltip(_nothingToCancel),
+  );
+  expect(tester.widget<PButton>(button).onPressed, isNull);
+  expect(tooltip, findsOneWidget);
+  expect(find.text(_nothingToCancel), findsNothing);
+  await tester.ensureVisible(button);
+  final semantics = tester.ensureSemantics();
+  try {
+    expect(
+      tester.getSemantics(tooltip).getSemanticsData().tooltip,
+      _nothingToCancel,
+    );
+  } finally {
+    semantics.dispose();
+  }
+
+  await tester.tap(tooltip);
+  await tester.pumpAndSettle();
+  expect(find.text('Cancel unfilled order?'), findsNothing);
+  expect(find.text(_nothingToCancel), findsNothing);
+
+  TestGesture? mouse;
+  if (useMouse) {
+    mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(tooltip));
+    await tester.pump(const Duration(milliseconds: 500));
+  } else {
+    await tester.longPress(tooltip);
+  }
+  await tester.pumpAndSettle();
+  expect(find.text(_nothingToCancel), findsOneWidget);
+  expect(find.text('Cancel unfilled order?'), findsNothing);
+  if (capture != null) await _capture(tester, capture);
+  await mouse?.removePointer();
+  Tooltip.dismissAllToolTips();
+  await tester.pumpAndSettle();
+  expect(find.text(_nothingToCancel), findsNothing);
+}
+
 void main() {
   setUpAll(() async {
     await loadTestFont('Inter', 'assets/fonts/Inter/Inter.ttf');
@@ -288,8 +338,14 @@ void main() {
       );
       final plan = quote.plan.withExecutionLegs([
         SwapExecutionLeg(
-          arrrAmount: Decimal.fromInt(100),
-          relAmount: Decimal.parse('0.43'),
+          arrrAmount: Decimal.fromInt(60),
+          relAmount: Decimal.parse('0.258'),
+          priceRelPerArrr: Decimal.parse('0.0043'),
+          isMaker: false,
+        ),
+        SwapExecutionLeg(
+          arrrAmount: Decimal.fromInt(40),
+          relAmount: Decimal.parse('0.172'),
           priceRelPerArrr: Decimal.parse('0.0043'),
           isMaker: false,
         ),
@@ -310,7 +366,7 @@ void main() {
         ),
         SwapFillUpdate(SwapFillStage.settled, now),
       ];
-      SwapIntent intentWithUpdates(int count) {
+      SwapIntent intentWithUpdates(int count, {bool? orderClosed}) {
         final complete = count == updates.length;
         return SwapIntent(
           id: 'fill-timeline-preview',
@@ -326,6 +382,7 @@ void main() {
           journal: {
             'orderDispatch': started.toIso8601String(),
             SwapExecutionJournal.legKey(0): {
+              'orderClosed': ?orderClosed,
               'progress': SwapFillProgress(
                 updates[count - 1].stage,
                 startedAt: complete ? null : started,
@@ -334,6 +391,13 @@ void main() {
                   .take(count)
                   .map((update) => update.toJournal())
                   .toList(),
+            },
+            SwapExecutionJournal.legKey(1): {
+              'orderClosed': true,
+              'completed': true,
+              'successfulPay': '40',
+              'progress': const SwapFillProgress(SwapFillStage.settled)
+                  .toJournal(),
             },
           },
         );
@@ -352,6 +416,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final cancelButton = find.widgetWithText(
+        PButton,
+        'Cancel unfilled order',
+      );
+      expect(tester.widget<PButton>(cancelButton).onPressed, isNotNull);
+      expect(findMaterialTooltip(_nothingToCancel), findsNothing);
       final card = find.byType(SwapFillTimeline);
       final previous = find.descendant(
         of: card,
@@ -362,7 +432,7 @@ void main() {
         listen: false,
       ).read(swapViewModelProvider.notifier) as _PreviewSwap;
       final before = tester.getTopLeft(previous).dy;
-      model.displayIntent(intentWithUpdates(4));
+      model.displayIntent(intentWithUpdates(4, orderClosed: true));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 85));
       final during = tester.getTopLeft(previous).dy;
@@ -387,11 +457,23 @@ void main() {
         find.descendant(of: card, matching: find.text('0:01:44')),
         findsOneWidget,
       );
-      if (label != 'large-text') await _capture(tester, 'fill-timeline-$label');
+      if (label == 'desktop') {
+        await _capture(tester, 'cancel-progress-desktop-idle');
+      }
+      await _checkDisabledCancelTooltip(
+        tester,
+        cancelButton,
+        useMouse: label == 'desktop',
+        capture: switch (label) {
+          'desktop' => 'cancel-progress-desktop-hover',
+          'phone' => 'cancel-progress-phone-long-press',
+          _ => null,
+        },
+      );
 
-      model.displayIntent(intentWithUpdates(5));
+      model.displayIntent(intentWithUpdates(5, orderClosed: true));
       await tester.pumpAndSettle();
-      expect(find.text('1 of 1 settled'), findsOneWidget);
+      expect(find.text('2 of 2 settled'), findsOneWidget);
       expect(
         find.descendant(of: card, matching: find.text('Settled')),
         findsOneWidget,
@@ -400,8 +482,30 @@ void main() {
         find.descendant(of: card, matching: find.textContaining('Elapsed')),
         findsNothing,
       );
+      expect(cancelButton, findsNothing);
       if (label == 'desktop') {
-        await _capture(tester, 'fill-timeline-settled-desktop');
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          _app(
+            SwapViewModelState(
+              incompleteIntents: [intentWithUpdates(4, orderClosed: true)],
+            ),
+            advanced: true,
+            usePreviewWallet: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final activeRow = find.text('Sell ARRR/LTC');
+        await tester.ensureVisible(activeRow);
+        await tester.tap(activeRow);
+        await tester.pumpAndSettle();
+        final panelButton = find.widgetWithText(PButton, 'Cancel order');
+        await _checkDisabledCancelTooltip(
+          tester,
+          panelButton,
+          useMouse: true,
+          capture: 'cancel-orders-list-desktop-hover',
+        );
       }
       expect(tester.takeException(), isNull);
     });
