@@ -29,6 +29,27 @@ enum SwapFillStage {
   };
 }
 
+/// A display stage as first seen by Stashi. The observation time can differ
+/// from the protocol event time, especially when reopening a saved order.
+class SwapFillUpdate {
+  const SwapFillUpdate(this.stage, this.observedAt);
+
+  final SwapFillStage stage;
+  final DateTime observedAt;
+
+  Map<String, Object> toJournal() => {
+    'stage': stage.name,
+    'observedAt': observedAt.toUtc().toIso8601String(),
+  };
+
+  static SwapFillUpdate? _read(Object? value) {
+    if (value is! Map) return null;
+    final stage = _savedStage(value['stage']);
+    final at = _savedDate(value['observedAt']);
+    return stage == null || at == null ? null : SwapFillUpdate(stage, at);
+  }
+}
+
 /// An observed status for presentation. Execution and recovery never use it
 /// to decide whether a fill is safe, terminal, or eligible to dispatch.
 class SwapFillProgress {
@@ -37,12 +58,16 @@ class SwapFillProgress {
     this.startedAt,
     this.matchDeadline,
     this.refundAvailableAt,
+    this.updates = const [],
   });
 
   final SwapFillStage stage;
   final DateTime? startedAt;
   final DateTime? matchDeadline;
   final DateTime? refundAvailableAt;
+
+  /// Oldest first, in observation order even if the system clock changed.
+  final List<SwapFillUpdate> updates;
 
   factory SwapFillProgress.observed({
     required KdfOrderSnapshot order,
@@ -104,20 +129,52 @@ class SwapFillProgress {
       'refundAvailableAt': refundAvailableAt!.toIso8601String(),
   };
 
+  bool isNewObservation(Map<dynamic, dynamic> legRecord) {
+    final history = legRecord['progressHistory'];
+    final last = history is List
+        ? SwapFillUpdate._read(history.lastOrNull)
+        : null;
+    return last?.stage != stage;
+  }
+
+  List<Object?> appendObservation(
+    Map<dynamic, dynamic> legRecord,
+    DateTime at,
+  ) {
+    final history = legRecord['progressHistory'];
+    return [
+      if (history is List) ...history,
+      SwapFillUpdate(stage, at).toJournal(),
+    ];
+  }
+
   static SwapFillProgress? _read(Map<dynamic, dynamic> record) {
     final progress = record['progress'];
     if (progress is! Map) return null;
-    final stage = SwapFillStage.values
-        .where((s) => s.name == progress['stage'])
-        .firstOrNull;
-    return stage == null
-        ? null
-        : SwapFillProgress(
-            stage,
-            startedAt: _savedDate(progress['startedAt']),
-            matchDeadline: _savedDate(progress['matchDeadline']),
-            refundAvailableAt: _savedDate(progress['refundAvailableAt']),
-          );
+    final stage = _savedStage(progress['stage']);
+    if (stage == null) return null;
+    final history = record['progressHistory'];
+    final updates = <SwapFillUpdate>[];
+    if (history is List) {
+      for (final entry in history) {
+        final update = SwapFillUpdate._read(entry);
+        // A gap cannot establish a duration between the rows on either side.
+        if (update == null) {
+          updates.clear();
+        } else {
+          updates.add(update);
+        }
+      }
+    }
+    return SwapFillProgress(
+      stage,
+      startedAt: _savedDate(progress['startedAt']),
+      matchDeadline: _savedDate(progress['matchDeadline']),
+      refundAvailableAt: _savedDate(progress['refundAvailableAt']),
+      updates: updates.lastOrNull?.stage == stage
+          ? List.unmodifiable(updates)
+          : const [],
+    );
   }
 }
 
@@ -165,3 +222,6 @@ class SwapOrderProgress {
 
 DateTime? _savedDate(Object? value) =>
     value is String ? DateTime.tryParse(value) : null;
+
+SwapFillStage? _savedStage(Object? value) =>
+    SwapFillStage.values.where((stage) => stage.name == value).firstOrNull;

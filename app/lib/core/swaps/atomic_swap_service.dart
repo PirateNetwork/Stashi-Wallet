@@ -950,7 +950,7 @@ class AtomicSwapService {
       final progress = planned.isMaker
           ? null
           : children.length > 1
-          ? const SwapFillProgress(SwapFillStage.checking).toJournal()
+          ? const SwapFillProgress(SwapFillStage.checking)
           : SwapFillProgress.observed(
               order: order,
               fill: observedTaker,
@@ -959,32 +959,40 @@ class AtomicSwapService {
                   terminal &&
                   observedTaker != null &&
                   _preFundingFailure(observedTaker),
-            ).toJournal();
+            );
+      final progressData = progress?.toJournal();
       final recordedProgress = record['progress'];
       if (children.length != recordedChildren.length ||
           record['completed'] != terminal ||
           record['successfulPay'] != paid.toString() ||
+          (progress?.isNewObservation(record) ?? false) ||
           !mapEquals(
             recordedProgress is Map ? recordedProgress : null,
-            progress,
+            progressData,
           ) ||
           !allChildren.every(intent.childSwapUuids.contains)) {
-        intent = await update(
-          intent,
-          (latest) => latest.copyWith(
+        final observedAt = DateTime.now().toUtc();
+        intent = await update(intent, (latest) {
+          final latestRecord = latest.journal[key] as Map;
+          return latest.copyWith(
             childSwapUuids: {...latest.childSwapUuids, ...allChildren}.toList(),
             journal: {
               ...latest.journal,
               key: {
-                ...record!,
+                ...latestRecord,
                 'children': children.toList(),
                 'completed': terminal,
                 'successfulPay': paid.toString(),
-                'progress': ?progress,
+                'progress': ?progressData,
+                if (progress != null && progress.isNewObservation(latestRecord))
+                  'progressHistory': progress.appendObservation(
+                    latestRecord,
+                    observedAt,
+                  ),
               },
             },
-          ),
-        );
+          );
+        });
       }
       successfulPay += paid;
       if (!terminal) {

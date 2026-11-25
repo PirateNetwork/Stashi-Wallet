@@ -345,6 +345,12 @@ void main() {
       matching.fills.first.matchDeadline,
       engine.orders['execution-0']!.createdAt!.add(const Duration(seconds: 30)),
     );
+    final firstSeen = matching.fills.first.updates.single.observedAt;
+    expect(matching.fills.first.updates.single.stage, SwapFillStage.matching);
+    expect(matching.fills.last.updates, isEmpty);
+    final savedMatching = await service.reload(intent);
+    await service.observeExecutionLegs(intent);
+    expect((await service.reload(intent)).updatedAt, savedMatching.updatedAt);
 
     engine.complete(0, confirmed: false);
     engine.confirmedFunding.add('execution-0');
@@ -357,6 +363,12 @@ void main() {
     ]);
     expect(overlapping.fills.first.startedAt, isNotNull);
     expect(overlapping.fills.first.matchDeadline, isNull);
+    expect(overlapping.fills.first.updates.map((update) => update.stage), [
+      SwapFillStage.matching,
+      SwapFillStage.awaitingConfirmation,
+    ]);
+    expect(overlapping.fills.first.updates.first.observedAt, firstSeen);
+    expect(overlapping.fills.last.updates.single.stage, SwapFillStage.matching);
 
     engine.orders['execution-1'] = const KdfOrderSnapshot(
       uuid: 'execution-1',
@@ -367,6 +379,10 @@ void main() {
     final timedOut = await observedProgress();
     expect(timedOut.fills.last.stage, SwapFillStage.skipped);
     expect(timedOut.fills.last.matchDeadline, isNull);
+    expect(timedOut.fills.last.updates.map((update) => update.stage), [
+      SwapFillStage.matching,
+      SwapFillStage.skipped,
+    ]);
 
     engine.complete(0);
     await service.observeExecutionLegs(intent);
@@ -375,6 +391,34 @@ void main() {
       SwapFillStage.settled,
       SwapFillStage.skipped,
     ]);
+    expect(settled.fills.first.updates.map((update) => update.stage), [
+      SwapFillStage.matching,
+      SwapFillStage.awaitingConfirmation,
+      SwapFillStage.settled,
+    ]);
+  });
+
+  test('an older fill journal does not invent missing observations', () async {
+    final intent = await accept(await quote());
+    await service.dispatch(intent, maker: false);
+    await service.observeExecutionLegs(intent);
+    const key = 'execution-leg-0';
+    final stored = await service.update(intent, (latest) {
+      final leg = Map<String, dynamic>.from(latest.journal[key] as Map)
+        ..remove('progressHistory');
+      return latest.copyWith(journal: {...latest.journal, key: leg});
+    });
+    final legacy = SwapOrderProgress.fromIntent(stored).fills.first;
+    expect(legacy.stage, SwapFillStage.matching);
+    expect(legacy.matchDeadline, isNotNull);
+    expect(legacy.updates, isEmpty);
+
+    engine.complete(0, confirmed: false);
+    await service.observeExecutionLegs(intent);
+    final resumed = SwapOrderProgress.fromIntent(await service.reload(intent))
+        .fills
+        .first;
+    expect(resumed.updates.single.stage, SwapFillStage.awaitingConfirmation);
   });
 
   test('two taker children settle sequentially then only unsold principal becomes maker', () async {
