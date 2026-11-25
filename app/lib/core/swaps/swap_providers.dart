@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ffi/generated/models.dart'
@@ -15,6 +16,7 @@ import '../network/transport_change_provider.dart';
 import '../i18n/arb_text_localizer.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import 'atomic_swap_service.dart';
+import 'kdf_orderbook_parser.dart';
 import 'kdf_swap_engine.dart';
 import 'secure_swap_intent_store.dart';
 import 'swap_intent_store.dart';
@@ -109,6 +111,7 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
   ref.onDispose(() {
     disposed = true;
     retryTimer?.cancel();
+    warmup.clearSnapshots();
   });
 
   // The barrier owns and awaits shutdown while a policy change is in flight.
@@ -135,7 +138,7 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
     retryTimer = Timer(delay, () {
       unawaited(() async {
         try {
-          await warmup.warmAll(walletId);
+          await warmup.warmAll(walletId, isCurrent: () => !disposed);
         } catch (_) {
           if (disposed) return;
           scheduleWarmup(_kdfWarmupRetryDelay(retryAttempt++));
@@ -151,6 +154,47 @@ class KdfSwapWarmupService {
   KdfSwapWarmupService({required this._engine});
 
   final KdfSwapEngine _engine;
+  String? _snapshotWalletId;
+  final _books = <SwapPair, ({KdfOrderbook book, DateTime updatedAt})>{};
+  final _balances = <SwapAsset, ({Decimal balance, DateTime updatedAt})>{};
+
+  /// A short-lived display snapshot. Quotes and execution read the live book.
+  ({KdfOrderbook book, DateTime updatedAt})? recentOrderbook(
+    String walletId,
+    SwapPair pair,
+  ) {
+    final snapshot = _books[pair];
+    if (walletId != _snapshotWalletId ||
+        snapshot == null ||
+        !_engine.isRunningForWallet(walletId) ||
+        !_isRecent(snapshot.updatedAt, const Duration(seconds: 15))) {
+      return null;
+    }
+    return snapshot;
+  }
+
+  /// Used to populate the initial UI while its live balance read runs.
+  Decimal? recentBalance(String walletId, SwapAsset asset) {
+    final snapshot = _balances[asset];
+    if (walletId != _snapshotWalletId ||
+        snapshot == null ||
+        !_engine.isRunningForWallet(walletId) ||
+        !_isRecent(snapshot.updatedAt, const Duration(seconds: 30))) {
+      return null;
+    }
+    return snapshot.balance;
+  }
+
+  bool _isRecent(DateTime updatedAt, Duration maxAge) {
+    final age = DateTime.now().toUtc().difference(updatedAt);
+    return !age.isNegative && age < maxAge;
+  }
+
+  void clearSnapshots() {
+    _snapshotWalletId = null;
+    _books.clear();
+    _balances.clear();
+  }
 
   Future<void> warm(String walletId, {SwapPair? pair}) async {
     await _engine.ensureStarted(walletId);
@@ -159,11 +203,41 @@ class KdfSwapWarmupService {
     }
   }
 
-  Future<void> warmAll(String walletId) async {
+  Future<void> warmAll(
+    String walletId, {
+    required bool Function() isCurrent,
+  }) async {
     await _engine.ensureStarted(walletId);
-    for (final pair in SwapPair.values) {
-      await _engine.activatePair(pair);
+    if (!isCurrent()) return;
+    if (!_engine.isRunningForWallet(walletId)) {
+      throw const KdfSwapEngineException(
+        'The swap engine changed during warmup.',
+      );
     }
+    _snapshotWalletId = walletId;
+    // Order-book subscriptions can settle while the coins activate and sync.
+    // Keep successful reads when the provider retries a slow or failed asset.
+    await Future.wait([
+      for (final pair in SwapPair.values)
+        if (!_books.containsKey(pair))
+          () async {
+            final book = await _engine.loadOrderbook(pair);
+            if (isCurrent() && _engine.isRunningForWallet(walletId)) {
+              _books[pair] = (book: book, updatedAt: DateTime.now().toUtc());
+            }
+          }(),
+      for (final asset in SwapAsset.values)
+        if (!_balances.containsKey(asset))
+          () async {
+            final balance = await _engine.coinBalance(asset);
+            if (isCurrent() && _engine.isRunningForWallet(walletId)) {
+              _balances[asset] = (
+                balance: balance,
+                updatedAt: DateTime.now().toUtc(),
+              );
+            }
+          }(),
+    ]);
   }
 
   Future<void> dispose() => _engine.dispose();

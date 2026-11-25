@@ -6,6 +6,7 @@ import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart' show Balance;
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
@@ -17,6 +18,40 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:test/test.dart';
 
 void main() {
+  test('first refresh shows warm data while requesting live values', () async {
+    final funding = Completer<Decimal>();
+    final engine = _DepthOrchestrator()..blockedBalance = funding;
+    final warmup = _Warmup();
+    final timestamp = DateTime.now().toUtc();
+    warmup.balanceSnapshot = Decimal.fromInt(12);
+    warmup.bookSnapshot = (
+      book: KdfOrderbook(
+        asks: [],
+        bids: [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.002'),
+            arrrAmount: Decimal.one,
+          ),
+        ],
+      ),
+      updatedAt: timestamp,
+    );
+    final harness = _Harness(engine, warmup: warmup);
+    addTearDown(harness.dispose);
+
+    await _until(() => engine.balanceCalls.contains('wallet-a/ARRR'));
+    expect(harness.state.fundingArrrBalance, Decimal.fromInt(12));
+    final bookRefresh = harness.vm.refreshOrderbook();
+    expect(harness.state.orderbookUpdatedAt, timestamp);
+    expect(harness.state.orderbookBids, hasLength(1));
+
+    funding.complete(Decimal.fromInt(10));
+    await bookRefresh;
+    await harness.ready();
+    expect(harness.state.fundingArrrBalance, Decimal.fromInt(10));
+    expect(harness.state.orderbookBids, hasLength(2));
+  });
+
   test('public market refresh does not wait for coin activation', () async {
     final warmup = _Warmup(rejectPairActivation: true);
     final harness = _Harness(_DepthOrchestrator(), warmup: warmup);
@@ -805,6 +840,19 @@ class _Warmup extends KdfSwapWarmupService {
   _Warmup({this.rejectPairActivation = false}) : super(engine: KdfSwapEngine());
   final bool rejectPairActivation;
   final requestedPairs = <SwapPair?>[];
+  Decimal? balanceSnapshot;
+  ({KdfOrderbook book, DateTime updatedAt})? bookSnapshot;
+
+  @override
+  Decimal? recentBalance(String walletId, SwapAsset asset) =>
+      asset == SwapAsset.arrr ? balanceSnapshot : null;
+
+  @override
+  ({KdfOrderbook book, DateTime updatedAt})? recentOrderbook(
+    String walletId,
+    SwapPair pair,
+  ) => bookSnapshot;
+
   @override
   Future<void> warm(String walletId, {SwapPair? pair}) async {
     requestedPairs.add(pair);

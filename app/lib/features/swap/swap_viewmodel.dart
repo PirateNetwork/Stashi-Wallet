@@ -986,7 +986,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     final generation = ++_bookGeneration;
     final walletGeneration = _walletGeneration;
     final pair = state.pair;
-    state = state.copyWith(isLoadingOrderbook: true);
+    final snapshot = state.orderbookUpdatedAt == null
+        ? _warmup.recentOrderbook(walletId, pair)
+        : null;
+    state = state.copyWith(
+      isLoadingOrderbook: true,
+      orderbookAsks: snapshot?.book.asks,
+      orderbookBids: snapshot?.book.bids,
+      orderbookUpdatedAt: snapshot?.updatedAt,
+    );
     try {
       final book = await _orchestrator.loadOrderbook(walletId, pair: pair);
       if (!_sameWallet(walletId, walletGeneration) ||
@@ -1027,6 +1035,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       state = state.copyWith(
         isLoadingFundingBalance: true,
         clearFundingMessages: clearMessages,
+        fundingLtcBalance: state.fundingLtcBalance == null
+            ? _warmup.recentBalance(walletId, SwapAsset.ltc)
+            : null,
+        fundingArrrBalance: state.fundingArrrBalance == null
+            ? _warmup.recentBalance(walletId, SwapAsset.arrr)
+            : null,
+        fundingVarrrBalance: state.fundingVarrrBalance == null
+            ? _warmup.recentBalance(walletId, SwapAsset.varrr)
+            : null,
       );
     }
     await Future.wait([
@@ -1068,7 +1085,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         asset: asset,
       );
       if (!_sameWallet(walletId, generation)) return;
-      if (state.fundingBalance(asset) == balance) return;
+      if (state.fundingBalance(asset) == balance &&
+          !state.unavailableFundingAssets.contains(asset)) {
+        return;
+      }
       state = state.copyWith(
         fundingLtcBalance: asset == SwapAsset.ltc ? balance : null,
         fundingArrrBalance: asset == SwapAsset.arrr ? balance : null,

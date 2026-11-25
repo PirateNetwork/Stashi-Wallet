@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_market_providers.dart';
+import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
@@ -54,7 +58,7 @@ void main() {
     expect(subscription.read(), contains('unavailable in this session'));
   });
 
-  test('retries KDF warmup and activates supported swap pairs', () async {
+  test('retries KDF warmup and reads supported markets and balances', () async {
     final engine = _FakeKdfSwapEngine(failuresBeforeStart: 1);
     final container = _buildContainer(engine);
     addTearDown(container.dispose);
@@ -67,13 +71,15 @@ void main() {
     addTearDown(subscription.close);
 
     await _waitFor(() => engine.ensureStartedCalls == 1);
-    expect(engine.activatedPairs, isEmpty);
+    expect(engine.loadedPairs, isEmpty);
+    expect(engine.loadedBalances, isEmpty);
 
     await _waitFor(
-      () => engine.activatedPairs.toSet().containsAll(SwapPair.values),
+      () => engine.loadedBalances.toSet().containsAll(SwapAsset.values),
     );
     expect(engine.ensureStartedCalls, greaterThanOrEqualTo(2));
-    expect(engine.activatedPairs.toSet(), equals(SwapPair.values.toSet()));
+    expect(engine.loadedPairs, unorderedEquals(SwapPair.values));
+    expect(engine.loadedBalances, unorderedEquals(SwapAsset.values));
   });
 
   test('starts KDF warmup when the wallet unlocks', () async {
@@ -96,7 +102,8 @@ void main() {
     unlockedNotifier.unlock();
 
     await _waitFor(() => engine.ensureStartedCalls == 1);
-    expect(engine.activatedPairs.toSet(), equals(SwapPair.values.toSet()));
+    expect(engine.loadedPairs, unorderedEquals(SwapPair.values));
+    expect(engine.loadedBalances, unorderedEquals(SwapAsset.values));
   });
 
   test('starts KDF warmup when the active wallet loads later', () async {
@@ -122,11 +129,45 @@ void main() {
     activeWalletNotifier.walletId = _walletId;
 
     await _waitFor(
-      () => engine.activatedPairs.toSet().containsAll(SwapPair.values),
+      () => engine.loadedBalances.toSet().containsAll(SwapAsset.values),
     );
     expect(engine.ensureStartedCalls, greaterThanOrEqualTo(1));
-    expect(engine.activatedPairs.toSet(), equals(SwapPair.values.toSet()));
+    expect(engine.loadedPairs, unorderedEquals(SwapPair.values));
   });
+
+  test(
+    'readies the market during ARRR sync and clears snapshots on lock',
+    () async {
+      final arrrBalance = Completer<Decimal>();
+      final engine = _FakeKdfSwapEngine(pendingArrrBalance: arrrBalance.future);
+      final container = _buildContainer(engine);
+      addTearDown(container.dispose);
+      final subscription = container.listen<void>(
+        kdfSwapWarmupProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+
+      final warmup = container.read(kdfSwapWarmupServiceProvider);
+      await _waitFor(
+        () => warmup.recentOrderbook(_walletId, SwapPair.arrrLtc) != null,
+      );
+      expect(warmup.recentBalance(_walletId, SwapAsset.ltc), Decimal.one);
+      expect(warmup.recentBalance(_walletId, SwapAsset.arrr), isNull);
+      expect(warmup.recentBalance(_otherWalletId, SwapAsset.ltc), isNull);
+
+      final unlocked =
+          container.read(appUnlockedProvider.notifier) as _UnlockedNotifier;
+      unlocked.lockForTest();
+      await _waitFor(() => engine.disposeCalls >= 1);
+      arrrBalance.complete(Decimal.one);
+      await Future<void>.delayed(Duration.zero);
+      expect(warmup.recentOrderbook(_walletId, SwapPair.arrrLtc), isNull);
+      expect(warmup.recentBalance(_walletId, SwapAsset.ltc), isNull);
+      expect(warmup.recentBalance(_walletId, SwapAsset.arrr), isNull);
+    },
+  );
 
   test('cancels stale KDF retry when the active wallet changes', () async {
     final engine = _FakeKdfSwapEngine(
@@ -346,15 +387,20 @@ ProviderContainer _buildContainer(
 class _FakeKdfSwapEngine extends KdfSwapEngine {
   _FakeKdfSwapEngine({
     this.failuresBeforeStart = 0,
+    this.pendingArrrBalance,
     Set<String>? allowedWalletIds,
   }) : allowedWalletIds = allowedWalletIds ?? const {_walletId};
 
   int failuresBeforeStart;
+  final Future<Decimal>? pendingArrrBalance;
   final Set<String> allowedWalletIds;
   int ensureStartedCalls = 0;
   int disposeCalls = 0;
+  String? _runningWallet;
   final List<String> startedWalletIds = [];
   final List<SwapPair> activatedPairs = [];
+  final List<SwapPair> loadedPairs = [];
+  final List<SwapAsset> loadedBalances = [];
 
   @override
   Future<void> ensureStarted(String walletId) async {
@@ -365,7 +411,11 @@ class _FakeKdfSwapEngine extends KdfSwapEngine {
       failuresBeforeStart -= 1;
       throw const KdfSwapEngineException('KDF native engine is still starting');
     }
+    _runningWallet = walletId;
   }
+
+  @override
+  bool isRunningForWallet(String walletId) => _runningWallet == walletId;
 
   @override
   Future<void> activatePair(SwapPair pair) async {
@@ -373,8 +423,24 @@ class _FakeKdfSwapEngine extends KdfSwapEngine {
   }
 
   @override
+  Future<KdfOrderbook> loadOrderbook(SwapPair pair) async {
+    loadedPairs.add(pair);
+    return const KdfOrderbook(asks: [], bids: []);
+  }
+
+  @override
+  Future<Decimal> coinBalance(SwapAsset asset) async {
+    loadedBalances.add(asset);
+    if (asset == SwapAsset.arrr && pendingArrrBalance != null) {
+      return pendingArrrBalance!;
+    }
+    return Decimal.one;
+  }
+
+  @override
   Future<void> dispose() async {
     disposeCalls += 1;
+    _runningWallet = null;
   }
 }
 

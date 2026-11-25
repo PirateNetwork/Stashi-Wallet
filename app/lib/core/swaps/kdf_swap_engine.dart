@@ -240,6 +240,9 @@ class KdfSwapEngine {
 
   bool get isRunning => _sdk != null && _walletId != null;
 
+  bool isRunningForWallet(String walletId) =>
+      _sdk != null && _walletId == walletId;
+
   Future<void> ensureStarted(String walletId) async {
     if (_closing) {
       throw const KdfSwapEngineException('The swap engine is shutting down.');
@@ -638,14 +641,16 @@ class KdfSwapEngine {
       );
       _assertMarketNetwork(response, pair);
       final book = parseKdfOrderbook(response);
-      _subscribedOrderbooks.add(pair);
       if (!await hasPeers()) {
         _subscribedOrderbooks.remove(pair);
         throw const KdfSwapEngineException(
           'The swap network disconnected. Try refreshing the market.',
         );
       }
-      if (!book.isEmpty || attempt == attempts - 1) return book;
+      if (!book.isEmpty || attempt == attempts - 1) {
+        _subscribedOrderbooks.add(pair);
+        return book;
+      }
       await pause(const Duration(milliseconds: 1500));
     }
   }
@@ -1422,7 +1427,10 @@ class KdfSwapEngine {
   Future<Decimal> arrrBalance() => coinBalance(SwapAsset.arrr);
 
   Future<Decimal> coinBalance(SwapAsset asset) async {
+    final generation = _lifecycleGeneration;
+    final sdk = _sdk;
     await _activateAssets([asset.ticker]);
+    _assertActivationEpoch(sdk, generation);
     return spendableTradingBalance(asset);
   }
 
