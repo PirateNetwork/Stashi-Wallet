@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the KMDCL/KDF iOS static library before CocoaPods/Xcode link the plugin.
+# Fetch the official KDF Reloaded iOS device library before CocoaPods links it.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the reviewed desktop engine, checking existing binaries before reuse."""
+"""Stage the pinned KDF Reloaded release assets used by the Flutter plugin."""
 from __future__ import annotations
 
 import argparse
@@ -12,14 +12,21 @@ import tempfile
 import urllib.parse
 
 
-PLATFORM_DIRECTORIES = {"windows": "windows/bin", "linux": "linux/bin", "macos": "macos/bin"}
+PLATFORM_DIRECTORIES = {
+    "windows": "windows/bin",
+    "linux": "linux/bin",
+    "linux-arm64": "linux/arm64/bin",
+    "macos": "macos/bin",
+    "ios": "ios",
+    "android-aarch64": "android/app/src/main/cpp/libs/arm64-v8a",
+    "android-armv7": "android/app/src/main/cpp/libs/armeabi-v7a",
+}
+STATIC_LIBRARY_PLATFORMS = {"ios", "android-aarch64", "android-armv7"}
 
 
 def remove_legacy_libraries(platform: str, sdk: Path) -> None:
-    # This SDK tries native libraries before its executable fallback. Reloaded
-    # currently ships desktop executables only; leaving a previous SDK library
-    # would silently select a different engine. Keep mobile libraries and the
-    # Flutter registration shim intact.
+    # The SDK tries native libraries before its executable fallback on desktop.
+    # Remove older native engines when packaging the official executable.
     libraries = {
         "windows": ("windows/bin/kdflib.dll", "windows/bin/mm2.dll"),
         "linux": ("linux/bin/libkdflib.so", "linux/bin/libkdflib_static.so",
@@ -27,7 +34,7 @@ def remove_legacy_libraries(platform: str, sdk: Path) -> None:
         "macos": ("macos/lib/libkdflib.dylib", "macos/bin/libkdflib.dylib"),
     }
     root = sdk.resolve()
-    for relative in libraries[platform]:
+    for relative in libraries.get("linux" if platform == "linux-arm64" else platform, ()):
         path = root / relative
         if not path.resolve().is_relative_to(root):
             raise RuntimeError(f"Engine library is outside the SDK: {relative}")
@@ -70,6 +77,7 @@ def obtain(spec: dict, base_url: str, cache: Path) -> Path:
         urllib.parse.urljoin(base_url, spec["name"]),
     ], check=True)
     if digest(partial) != spec["sha256"]:
+        partial.unlink()
         raise RuntimeError(f"KDF Reloaded checksum mismatch: {spec['name']}")
     partial.replace(path)
     return path
@@ -97,7 +105,12 @@ def stage(platform: str, sdk: Path, cache: Path, lock: dict) -> None:
                 install_file(universal, destination / name)
     else:
         spec = lock["artifacts"][platform]
-        names = ("kdf.exe", "mm2.exe") if platform == "windows" else ("kdf", "mm2")
+        if platform in STATIC_LIBRARY_PLATFORMS:
+            names = ("libkdf.a",)
+        elif platform == "windows":
+            names = ("kdf.exe", "mm2.exe")
+        else:
+            names = ("kdf", "mm2")
         source = None
         for name in names:
             existing = destination / name
@@ -121,6 +134,9 @@ def stage(platform: str, sdk: Path, cache: Path, lock: dict) -> None:
         "source": "https://github.com/kdf-reloaded/kdf/tree/" + lock["commit"],
     }, indent=2) + "\n", encoding="utf-8")
     remove_legacy_libraries(platform, sdk)
+    if platform in STATIC_LIBRARY_PLATFORMS:
+        # Flutter already bundles this plugin asset directory on both platforms.
+        copy_notices(platform, sdk, sdk / "assets/config", lock)
     print(f"KDF Reloaded {lock['release']} verified and staged for {platform}.")
 
 
@@ -139,13 +155,14 @@ def copy_notices(platform: str, sdk: Path, destination: Path, lock: dict) -> Non
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("platform", choices=("windows", "linux", "macos"))
+    parser.add_argument("platform", choices=PLATFORM_DIRECTORIES)
     parser.add_argument("--sdk-root", type=Path)
     parser.add_argument("--copy-notices-to", type=Path)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "stashi-kdf-reloaded")
     args = parser.parse_args()
-    lock = json.loads(Path(__file__).with_name("kdf-reloaded-desktop.lock.json").read_text(encoding="utf-8"))
-    root = args.sdk_root or sdk_root(Path(__file__).resolve().parent.parent / "app/.dart_tool/package_config.json")
+    lock = json.loads(Path(__file__).with_name("kdf-reloaded.lock.json").read_text(encoding="utf-8"))
+    package_config = Path(__file__).resolve().parent.parent / "app/.dart_tool/package_config.json"
+    root = args.sdk_root or sdk_root(package_config)
     if args.copy_notices_to:
         copy_notices(args.platform, root, args.copy_notices_to, lock)
     else:

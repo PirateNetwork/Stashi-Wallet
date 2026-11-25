@@ -69,6 +69,43 @@ class ReloadedPrefetchTest(unittest.TestCase):
             self.assertTrue((sdk / "windows/bin/komodo_defi_framework_plugin.dll").exists())
             self.assertTrue((sdk / "android/src/main/jniLibs/arm64-v8a/libkdflib.so").exists())
 
+    def test_mobile_archives_replace_existing_libraries_in_linker_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            sdk = root / "sdk"
+            for platform, relative in (
+                ("ios", "ios"),
+                ("android-aarch64", "android/app/src/main/cpp/libs/arm64-v8a"),
+                ("android-armv7", "android/app/src/main/cpp/libs/armeabi-v7a"),
+            ):
+                with self.subTest(platform=platform):
+                    source = cache / f"{platform}.a"
+                    source.write_bytes(platform.encode())
+                    lock["artifacts"][platform] = {
+                        "name": source.name, "sha256": MODULE.digest(source),
+                    }
+                    target = sdk / relative / "libkdf.a"
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(b"legacy")
+                    MODULE.stage(platform, sdk, cache, lock)
+                    self.assertEqual(target.read_bytes(), source.read_bytes())
+                    receipt = (sdk / "assets/config/kdf-runtime.json").read_text()
+                    self.assertEqual(json.loads(receipt)["commit"], lock["commit"])
+
+    def test_linux_arm64_uses_the_plugin_architecture_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, lock = self.fixture(root)
+            lock["artifacts"]["linux-arm64"] = lock["artifacts"]["windows"]
+            sdk = root / "sdk"
+            old_shared_engine = sdk / "linux/libkdflib.so"
+            old_shared_engine.parent.mkdir(parents=True)
+            old_shared_engine.write_bytes(b"old engine")
+            MODULE.stage("linux-arm64", sdk, cache, lock)
+            self.assertEqual((sdk / "linux/arm64/bin/kdf").read_bytes(), b"reviewed engine")
+            self.assertFalse(old_shared_engine.exists())
+
     def test_notice_copy_checks_licenses_before_writing_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -99,16 +136,17 @@ class ReloadedPrefetchTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
                     MODULE.obtain(spec, lock["base_url"], cache)
             self.assertEqual((cache / spec["name"]).read_bytes(), b"corrupt old cache")
+            self.assertFalse((cache / (spec["name"] + ".partial")).exists())
 
     def test_desktop_lock_matches_runtime_preview_pins(self):
-        lock = json.loads(SCRIPT.with_name("kdf-reloaded-desktop.lock.json").read_text())
+        lock = json.loads(SCRIPT.with_name("kdf-reloaded.lock.json").read_text())
         source = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_reloaded_session.dart").read_text()
-        for spec in lock["artifacts"].values():
-            self.assertIn(spec["sha256"], source)
+        for platform in ("windows", "linux", "macos-x64", "macos-arm64"):
+            self.assertIn(lock["artifacts"][platform]["sha256"], source)
         self.assertIn(lock["commit"], source)
 
     def test_runtime_admission_and_sdk_smoke_match_the_release_pin(self):
-        lock = json.loads(SCRIPT.with_name("kdf-reloaded-desktop.lock.json").read_text())
+        lock = json.loads(SCRIPT.with_name("kdf-reloaded.lock.json").read_text())
         engine = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_swap_engine.dart").read_text()
         smoke = (SCRIPT.parents[1] / "app/test/core/swaps/kdf_sdk_live_smoke_test.dart").read_text()
         self.assertIn("_pinnedReloadedVersion = '" + lock["commit"][:7] + "'", engine)

@@ -11,6 +11,22 @@
       "name": "kdf-v0.4.1-beta.1-x86_64-unknown-linux-gnu",
       "sha256": "10fb388ac1346c99c6cc4d96ff5f16e78cfb3bd32fcf44c4210523cbd00068a1"
     },
+    "linux-arm64": {
+      "name": "kdf-v0.4.1-beta.1-aarch64-unknown-linux-gnu",
+      "sha256": "c45793b913bab35eba5892fae4e76874ea80899b178895b701b76ae37f0db7ea"
+    },
+    "android-aarch64": {
+      "name": "libkdf-v0.4.1-beta.1-aarch64-linux-android.a",
+      "sha256": "370486ef8b09e7abf633f6c3be91866bb27f1c0a2d947b8607ce9b0ebbf79c07"
+    },
+    "android-armv7": {
+      "name": "libkdf-v0.4.1-beta.1-armv7-linux-androideabi.a",
+      "sha256": "242bb850875b3e9391b3dd921d0d3fe3df8c7a35ffdd71db342915adc6acbeec"
+    },
+    "ios": {
+      "name": "libkdf-v0.4.1-beta.1-aarch64-apple-ios.a",
+      "sha256": "8c68c5cb428656a59425a12b489d4e45891b92e51590d71058d80970e6cc90a7"
+    },
     "macos-x64": {
       "name": "kdf-v0.4.1-beta.1-x86_64-apple-darwin",
       "sha256": "7f3053a7b547f6596e4b9f6851e29046c839a760b0d5c8e3a501337fa569c35d"

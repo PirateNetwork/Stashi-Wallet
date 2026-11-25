@@ -1687,9 +1687,7 @@ jobs:
             exit 1
           }
 
-      # komodo_defi_framework currently ships KDF for physical iOS devices only
-      # (ios-aarch64). Do not build/package an iOS simulator app until the SDK
-      # provides an iphonesimulator slice or an xcframework containing one.
+      # The Stashi iOS package links the KDF archive for physical ARM64 devices.
 
       - name: Generate SBOM
         run: |
