@@ -39,7 +39,11 @@ void main() {
   setUp(() {
     engine = _Engine();
     store = InMemorySwapIntentStore();
-    service = AtomicSwapService(engine: engine, intentStore: store);
+    service = AtomicSwapService(
+      engine: engine,
+      intentStore: store,
+      receivingAddress: (_) async => 'fixture arrr address',
+    );
   });
 
   Future<SwapQuote> quote({

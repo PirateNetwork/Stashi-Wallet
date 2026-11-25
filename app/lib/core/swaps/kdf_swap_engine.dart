@@ -822,6 +822,19 @@ class KdfSwapEngine {
     return amount;
   }
 
+  Future<Decimal> estimateArrrWithdrawalFee(String destination) {
+    // The pinned KDF withdrawal builder applies this fixed fee to Pirate1
+    // outputs. get_trade_fee only returns the destination-independent rate.
+    // The wallet supplies the address, and KDF validates it before execution.
+    final address = destination.toLowerCase();
+    if (address.startsWith('pirate1') ||
+        address.startsWith('pirate-test1') ||
+        address.startsWith('pirate-regtest1')) {
+      return Future.value(Decimal.parse('0.0001'));
+    }
+    return estimateWithdrawalFee(SwapAsset.arrr);
+  }
+
   Future<String> startMarketBuyPair(
     SwapPlan plan, {
     required SwapPair pair,

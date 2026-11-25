@@ -862,6 +862,9 @@ class _Engine extends KdfSwapEngine {
       'deposit-${asset.ticker}';
 
   @override
+  Future<Decimal> estimateWithdrawalFee(SwapAsset asset) async => _d('0.0001');
+
+  @override
   Future<PreparedKdfWithdrawal> prepareWithdrawal({
     required SwapAsset asset,
     required String address,

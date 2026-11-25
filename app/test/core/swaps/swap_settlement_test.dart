@@ -71,6 +71,62 @@ void main() {
     expect(quote.plan.requestedPayAmount, d('1.0053'));
   });
 
+  test('review corrects the ARRR claim and reprices Ironwood delivery before dispatch', () async {
+    const ironwoodDestination =
+        'pirate13lens6t3edjt3emcnyydmr4a0h5j5689s635mw874xv7l5spd7h8vag2ltn7a9qkg67tjz3um7w';
+    engine.arrClaimQuote = '0.00000496';
+    engine.arrWithdrawalEstimate = '0.00001';
+    final initial = await service.quoteBuyArrr(
+      walletId: 'wallet',
+      ltcAmount: d('1'),
+    );
+    expect(
+      initial.plan.feeAssessment!.receiveDeduction(SwapAsset.arrr),
+      d('0.00002'),
+    );
+
+    late SwapQuote revised;
+    try {
+      await service.prepareAcceptedQuote(
+        quote: initial,
+        source: 'swapBalance',
+        receivingAddress: ironwoodDestination,
+      );
+      fail('A different fee must be reviewed before accepting the quote.');
+    } on SwapQuoteChanged catch (changed) {
+      revised = changed.quote;
+    }
+    expect(await store.load('wallet'), isEmpty);
+    expect(engine.dispatches, 0);
+    expect(
+      revised.plan.feeAssessment!.receiveDeduction(SwapAsset.arrr),
+      d('0.00011'),
+    );
+    expect(revised.minimumReceiveAmount, d('99.99989'));
+
+    final intent = await service.prepareAcceptedQuote(
+      quote: revised,
+      source: 'swapBalance',
+      receivingAddress: ironwoodDestination,
+    );
+    expect(intent.arrReceivingAddress, ironwoodDestination);
+    await service.validateForExecution(intent);
+
+      engine.fills['fill'] = engine.fill('fill', net: '99.99999');
+      engine.confirmed = true;
+    await orchestrator.executeBuyFlow(
+      intent: intent,
+      requiredLtc: intent.requestedPayAmount,
+    );
+    final payout = engine.broadcasts.singleWhere((tx) => tx.coin == 'ARRR');
+    expect(payout.address, ironwoodDestination);
+    expect(payout.amount, revised.minimumReceiveAmount);
+    expect(
+      (await store.find('wallet', intent.id))!.status,
+      SwapIntentStatus.completed,
+    );
+  });
+
   test('unfunded indicative quote cannot authorize dispatch', () async {
     engine.unfunded = true;
     final quote = await service.quoteBuyArrr(
@@ -531,6 +587,8 @@ class _Engine extends KdfSwapEngine {
   Decimal price = d('0.01');
   Decimal balance = d('10');
   Decimal? protocol = d('0.001287');
+  String arrClaimQuote = '0.0001';
+  String arrWithdrawalEstimate = '0.0001';
   KdfSwapPhase phase = KdfSwapPhase.succeeded;
   KdfOrderPhase orderPhase = KdfOrderPhase.filled;
   SwapAsset? expensiveAsset;
@@ -579,7 +637,7 @@ class _Engine extends KdfSwapEngine {
     return {
       'result': {
         'taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.001287', false),
-        'base_coin_fee': _fee('ARRR', '0.0001', buy),
+        'base_coin_fee': _fee('ARRR', buy ? arrClaimQuote : '0.0001', buy),
         'rel_coin_fee': _fee('LTC', '0.0001', !buy),
         'fee_to_send_taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.0001', false),
       },
@@ -612,7 +670,8 @@ class _Engine extends KdfSwapEngine {
     'paid_from_trading_vol': fromVolume,
   };
   @override
-  Future<Decimal> estimateWithdrawalFee(SwapAsset asset) async => d('0.0001');
+  Future<Decimal> estimateWithdrawalFee(SwapAsset asset) async =>
+      d(asset == SwapAsset.arrr ? arrWithdrawalEstimate : '0.0001');
   @override
   Future<String> getDepositAddress(SwapAsset asset) async =>
       'funding-${asset.ticker}';
