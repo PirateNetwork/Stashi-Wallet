@@ -1416,15 +1416,11 @@ class KdfSwapEngine {
   /// Reads the active trading account directly. The SDK's display balance
   /// may come from cached pubkeys, including while a confirmed spend settles.
   Future<Decimal> spendableTradingBalance(SwapAsset asset) async {
-    final response = await _rpc({
-      'method': 'my_balance',
-      'userpass': _requireRpcPass(),
-      'coin': asset.ticker,
-    });
-    final balance = response['result'] ?? response;
-    final spendable = balance is Map && balance['coin'] == asset.ticker
-        ? kdfDecimal(balance['balance'])
-        : null;
+    final spendable = switch (asset) {
+      SwapAsset.arrr => await _shieldedTradingBalance(),
+      SwapAsset.ltc => await _utxoTradingBalance(asset, "m/44'/2'/0'/0/0"),
+      SwapAsset.varrr => await _utxoTradingBalance(asset, "m/44'/141'/0'/0/0"),
+    };
     if (spendable == null ||
         spendable < Decimal.zero ||
         spendable != spendable.truncate(scale: asset.decimals)) {
@@ -1433,6 +1429,102 @@ class KdfSwapEngine {
       );
     }
     return spendable;
+  }
+
+  Future<Decimal?> _shieldedTradingBalance() async {
+    final response = await _rpc({
+      'method': 'my_balance',
+      'userpass': _requireRpcPass(),
+      'coin': supportedBase,
+    });
+    final balance = response['result'] ?? response;
+    return balance is Map && balance['coin'] == supportedBase
+        ? kdfDecimal(balance['balance'])
+        : null;
+  }
+
+  // The legacy balance RPC also asks for an Iguana address, which fails for
+  // UTXO coins enabled in HD mode. KDF funds swaps from the activated address
+  // (account 0, first external address in Stashi), not the whole HD account.
+  Future<Decimal?> _utxoTradingBalance(
+    SwapAsset asset,
+    String tradingPath,
+  ) async {
+    final generation = _lifecycleGeneration;
+    final rpcPass = _requireRpcPass();
+    final clock = Stopwatch()..start();
+    const timeout = Duration(seconds: 20);
+
+    Future<Map<String, dynamic>> taskRpc(
+      String action,
+      Map<String, dynamic> params,
+    ) {
+      if (generation != _lifecycleGeneration) {
+        throw const KdfSwapEngineException(
+          'The swap engine changed during the balance request.',
+        );
+      }
+      return _rpc({
+        'method': 'task::account_balance::$action',
+        'mmrpc': '2.0',
+        'userpass': rpcPass,
+        'params': params,
+      });
+    }
+
+    final started = await taskRpc('init', {
+      'coin': asset.ticker,
+      'account_index': 0,
+    }).timeout(timeout);
+    final task = started['result'];
+    final taskId = task is Map ? task['task_id'] : null;
+    if (taskId is! int || taskId < 0) return null;
+
+    var finished = false;
+    try {
+      while (clock.elapsed < timeout) {
+        final response = await taskRpc('status', {
+          'task_id': taskId,
+          'forget_if_finished': true,
+        }).timeout(timeout - clock.elapsed);
+        final result = response['result'];
+        if (result is! Map) return null;
+        switch (result['status']) {
+          case 'Ok':
+            finished = true;
+            final account = result['details'];
+            final addresses = account is Map && account['account_index'] == 0
+                ? account['addresses']
+                : null;
+            if (addresses is! List) return null;
+            final matches = addresses.whereType<Map<String, dynamic>>().where(
+              (address) => address['derivation_path'] == tradingPath,
+            );
+            if (matches.length != 1) return null;
+            final balances = matches.single['balance'];
+            final balance = balances is Map ? balances[asset.ticker] : null;
+            return balance is Map ? kdfDecimal(balance['spendable']) : null;
+          case 'Error':
+            finished = true;
+            return null;
+          case 'InProgress':
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+          default:
+            return null;
+        }
+      }
+      return null;
+    } finally {
+      if (!finished && generation == _lifecycleGeneration) {
+        try {
+          await taskRpc('cancel', {
+            'task_id': taskId,
+          }).timeout(const Duration(seconds: 2));
+        } catch (_) {
+          // The task may have completed or the engine may be shutting down.
+        }
+      }
+    }
   }
 
   Future<Decimal> relBalance(SwapPair pair) => coinBalance(pair.relAsset);

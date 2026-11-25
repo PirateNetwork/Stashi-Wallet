@@ -11,6 +11,96 @@ import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('KDF trading balances', () {
+    for (final (asset, accountPath) in [
+      (SwapAsset.ltc, "m/44'/2'/0'"),
+      (SwapAsset.varrr, "m/44'/141'/0'"),
+    ]) {
+      test('reads only the active HD address for ${asset.ticker}', () async {
+        final methods = <String>[];
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            final method = request['method'] as String;
+            methods.add(method);
+            expect(request['mmrpc'], '2.0');
+            if (method == 'task::account_balance::init') {
+              expect(request['params'], {
+                'coin': asset.ticker,
+                'account_index': 0,
+              });
+              return {
+                'result': {'task_id': 7},
+              };
+            }
+            expect(method, 'task::account_balance::status');
+            expect(request['params'], {
+              'task_id': 7,
+              'forget_if_finished': true,
+            });
+            return {
+              'result': {
+                'status': 'Ok',
+                'details': {
+                  'account_index': 0,
+                  'addresses': [
+                    {
+                      'derivation_path': '$accountPath/1/0',
+                      'balance': {
+                        asset.ticker: {'spendable': '20'},
+                      },
+                    },
+                    {
+                      'derivation_path': '$accountPath/0/0',
+                      'balance': {
+                        asset.ticker: {'spendable': '1.25', 'unspendable': '3'},
+                      },
+                    },
+                  ],
+                },
+              },
+            };
+          },
+        );
+
+        expect(
+          await engine.spendableTradingBalance(asset),
+          Decimal.parse('1.25'),
+        );
+        expect(methods, [
+          'task::account_balance::init',
+          'task::account_balance::status',
+        ]);
+      });
+    }
+
+    test('rejects an HD balance without a trading address', () async {
+      final engine = KdfSwapEngine(
+        rpcForTesting: (request) async =>
+            request['method'] == 'task::account_balance::init'
+            ? {
+                'result': {'task_id': 7},
+              }
+            : {
+                'result': {
+                  'status': 'Ok',
+                  'details': {
+                    'account_index': 0,
+                    'total_balance': {
+                      'LTC': {'spendable': '25'},
+                    },
+                    'addresses': <Map<String, dynamic>>[],
+                  },
+                },
+              },
+      );
+
+      await expectLater(
+        engine.spendableTradingBalance(SwapAsset.ltc),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+    });
+  });
+
   group('KDF swap startup coordination', () {
     test(
       'a failed child stop stays blocked on repeated transport changes',
