@@ -541,6 +541,34 @@ impl<'a> SpendabilityStateStorage<'a> {
         Ok(())
     }
 
+    /// Require the wallet to replay history with newly available keys. Callers
+    /// adding keys must commit this obligation in the same transaction.
+    pub fn require_key_history_rescan(&self, from_height: u64, reason_code: &str) -> Result<()> {
+        let from_height = to_sql_i64(from_height.max(1))?;
+        let changed = self.db.conn().execute(
+            r#"
+            UPDATE spendability_state SET
+                spendable = 0, rescan_required = 1,
+                required_rescan_from_height = CASE
+                    WHEN required_rescan_from_height > 0
+                    THEN MIN(required_rescan_from_height, ?1)
+                    ELSE ?1
+                END,
+                key_import_generation = key_import_generation + 1,
+                repair_queued = 0, repair_from_height = 0,
+                reason_code = ?2, updated_at = ?3
+            WHERE id = 1
+            "#,
+            params![from_height, reason_code, chrono::Utc::now().to_rfc3339()],
+        )?;
+        if changed != 1 {
+            return Err(Error::Storage(
+                "Spendability state row is unavailable".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Complete a verified-key replay when it covered the durable floor for the
     /// same import generation.
     ///

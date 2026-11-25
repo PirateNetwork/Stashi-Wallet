@@ -2635,27 +2635,14 @@ impl<'a> Repository<'a> {
         }
         let encrypted = self.encrypt_account_key_fields(&imported)?;
         let id = self.upsert_account_key(&encrypted)?;
+        self.promote_seed_discovery_candidate(id)?;
         // Even a repeated import explicitly requests historical recovery. Never
         // let a later request raise an earlier unfinished replay requirement.
-        let changed = tx.execute(
-            "UPDATE spendability_state SET spendable = 0, rescan_required = 1,
-             required_rescan_from_height = CASE
-               WHEN required_rescan_from_height > 0 AND required_rescan_from_height < ?1
-               THEN required_rescan_from_height ELSE ?1 END,
-             key_import_generation = key_import_generation + 1,
-             repair_queued = 0, repair_from_height = 0, reason_code = ?2, updated_at = ?3
-             WHERE id = 1",
-            params![
-                imported.birthday_height,
-                rescan_reason_code,
-                chrono::Utc::now().to_rfc3339()
-            ],
+        crate::SpendabilityStateStorage::new(&self.db).require_key_history_rescan(
+            u64::try_from(imported.birthday_height)
+                .map_err(|_| Error::Validation("Invalid imported key birthday".into()))?,
+            rescan_reason_code,
         )?;
-        if changed != 1 {
-            return Err(Error::Storage(
-                "Spendability state row is unavailable".into(),
-            ));
-        }
         tx.commit()?;
         Ok(id)
     }
@@ -2878,40 +2865,17 @@ impl<'a> Repository<'a> {
                 }
             }
 
+            self.promote_seed_discovery_candidate(key_id)?;
             if key_scan_changed {
                 // A full replay from the imported key's birthday supersedes any
                 // narrower witness-repair range that was already queued. Merge
                 // with an earlier pending import so request order cannot raise
                 // the required replay floor.
-                let changed = conn.execute(
-                    r#"
-                    UPDATE spendability_state SET
-                        spendable = 0,
-                        rescan_required = 1,
-                        required_rescan_from_height = CASE
-                            WHEN required_rescan_from_height > 0
-                                 AND required_rescan_from_height < ?2
-                            THEN required_rescan_from_height
-                            ELSE ?2
-                        END,
-                        key_import_generation = key_import_generation + 1,
-                        repair_queued = 0,
-                        repair_from_height = 0,
-                        reason_code = ?1,
-                        updated_at = ?3
-                    WHERE id = 1
-                    "#,
-                    params![
-                        rescan_reason_code,
-                        effective_birthday,
-                        chrono::Utc::now().to_rfc3339()
-                    ],
+                crate::SpendabilityStateStorage::new(&self.db).require_key_history_rescan(
+                    u64::try_from(effective_birthday)
+                        .map_err(|_| Error::Validation("Invalid imported key birthday".into()))?,
+                    rescan_reason_code,
                 )?;
-                if changed != 1 {
-                    return Err(Error::Storage(
-                        "Spendability state row is unavailable".to_string(),
-                    ));
-                }
             }
 
             let rescan_required = conn.query_row(
@@ -3396,6 +3360,15 @@ impl<'a> Repository<'a> {
             .collect()
     }
 
+    fn promote_seed_discovery_candidate(&self, key_id: i64) -> Result<()> {
+        self.db.conn().execute(
+            "UPDATE seed_derived_account_keys SET is_discovery_candidate = 0
+             WHERE key_id = ?1 AND is_discovery_candidate = 1",
+            [key_id],
+        )?;
+        Ok(())
+    }
+
     /// Persist a consecutive set of user-added seed accounts atomically.
     ///
     /// `expected_previous_index` makes the read/derive/write workflow safe
@@ -3490,9 +3463,17 @@ impl<'a> Repository<'a> {
         &self,
         account_id: i64,
     ) -> Result<SeedAccountDiscoveryFinalization> {
+        let conn = self.db.conn();
+        // Read the candidates and their usage under the same write lock that
+        // protects retirement. An import cannot promote a key between them.
+        let tx = conn
+            .is_autocommit()
+            .then(|| self.db.unchecked_immediate_transaction())
+            .transpose()?;
         if self.legacy_sapling_account_discovery_complete()? {
             return Ok(SeedAccountDiscoveryFinalization::default());
         }
+
         let metadata = self.get_seed_derived_account_keys(account_id)?;
         // An absent marker on an existing wallet means discovery has never
         // been prepared. A tip-only sync must not convert that into a claim
@@ -3500,34 +3481,20 @@ impl<'a> Repository<'a> {
         if metadata.is_empty() {
             return Ok(SeedAccountDiscoveryFinalization::default());
         }
-        let candidates = metadata
+        let mut candidates = metadata
             .into_iter()
             .filter(|metadata| metadata.is_discovery_candidate)
-            .collect::<Vec<_>>();
-        if candidates.is_empty() {
-            self.set_legacy_sapling_account_discovery_complete(true)?;
-            return Ok(SeedAccountDiscoveryFinalization::default());
-        }
-
-        let used_key_ids = self
-            .get_account_notes(account_id)?
-            .into_iter()
-            .filter_map(|note| note.key_id)
-            .collect::<HashSet<_>>();
-        let conn = self.db.conn();
-        let owns_transaction = conn.is_autocommit();
-        if owns_transaction {
-            conn.execute_batch("BEGIN IMMEDIATE")?;
-        }
-
-        let result = (|| -> Result<SeedAccountDiscoveryFinalization> {
-            let mut outcome = SeedAccountDiscoveryFinalization::default();
+            .peekable();
+        let mut outcome = SeedAccountDiscoveryFinalization::default();
+        if candidates.peek().is_some() {
+            let used_key_ids = self
+                .get_account_notes(account_id)?
+                .into_iter()
+                .filter_map(|note| note.key_id)
+                .collect::<HashSet<_>>();
             for candidate in candidates {
                 if used_key_ids.contains(&candidate.key_id) {
-                    conn.execute(
-                        "UPDATE seed_derived_account_keys SET is_discovery_candidate = 0 WHERE key_id = ?1",
-                        [candidate.key_id],
-                    )?;
+                    self.promote_seed_discovery_candidate(candidate.key_id)?;
                     outcome.retained += 1;
                     outcome.highest_used_index = Some(
                         outcome
@@ -3545,26 +3512,12 @@ impl<'a> Repository<'a> {
                     outcome.retired += 1;
                 }
             }
-            self.set_legacy_sapling_account_discovery_complete(true)?;
-            Ok(outcome)
-        })();
-
-        match result {
-            Ok(outcome) if owns_transaction => {
-                if let Err(error) = conn.execute_batch("COMMIT") {
-                    let _ = conn.execute_batch("ROLLBACK");
-                    return Err(error.into());
-                }
-                Ok(outcome)
-            }
-            Ok(outcome) => Ok(outcome),
-            Err(error) => {
-                if owns_transaction {
-                    let _ = conn.execute_batch("ROLLBACK");
-                }
-                Err(error)
-            }
         }
+        self.set_legacy_sapling_account_discovery_complete(true)?;
+        if let Some(tx) = tx {
+            tx.commit()?;
+        }
+        Ok(outcome)
     }
 
     /// Get unspent notes as `SelectableNote` (for transaction building).
@@ -8163,6 +8116,35 @@ mod tests {
             }]
         );
         assert!(repo.legacy_sapling_account_discovery_complete().unwrap());
+    }
+
+    #[test]
+    fn explicitly_imported_discovery_candidate_survives_empty_scan() {
+        let db = test_db();
+        let repo = Repository::new(&db);
+        let account_id = repo
+            .insert_account(&Account {
+                id: None,
+                name: "Legacy recovery".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let key = verified_sapling_import(account_id, 0x23, 100);
+        let key_id = repo
+            .upsert_account_key(&repo.encrypt_account_key_fields(&key).unwrap())
+            .unwrap();
+        repo.upsert_seed_derived_account_key(key_id, account_id, 2, true)
+            .unwrap();
+
+        assert_eq!(
+            repo.import_spending_key_with_rescan(&key, "ERR_RESCAN_REQUIRED")
+                .unwrap(),
+            key_id
+        );
+        repo.finalize_legacy_sapling_account_discovery(account_id)
+            .unwrap();
+        assert!(!repo.get_seed_derived_account_keys(account_id).unwrap()[0].is_discovery_candidate);
+        assert!(repo.get_account_key_by_id(key_id).unwrap().is_some());
     }
 
     #[test]
