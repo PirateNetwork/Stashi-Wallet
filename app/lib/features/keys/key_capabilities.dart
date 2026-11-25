@@ -9,6 +9,11 @@ extension KeyGroupCapabilities on KeyGroupInfo {
   bool get isRecoveryPhraseAccount =>
       keyType == KeyTypeInfo.seed && seedAccountIndex != null;
 
+  bool get isSecondarySeedAccount =>
+      keyType == KeyTypeInfo.seed && (seedAccountIndex ?? 0) > 0;
+
+  bool get isArchived => archivedAtHeight != null;
+
   bool get canGenerateSaplingAddresses => hasSapling;
 
   bool get canGenerateIronwoodAddresses => hasIronwood;

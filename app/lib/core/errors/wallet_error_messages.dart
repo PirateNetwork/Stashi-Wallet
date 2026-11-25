@@ -71,6 +71,18 @@ String importedKeyRemovalErrorMessage(Object error) {
   return walletOperationErrorMessage(error, fallback: fallback);
 }
 
+String seedAccountArchiveErrorMessage(Object error, {required bool archived}) {
+  final reason = error.toString().toLowerCase();
+  final fallback = reason.contains('finish syncing before archiving')
+      ? 'Finish syncing before archiving this account.'.tr
+      : reason.contains('this account still has funds')
+      ? 'This account still has funds. Move them before archiving it.'.tr
+      : archived
+      ? 'Could not archive this account. Please try again.'.tr
+      : 'Could not restore this account. Please try again.'.tr;
+  return walletOperationErrorMessage(error, fallback: fallback);
+}
+
 /// A failed reply after broadcast does not prove that the payment failed.
 /// Do not tell the user to send a replacement that could pay twice.
 String get unconfirmedBroadcastMessage => 'The send result could not be confirmed. Check Activity after synchronisation before sending again.'

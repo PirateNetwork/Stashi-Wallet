@@ -1469,6 +1469,76 @@ void main() {
     );
   });
 
+  testWidgets('archives and restores a secondary seed account', (tester) async {
+    var isArchived = false;
+    var mutations = 0;
+    KeyGroupInfo seedAccount(int index) => KeyGroupInfo(
+      id: index + 1,
+      keyType: KeyTypeInfo.seed,
+      seedAccountIndex: index,
+      archivedAtHeight: index == 9 && isArchived ? 4200000 : null,
+      spendable: true,
+      hasSapling: true,
+      hasIronwood: true,
+      birthdayHeight: 3800000,
+      createdAt: 1,
+    );
+
+    await _capture(
+      tester,
+      size: const Size(1280, 960),
+      filename: 'archived-seed-account-desktop.png',
+      platform: TargetPlatform.windows,
+      widget: _walletApp(
+        ProviderScope(
+          overrides: [
+            setSeedKeyGroupArchivedProvider.overrideWithValue(({
+              required walletId,
+              required keyId,
+              required archived,
+            }) async {
+              expect(keyId, 10);
+              expect(archived, mutations.isEven);
+              mutations += 1;
+              isArchived = archived;
+            }),
+          ],
+          child: KeyManagementScreen(
+            keyLoader: (_) async => [seedAccount(0), seedAccount(9)],
+          ),
+        ),
+      ),
+      interact: (tester) async {
+        Future<void> archiveAccount() async {
+          expect(find.byTooltip('Account actions'), findsOneWidget);
+          await tester.tap(find.byTooltip('Account actions'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Archive'));
+          await tester.pumpAndSettle();
+          expect(find.text('Archived seed accounts'), findsOneWidget);
+          if (find.text('Restore').evaluate().isEmpty) {
+            expect(find.text('Seed account 9'), findsNothing);
+            await tester.tap(find.text('Archived seed accounts'));
+            await tester.pumpAndSettle();
+          }
+          expect(find.text('Seed account 9'), findsOneWidget);
+        }
+
+        await archiveAccount();
+        await tester.tap(find.text('Restore'));
+        await tester.pumpAndSettle();
+        expect(find.text('Archived seed accounts'), findsNothing);
+        expect(find.text('Seed account 9'), findsOneWidget);
+        await archiveAccount();
+        expect(mutations, 3);
+      },
+      verify: (_) {
+        expect(find.text('Restore'), findsOneWidget);
+        expect(find.text('Next account #10'), findsOneWidget);
+      },
+    );
+  });
+
   testWidgets('captures spending-key import on phone and desktop', (
     tester,
   ) async {

@@ -25,6 +25,10 @@ import '../../ui/organisms/p_scaffold.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'key_capabilities.dart';
 
+final setSeedKeyGroupArchivedProvider = Provider(
+  (ref) => FfiBridge.setSeedKeyGroupArchived,
+);
+
 class KeyManagementScreen extends ConsumerStatefulWidget {
   const KeyManagementScreen({super.key, this.keyLoader});
 
@@ -46,6 +50,8 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
   bool _isAddingSeedAccounts = false;
   Timer? _keyRefreshTimer;
   bool _refreshingKeys = false;
+  bool _updatingArchive = false;
+  int _keyListRevision = 0;
 
   @override
   void initState() {
@@ -55,15 +61,17 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     _keyRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (_isDecoy ||
           _isAddingSeedAccounts ||
+          _updatingArchive ||
           _refreshingKeys ||
           _walletId == null) {
         return;
       }
       _refreshingKeys = true;
       final wallet = _walletId!;
+      final revision = _keyListRevision;
       try {
         final keys = await _fetchKeys(wallet);
-        if (mounted && _walletId == wallet) {
+        if (mounted && _walletId == wallet && _keyListRevision == revision) {
           setState(() {
             _loadFuture = Future.value(keys);
           });
@@ -92,6 +100,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
 
   void _setWallet(WalletId? walletId, bool isDecoy) {
     if (_walletId == walletId && _isDecoy == isDecoy) return;
+    _keyListRevision++;
     _walletId = walletId;
     _isDecoy = isDecoy;
     if (walletId == null) {
@@ -112,8 +121,35 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     final walletId = _walletId;
     if (walletId == null) return;
     setState(() {
+      _keyListRevision++;
       _loadFuture = _fetchKeys(walletId);
     });
+  }
+
+  Future<void> _setSeedAccountArchived(KeyGroupInfo key, bool archived) async {
+    final wallet = _walletId;
+    if (wallet == null || _isDecoy || _updatingArchive) return;
+    setState(() {
+      _updatingArchive = true;
+      _keyListRevision++;
+    });
+    try {
+      await ref.read(setSeedKeyGroupArchivedProvider)(
+        walletId: wallet,
+        keyId: key.id,
+        archived: archived,
+      );
+      if (!mounted || _walletId != wallet || _isDecoy) return;
+      _refresh();
+    } catch (error) {
+      if (!mounted || _walletId != wallet || _isDecoy) return;
+      _showSnack(
+        seedAccountArchiveErrorMessage(error, archived: archived),
+        color: AppColors.error,
+      );
+    } finally {
+      if (mounted) setState(() => _updatingArchive = false);
+    }
   }
 
   void _showSnack(String message, {Color? color}) {
@@ -722,6 +758,12 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                 }
                 final keys = snapshot.data ?? [];
                 final hasSeed = keys.supportsSeedAccountDerivation;
+                final activeKeys = keys
+                    .where((key) => !key.isArchived)
+                    .toList();
+                final archivedKeys = keys
+                    .where((key) => key.isArchived)
+                    .toList();
                 return RefreshIndicator(
                   onRefresh: () async => _refresh(),
                   child: PPageBody(
@@ -773,10 +815,17 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      if (keys.isEmpty)
+                                      if (activeKeys.isEmpty)
                                         _buildNoKeysCard()
                                       else
-                                        _buildWalletKeysSection(keys),
+                                        _buildWalletKeysSection(activeKeys),
+                                      if (archivedKeys.isNotEmpty) ...[
+                                        SizedBox(height: PSpacing.md),
+                                        _buildArchivedKeysSection(
+                                          walletId,
+                                          archivedKeys,
+                                        ),
+                                      ],
                                       SizedBox(height: PSpacing.xl),
                                       overview,
                                     ],
@@ -822,6 +871,12 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                           width: itemWidth,
                           child: _KeyCard(
                             keyInfo: key,
+                            onArchive:
+                                key.isSecondarySeedAccount &&
+                                    !_isDecoy &&
+                                    !_updatingArchive
+                                ? () => _setSeedAccountArchived(key, true)
+                                : null,
                             onTap: () => context.push(
                               '/settings/keys/detail?keyId=${key.id}',
                             ),
@@ -833,6 +888,39 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
               );
             },
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArchivedKeysSection(WalletId wallet, List<KeyGroupInfo> keys) {
+    return PCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: PageStorageKey('archived-seed-accounts-$wallet'),
+        leading: PIcon(Icons.archive_outlined, color: AppColors.textSecondary),
+        title: Text(
+          'Archived seed accounts'.tr,
+          style: PTypography.bodyLarge(),
+        ),
+        subtitle: Text(
+          'Accounts reappear when Stashi discovers funds.'.tr,
+          style: PTypography.bodySmall(color: AppColors.textSecondary),
+        ),
+        children: [
+          for (final key in keys)
+            ListTile(
+              title: Text(
+                'Seed account {index}'.trArgs({'index': key.seedAccountIndex}),
+              ),
+              trailing: PTextButton(
+                onPressed: _updatingArchive
+                    ? null
+                    : () => _setSeedAccountArchived(key, false),
+                label: 'Restore'.tr,
+                wrapLabel: true,
+              ),
+            ),
         ],
       ),
     );
@@ -1252,10 +1340,11 @@ class _ImportKeyAction extends StatelessWidget {
 }
 
 class _KeyCard extends StatelessWidget {
-  const _KeyCard({required this.keyInfo, required this.onTap});
+  const _KeyCard({required this.keyInfo, required this.onTap, this.onArchive});
 
   final KeyGroupInfo keyInfo;
   final VoidCallback onTap;
+  final VoidCallback? onArchive;
 
   @override
   Widget build(BuildContext context) {
@@ -1306,7 +1395,20 @@ class _KeyCard extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: PSpacing.xs),
-                PIcon(Icons.chevron_right, color: AppColors.textTertiary),
+                if (onArchive case final archive?)
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: 'Account actions'.tr,
+                    icon: PIcon(
+                      Icons.more_horiz,
+                      color: AppColors.textSecondary,
+                    ),
+                    onSelected: (action) => action(),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(value: archive, child: Text('Archive'.tr)),
+                    ],
+                  )
+                else
+                  PIcon(Icons.chevron_right, color: AppColors.textTertiary),
               ],
             ),
             SizedBox(height: PSpacing.md),
