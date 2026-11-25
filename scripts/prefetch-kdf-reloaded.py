@@ -22,6 +22,23 @@ PLATFORM_DIRECTORIES = {
     "android-armv7": "android/app/src/main/cpp/libs/armeabi-v7a",
 }
 STATIC_LIBRARY_PLATFORMS = {"ios", "android-aarch64", "android-armv7"}
+SDK_AUTH_SOURCE_SHA256 = "e3c0cd722a044117e56462e342b9c968f8969247f3931425cb9b113b95b8d233"
+
+
+def configure_stashi_gui(auth: Path) -> None:
+    path = auth / "lib/src/auth/auth_service_kdf_extension.dart"
+    # Keep the patch tied to the SDK revision in pubspec.lock. A new revision
+    # must either expose a GUI setting or be checked before applying the patch.
+    source = path.read_bytes().replace(b"\r\n", b"\n")
+    anchor = b"      netid: netId,\n"
+    patched = anchor + b"      gui: 'Stashi-Wallet',\n"
+    original = source.replace(patched, anchor)
+    if hashlib.sha256(original).hexdigest() != SDK_AUTH_SOURCE_SHA256:
+        raise RuntimeError("The pinned SDK auth source changed. Review the Stashi GUI patch.")
+    if source == original:
+        temporary = path.with_suffix(".staging")
+        temporary.write_bytes(original.replace(anchor, patched))
+        temporary.replace(path)
 
 
 def remove_legacy_libraries(platform: str, sdk: Path) -> None:
@@ -41,10 +58,10 @@ def remove_legacy_libraries(platform: str, sdk: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def sdk_root(package_config: Path) -> Path:
+def sdk_root(package_config: Path, package_name: str = "komodo_defi_framework") -> Path:
     config = json.loads(package_config.read_text(encoding="utf-8"))
     for package in config["packages"]:
-        if package["name"] != "komodo_defi_framework":
+        if package["name"] != package_name:
             continue
         uri = urllib.parse.urlparse(package["rootUri"])
         if uri.scheme == "file":
@@ -53,7 +70,7 @@ def sdk_root(package_config: Path) -> Path:
                 raw = raw[1:]
             return Path(raw)
         return (package_config.parent / package["rootUri"]).resolve()
-    raise RuntimeError("The Flutter KDF package is missing.")
+    raise RuntimeError(f"Flutter package {package_name} is missing.")
 
 
 def digest(path: Path) -> str:
@@ -167,6 +184,8 @@ def main() -> None:
         copy_notices(args.platform, root, args.copy_notices_to, lock)
     else:
         stage(args.platform, root, args.cache, lock)
+        if args.sdk_root is None:
+            configure_stashi_gui(sdk_root(package_config, "komodo_defi_local_auth"))
 
 
 if __name__ == "__main__":
