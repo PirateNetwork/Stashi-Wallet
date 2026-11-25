@@ -31,8 +31,8 @@ void main() {
                       destinationAddress: 'LTC-preview-destination-with-a-long-complete-address',
                       minimumReceiveLabel: '1230.12345678 LTC',
                       feeDetails: [
-                        'Protocol fee: 0.15888818 ARRR',
                         'Service fee: 0.61728061 ARRR',
+                        'Blockchain fee: 0.0001 ARRR',
                         'Wallet funding network fee: 0.0001 ARRR',
                       ],
                     ),
@@ -56,6 +56,7 @@ void main() {
         await tester.tap(breakdown);
         await tester.pumpAndSettle();
         expect(find.text('Service fee: 0.61728061 ARRR'), findsOneWidget);
+        expect(find.text('Blockchain fee: 0.0001 ARRR'), findsOneWidget);
         expect(
           find.text('Wallet funding network fee: 0.0001 ARRR'),
           findsOneWidget,

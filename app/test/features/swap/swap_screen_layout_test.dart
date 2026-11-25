@@ -465,12 +465,16 @@ void main() {
       await tester.ensureVisible(fees);
       await tester.tap(fees);
       await tester.pumpAndSettle();
-      final serviceFee = find.textContaining('Service fee:');
       await tester.ensureVisible(
         find.text('Spent network fees are not refundable.'),
       );
       await tester.pumpAndSettle();
-      expect(serviceFee, findsOneWidget);
+      expect(find.text('Service fee: 0.125 ARRR'), findsOneWidget);
+      expect(find.textContaining('Protocol fee:'), findsNothing);
+      expect(
+        find.textContaining('The protocol fee is included in the service fee'),
+        findsNothing,
+      );
       expect(find.text('Blockchain fee: 0.00004 ARRR'), findsOneWidget);
       expect(find.text('Blockchain fee: 0.00000992 LTC'), findsOneWidget);
       expect(find.textContaining('Blockchain fee:'), findsNWidgets(2));

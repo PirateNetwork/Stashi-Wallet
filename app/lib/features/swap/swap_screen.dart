@@ -532,13 +532,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     }
     return [
       '${'Service fee'.tr}: ${formatSwapAmount(assessment.totalServiceFee.amount)} ${assessment.totalServiceFee.asset.ticker}',
-      '${'Protocol fee'.tr}: ${formatSwapAmount(assessment.protocolFee.amount)} ${assessment.protocolFee.asset.ticker}',
       for (final entry in networkTotals.entries)
         '${entry.key.isDelivery ? 'Delivery network fee'.tr : 'Blockchain fee'.tr}: ${formatSwapAmount(entry.value)} ${entry.key.asset.ticker}',
       if (_walletFundingFee(state) case final fee?)
         '${'Wallet funding network fee'.tr}: ${formatSwapAmount(fee)} ARRR',
-      'The protocol fee is included in the service fee. Blockchain fees are additional.'
-          .tr,
     ];
   }
 
