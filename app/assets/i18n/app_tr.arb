@@ -112,6 +112,7 @@
   "Auto consolidation": "Otomatik konsolidasyon",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Otomatik güncelleme başarısız oldu: {error}. Manuel olarak indirmek için Changelog'u kullanın.",
   "Available": "Mevcut",
+  "{amount} {ticker} available": "Kullanılabilir {amount} {ticker}",
   "Available:": "Mevcut:",
   "Awaiting deposit": "Para yatırma bekleniyor",
   "Back": "Geri",

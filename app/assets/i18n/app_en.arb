@@ -150,6 +150,7 @@
   "Automatic settlement needs review. Confirmed proceeds and signed delivery records were preserved. Check recovery before starting another swap.": "Automatic settlement needs review. Confirmed proceeds and signed delivery records were preserved. Check recovery before starting another swap.",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Automatic update failed: {error}. Use Changelog to download manually.",
   "Available": "Available",
+  "{amount} {ticker} available": "{amount} {ticker} available",
   "Available balances and recovery": "Available balances and recovery",
   "Available:": "Available:",
   "Average price": "Average price",

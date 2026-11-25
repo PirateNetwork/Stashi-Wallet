@@ -112,6 +112,7 @@
   "Auto consolidation": "自動統合",
   "Automatic update failed: {error}. Use Changelog to download manually.": "自動更新に失敗しました: {error}。 Changelog を使用して手動でダウンロードします。",
   "Available": "利用可能",
+  "{amount} {ticker} available": "利用可能額 {amount} {ticker}",
   "Available:": "利用可能:",
   "Awaiting deposit": "入金待ち",
   "Back": "戻る",

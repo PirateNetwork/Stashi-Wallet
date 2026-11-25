@@ -112,6 +112,7 @@
   "Auto consolidation": "آٹو کنسولیڈیشن",
   "Automatic update failed: {error}. Use Changelog to download manually.": "خودکار اپ ڈیٹ ناکام ہو گیا: {error}۔ دستی طور پر ڈاؤن لوڈ کرنے کے لیے Changelog استعمال کریں۔",
   "Available": "دستیاب ہے۔",
+  "{amount} {ticker} available": "{amount} {ticker} دستیاب",
   "Available:": "دستیاب:",
   "Awaiting deposit": "ڈپازٹ کا انتظار ہے۔",
   "Back": "پیچھے",

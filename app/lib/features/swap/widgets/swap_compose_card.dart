@@ -32,13 +32,13 @@ class SwapComposeCard extends StatelessWidget {
     required this.onFlip,
     required this.onLtcAddressChanged,
     required this.onSlippageChanged,
-    this.onMax,
+    this.onBalancePortion,
+    this.balancePortionsEnabled = false,
     this.onAssetSelected,
     this.capNotice,
     this.feeLabel,
     this.rateLabel,
     this.minimumReceiveLabel,
-    this.fundingLabel,
     this.onUseAvailableLiquidity,
     this.totalDebitLabel,
     this.paymentTotalTitle,
@@ -63,12 +63,12 @@ class SwapComposeCard extends StatelessWidget {
   final VoidCallback onFlip;
   final ValueChanged<String> onLtcAddressChanged;
   final ValueChanged<double> onSlippageChanged;
-  final VoidCallback? onMax;
+  final ValueChanged<int>? onBalancePortion;
+  final bool balancePortionsEnabled;
   final SwapAssetSelectionCallback? onAssetSelected;
   final String? feeLabel;
   final String? rateLabel;
   final String? minimumReceiveLabel;
-  final String? fundingLabel;
   final VoidCallback? onUseAvailableLiquidity;
   final String? totalDebitLabel;
   final String? paymentTotalTitle;
@@ -162,15 +162,10 @@ class SwapComposeCard extends StatelessWidget {
                 asset: isBuy ? pair.relAsset : SwapAsset.arrr,
                 amount: payAmount,
                 hint: '0',
-                balanceLabel:
-                    fundingLabel ??
-                    (isBuy
-                        ? 'Swap balance'.tr
-                        : walletBalance == null
-                        ? 'Swap balance'.tr
-                        : '$walletBalance ARRR'),
+                balanceLabel: isBuy || walletBalance == null
+                    ? 'Swap balance'.tr
+                    : '$walletBalance ARRR',
                 onChanged: onPayAmountChanged,
-                onMax: onMax,
                 onAssetTap: onAssetSelected == null
                     ? null
                     : () => _showAssetPicker(
@@ -180,6 +175,13 @@ class SwapComposeCard extends StatelessWidget {
                       ),
                 isTop: true,
                 fundingControl: fundingControl,
+                balancePortions: onBalancePortion == null
+                    ? null
+                    : _BalancePortions(
+                        onSelected: balancePortionsEnabled
+                            ? onBalancePortion
+                            : null,
+                      ),
               ),
               SizedBox(
                 height: 44,
@@ -416,6 +418,64 @@ class _SwapDetailRow extends StatelessWidget {
   );
 }
 
+class _BalancePortions extends StatelessWidget {
+  const _BalancePortions({required this.onSelected});
+
+  final ValueChanged<int>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.backgroundBase,
+        border: Border.all(color: colors.borderSubtle),
+        borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(PSpacing.xxs),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = PSpacing.xxs;
+            final columns =
+                constraints.maxWidth < 4 * 44 + 3 * gap ||
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3
+                ? 2
+                : 4;
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final portion in [25, 50, 75, 100])
+                  SizedBox(
+                    width: width,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            PSpacing.radiusSM,
+                          ),
+                        ),
+                      ),
+                      onPressed: onSelected == null
+                          ? null
+                          : () => onSelected!(portion),
+                      child: Text(portion == 100 ? 'Max'.tr : '$portion%'),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _PremiumAssetInput extends StatefulWidget {
   const _PremiumAssetInput({
     required this.label,
@@ -425,9 +485,9 @@ class _PremiumAssetInput extends StatefulWidget {
     required this.balanceLabel,
     required this.onChanged,
     required this.isTop,
-    this.onMax,
     this.onAssetTap,
     this.fundingControl,
+    this.balancePortions,
   });
 
   final String label;
@@ -437,9 +497,9 @@ class _PremiumAssetInput extends StatefulWidget {
   final String balanceLabel;
   final ValueChanged<String> onChanged;
   final bool isTop;
-  final VoidCallback? onMax;
   final VoidCallback? onAssetTap;
   final Widget? fundingControl;
+  final Widget? balancePortions;
 
   @override
   State<_PremiumAssetInput> createState() => _PremiumAssetInputState();
@@ -493,26 +553,11 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.label,
-                  style: PTypography.labelMedium(
-                    color: AppColors.of(context).textSecondary,
-                  ),
-                ),
-              ),
-              if (widget.onMax != null)
-                TextButton(
-                  onPressed: widget.onMax,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 44),
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: Text('Max'.tr),
-                ),
-            ],
+          Text(
+            widget.label,
+            style: PTypography.labelMedium(
+              color: AppColors.of(context).textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           Flex(
@@ -654,6 +699,10 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                 ),
               ],
             ),
+          if (widget.balancePortions case final portions?) ...[
+            const SizedBox(height: PSpacing.xxs),
+            portions,
+          ],
         ],
       ),
     );

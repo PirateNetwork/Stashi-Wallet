@@ -112,6 +112,7 @@
   "Auto consolidation": "Automatische consolidatie",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Automatische update mislukt: {error}. Gebruik Changelog om handmatig te downloaden.",
   "Available": "Beschikbaar",
+  "{amount} {ticker} available": "{amount} {ticker} beschikbaar",
   "Available:": "Beschikbaar:",
   "Awaiting deposit": "In afwachting van storting",
   "Back": "Terug",

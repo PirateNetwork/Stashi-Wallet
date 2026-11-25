@@ -112,6 +112,7 @@
   "Auto consolidation": "स्वतः समेकन",
   "Automatic update failed: {error}. Use Changelog to download manually.": "स्वचालित अद्यतन विफल: {error}. मैन्युअल रूप से डाउनलोड करने के लिए चेंजलॉग का उपयोग करें।",
   "Available": "उपलब्ध",
+  "{amount} {ticker} available": "{amount} {ticker} उपलब्ध",
   "Available:": "उपलब्ध:",
   "Awaiting deposit": "जमा की प्रतीक्षा में",
   "Back": "वापस",

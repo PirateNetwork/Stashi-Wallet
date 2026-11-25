@@ -112,6 +112,7 @@
   "Auto consolidation": "Автоматическая консолидация",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Не удалось выполнить автоматическое обновление: {error}. Используйте журнал изменений для загрузки вручную.",
   "Available": "Доступно",
+  "{amount} {ticker} available": "Доступно {amount} {ticker}",
   "Available:": "Доступно:",
   "Awaiting deposit": "Ожидание депозита",
   "Back": "Назад",

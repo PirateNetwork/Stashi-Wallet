@@ -112,6 +112,7 @@
   "Auto consolidation": "自动合并",
   "Automatic update failed: {error}. Use Changelog to download manually.": "自动更新失败：{error}。使用 Changelog 手动下载。",
   "Available": "可用",
+  "{amount} {ticker} available": "可用 {amount} {ticker}",
   "Available:": "可用：",
   "Awaiting deposit": "等待存款",
   "Back": "返回",

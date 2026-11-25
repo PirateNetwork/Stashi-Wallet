@@ -112,6 +112,7 @@
   "Auto consolidation": "Consolidamento automatico",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Aggiornamento automatico non riuscito: {error}. Utilizzare il registro delle modifiche per scaricare manualmente.",
   "Available": "Disponibile",
+  "{amount} {ticker} available": "{amount} {ticker} disponibili",
   "Available:": "Disponibile:",
   "Awaiting deposit": "In attesa di deposito",
   "Back": "Indietro",

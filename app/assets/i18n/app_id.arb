@@ -112,6 +112,7 @@
   "Auto consolidation": "Konsolidasi otomatis",
   "Automatic update failed: {error}. Use Changelog to download manually.": "Pembaruan otomatis gagal: {error}. Gunakan Log Perubahan untuk mengunduh secara manual.",
   "Available": "Tersedia",
+  "{amount} {ticker} available": "Tersedia {amount} {ticker}",
   "Available:": "Tersedia:",
   "Awaiting deposit": "Menunggu setoran",
   "Back": "Kembali",

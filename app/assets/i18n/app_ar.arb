@@ -112,6 +112,7 @@
   "Auto consolidation": "الدمج التلقائي",
   "Automatic update failed: {error}. Use Changelog to download manually.": "فشل التحديث التلقائي: {error}. استخدم Changelog للتنزيل يدويًا.",
   "Available": "متاح",
+  "{amount} {ticker} available": "{amount} {ticker} متاح",
   "Available:": "متاح:",
   "Awaiting deposit": "في انتظار الإيداع",
   "Back": "العودة",

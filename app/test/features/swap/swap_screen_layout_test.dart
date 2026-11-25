@@ -124,6 +124,7 @@ class _PreviewSwap extends SwapViewModel {
   _PreviewSwap(this.initial, this.onFundingRefresh);
   final SwapViewModelState initial;
   final VoidCallback? onFundingRefresh;
+  final balancePortions = <int>[];
   @override
   SwapViewModelState build() => initial;
   @override
@@ -136,6 +137,17 @@ class _PreviewSwap extends SwapViewModel {
 
   @override
   Future<void> refreshOrders() async {}
+
+  @override
+  Future<void> usePayBalancePortion(int percent) async {
+    balancePortions.add(percent);
+  }
+
+  void displayFundingState(
+    SwapViewModelState Function(SwapViewModelState) edit,
+  ) {
+    state = edit(state);
+  }
 
   void displayBook(KdfOrderbook book, DateTime observedAt) {
     state = state.copyWith(
@@ -959,6 +971,76 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets(
+    'simple Swap shows the selected spendable balance and four quick amounts',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 844);
+      addTearDown(tester.view.reset);
+      var refreshes = 0;
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(
+            fundingLtcBalance: Decimal.parse('0.24'),
+            fundingVarrrBalance: Decimal.parse('56.25'),
+          ),
+          advanced: false,
+          scale: 1.6,
+          onFundingRefresh: () => refreshes++,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      final card = find.byType(SwapComposeCard);
+      expect(
+        find.descendant(of: card, matching: find.text('0.24 LTC available')),
+        findsOneWidget,
+      );
+      await _capture(tester, 'swap-quick-amounts-large-text');
+      final max = find.widgetWithText(TextButton, 'Max');
+      for (final text in ['25%', '50%', '75%', 'Max']) {
+        final button = find.widgetWithText(TextButton, text);
+        await tester.ensureVisible(button);
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+        await tester.tap(button);
+      }
+      expect(model.balancePortions, [25, 50, 75, 100]);
+
+      model.displayFundingState(
+        (state) => state.copyWith(pair: SwapPair.arrrVarrr),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('56.25 vARRR available'), findsOneWidget);
+      expect(find.text('0.24 LTC available'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Add vARRR'), findsOneWidget);
+
+      model.displayFundingState(
+        (state) => state.copyWith(fundingVarrrBalance: Decimal.zero),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0 vARRR available'), findsOneWidget);
+      expect(tester.widget<TextButton>(max).onPressed, isNull);
+
+      model.displayFundingState(
+        (state) => state.copyWith(unavailableFundingAssets: {SwapAsset.varrr}),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0 vARRR available'), findsNothing);
+      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(tester.widget<TextButton>(max).onPressed, isNull);
+      final retry = find.byKey(const ValueKey('swap-funding-retry'));
+      final beforeRetry = refreshes;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(refreshes, beforeRetry + 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'funding explains overlapping ARRR and retains explicit withdrawal',
