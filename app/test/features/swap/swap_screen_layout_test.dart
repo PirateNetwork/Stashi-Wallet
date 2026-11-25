@@ -153,6 +153,13 @@ class _PreviewSwap extends SwapViewModel {
           : SwapUiStep.executing,
     );
   }
+
+  void displayArrrBalance(Decimal? balance) {
+    state = state.copyWith(
+      fundingArrrBalance: balance,
+      unavailableFundingAssets: balance == null ? {SwapAsset.arrr} : const {},
+    );
+  }
 }
 
 class _PreviewWallet extends ActiveWalletNotifier {
@@ -1104,6 +1111,77 @@ void main() {
       expect(find.text('Swap balance'), findsWidgets);
       expect(find.text('Add ARRR'), findsOneWidget);
       await _capture(tester, 'trade-desktop-sell-ticket');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a trade updates its balance and distinguishes a failed read from zero',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 1050);
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0039'),
+        side: SwapSide.sellArrr,
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            fundingArrrBalance: Decimal.parse('351.2516'),
+            orderbookBids: [
+              for (final (price, amount) in [
+                ('0.0039', 122),
+                ('0.00386', 230),
+                ('0.0038', 450),
+              ])
+                SwapOrderbookLevel(
+                  priceLtcPerArrr: Decimal.parse(price),
+                  arrrAmount: Decimal.fromInt(amount),
+                ),
+            ],
+            orderbookAsks: [
+              for (final (price, amount) in [
+                ('0.00396', 181),
+                ('0.00402', 330),
+                ('0.0041', 257),
+              ])
+                SwapOrderbookLevel(
+                  priceLtcPerArrr: Decimal.parse(price),
+                  arrrAmount: Decimal.fromInt(amount),
+                ),
+            ],
+            orderbookUpdatedAt: DateTime.now().toUtc(),
+          ),
+          advanced: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final screen = tester.element(find.byType(SwapScreen));
+      await tester.tap(find.text('Depth').first);
+      await tester.pumpAndSettle();
+      final model = ProviderScope.containerOf(
+        screen,
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      expect(find.text('Available for swaps: 351.2516 ARRR'), findsOneWidget);
+
+      model.displayArrrBalance(Decimal.parse('100.625'));
+      await tester.pumpAndSettle();
+      expect(find.text('Available for swaps: 100.625 ARRR'), findsOneWidget);
+      expect(find.text('Available for swaps: 351.2516 ARRR'), findsNothing);
+      final action = find.widgetWithText(PButton, 'Sell ARRR');
+      expect(tester.widget<PButton>(action).onPressed, isNotNull);
+      await _capture(tester, 'trade-updated-swap-balance');
+
+      model.displayArrrBalance(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Available for swaps: 0 ARRR'), findsNothing);
+      expect(find.text('Available for swaps: 100.625 ARRR'), findsNothing);
+      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(tester.widget<PButton>(action).onPressed, isNull);
+      await _capture(tester, 'trade-unavailable-swap-balance');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

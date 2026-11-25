@@ -221,13 +221,57 @@ void main() {
     addTearDown(harness.dispose);
     await _until(() => engine.balanceCalls.contains('wallet-a/ARRR'));
     harness.wallet.walletId = 'wallet-b';
-    await _until(() => harness.state.fundingLtcBalance == Decimal.fromInt(2));
+    await harness.ready();
     engine.blockedBalance!.complete(Decimal.fromInt(77));
     await Future<void>.delayed(Duration.zero);
     expect(harness.state.fundingArrrBalance, Decimal.fromInt(2));
     expect(harness.state.fundingLtcBalance, Decimal.fromInt(2));
     expect(harness.state.fundingVarrrBalance, Decimal.fromInt(2));
   });
+
+  test(
+    'settlement refreshes both trading coins while another coin is pending',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..balanceOverride = Decimal.parse('351.2516');
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      expect(harness.state.fundingArrrBalance, Decimal.parse('351.2516'));
+
+      engine.saved = _intent(status: SwapIntentStatus.settling);
+      await harness.vm.refreshOrders();
+      expect(harness.state.step, SwapUiStep.compose);
+      final otherCoin = Completer<Decimal>();
+      engine.blockedVarrrBalance = otherCoin;
+      engine.balanceCalls.clear();
+      final fullRefresh = harness.vm.refreshFundingBalances();
+      await _until(() => engine.balanceCalls.length == 3);
+
+      engine.balanceOverride = Decimal.parse('100.125');
+      await harness.vm.refreshActiveOrder();
+      await _until(
+        () => harness.state.fundingLtcBalance == Decimal.parse('100.125'),
+      );
+      expect(harness.state.fundingArrrBalance, Decimal.parse('100.125'));
+      expect(harness.state.isLoadingFundingBalance, isTrue);
+      expect(
+        engine.balanceCalls.where((call) => call == 'wallet-a/vARRR'),
+        hasLength(1),
+      );
+
+      otherCoin.completeError(StateError('vARRR is unavailable'));
+      await fullRefresh;
+      expect(harness.state.fundingVarrrBalance, isNull);
+      expect(harness.state.unavailableFundingAssets, {SwapAsset.varrr});
+      expect(harness.state.fundingArrrBalance, Decimal.parse('100.125'));
+
+      engine.blockedVarrrBalance = null;
+      await harness.vm.refreshFundingBalances(clearMessages: false);
+      expect(harness.state.unavailableFundingAssets, isEmpty);
+      expect(harness.state.fundingVarrrBalance, Decimal.parse('100.125'));
+    },
+  );
 
   test(
     'older quote cannot replace a later amount after its request completes',
@@ -736,7 +780,9 @@ class _Harness {
       container.read(activeWalletProvider.notifier) as _Wallet;
   SwapViewModel get vm => container.read(swapViewModelProvider.notifier);
   SwapViewModelState get state => container.read(swapViewModelProvider);
-  Future<void> ready() => _until(() => state.fundingLtcBalance != null);
+  Future<void> ready() => _until(
+    () => state.fundingLtcBalance != null && !state.isLoadingFundingBalance,
+  );
   void dispose() {
     subscription.close();
     container.dispose();
@@ -778,6 +824,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
       );
   final balanceCalls = <String>[];
   Completer<Decimal>? blockedBalance;
+  Completer<Decimal>? blockedVarrrBalance;
   Decimal? balanceOverride;
   Decimal? sellMarketCapacity;
   bool deferQuotes = false;
@@ -838,6 +885,9 @@ class _ControlledOrchestrator extends SwapOrchestrator {
         asset == SwapAsset.arrr &&
         blockedBalance != null) {
       return blockedBalance!.future;
+    }
+    if (asset == SwapAsset.varrr && blockedVarrrBalance != null) {
+      return blockedVarrrBalance!.future;
     }
     return balanceOverride ?? Decimal.fromInt(walletId == 'wallet-b' ? 2 : 1);
   }

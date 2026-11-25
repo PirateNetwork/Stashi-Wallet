@@ -65,6 +65,7 @@ class SwapViewModelState {
     this.isLoadingFundingBalance = false,
     this.isFundingActionPending = false,
     this.fundingBalanceError,
+    this.unavailableFundingAssets = const {},
     this.fundingActionMessage,
     this.incompleteIntents = const [],
     this.history = const [],
@@ -118,6 +119,7 @@ class SwapViewModelState {
   final bool isLoadingFundingBalance;
   final bool isFundingActionPending;
   final String? fundingBalanceError;
+  final Set<SwapAsset> unavailableFundingAssets;
   final String? fundingActionMessage;
   final List<SwapIntent> incompleteIntents;
 
@@ -136,7 +138,8 @@ class SwapViewModelState {
 
   bool get isBuy => side == SwapSide.buyArrr;
   SwapAsset get payAsset => isBuy ? pair.relAsset : SwapAsset.arrr;
-  Decimal? get paySwapBalance => switch (payAsset) {
+  Decimal? get paySwapBalance => fundingBalance(payAsset);
+  Decimal? fundingBalance(SwapAsset asset) => switch (asset) {
     SwapAsset.arrr => fundingArrrBalance,
     SwapAsset.ltc => fundingLtcBalance,
     SwapAsset.varrr => fundingVarrrBalance,
@@ -187,6 +190,7 @@ class SwapViewModelState {
     bool? isLoadingFundingBalance,
     bool? isFundingActionPending,
     String? fundingBalanceError,
+    Set<SwapAsset>? unavailableFundingAssets,
     String? fundingActionMessage,
     List<SwapIntent>? incompleteIntents,
     List<SwapIntent>? history,
@@ -204,6 +208,8 @@ class SwapViewModelState {
     bool clearOrderbookError = false,
     bool clearOrderbook = false,
   }) {
+    final unavailable =
+        unavailableFundingAssets ?? this.unavailableFundingAssets;
     return SwapViewModelState(
       step: step ?? this.step,
       pair: pair ?? this.pair,
@@ -257,9 +263,15 @@ class SwapViewModelState {
           ? const []
           : orderbookBids ?? this.orderbookBids,
       isLoadingOrderbook: isLoadingOrderbook ?? this.isLoadingOrderbook,
-      fundingLtcBalance: fundingLtcBalance ?? this.fundingLtcBalance,
-      fundingArrrBalance: fundingArrrBalance ?? this.fundingArrrBalance,
-      fundingVarrrBalance: fundingVarrrBalance ?? this.fundingVarrrBalance,
+      fundingLtcBalance: unavailable.contains(SwapAsset.ltc)
+          ? null
+          : fundingLtcBalance ?? this.fundingLtcBalance,
+      fundingArrrBalance: unavailable.contains(SwapAsset.arrr)
+          ? null
+          : fundingArrrBalance ?? this.fundingArrrBalance,
+      fundingVarrrBalance: unavailable.contains(SwapAsset.varrr)
+          ? null
+          : fundingVarrrBalance ?? this.fundingVarrrBalance,
       isLoadingFundingBalance:
           isLoadingFundingBalance ?? this.isLoadingFundingBalance,
       isFundingActionPending:
@@ -267,6 +279,7 @@ class SwapViewModelState {
       fundingBalanceError: clearFundingMessages
           ? null
           : (fundingBalanceError ?? this.fundingBalanceError),
+      unavailableFundingAssets: unavailable,
       fundingActionMessage: clearFundingMessages
           ? null
           : (fundingActionMessage ?? this.fundingActionMessage),
@@ -303,6 +316,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   bool _disposed = false;
   bool _limitPriceWasEdited = false;
   final _defaultPayoutAddresses = <SwapPair, String>{};
+  final _fundingBalanceRequests = <SwapAsset, Future<void>>{};
   int _payoutAddressGeneration = 0;
   String? _executionWalletId;
 
@@ -367,6 +381,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         _stopDepositPolling();
         _limitPriceWasEdited = false;
         _defaultPayoutAddresses.clear();
+        _fundingBalanceRequests.clear();
         _payoutAddressGeneration++;
         // Background jobs retain their original wallet binding. This view must
         // never show or sign another wallet's pending operation.
@@ -438,17 +453,32 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     if (walletId != null) await _loadHistory(walletId);
   }
 
-  /// Refresh only the open order from its local journal between history polls.
+  /// Follow the displayed order and refresh balances for settling orders.
   Future<void> refreshActiveOrder() async {
     final intent = state.activeIntent;
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId == null) return;
+    final generation = _walletGeneration;
+    final settlingAssets = <SwapAsset>{};
+    for (final order in [?intent, ...state.incompleteIntents]) {
+      if (order.walletId != walletId || order.status.isTerminal) continue;
+      if ((_isShowingOrder(order) && state.isExecuting) ||
+          order.status == SwapIntentStatus.marketSwapStarted ||
+          order.status == SwapIntentStatus.settling ||
+          order.status == SwapIntentStatus.refundPending) {
+        settlingAssets.addAll([order.pair.baseAsset, order.pair.relAsset]);
+      }
+    }
+    for (final asset in settlingAssets) {
+      unawaited(_refreshFundingBalance(walletId, generation, asset));
+    }
     if (intent == null ||
         !_isShowingOrder(intent) ||
         intent.status.isTerminal ||
         intent.plan.executionLegs.isEmpty ||
-        ref.read(activeWalletProvider) != intent.walletId) {
+        walletId != intent.walletId) {
       return;
     }
-    final generation = _walletGeneration;
     try {
       final current = await _orchestrator.reload(intent);
       if (_sameWallet(intent.walletId, generation)) {
@@ -492,8 +522,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
       if (history.any(
         (intent) =>
-            intent.status == SwapIntentStatus.completed &&
-            previouslyOpen.contains(intent.id),
+            intent.status.isTerminal && previouslyOpen.contains(intent.id),
       )) {
         unawaited(refreshFundingBalances(clearMessages: false));
       }
@@ -990,40 +1019,72 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   Future<void> refreshFundingBalances({bool clearMessages = true}) async {
     final walletId = ref.read(activeWalletProvider);
-    if (walletId == null || state.isLoadingFundingBalance) return;
+    if (walletId == null) return;
     final generation = _walletGeneration;
+    final startsBatch = !state.isLoadingFundingBalance;
 
-    state = state.copyWith(
-      isLoadingFundingBalance: true,
-      clearFundingMessages: clearMessages,
-    );
+    if (startsBatch || clearMessages) {
+      state = state.copyWith(
+        isLoadingFundingBalance: true,
+        clearFundingMessages: clearMessages,
+      );
+    }
+    await Future.wait([
+      for (final asset in SwapAsset.values)
+        if (startsBatch || !_fundingBalanceRequests.containsKey(asset))
+          _refreshFundingBalance(walletId, generation, asset),
+    ]);
+    if (startsBatch && _sameWallet(walletId, generation)) {
+      state = state.copyWith(isLoadingFundingBalance: false);
+    }
+  }
+
+  Future<void> _refreshFundingBalance(
+    String walletId,
+    int generation,
+    SwapAsset asset,
+  ) async {
+    final pending = _fundingBalanceRequests[asset];
+    if (pending != null) return pending;
+    final request = _readFundingBalance(walletId, generation, asset);
+    _fundingBalanceRequests[asset] = request;
     try {
-      await _warmup.warm(walletId);
-      final arrr = await _orchestrator.currentFundingBalance(
-        walletId,
-        asset: SwapAsset.arrr,
+      await request;
+    } finally {
+      _fundingBalanceRequests.removeWhere(
+        (coin, pending) => coin == asset && identical(pending, request),
       );
-      final varrr = await _orchestrator.currentFundingBalance(
+    }
+  }
+
+  Future<void> _readFundingBalance(
+    String walletId,
+    int generation,
+    SwapAsset asset,
+  ) async {
+    try {
+      final balance = await _orchestrator.currentFundingBalance(
         walletId,
-        asset: SwapAsset.varrr,
-      );
-      final ltc = await _orchestrator.currentFundingBalance(
-        walletId,
-        asset: SwapAsset.ltc,
+        asset: asset,
       );
       if (!_sameWallet(walletId, generation)) return;
+      if (state.fundingBalance(asset) == balance) return;
       state = state.copyWith(
-        fundingLtcBalance: ltc,
-        fundingArrrBalance: arrr,
-        fundingVarrrBalance: varrr,
-        isLoadingFundingBalance: false,
-        clearFundingMessages: true,
+        fundingLtcBalance: asset == SwapAsset.ltc ? balance : null,
+        fundingArrrBalance: asset == SwapAsset.arrr ? balance : null,
+        fundingVarrrBalance: asset == SwapAsset.varrr ? balance : null,
+        unavailableFundingAssets: Set.unmodifiable(
+          state.unavailableFundingAssets.where((other) => other != asset),
+        ),
       );
-    } catch (error) {
+    } catch (_) {
       if (!_sameWallet(walletId, generation)) return;
+      if (state.unavailableFundingAssets.contains(asset)) return;
       state = state.copyWith(
-        isLoadingFundingBalance: false,
-        fundingBalanceError: friendlySwapError(error),
+        unavailableFundingAssets: Set.unmodifiable({
+          ...state.unavailableFundingAssets,
+          asset,
+        }),
       );
     }
   }

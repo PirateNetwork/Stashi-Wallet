@@ -75,7 +75,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       _fundingBalanceRefreshTimer = Timer.periodic(
         _fundingBalanceRefreshInterval,
         (_) => unawaited(
-          ref.read(swapViewModelProvider.notifier).refreshFundingBalances(),
+          ref
+              .read(swapViewModelProvider.notifier)
+              .refreshFundingBalances(clearMessages: false),
         ),
       );
     });
@@ -340,7 +342,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           varrrBalance: state.fundingVarrrBalance,
           isLoading: state.isLoadingFundingBalance,
           isActionPending: state.isFundingActionPending,
-          error: state.fundingBalanceError,
+          error:
+              state.fundingBalanceError ??
+              (state.unavailableFundingAssets.isNotEmpty
+                  ? 'Balance unavailable'.tr
+                  : null),
           message: state.fundingActionMessage,
           onRefresh: () => unawaited(vm.refreshFundingBalances()),
           onGetDepositAddress: vm.getFundingDepositAddress,
@@ -671,15 +677,18 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final isLimit =
         advanced && state.advancedOrderType == SwapAdvancedOrderType.limit;
     final assessment = state.quote?.plan.feeAssessment;
+    final payBalance = state.paySwapBalance;
+    final usesSwapBalance =
+        state.fundingSource == SwapFundingSource.swapBalance;
     final needsFunds =
-        state.fundingSource == SwapFundingSource.swapBalance &&
+        usesSwapBalance &&
         state.quote != null &&
-        (assessment == null ||
-            (state.paySwapBalance ?? Decimal.zero) <
-                assessment.requiredPayAmount);
+        payBalance != null &&
+        (assessment == null || payBalance < assessment.requiredPayAmount);
     final enabled =
         !state.isQuoting &&
         !state.isExecuting &&
+        (!usesSwapBalance || payBalance != null) &&
         _destinationAddressOk(state) &&
         state.quote != null &&
         state.quoteError == null &&
@@ -709,7 +718,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   }
 
   Widget? _fundingStatus(SwapViewModelState state, SwapViewModel vm) {
-    final error = state.fundingBalanceError;
+    final error =
+        state.fundingBalanceError ??
+        (state.unavailableFundingAssets.contains(state.payAsset)
+            ? 'Balance unavailable'.tr
+            : null);
     if (error == null) return null;
     return Padding(
       padding: const EdgeInsets.only(top: PSpacing.md),
