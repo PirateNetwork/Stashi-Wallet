@@ -209,6 +209,8 @@ pub struct SeedDerivedAccountKey {
     pub derivation_index: u32,
     /// Whether the key is temporary lookahead awaiting a successful scan.
     pub is_discovery_candidate: bool,
+    /// Committed scan height when the user archived this group.
+    pub archived_at_height: Option<u32>,
 }
 
 /// Outcome of finalizing a successful legacy Sapling account discovery scan.

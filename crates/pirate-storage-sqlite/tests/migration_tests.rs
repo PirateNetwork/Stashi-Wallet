@@ -6,7 +6,7 @@ use pirate_storage_sqlite::migrations;
 use rusqlite::Connection;
 use tempfile::NamedTempFile;
 
-const EXPECTED_SCHEMA_VERSION: i32 = 43;
+const EXPECTED_SCHEMA_VERSION: i32 = 45;
 
 // Focused legacy snapshots still include the existing wallet address-book table.
 // Later migrations update its contacts even when the test targets another table.
@@ -26,6 +26,18 @@ fn create_legacy_address_book(conn: &Connection) {
              use_count INTEGER NOT NULL DEFAULT 0,
              UNIQUE(wallet_id, address)
          );",
+    )
+    .unwrap();
+}
+
+// These tests reconstruct older snapshots from the current schema. Also
+// remove columns introduced by later, transactional ALTER TABLE migrations.
+fn remove_sync_and_archive_upgrades(conn: &Connection) {
+    conn.execute_batch(
+        "ALTER TABLE scan_queue DROP COLUMN resume_height;
+         ALTER TABLE scan_queue DROP COLUMN failure_reason;
+         ALTER TABLE sync_state DROP COLUMN scan_writes_pending;
+         ALTER TABLE seed_derived_account_keys DROP COLUMN archived_at_height;",
     )
     .unwrap();
 }
@@ -94,10 +106,39 @@ fn test_schema_version_tracking() {
 }
 
 #[test]
+fn v45_keeps_existing_secondary_seed_groups_in_the_active_list() {
+    let conn = Connection::open_in_memory().unwrap();
+    migrations::run_migrations(&conn).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE seed_derived_account_keys DROP COLUMN archived_at_height;
+         DELETE FROM schema_version;
+         INSERT INTO schema_version (version) VALUES (44);
+         INSERT INTO accounts (id, name, created_at) VALUES (1, 'Test', 1);
+         INSERT INTO account_keys (id, account_id, key_type, key_scope, created_at)
+         VALUES (9, 1, 'import_spend', 'account', 1);
+         INSERT INTO seed_derived_account_keys
+             (key_id, account_id, derivation_index, is_discovery_candidate)
+         VALUES (9, 1, 9, 0);",
+    )
+    .unwrap();
+    migrations::run_migrations(&conn).unwrap();
+    let group: (u32, bool, Option<u32>) = conn
+        .query_row(
+            "SELECT derivation_index, is_discovery_candidate, archived_at_height
+         FROM seed_derived_account_keys WHERE key_id = 9",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(group, (9, false, None));
+}
+
+#[test]
 fn test_v32_adds_retained_checkpoint_tables_without_resetting_trees() {
     let file = NamedTempFile::new().unwrap();
     let conn = Connection::open(file.path()).unwrap();
     migrations::run_migrations(&conn).unwrap();
+    remove_sync_and_archive_upgrades(&conn);
 
     conn.execute_batch(
         "DROP TABLE sapling_tree_retained_checkpoints;
@@ -156,6 +197,7 @@ fn test_v33_adds_durable_outgoing_transaction_intents() {
     let file = NamedTempFile::new().unwrap();
     let conn = Connection::open(file.path()).unwrap();
     migrations::run_migrations(&conn).unwrap();
+    remove_sync_and_archive_upgrades(&conn);
 
     conn.execute_batch(
         "DROP TABLE outgoing_transaction_intents;
@@ -214,6 +256,7 @@ fn test_v34_adds_ironwood_activation_height_to_sync_state() {
              last_checkpoint_height INTEGER NOT NULL DEFAULT 0,
              updated_at TEXT NOT NULL
          );
+         CREATE TABLE scan_queue (id INTEGER PRIMARY KEY);
          CREATE TABLE spendability_state (
              id INTEGER PRIMARY KEY CHECK (id = 1),
              spendable INTEGER NOT NULL DEFAULT 0,
@@ -375,6 +418,12 @@ fn test_v38_adds_ordered_full_diversifier_indices() {
     conn.execute_batch(
         "CREATE TABLE schema_version (version INTEGER PRIMARY KEY);
          INSERT INTO schema_version (version) VALUES (37);
+         CREATE TABLE sync_state (id INTEGER PRIMARY KEY);
+         CREATE TABLE scan_queue (id INTEGER PRIMARY KEY);
+         CREATE TABLE seed_derived_account_keys (
+             key_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL,
+             derivation_index INTEGER NOT NULL, is_discovery_candidate INTEGER NOT NULL
+         );
          CREATE TABLE migration_state (
              key TEXT PRIMARY KEY,
              value TEXT NOT NULL,
@@ -461,6 +510,7 @@ fn test_v39_adds_outgoing_transaction_expiry_height() {
     let file = NamedTempFile::new().unwrap();
     let conn = Connection::open(file.path()).unwrap();
     migrations::run_migrations(&conn).unwrap();
+    remove_sync_and_archive_upgrades(&conn);
 
     conn.execute_batch(
         "DROP TABLE outgoing_transaction_intents;

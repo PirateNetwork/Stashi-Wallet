@@ -305,6 +305,10 @@ impl<'a> SyncStateStorage<'a> {
                 &tx,
                 local_height.saturating_add(1),
             )?;
+            if target_height > 0 && local_height >= target_height {
+                crate::Repository::new(self.db)
+                    .restore_archived_seed_key_groups_at_tip(to_sql_i64(local_height)?)?;
+            }
 
             if let Some(tip_height) = blocks.last().map(|block| block.height) {
                 let retain_from = to_sql_i64(tip_height.saturating_sub(reorg_window))?;

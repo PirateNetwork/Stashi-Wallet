@@ -4,7 +4,7 @@ use crate::{Error, Result};
 use rusqlite::Connection;
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i32 = 44;
+const SCHEMA_VERSION: i32 = 45;
 
 // Wallet activation and UI reads can open separate connections concurrently.
 // Serialize the whole upgrade, including its initial schema-version read:
@@ -171,6 +171,16 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     }
     if current_version < 44 {
         migrate_v44(conn)?;
+    }
+    if current_version < 45 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE seed_derived_account_keys ADD COLUMN archived_at_height INTEGER
+             CHECK (archived_at_height IS NULL OR
+                    (archived_at_height > 0 AND derivation_index > 0 AND is_discovery_candidate = 0));",
+        )?;
+        set_schema_version(&tx, 45)?;
+        tx.commit()?;
     }
 
     // Only set schema version if it changed (to avoid UNIQUE constraint errors)
@@ -2549,7 +2559,11 @@ mod donation_contact_upgrade_tests {
                 id INTEGER PRIMARY KEY, range_start INTEGER, range_end INTEGER,
                 priority INTEGER, status TEXT, reason TEXT, created_at TEXT, updated_at TEXT
              );
-             CREATE TABLE sync_state (id INTEGER PRIMARY KEY);",
+             CREATE TABLE sync_state (id INTEGER PRIMARY KEY);
+             CREATE TABLE seed_derived_account_keys (
+                 key_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL,
+                 derivation_index INTEGER NOT NULL, is_discovery_candidate INTEGER NOT NULL
+             );",
         )
         .unwrap();
         set_schema_version(&conn, 42).unwrap();

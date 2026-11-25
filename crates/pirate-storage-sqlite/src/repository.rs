@@ -3311,7 +3311,12 @@ impl<'a> Repository<'a> {
         is_discovery_candidate: bool,
     ) -> Result<()> {
         self.db.conn().execute(
-            "INSERT INTO seed_derived_account_keys (key_id, account_id, derivation_index, is_discovery_candidate) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(account_id, derivation_index) DO UPDATE SET key_id = excluded.key_id, is_discovery_candidate = excluded.is_discovery_candidate",
+            "INSERT INTO seed_derived_account_keys (key_id, account_id, derivation_index, is_discovery_candidate)
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT(account_id, derivation_index) DO UPDATE SET
+             archived_at_height = CASE
+                 WHEN key_id = excluded.key_id AND excluded.is_discovery_candidate = 0 THEN archived_at_height
+                 ELSE NULL END,
+             key_id = excluded.key_id, is_discovery_candidate = excluded.is_discovery_candidate",
             params![
                 key_id,
                 account_id,
@@ -3328,7 +3333,8 @@ impl<'a> Repository<'a> {
         account_id: i64,
     ) -> Result<Vec<SeedDerivedAccountKey>> {
         let mut stmt = self.db.conn().prepare(
-            "SELECT key_id, account_id, derivation_index, is_discovery_candidate FROM seed_derived_account_keys WHERE account_id = ?1 ORDER BY derivation_index",
+            "SELECT key_id, account_id, derivation_index, is_discovery_candidate, archived_at_height
+             FROM seed_derived_account_keys WHERE account_id = ?1 ORDER BY derivation_index",
         )?;
         let rows = stmt
             .query_map([account_id], |row| {
@@ -3338,13 +3344,20 @@ impl<'a> Repository<'a> {
                     row.get::<_, i64>(1)?,
                     derivation_index,
                     row.get::<_, i64>(3)? != 0,
+                    row.get::<_, Option<u32>>(4)?,
                 ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         rows.into_iter()
             .map(
-                |(key_id, account_id, derivation_index, is_discovery_candidate)| {
+                |(
+                    key_id,
+                    account_id,
+                    derivation_index,
+                    is_discovery_candidate,
+                    archived_at_height,
+                )| {
                     Ok(SeedDerivedAccountKey {
                         key_id,
                         account_id,
@@ -3354,10 +3367,121 @@ impl<'a> Repository<'a> {
                             ))
                         })?,
                         is_discovery_candidate,
+                        archived_at_height,
                     })
                 },
             )
             .collect()
+    }
+
+    /// Change the presentation of an existing secondary seed group. Keys and
+    /// scan coverage remain in the wallet. Archiving requires a committed tip
+    /// and no unspent notes, including unconfirmed receipts.
+    pub fn set_seed_key_group_archived(
+        &self,
+        account_id: i64,
+        key_id: i64,
+        archived: bool,
+    ) -> Result<()> {
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let group = self
+            .get_seed_derived_account_keys(account_id)?
+            .into_iter()
+            .find(|group| {
+                group.key_id == key_id
+                    && group.derivation_index > 0
+                    && !group.is_discovery_candidate
+            })
+            .ok_or_else(|| {
+                Error::Validation("Only secondary seed accounts can be archived".into())
+            })?;
+        if archived == group.archived_at_height.is_some() {
+            return Ok(());
+        }
+        let height = if archived {
+            let sync = crate::SyncStateStorage::new(&self.db).load_sync_state()?;
+            let readiness = crate::SpendabilityStateStorage::new(&self.db).load_state()?;
+            if sync.local_height == 0
+                || sync.target_height == 0
+                || sync.local_height < sync.target_height.max(readiness.target_height)
+                || sync.scan_writes_pending
+                || readiness.rescan_required
+                || readiness.repair_queued
+                || readiness.sync_interrupted
+                || self.seed_key_scan_replay_required()?
+            {
+                return Err(Error::Validation(
+                    "Finish syncing before archiving this account".into(),
+                ));
+            }
+            if self
+                .get_unspent_notes(account_id)?
+                .iter()
+                .any(|note| note.key_id == Some(key_id) && note.value > 0)
+            {
+                return Err(Error::Validation("This account still has funds".into()));
+            }
+            Some(u32::try_from(sync.local_height).map_err(|_| {
+                Error::Storage("Archive height exceeds the supported chain height".into())
+            })?)
+        } else {
+            None
+        };
+        tx.execute(
+            "UPDATE seed_derived_account_keys SET archived_at_height = ?1 WHERE key_id = ?2",
+            params![height, key_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Restore groups with new receipts after the archive point or a confirmed
+    /// unspent note found by a rescan or reorg. The caller commits this with
+    /// the scan cursor after processing the spends through the verified tip.
+    pub(crate) fn restore_archived_seed_key_groups_at_tip(&self, tip: i64) -> Result<()> {
+        let mut statement = self.db.conn().prepare_cached(
+            "SELECT account_id, key_id, archived_at_height FROM seed_derived_account_keys
+             WHERE archived_at_height IS NOT NULL",
+        )?;
+        let mut groups = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(1)?,
+                    (row.get::<_, i64>(0)?, row.get::<_, i64>(2)?),
+                ))
+            })?
+            .collect::<std::result::Result<HashMap<_, _>, _>>()?;
+        if groups.is_empty() {
+            return Ok(());
+        }
+
+        // Note ownership is encrypted. Read only the fields needed here and
+        // skip decrypting values and spend states for unrelated groups.
+        let mut notes = self.db.conn().prepare_cached(
+            "SELECT key_id, account_id, height, spent, value FROM notes WHERE key_id IS NOT NULL",
+        )?;
+        let mut rows = notes.query([])?;
+        while !groups.is_empty() {
+            let Some(row) = rows.next()? else { break };
+            let key_id = self.decrypt_int64(&row.get::<_, Vec<u8>>(0)?)?;
+            let Some(&(owner, archive_height)) = groups.get(&key_id) else {
+                continue;
+            };
+            let height = self.decrypt_int64(&row.get::<_, Vec<u8>>(2)?)?;
+            if height > 0
+                && height <= tip
+                && (height > archive_height || !self.decrypt_bool(&row.get::<_, Vec<u8>>(3)?)?)
+                && self.decrypt_int64(&row.get::<_, Vec<u8>>(4)?)? > 0
+                && self.decrypt_int64(&row.get::<_, Vec<u8>>(1)?)? == owner
+            {
+                self.db.conn().execute(
+                    "UPDATE seed_derived_account_keys SET archived_at_height = NULL WHERE key_id = ?1",
+                    [key_id],
+                )?;
+                groups.remove(&key_id);
+            }
+        }
+        Ok(())
     }
 
     fn promote_seed_discovery_candidate(&self, key_id: i64) -> Result<()> {
@@ -8113,6 +8237,7 @@ mod tests {
                 account_id,
                 derivation_index: 1,
                 is_discovery_candidate: false,
+                archived_at_height: None,
             }]
         );
         assert!(repo.legacy_sapling_account_discovery_complete().unwrap());
@@ -8145,6 +8270,117 @@ mod tests {
             .unwrap();
         assert!(!repo.get_seed_derived_account_keys(account_id).unwrap()[0].is_discovery_candidate);
         assert!(repo.get_account_key_by_id(key_id).unwrap().is_some());
+    }
+
+    #[test]
+    fn archived_seed_groups_keep_their_keys_and_reappear_at_a_committed_tip() {
+        let file = NamedTempFile::new().unwrap();
+        let key = EncryptionKey::from_passphrase("seed archive", &[0x31; 32]).unwrap();
+        let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let db = Database::open(file.path(), &key, master_key.clone()).unwrap();
+        let repo = Repository::new(&db);
+        let account_id = repo
+            .insert_account(&Account {
+                id: None,
+                name: "Test wallet".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        let primary = insert_spendable_account_key(&repo, account_id, 1);
+        let mut groups = Vec::new();
+        for index in 8..=10 {
+            let key = verified_sapling_import(account_id, index as u8, 1);
+            let group = repo
+                .upsert_account_key(&repo.encrypt_account_key_fields(&key).unwrap())
+                .unwrap();
+            repo.upsert_seed_derived_account_key(group, account_id, index, index == 10)
+                .unwrap();
+            groups.push(group);
+        }
+        let [other, ninth, candidate] = groups.try_into().unwrap();
+        let sync = crate::SyncStateStorage::new(&db);
+        let archive = |key| repo.set_seed_key_group_archived(account_id, key, true);
+        assert!(archive(ninth)
+            .unwrap_err()
+            .to_string()
+            .contains("Finish syncing"));
+        sync.save_sync_progress(&[], 100, 100, 100, 0).unwrap();
+        crate::SpendabilityStateStorage::new(&db)
+            .mark_validated(100, 100)
+            .unwrap();
+        assert!(archive(primary).is_err());
+        assert!(archive(candidate).is_err());
+
+        let receipt = |key_id, tag, pool, height, spent, value| NoteRecord {
+            id: None,
+            account_id,
+            key_id: Some(key_id),
+            note_type: pool,
+            value,
+            nullifier: vec![tag; 32],
+            commitment: vec![tag; 32],
+            spent,
+            height,
+            txid: vec![tag; 32],
+            output_index: 0,
+            spent_txid: None,
+            diversifier: None,
+            note: None,
+            position: None,
+            memo: None,
+            address_id: None,
+        };
+        repo.insert_note(&receipt(other, 1, NoteType::Sapling, 0, false, 50))
+            .unwrap();
+        assert!(archive(other)
+            .unwrap_err()
+            .to_string()
+            .contains("still has funds"));
+        repo.insert_note(&receipt(ninth, 2, NoteType::Sapling, 80, true, 50))
+            .unwrap();
+        archive(ninth).unwrap();
+        archive(ninth).unwrap();
+        drop(repo);
+        drop(db);
+
+        let db = Database::open_existing(file.path(), &key, master_key.clone()).unwrap();
+        let repo = Repository::new(&db);
+        let sync = crate::SyncStateStorage::new(&db);
+        let archive_height =
+            || repo.get_seed_derived_account_keys(account_id).unwrap()[1].archived_at_height;
+        assert_eq!(archive_height(), Some(100));
+        assert!(repo.get_account_key_by_id(ninth).unwrap().is_some());
+        repo.set_seed_key_group_archived(account_id, ninth, false)
+            .unwrap();
+        assert_eq!(archive_height(), None);
+        repo.set_seed_key_group_archived(account_id, ninth, true)
+            .unwrap();
+        repo.insert_note(&receipt(ninth, 3, NoteType::Sapling, 101, false, 0))
+            .unwrap();
+        sync.save_sync_progress(&[], 101, 101, 101, 0).unwrap();
+        assert_eq!(archive_height(), Some(100)); // Historical spent notes and zero outputs are not new funds.
+        repo.insert_note(&receipt(ninth, 4, NoteType::Ironwood, 102, true, 50))
+            .unwrap();
+        sync.save_sync_progress(&[], 102, 103, 102, 0).unwrap();
+        assert_eq!(archive_height(), Some(100)); // Wait until the scan reaches its target.
+        sync.save_sync_progress(&[], 103, 103, 103, 0).unwrap();
+        assert_eq!(archive_height(), None); // Keep the receipt visible, even if already spent.
+
+        repo.set_seed_key_group_archived(account_id, ninth, true)
+            .unwrap();
+        repo.insert_note(&receipt(ninth, 5, NoteType::Sapling, 100, false, 50))
+            .unwrap();
+        sync.save_sync_progress(&[], 103, 103, 103, 0).unwrap();
+        assert_eq!(archive_height(), None); // Funds recovered below the archive point still count.
+        drop(repo);
+        drop(db);
+        let db = Database::open_existing(file.path(), &key, master_key).unwrap();
+        let repo = Repository::new(&db);
+        assert_eq!(
+            repo.get_seed_derived_account_keys(account_id).unwrap()[1].archived_at_height,
+            None
+        );
+        assert!(repo.get_account_key_by_id(ninth).unwrap().is_some());
     }
 
     #[test]

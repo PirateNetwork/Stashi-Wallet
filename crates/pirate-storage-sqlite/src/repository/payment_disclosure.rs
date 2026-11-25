@@ -167,6 +167,7 @@ mod tests {
              ALTER TABLE scan_queue DROP COLUMN resume_height;
              ALTER TABLE scan_queue DROP COLUMN failure_reason;
              ALTER TABLE sync_state DROP COLUMN scan_writes_pending;
+             ALTER TABLE seed_derived_account_keys DROP COLUMN archived_at_height;
              DELETE FROM schema_version WHERE version > 41;
              INSERT OR IGNORE INTO schema_version (version) VALUES (41);
              INSERT INTO transactions (txid, height, timestamp, fee) VALUES ('existing', 123, 456, 10000);",
