@@ -289,6 +289,46 @@ void main() {
     );
   });
 
+  testWidgets('desktop Home distinguishes a checkpoint resume from a rewind', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final updates = StreamController<SyncStatus>();
+    addTearDown(updates.close);
+    SyncStatus status(SyncStage stage, int local) => SyncStatus(
+      localHeight: BigInt.from(local),
+      targetHeight: BigInt.from(4210500),
+      percent: 0,
+      stage: stage,
+      blocksPerSecond: 0,
+      notesDecrypted: BigInt.zero,
+      lastBatchMs: BigInt.zero,
+    );
+    await tester.pumpWidget(
+      _testApp(
+        syncStatuses: updates.stream,
+        transactions: _recentTransactions(),
+      ),
+    );
+
+    updates.add(status(SyncStage.preparing, 4210000));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Preparing sync'), findsOneWidget);
+    expect(find.text('4,210,000'), findsOneWidget);
+    expect(find.text('Fetching commitment tree state'), findsNothing);
+    await _captureHome(tester, 'wallet-checkpoint-resume');
+
+    updates.add(status(SyncStage.repair, 3399999));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Repairing wallet'), findsOneWidget);
+    expect(find.text('3,399,999'), findsOneWidget);
+    await _captureHome(tester, 'wallet-scan-rewind');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
   for (final (name, size, platform, compactSummary) in [
     ('phone', const Size(390, 844), TargetPlatform.android, true),
     ('tablet', const Size(834, 1194), TargetPlatform.iOS, true),

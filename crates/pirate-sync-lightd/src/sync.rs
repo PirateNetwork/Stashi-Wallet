@@ -2269,7 +2269,17 @@ impl SyncEngine {
                 let retained = self
                     .rewind_local_checkpoint(local_tip.height, None, persistence_worker)
                     .await?;
-                self.invalidate_block_cache_above(local_tip.height);
+                // The server confirmed the retained chain hash. This rewind
+                // repairs this wallet's metadata gap. The endpoint's shared
+                // block cache remains subject to the normal range checks.
+                append_sync_decision_log(
+                    "sync.rs:validate_resume_chain",
+                    "wallet resume rewound for a local chain metadata gap",
+                    format!(
+                        "\"requested_start\":{},\"metadata_height\":{},\"retained_height\":{}",
+                        requested_start_height, local_tip.height, retained
+                    ),
+                );
                 return Ok(retained.saturating_add(1).max(1));
             } else if metadata_gap {
                 tracing::info!(
@@ -2305,15 +2315,22 @@ impl SyncEngine {
         divergent_height: u64,
         persistence_worker: Option<&PersistenceWorker>,
     ) -> Result<u64> {
-        let rollback_height = self
-            .find_common_ancestor(divergent_height)
-            .await?
-            .unwrap_or_else(|| (self.birthday_height as u64).saturating_sub(1));
+        let ancestor = self.find_common_ancestor(divergent_height).await?;
+        let rollback_height =
+            ancestor.unwrap_or_else(|| (self.birthday_height as u64).saturating_sub(1));
 
         let retained = self
             .rollback_to_checkpoint(rollback_height, persistence_worker)
             .await?;
         self.invalidate_block_cache_above(rollback_height);
+        append_sync_decision_log(
+            "sync.rs:rollback_to_common_ancestor",
+            "wallet resume rewound for a chain mismatch",
+            format!(
+                "\"divergent_height\":{},\"common_ancestor_found\":{},\"rollback_height\":{},\"retained_height\":{}",
+                divergent_height, ancestor.is_some(), rollback_height, retained
+            ),
+        );
 
         Ok(retained.saturating_add(1).max(1))
     }
@@ -2695,7 +2712,10 @@ impl SyncEngine {
             let progress = self.progress.write().await;
             progress.set_target(end);
             progress.set_current(effective_start_height.saturating_sub(1));
-            progress.set_stage(SyncStage::TreeState);
+            progress.set_stage(SyncStage::Preparing);
+            if effective_start_height < start_height {
+                progress.set_repairing();
+            }
             progress.start();
             progress.record_verified_tip_observation(tip_request_started_at, info.block_height);
             tracing::debug!(
@@ -2706,11 +2726,12 @@ impl SyncEngine {
             );
         }
 
+        let blocks_to_scan = end.saturating_add(1).saturating_sub(effective_start_height);
         tracing::info!(
             "Starting sync: {} -> {} ({} blocks)",
             effective_start_height,
             end,
-            end.saturating_sub(effective_start_height).saturating_add(1)
+            blocks_to_scan
         );
 
         // #region agent log
@@ -2723,11 +2744,7 @@ impl SyncEngine {
             let _ = writeln!(
                 file,
                 r#"{{"id":"log_{}","timestamp":{},"location":"sync.rs:332","message":"sync_range_internal entry","data":{{"start":{},"end":{},"blocks":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"D"}}"#,
-                id,
-                ts,
-                effective_start_height,
-                end,
-                end.saturating_sub(effective_start_height).saturating_add(1)
+                id, ts, effective_start_height, end, blocks_to_scan
             );
         });
         // #endregion
@@ -2860,6 +2877,16 @@ impl SyncEngine {
             retained,
             resume
         );
+        if resume < requested_start {
+            append_sync_decision_log(
+                "sync.rs:align_durable_resume",
+                "wallet resume rewound to a durable scan checkpoint",
+                format!(
+                    "\"requested_start\":{},\"retained_height\":{},\"next_height\":{},\"pending_scan_writes\":{}",
+                    requested_start, retained, resume, state.scan_writes_pending
+                ),
+            );
+        }
         Ok(resume)
     }
 
@@ -3053,6 +3080,7 @@ impl SyncEngine {
         // replay as soon as a conforming light server is available.
         let partial_replay =
             self.partial_tree_replay_checkpoint(tree_height, sapling_activation)?;
+        self.progress.write().await.set_stage(SyncStage::TreeState);
         let remote_seed = match self.fetch_tree_state_with_retry(tree_height).await {
             Ok(tree_state) => {
                 self.seed_shardtrees_from_tree_state(tree_height, tree_state)
@@ -4412,7 +4440,6 @@ impl SyncEngine {
         self.cancel.reset();
 
         if start > 0 {
-            self.progress.write().await.set_stage(SyncStage::TreeState);
             match self.initialize_shardtrees_for_sync(start).await? {
                 FrontierInitSource::RemoteTreeState => {
                     tracing::info!(
@@ -4429,6 +4456,9 @@ impl SyncEngine {
                     let progress = self.progress.write().await;
                     progress.set_current(replay_start.saturating_sub(1));
                     progress.set_stage(SyncStage::Headers);
+                    if replay_start < start {
+                        progress.set_repairing();
+                    }
                     tracing::info!(
                         "Rebuilding commitment trees from compact blocks at height {} before wallet scanning begins at {}",
                         replay_start,
@@ -6371,7 +6401,6 @@ impl SyncEngine {
                     end,
                     e
                 );
-                let _ = cache.delete_range(start, end);
                 Ok(false)
             }
         }
