@@ -1610,10 +1610,7 @@ class AtomicSwapService {
   Future<Decimal> currentFundingBalance(
     String walletId, {
     required SwapAsset asset,
-  }) => withWallet(walletId, () async {
-    await _activate(asset);
-    return _engine.coinBalance(asset);
-  });
+  }) => withWallet(walletId, () => _engine.coinBalance(asset));
   Future<Decimal> currentRelDepositBalance(
     String walletId, {
     SwapPair pair = SwapPair.arrrLtc,

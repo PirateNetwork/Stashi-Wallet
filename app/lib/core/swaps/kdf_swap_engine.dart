@@ -331,12 +331,15 @@ class KdfSwapEngine {
     }
   }
 
-  Future<void> activatePair(SwapPair pair) async {
+  Future<void> activatePair(SwapPair pair) =>
+      _activateAssets([pair.relTicker, pair.baseTicker]);
+
+  Future<void> _activateAssets(List<String> tickers) async {
     _currentNetworkPolicy().assertSupported();
     final sdk = _assetActivationForTesting == null ? _requireSdk() : null;
     final generation = _lifecycleGeneration;
     await _ensureSupportedRuntime();
-    for (final ticker in [pair.relTicker, pair.baseTicker]) {
+    for (final ticker in tickers) {
       _assertActivationEpoch(sdk, generation);
       await _activateAsset(ticker, sdk, generation);
     }
@@ -1401,11 +1404,14 @@ class KdfSwapEngine {
     return _rpc(KdfSwapPayloads.myOrders(rpcPass: _requireRpcPass()));
   }
 
-  Future<Decimal> ltcBalance() => _coinBalance(supportedRel);
+  Future<Decimal> ltcBalance() => coinBalance(SwapAsset.ltc);
 
-  Future<Decimal> arrrBalance() => _coinBalance(supportedBase);
+  Future<Decimal> arrrBalance() => coinBalance(SwapAsset.arrr);
 
-  Future<Decimal> coinBalance(SwapAsset asset) => _coinBalance(asset.ticker);
+  Future<Decimal> coinBalance(SwapAsset asset) async {
+    await _activateAssets([asset.ticker]);
+    return spendableTradingBalance(asset);
+  }
 
   /// Reads the active trading account directly. The SDK's display balance
   /// may come from cached pubkeys, including while a confirmed spend settles.
@@ -1430,20 +1436,6 @@ class KdfSwapEngine {
   }
 
   Future<Decimal> relBalance(SwapPair pair) => coinBalance(pair.relAsset);
-
-  Future<Decimal> _coinBalance(String coin) async {
-    _currentNetworkPolicy().assertSupported();
-    final sdk = _requireSdk();
-    final generation = _lifecycleGeneration;
-    final asset = _findAsset(sdk, coin);
-    try {
-      final balance = await sdk.balances.getBalance(asset.id);
-      _assertWalletEpoch(sdk, generation);
-      return balance.spendable;
-    } catch (error) {
-      throw KdfSwapEngineException('Failed to read $coin KDF balance', error);
-    }
-  }
 
   Future<Map<String, dynamic>> withdrawArrrToWallet({
     required String address,

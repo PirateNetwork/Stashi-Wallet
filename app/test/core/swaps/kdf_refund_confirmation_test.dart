@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -207,27 +208,48 @@ void main() {
   });
 
   test(
-    'overlap reads uncached spendable balance for the active trading coin',
+    'funding balance reads KDF again and excludes unspendable change',
     () async {
-      String reportedCoin = 'LTC';
+      var reportedCoin = 'ARRR';
+      var spendable = '351.2516';
       final engine = KdfSwapEngine(
+        assetActivationForTesting: (ticker) {
+          expect(ticker, 'ARRR');
+          return Stream.value(kdf_types.ActivationProgress.success());
+        },
         rpcForTesting: (request) async {
+          if (request['method'] == 'version') return {'result': '0625aa1'};
+          if (request['method'] == 'orderbook') {
+            return {
+              'net_id': 8762,
+              'base': 'ARRR',
+              'rel': 'LTC',
+              'asks': <Object>[],
+              'bids': <Object>[],
+            };
+          }
           expect(request['method'], 'my_balance');
-          expect(request['coin'], 'LTC');
+          expect(request['coin'], 'ARRR');
           return {
             'coin': reportedCoin,
-            'balance': '0.25',
-            'unspendable_balance': '3',
+            'balance': spendable,
+            'unspendable_balance': '250',
           };
         },
       );
+      addTearDown(engine.dispose);
       expect(
-        await engine.spendableTradingBalance(SwapAsset.ltc),
-        Decimal.parse('0.25'),
+        await engine.coinBalance(SwapAsset.arrr),
+        Decimal.parse('351.2516'),
       );
-      reportedCoin = 'ARRR';
+      spendable = '100.125';
+      expect(
+        await engine.coinBalance(SwapAsset.arrr),
+        Decimal.parse('100.125'),
+      );
+      reportedCoin = 'LTC';
       await expectLater(
-        engine.spendableTradingBalance(SwapAsset.ltc),
+        engine.coinBalance(SwapAsset.arrr),
         throwsA(isA<KdfSwapEngineException>()),
       );
     },
