@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
@@ -37,7 +39,17 @@ class _SyncApi extends Fake implements RustLibApi {
   bool running;
   final bool failStart;
   SyncStatus current = _status(SyncStage.complete);
-  int starts = 0;
+  final startedWallets = <String>[];
+  int get starts => startedWallets.length;
+  Completer<void>? pendingSwitch;
+  String? switchingTo;
+
+  @override
+  Future<void> crateApiSwitchWallet({required String walletId}) async {
+    switchingTo = walletId;
+    running = false;
+    await pendingSwitch?.future;
+  }
 
   @override
   Future<TunnelMode> crateApiGetTunnel() async => const TunnelMode.direct();
@@ -58,7 +70,7 @@ class _SyncApi extends Fake implements RustLibApi {
     required String walletId,
     required SyncMode mode,
   }) async {
-    starts += 1;
+    startedWallets.add(walletId);
     if (failStart) throw StateError('Startup failed');
     running = true;
     current = _status(SyncStage.preparing);
@@ -75,8 +87,10 @@ void main() {
     final api = _SyncApi();
     RustLib.initMock(api: api);
     final observations = <SyncStatus?>[];
-    final subscription = FfiBridge.syncProgressStream('wallet')
-        .listen(observations.add);
+    final subscription = FfiBridge.syncProgressStream(
+      'wallet',
+      restart: () => FfiBridge.startSync('wallet', SyncMode.compact),
+    ).listen(observations.add);
     await tester.pump();
     expect(observations, [null]);
     expect(api.starts, 0);
@@ -103,8 +117,10 @@ void main() {
     final api = _SyncApi(failStart: true);
     RustLib.initMock(api: api);
     final observations = <SyncStatus?>[];
-    final subscription = FfiBridge.syncProgressStream('wallet')
-        .listen(observations.add);
+    final subscription = FfiBridge.syncProgressStream(
+      'wallet',
+      restart: () => FfiBridge.startSync('wallet', SyncMode.compact),
+    ).listen(observations.add);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(api.starts, 1);
@@ -129,6 +145,45 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await cancellation;
   });
+
+  testWidgets(
+    'a polling tick cannot restart the wallet being switched away from',
+    (tester) async {
+      final api = _SyncApi(running: true)..pendingSwitch = Completer<void>();
+      RustLib.initMock(api: api);
+      final container = ProviderContainer(
+        overrides: [activeWalletProvider.overrideWith(_ActiveWallet.new)],
+      );
+      container.read(appUnlockedProvider.notifier).unlocked = true;
+      final observations = container.listen(
+        syncProgressStreamProvider,
+        (_, _) {},
+      );
+      await tester.pump();
+      expect(observations.read().asData?.value?.isComplete, isTrue);
+
+      final selection = container
+          .read(activeWalletProvider.notifier)
+          .setActiveWallet('other-wallet');
+      await tester.pump();
+      expect(api.switchingTo, 'other-wallet');
+      expect(container.read(activeWalletProvider), 'wallet');
+
+      // The native switch has stopped the original wallet and has not yet
+      // returned. The original poller sees two ticks with a stopped scanner.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(api.startedWallets, isEmpty);
+
+      api.pendingSwitch!.complete();
+      await tester.pump();
+      await selection;
+      expect(container.read(activeWalletProvider), 'other-wallet');
+      expect(api.startedWallets, ['other-wallet']);
+      container.dispose();
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
 
   testWidgets('Home shows reopened catchup, then quietly follows new blocks', (
     tester,

@@ -137,7 +137,7 @@ class ActiveWalletNotifier extends Notifier<WalletId?> {
               .setActiveWalletId(walletId),
         );
         // Auto-start sync when loading active wallet on app startup
-        unawaited(_startWalletSessions(walletId));
+        await _startWalletSessions(walletId);
       }
     } catch (_) {
       if (!ref.mounted) return;
@@ -160,6 +160,22 @@ class ActiveWalletNotifier extends Notifier<WalletId?> {
       _notifyBackgroundHandler(id);
 
       await _startWalletSessions(id);
+    });
+  }
+
+  Future<void> restartSyncIfActive(WalletId id) {
+    // Native wallet switching cancels the outgoing scanner before Dart
+    // publishes the new selection. Serialize recovery with that transition
+    // so a stale polling tick cannot restart the scanner in the gap.
+    return _enqueueTransition(() async {
+      if (!ref.mounted ||
+          state != id ||
+          !FfiBridge.appIsActive ||
+          !ref.read(appUnlockedProvider) ||
+          ref.read(decoyModeProvider)) {
+        return;
+      }
+      await FfiBridge.startSync(id, SyncMode.compact);
     });
   }
 
@@ -498,13 +514,17 @@ final syncProgressStreamProvider = StreamProvider<SyncStatus?>((ref) {
   if (walletId == null) {
     return Stream.value(null);
   }
+  final wallet = ref.read(activeWalletProvider.notifier);
 
   Stream<SyncStatus?> observations() async* {
     // A new wallet or unlock must not inherit the previous stream's completion
     // while its first live observation is still pending.
     yield null;
     SyncStatus? lastStatus;
-    await for (final status in FfiBridge.syncProgressStream(walletId)) {
+    await for (final status in FfiBridge.syncProgressStream(
+      walletId,
+      restart: () => wallet.restartSyncIfActive(walletId),
+    )) {
       if (lastStatus != null && status == lastStatus) {
         continue;
       }

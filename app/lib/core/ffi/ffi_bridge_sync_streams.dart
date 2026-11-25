@@ -136,7 +136,10 @@ class _TransactionPollState {
 }
 
 class _FfiBridgeSyncStreamHelper {
-  static Stream<SyncStatus?> syncProgressStream(WalletId id) async* {
+  static Stream<SyncStatus?> syncProgressStream(
+    WalletId id, {
+    Future<void> Function()? restart,
+  }) async* {
     final state = _SyncProgressPollState();
 
     while (true) {
@@ -163,16 +166,17 @@ class _FfiBridgeSyncStreamHelper {
 
         final now = DateTime.now();
         final madeProgress = state.recordProgress(status);
-        if (state.restartBackoff.shouldRestart(
-          isRunning: isRunning,
-          now: now,
-          madeProgress: madeProgress,
-          repairBlocked: status.isRepairPaused,
-        )) {
+        if (restart != null &&
+            state.restartBackoff.shouldRestart(
+              isRunning: isRunning,
+              now: now,
+              madeProgress: madeProgress,
+              repairBlocked: status.isRepairPaused,
+            )) {
           state.restartBackoff.recordRestartAttempt(now);
           if (!await FfiBridge.isDecoyMode()) {
             try {
-              await FfiBridge.startSync(id, SyncMode.compact);
+              await restart();
               // Starting sync replaces the persisted snapshot with the new
               // run's Preparing state. Do not publish the pre-start Complete
               // observation as if this run had already checked the chain tip.

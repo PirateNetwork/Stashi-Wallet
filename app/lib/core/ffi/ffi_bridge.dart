@@ -1434,8 +1434,10 @@ class FfiBridge {
 
   /// Live sync observations, or absence while a stopped engine is restarting.
   /// A persisted Complete snapshot does not establish this run's chain tip.
-  static Stream<SyncStatus?> syncProgressStream(WalletId id) =>
-      _FfiBridgeSyncStreamHelper.syncProgressStream(id);
+  static Stream<SyncStatus?> syncProgressStream(
+    WalletId id, {
+    Future<void> Function()? restart,
+  }) => _FfiBridgeSyncStreamHelper.syncProgressStream(id, restart: restart);
 
   /// Transaction discovery stream
   /// Emits when sync engine finds new transactions
