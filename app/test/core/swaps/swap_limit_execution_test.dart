@@ -8,6 +8,7 @@ import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/kdf_trade_numbers.dart';
+import 'package:pirate_wallet/core/swaps/swap_execution_journal.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
@@ -93,6 +94,16 @@ void main() {
     expect(q.plan.remainderArrrAmount, Decimal.zero);
     expect(q.plan.feeAssessment!.isMaker, isFalse);
     expect(q.plan.feeAssessment!.totalServiceFee.amount, d('0.4'));
+    expect(q.plan.remainderArrrAmount, Decimal.zero);
+    final intent = await accept(q);
+    await service.dispatch(intent, maker: false);
+    engine.complete(0, confirmed: false);
+    await service.observeExecutionLegs(intent);
+    // A failed fill can still cause the approved limit fallback to post.
+    expect(
+      SwapUnfilledCancellation.forIntent(await service.reload(intent)),
+      SwapUnfilledCancellation.available,
+    );
   });
 
   test('live inverse bids retain their exact all-or-nothing matching volumes', () async {
@@ -369,6 +380,10 @@ void main() {
     ]);
     expect(overlapping.fills.first.updates.first.observedAt, firstSeen);
     expect(overlapping.fills.last.updates.single.stage, SwapFillStage.matching);
+    expect(
+      SwapUnfilledCancellation.forIntent(await service.reload(intent)),
+      SwapUnfilledCancellation.available,
+    );
 
     engine.orders['execution-1'] = const KdfOrderSnapshot(
       uuid: 'execution-1',
@@ -383,6 +398,11 @@ void main() {
       SwapFillStage.matching,
       SwapFillStage.skipped,
     ]);
+    expect(
+      SwapUnfilledCancellation.forIntent(await service.reload(intent)),
+      SwapUnfilledCancellation
+          .available, // The potential maker remainder can still be stopped.
+    );
 
     engine.complete(0);
     await service.observeExecutionLegs(intent);
@@ -398,6 +418,55 @@ void main() {
     ]);
   });
 
+  test(
+    'a fully matched sweep has nothing to cancel while its fills settle',
+    () async {
+      engine.bids = [offer(1, '40', '0.0043'), offer(2, '40', '0.0043')];
+      final intent = await accept(
+        await service.quoteSellArrr(
+          walletId: 'wallet',
+          arrrAmount: d('80'),
+          keepRelInSwapBalance: true,
+        ),
+      );
+      expect(intent.plan.executionLegs, hasLength(2));
+      await service.dispatch(intent, maker: false);
+      await service.observeExecutionLegs(intent);
+      expect(
+        SwapUnfilledCancellation.forIntent(await service.reload(intent)),
+        SwapUnfilledCancellation.available,
+      );
+
+      engine.complete(0, confirmed: false);
+      engine.confirmedFunding.add('execution-0');
+      await service.observeExecutionLegs(intent);
+      expect(
+        SwapUnfilledCancellation.forIntent(await service.reload(intent)),
+        SwapUnfilledCancellation.available,
+      );
+      engine.complete(1, confirmed: false);
+      expect((await service.observeExecutionLegs(intent)).closed, isFalse);
+      final saved = await service.reload(intent);
+      expect(
+        SwapOrderProgress.fromIntent(saved).fills.map((fill) => fill.stage),
+        [
+          SwapFillStage.awaitingConfirmation,
+          SwapFillStage.awaitingConfirmation,
+        ],
+      );
+      final restored = SwapIntent.fromJson(
+        jsonDecode(jsonEncode(saved.toJson())) as Map<String, dynamic>,
+      );
+      expect(
+        SwapUnfilledCancellation.forIntent(restored),
+        SwapUnfilledCancellation.noneRemaining,
+      );
+      final cancelled = await service.cancelIntent(intent);
+      expect(cancelled.journal['executionCancelled'], isNull);
+      expect(cancelled.updatedAt, saved.updatedAt);
+    },
+  );
+
   test('an older fill journal does not invent missing observations', () async {
     final intent = await accept(await quote());
     await service.dispatch(intent, maker: false);
@@ -405,13 +474,18 @@ void main() {
     const key = 'execution-leg-0';
     final stored = await service.update(intent, (latest) {
       final leg = Map<String, dynamic>.from(latest.journal[key] as Map)
-        ..remove('progressHistory');
+        ..remove('progressHistory')
+        ..remove('orderClosed');
       return latest.copyWith(journal: {...latest.journal, key: leg});
     });
     final legacy = SwapOrderProgress.fromIntent(stored).fills.first;
     expect(legacy.stage, SwapFillStage.matching);
     expect(legacy.matchDeadline, isNotNull);
     expect(legacy.updates, isEmpty);
+    expect(
+      SwapUnfilledCancellation.forIntent(stored),
+      SwapUnfilledCancellation.available,
+    );
 
     engine.complete(0, confirmed: false);
     await service.observeExecutionLegs(intent);

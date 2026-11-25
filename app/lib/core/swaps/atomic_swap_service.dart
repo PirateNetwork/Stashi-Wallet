@@ -963,6 +963,7 @@ class AtomicSwapService {
       final progressData = progress?.toJournal();
       final recordedProgress = record['progress'];
       if (children.length != recordedChildren.length ||
+          record['orderClosed'] != closed ||
           record['completed'] != terminal ||
           record['successfulPay'] != paid.toString() ||
           (progress?.isNewObservation(record) ?? false) ||
@@ -981,6 +982,7 @@ class AtomicSwapService {
               key: {
                 ...latestRecord,
                 'children': children.toList(),
+                'orderClosed': closed,
                 'completed': terminal,
                 'successfulPay': paid.toString(),
                 'progress': ?progressData,
@@ -1469,6 +1471,10 @@ class AtomicSwapService {
   ) => withWallet(supplied.walletId, () async {
     var intent = await reload(supplied);
     if (intent.plan.executionLegs.isNotEmpty) {
+      if (SwapUnfilledCancellation.forIntent(intent) ==
+          SwapUnfilledCancellation.noneRemaining) {
+        return intent;
+      }
       intent = await update(
         intent,
         (latest) => latest.copyWith(

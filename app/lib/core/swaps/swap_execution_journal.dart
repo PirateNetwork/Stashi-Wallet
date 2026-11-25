@@ -1,6 +1,37 @@
 import 'swap_intent_store.dart';
 import 'swap_models.dart';
 
+enum SwapUnfilledCancellation {
+  unavailable,
+  available,
+  noneRemaining;
+
+  factory SwapUnfilledCancellation.forIntent(SwapIntent intent) {
+    if (intent.status.isTerminal ||
+        intent.journal['executionCancelled'] == true ||
+        intent.journal['remainderCancelled'] == true) {
+      return unavailable;
+    }
+    if (intent.plan.executionLegs.isEmpty) {
+      return intent.status == SwapIntentStatus.limitOrderPlaced
+          ? available
+          : unavailable;
+    }
+    for (var index = 0; index < intent.plan.executionLegs.length; index++) {
+      final leg = intent.journal[SwapExecutionJournal.legKey(index)];
+      // Queued legs and older observations without proof of closure can
+      // still have an unfilled amount, including a maker remainder.
+      if (leg is! Map ||
+          !(leg['orderClosed'] == true ||
+              leg['orderClosed'] == null && leg['completed'] == true ||
+              leg['skipped'] == true)) {
+        return available;
+      }
+    }
+    return noneRemaining;
+  }
+}
+
 /// Serialises work within a wallet; a matching engine shares keys and balances.
 /// Waiting jobs re-read their durable record after the preceding job finishes.
 class SwapJobQueue {
