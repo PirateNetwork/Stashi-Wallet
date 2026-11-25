@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 916074968;
+  int get rustContentHash => -1883719306;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -570,6 +570,12 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiSetPanicPin({required String pin});
+
+  Future<void> crateApiSetSeedKeyGroupArchived({
+    required String walletId,
+    required PlatformInt64 keyId,
+    required bool archived,
+  });
 
   Future<void> crateApiSetTorBridgeSettings({
     required bool useBridges,
@@ -4330,6 +4336,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "set_panic_pin", argNames: ["pin"]);
 
   @override
+  Future<void> crateApiSetSeedKeyGroupArchived({
+    required String walletId,
+    required PlatformInt64 keyId,
+    required bool archived,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(walletId);
+          var arg1 = cst_encode_i_64(keyId);
+          var arg2 = cst_encode_bool(archived);
+          return wire.wire__crate__api__set_seed_key_group_archived(
+            port_,
+            arg0,
+            arg1,
+            arg2,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetSeedKeyGroupArchivedConstMeta,
+        argValues: [walletId, keyId, archived],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetSeedKeyGroupArchivedConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_seed_key_group_archived",
+        argNames: ["walletId", "keyId", "archived"],
+      );
+
+  @override
   Future<void> crateApiSetTorBridgeSettings({
     required bool useBridges,
     required bool fallbackToBridges,
@@ -5580,18 +5622,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   KeyGroupInfo dco_decode_key_group_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return KeyGroupInfo(
       id: dco_decode_i_64(arr[0]),
       label: dco_decode_opt_String(arr[1]),
       keyType: dco_decode_key_type_info(arr[2]),
       seedAccountIndex: dco_decode_opt_box_autoadd_u_32(arr[3]),
-      spendable: dco_decode_bool(arr[4]),
-      hasSapling: dco_decode_bool(arr[5]),
-      hasIronwood: dco_decode_bool(arr[6]),
-      birthdayHeight: dco_decode_i_64(arr[7]),
-      createdAt: dco_decode_i_64(arr[8]),
+      archivedAtHeight: dco_decode_opt_box_autoadd_u_32(arr[4]),
+      spendable: dco_decode_bool(arr[5]),
+      hasSapling: dco_decode_bool(arr[6]),
+      hasIronwood: dco_decode_bool(arr[7]),
+      birthdayHeight: dco_decode_i_64(arr[8]),
+      createdAt: dco_decode_i_64(arr[9]),
     );
   }
 
@@ -6565,6 +6608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_label = sse_decode_opt_String(deserializer);
     var var_keyType = sse_decode_key_type_info(deserializer);
     var var_seedAccountIndex = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_archivedAtHeight = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_spendable = sse_decode_bool(deserializer);
     var var_hasSapling = sse_decode_bool(deserializer);
     var var_hasIronwood = sse_decode_bool(deserializer);
@@ -6575,6 +6619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       label: var_label,
       keyType: var_keyType,
       seedAccountIndex: var_seedAccountIndex,
+      archivedAtHeight: var_archivedAtHeight,
       spendable: var_spendable,
       hasSapling: var_hasSapling,
       hasIronwood: var_hasIronwood,
@@ -7810,6 +7855,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.label, serializer);
     sse_encode_key_type_info(self.keyType, serializer);
     sse_encode_opt_box_autoadd_u_32(self.seedAccountIndex, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.archivedAtHeight, serializer);
     sse_encode_bool(self.spendable, serializer);
     sse_encode_bool(self.hasSapling, serializer);
     sse_encode_bool(self.hasIronwood, serializer);

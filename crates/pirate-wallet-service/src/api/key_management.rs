@@ -181,6 +181,8 @@ pub(super) fn list_key_groups(wallet_id: WalletId) -> Result<Vec<KeyGroupInfo>> 
                 seed_account_index: seed_derivation
                     .map(|metadata| metadata.derivation_index)
                     .or((key.key_type == KeyType::Seed).then_some(0)),
+                archived_at_height: seed_derivation
+                    .and_then(|metadata| metadata.archived_at_height),
                 spendable: key.spendable,
                 has_sapling,
                 has_ironwood,
@@ -197,6 +199,20 @@ pub(super) fn list_key_groups(wallet_id: WalletId) -> Result<Vec<KeyGroupInfo>> 
         (None, None) => a.created_at.cmp(&b.created_at),
     });
     Ok(items)
+}
+
+pub(super) fn set_seed_key_group_archived(
+    wallet_id: WalletId,
+    key_id: i64,
+    archived: bool,
+) -> Result<()> {
+    ensure_not_decoy("Change seed account archive")?;
+    let (_db, repo) = open_wallet_db_for(&wallet_id)?;
+    let secret = repo
+        .get_wallet_secret(&wallet_id)?
+        .ok_or_else(|| anyhow!("Wallet secret not found"))?;
+    repo.set_seed_key_group_archived(secret.account_id, key_id, archived)?;
+    Ok(())
 }
 
 pub(super) fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<KeyExportInfo> {

@@ -541,6 +541,21 @@ class FfiBridge {
     throw UnimplementedError('FRB bindings not available');
   }
 
+  static Future<void> setSeedKeyGroupArchived({
+    required WalletId walletId,
+    required int keyId,
+    required bool archived,
+  }) async {
+    if (kUseFrbBindings) {
+      return api.setSeedKeyGroupArchived(
+        walletId: walletId,
+        keyId: keyId,
+        archived: archived,
+      );
+    }
+    throw UnimplementedError('FRB bindings not available');
+  }
+
   static Future<List<int>> addNextSeedAccounts({
     required WalletId walletId,
     required int count,

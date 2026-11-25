@@ -927,6 +927,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_opt_String(raw.label),
       cst_encode_key_type_info(raw.keyType),
       cst_encode_opt_box_autoadd_u_32(raw.seedAccountIndex),
+      cst_encode_opt_box_autoadd_u_32(raw.archivedAtHeight),
       cst_encode_bool(raw.spendable),
       cst_encode_bool(raw.hasSapling),
       cst_encode_bool(raw.hasIronwood),
@@ -2836,6 +2837,18 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__set_panic_pin(NativePortType port_, String pin) =>
       wasmModule.wire__crate__api__set_panic_pin(port_, pin);
 
+  void wire__crate__api__set_seed_key_group_archived(
+    NativePortType port_,
+    String wallet_id,
+    JSAny key_id,
+    bool archived,
+  ) => wasmModule.wire__crate__api__set_seed_key_group_archived(
+    port_,
+    wallet_id,
+    key_id,
+    archived,
+  );
+
   void wire__crate__api__set_tor_bridge_settings(
     NativePortType port_,
     bool use_bridges,
@@ -3743,6 +3756,13 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external void wire__crate__api__set_panic_pin(
     NativePortType port_,
     String pin,
+  );
+
+  external void wire__crate__api__set_seed_key_group_archived(
+    NativePortType port_,
+    String wallet_id,
+    JSAny key_id,
+    bool archived,
   );
 
   external void wire__crate__api__set_tor_bridge_settings(

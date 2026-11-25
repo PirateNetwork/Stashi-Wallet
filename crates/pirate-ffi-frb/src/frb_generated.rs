@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 916074968;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1883719306;
 
 // Section: executor
 
@@ -3247,6 +3247,37 @@ fn wire__crate__api__set_panic_pin_impl(
         },
     )
 }
+fn wire__crate__api__set_seed_key_group_archived_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    wallet_id: impl CstDecode<String>,
+    key_id: impl CstDecode<i64>,
+    archived: impl CstDecode<bool>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_seed_key_group_archived",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_wallet_id = wallet_id.cst_decode();
+            let api_key_id = key_id.cst_decode();
+            let api_archived = archived.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::set_seed_key_group_archived(
+                            api_wallet_id,
+                            api_key_id,
+                            api_archived,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__set_tor_bridge_settings_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     use_bridges: impl CstDecode<bool>,
@@ -4501,6 +4532,7 @@ impl SseDecode for crate::models::KeyGroupInfo {
         let mut var_label = <Option<String>>::sse_decode(deserializer);
         let mut var_keyType = <crate::models::KeyTypeInfo>::sse_decode(deserializer);
         let mut var_seedAccountIndex = <Option<u32>>::sse_decode(deserializer);
+        let mut var_archivedAtHeight = <Option<u32>>::sse_decode(deserializer);
         let mut var_spendable = <bool>::sse_decode(deserializer);
         let mut var_hasSapling = <bool>::sse_decode(deserializer);
         let mut var_hasIronwood = <bool>::sse_decode(deserializer);
@@ -4511,6 +4543,7 @@ impl SseDecode for crate::models::KeyGroupInfo {
             label: var_label,
             key_type: var_keyType,
             seed_account_index: var_seedAccountIndex,
+            archived_at_height: var_archivedAtHeight,
             spendable: var_spendable,
             has_sapling: var_hasSapling,
             has_ironwood: var_hasIronwood,
@@ -5719,6 +5752,7 @@ impl flutter_rust_bridge::IntoDart for crate::models::KeyGroupInfo {
             self.label.into_into_dart().into_dart(),
             self.key_type.into_into_dart().into_dart(),
             self.seed_account_index.into_into_dart().into_dart(),
+            self.archived_at_height.into_into_dart().into_dart(),
             self.spendable.into_into_dart().into_dart(),
             self.has_sapling.into_into_dart().into_dart(),
             self.has_ironwood.into_into_dart().into_dart(),
@@ -6532,6 +6566,7 @@ impl SseEncode for crate::models::KeyGroupInfo {
         <Option<String>>::sse_encode(self.label, serializer);
         <crate::models::KeyTypeInfo>::sse_encode(self.key_type, serializer);
         <Option<u32>>::sse_encode(self.seed_account_index, serializer);
+        <Option<u32>>::sse_encode(self.archived_at_height, serializer);
         <bool>::sse_encode(self.spendable, serializer);
         <bool>::sse_encode(self.has_sapling, serializer);
         <bool>::sse_encode(self.has_ironwood, serializer);
@@ -7498,6 +7533,7 @@ mod io {
                 label: self.label.cst_decode(),
                 key_type: self.key_type.cst_decode(),
                 seed_account_index: self.seed_account_index.cst_decode(),
+                archived_at_height: self.archived_at_height.cst_decode(),
                 spendable: self.spendable.cst_decode(),
                 has_sapling: self.has_sapling.cst_decode(),
                 has_ironwood: self.has_ironwood.cst_decode(),
@@ -8154,6 +8190,7 @@ mod io {
                 label: core::ptr::null_mut(),
                 key_type: Default::default(),
                 seed_account_index: core::ptr::null_mut(),
+                archived_at_height: core::ptr::null_mut(),
                 spendable: Default::default(),
                 has_sapling: Default::default(),
                 has_ironwood: Default::default(),
@@ -9669,6 +9706,16 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__set_seed_key_group_archived(
+        port_: i64,
+        wallet_id: *mut wire_cst_list_prim_u_8_strict,
+        key_id: i64,
+        archived: bool,
+    ) {
+        wire__crate__api__set_seed_key_group_archived_impl(port_, wallet_id, key_id, archived)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__set_tor_bridge_settings(
         port_: i64,
         use_bridges: bool,
@@ -10413,6 +10460,7 @@ mod io {
         label: *mut wire_cst_list_prim_u_8_strict,
         key_type: i32,
         seed_account_index: *mut u32,
+        archived_at_height: *mut u32,
         spendable: bool,
         has_sapling: bool,
         has_ironwood: bool,
@@ -11052,8 +11100,8 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                9,
-                "Expected 9 elements, got {}",
+                10,
+                "Expected 10 elements, got {}",
                 self_.length()
             );
             crate::models::KeyGroupInfo {
@@ -11061,11 +11109,12 @@ mod web {
                 label: self_.get(1).cst_decode(),
                 key_type: self_.get(2).cst_decode(),
                 seed_account_index: self_.get(3).cst_decode(),
-                spendable: self_.get(4).cst_decode(),
-                has_sapling: self_.get(5).cst_decode(),
-                has_ironwood: self_.get(6).cst_decode(),
-                birthday_height: self_.get(7).cst_decode(),
-                created_at: self_.get(8).cst_decode(),
+                archived_at_height: self_.get(4).cst_decode(),
+                spendable: self_.get(5).cst_decode(),
+                has_sapling: self_.get(6).cst_decode(),
+                has_ironwood: self_.get(7).cst_decode(),
+                birthday_height: self_.get(8).cst_decode(),
+                created_at: self_.get(9).cst_decode(),
             }
         }
     }
@@ -13075,6 +13124,16 @@ mod web {
         pin: String,
     ) {
         wire__crate__api__set_panic_pin_impl(port_, pin)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__set_seed_key_group_archived(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        wallet_id: String,
+        key_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        archived: bool,
+    ) {
+        wire__crate__api__set_seed_key_group_archived_impl(port_, wallet_id, key_id, archived)
     }
 
     #[wasm_bindgen]

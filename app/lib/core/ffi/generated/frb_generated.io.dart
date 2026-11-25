@@ -1320,6 +1320,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.seed_account_index = cst_encode_opt_box_autoadd_u_32(
       apiObj.seedAccountIndex,
     );
+    wireObj.archived_at_height = cst_encode_opt_box_autoadd_u_32(
+      apiObj.archivedAtHeight,
+    );
     wireObj.spendable = cst_encode_bool(apiObj.spendable);
     wireObj.has_sapling = cst_encode_bool(apiObj.hasSapling);
     wireObj.has_ironwood = cst_encode_bool(apiObj.hasIronwood);
@@ -5703,6 +5706,42 @@ class RustLibWire implements BaseWire {
             void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
           >();
 
+  void wire__crate__api__set_seed_key_group_archived(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> wallet_id,
+    int key_id,
+    bool archived,
+  ) {
+    return _wire__crate__api__set_seed_key_group_archived(
+      port_,
+      wallet_id,
+      key_id,
+      archived,
+    );
+  }
+
+  late final _wire__crate__api__set_seed_key_group_archivedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Int64,
+            ffi.Bool,
+          )
+        >
+      >('frbgen_pirate_wallet_wire__crate__api__set_seed_key_group_archived');
+  late final _wire__crate__api__set_seed_key_group_archived =
+      _wire__crate__api__set_seed_key_group_archivedPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+              int,
+              bool,
+            )
+          >();
+
   void wire__crate__api__set_tor_bridge_settings(
     int port_,
     bool use_bridges,
@@ -6913,6 +6952,8 @@ final class wire_cst_key_group_info extends ffi.Struct {
 
   external ffi.Pointer<ffi.Uint32> seed_account_index;
 
+  external ffi.Pointer<ffi.Uint32> archived_at_height;
+
   @ffi.Bool()
   external bool spendable;
 
@@ -6934,6 +6975,7 @@ final class wire_cst_key_group_info extends ffi.Struct {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> label,
     required int key_type,
     required ffi.Pointer<ffi.Uint32> seed_account_index,
+    required ffi.Pointer<ffi.Uint32> archived_at_height,
     required bool spendable,
     required bool has_sapling,
     required bool has_ironwood,
@@ -6944,6 +6986,7 @@ final class wire_cst_key_group_info extends ffi.Struct {
     ..ref.label = label
     ..ref.key_type = key_type
     ..ref.seed_account_index = seed_account_index
+    ..ref.archived_at_height = archived_at_height
     ..ref.spendable = spendable
     ..ref.has_sapling = has_sapling
     ..ref.has_ironwood = has_ironwood

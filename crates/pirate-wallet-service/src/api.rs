@@ -1623,6 +1623,11 @@ pub fn list_key_groups(wallet_id: WalletId) -> Result<Vec<KeyGroupInfo>> {
     key_management::list_key_groups(wallet_id)
 }
 
+/// Archive or restore a secondary seed group in the wallet's key list.
+pub fn set_seed_key_group_archived(wallet_id: WalletId, key_id: i64, archived: bool) -> Result<()> {
+    key_management::set_seed_key_group_archived(wallet_id, key_id, archived)
+}
+
 /// Add the next one or five durable ZIP-32 accounts derived from the wallet seed.
 pub fn add_next_seed_accounts(wallet_id: WalletId, count: u32) -> Result<Vec<u32>> {
     seed_account_discovery::add_next_seed_accounts(&wallet_id, count)

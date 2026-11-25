@@ -502,6 +502,9 @@ pub struct KeyGroupInfo {
     pub key_type: KeyTypeInfo,
     /// ZIP-32 account index for seed-derived key groups.
     pub seed_account_index: Option<u32>,
+    /// Committed scan height at which this group was archived, if archived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at_height: Option<u32>,
     /// Whether this key can spend
     pub spendable: bool,
     /// Sapling capability

@@ -487,6 +487,9 @@ class KeyGroupInfo {
   /// ZIP-32 account index for seed-derived key groups.
   final int? seedAccountIndex;
 
+  /// Committed scan height at which this group was archived, if archived.
+  final int? archivedAtHeight;
+
   /// Whether this key can spend
   final bool spendable;
 
@@ -507,6 +510,7 @@ class KeyGroupInfo {
     this.label,
     required this.keyType,
     this.seedAccountIndex,
+    this.archivedAtHeight,
     required this.spendable,
     required this.hasSapling,
     required this.hasIronwood,
@@ -520,6 +524,7 @@ class KeyGroupInfo {
       label.hashCode ^
       keyType.hashCode ^
       seedAccountIndex.hashCode ^
+      archivedAtHeight.hashCode ^
       spendable.hashCode ^
       hasSapling.hashCode ^
       hasIronwood.hashCode ^
@@ -535,6 +540,7 @@ class KeyGroupInfo {
           label == other.label &&
           keyType == other.keyType &&
           seedAccountIndex == other.seedAccountIndex &&
+          archivedAtHeight == other.archivedAtHeight &&
           spendable == other.spendable &&
           hasSapling == other.hasSapling &&
           hasIronwood == other.hasIronwood &&

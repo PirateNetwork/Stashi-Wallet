@@ -404,6 +404,17 @@ Future<String> importViewingWallet({
 Future<List<KeyGroupInfo>> listKeyGroups({required String walletId}) =>
     RustLib.instance.api.crateApiListKeyGroups(walletId: walletId);
 
+/// Archive or restore a secondary seed group in the wallet's key list.
+Future<void> setSeedKeyGroupArchived({
+  required String walletId,
+  required PlatformInt64 keyId,
+  required bool archived,
+}) => RustLib.instance.api.crateApiSetSeedKeyGroupArchived(
+  walletId: walletId,
+  keyId: keyId,
+  archived: archived,
+);
+
 /// Add the next one or five durable ZIP-32 accounts derived from the wallet seed.
 Future<Uint32List> addNextSeedAccounts({
   required String walletId,
