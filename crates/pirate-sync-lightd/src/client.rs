@@ -1645,6 +1645,22 @@ fn eligible_candidate_order(state: &EndpointPoolState, minimum_tip: u64) -> Vec<
     candidates
 }
 
+fn validate_compact_block_identity(height: u64, block: &proto::CompactBlock) -> Result<()> {
+    if block.height != height {
+        return Err(Error::Connection(format!(
+            "lightwalletd returned compact block {} for requested height {}",
+            block.height, height
+        )));
+    }
+    if block.hash.len() != 32 {
+        return Err(Error::Connection(format!(
+            "lightwalletd compact block hash is {} bytes, expected 32",
+            block.hash.len()
+        )));
+    }
+    Ok(())
+}
+
 fn validate_compact_cache_tip(
     info: &proto::LightdInfo,
     advertised_tip: &BlockId,
@@ -1674,18 +1690,7 @@ fn validate_compact_cache_tip(
             advertised_tip.height, reported_network_height
         )));
     }
-    if compact_tip.height != advertised_tip.height {
-        return Err(Error::Connection(format!(
-            "lightwalletd returned compact block {} for advertised tip {}",
-            compact_tip.height, advertised_tip.height
-        )));
-    }
-    if compact_tip.hash.len() != 32 {
-        return Err(Error::Connection(format!(
-            "lightwalletd compact block hash is {} bytes, expected 32",
-            compact_tip.hash.len()
-        )));
-    }
+    validate_compact_block_identity(advertised_tip.height, compact_tip)?;
     if compact_tip.hash != advertised_tip.hash {
         return Err(Error::Connection(
             "lightwalletd compact block does not match its advertised tip hash".to_string(),
@@ -4455,8 +4460,11 @@ impl LightClient {
                 hash: Vec::new(),
             });
 
-            let response = client.get_block(request).await?;
-            Ok(CompactBlock::from(response.into_inner()))
+            let response = client.get_block(request).await?.into_inner();
+            // Reorg probes must distinguish a valid competing block from a
+            // malformed reply before any wallet or cache rewind is allowed.
+            validate_compact_block_identity(u64::from(height), &response)?;
+            Ok(CompactBlock::from(response))
         })
         .await
     }
@@ -5781,6 +5789,19 @@ mod tests {
 
         state.tips.insert(1, 1_001);
         assert_eq!(eligible_candidate_order(&state, 1_001), vec![1]);
+    }
+
+    #[test]
+    fn compact_block_probes_reject_replies_that_cannot_identify_a_block() {
+        let block: proto::CompactBlock = compact_block(1_010, 7, vec![6; 32]).into();
+        assert!(validate_compact_block_identity(1_010, &block).is_ok());
+        assert!(validate_compact_block_identity(1_011, &block).is_err());
+
+        let malformed = proto::CompactBlock {
+            hash: Vec::new(),
+            ..block
+        };
+        assert!(validate_compact_block_identity(1_010, &malformed).is_err());
     }
 
     #[test]
