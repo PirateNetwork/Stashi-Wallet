@@ -1,5 +1,10 @@
 {
   "@@locale": "ar",
+  "Observed at": "وقت الرصد",
+  "Step": "المرحلة",
+  "Time in step": "مدة المرحلة",
+  "Previous fills": "التنفيذات السابقة",
+  "Times reflect when Stashi saw each update.": "تعرض الأوقات متى رصد Stashi كل تحديث.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "درجات ذهبية دافئة وداكنة مستوحاة من الكنوز",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "لا يزال I2P قيد التشغيل. أبقِ التطبيق مفتوحًا وأعد اختبار الاتصال بعد دقيقة.",

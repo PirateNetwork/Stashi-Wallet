@@ -1,5 +1,10 @@
 {
   "@@locale": "id",
+  "Observed at": "Waktu terdeteksi",
+  "Step": "Tahap",
+  "Time in step": "Durasi tahap",
+  "Previous fills": "Eksekusi sebelumnya",
+  "Times reflect when Stashi saw each update.": "Waktu menunjukkan kapan Stashi mendeteksi setiap pembaruan.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "Nuansa emas hangat dan gelap yang terinspirasi dari harta karun",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P masih dimulai. Biarkan aplikasi tetap terbuka dan coba tes koneksi lagi satu menit lagi.",

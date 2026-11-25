@@ -1,5 +1,10 @@
 {
   "@@locale": "ko",
+  "Observed at": "감지 시각",
+  "Step": "단계",
+  "Time in step": "단계별 소요 시간",
+  "Previous fills": "이전 체결",
+  "Times reflect when Stashi saw each update.": "시각은 Stashi가 각 업데이트를 감지한 때를 나타냅니다.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "보물에서 영감을 받은 따뜻한 금빛과 어두운 색조",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P가 아직 시작 중입니다. 앱을 열어 둔 채 1분 후 연결 테스트를 다시 시도하세요.",

@@ -1,5 +1,10 @@
 {
   "@@locale": "nl",
+  "Observed at": "Waargenomen om",
+  "Step": "Stap",
+  "Time in step": "Duur van de stap",
+  "Previous fills": "Eerdere uitvoeringen",
+  "Times reflect when Stashi saw each update.": "De tijden geven aan wanneer Stashi elke update heeft waargenomen.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "Warme goudtinten en donkere kleuren geïnspireerd op schatten",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P wordt nog gestart. Houd de app open en probeer de verbindingstest over een minuut opnieuw.",

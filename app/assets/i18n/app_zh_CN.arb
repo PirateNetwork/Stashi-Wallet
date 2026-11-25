@@ -1,5 +1,10 @@
 {
   "@@locale": "zh_CN",
+  "Observed at": "记录时间",
+  "Step": "步骤",
+  "Time in step": "步骤耗时",
+  "Previous fills": "先前的成交",
+  "Times reflect when Stashi saw each update.": "时间表示 Stashi 发现每次状态更新的时刻。",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "以宝藏为灵感的暖金色与深色调",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P 仍在启动。请保持应用打开，并在一分钟后重新测试连接。",

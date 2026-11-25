@@ -1,5 +1,10 @@
 {
   "@@locale": "fr",
+  "Observed at": "Observé à",
+  "Step": "Étape",
+  "Time in step": "Durée de l’étape",
+  "Previous fills": "Exécutions précédentes",
+  "Times reflect when Stashi saw each update.": "Les heures indiquent quand Stashi a détecté chaque mise à jour.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "Des tons dorés chaleureux et sombres inspirés des trésors",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P est encore en cours de démarrage. Gardez l’application ouverte et réessayez le test de connexion dans une minute.",

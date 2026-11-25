@@ -1,5 +1,10 @@
 {
   "@@locale": "tr",
+  "Observed at": "Algılanma zamanı",
+  "Step": "Adım",
+  "Time in step": "Adım süresi",
+  "Previous fills": "Önceki gerçekleşmeler",
+  "Times reflect when Stashi saw each update.": "Saatler, Stashi’nin her güncellemeyi ne zaman algıladığını gösterir.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "Hazinelerden ilham alan sıcak altın ve koyu tonlar",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P hâlâ başlatılıyor. Uygulamayı açık tutun ve bağlantı testini bir dakika sonra yeniden deneyin.",

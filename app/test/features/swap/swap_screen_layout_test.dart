@@ -31,6 +31,7 @@ import 'package:pirate_wallet/features/swap/widgets/swap_compose_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_colors.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_fill_timeline.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_review_sheet.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/organisms/primary_action_dock.dart';
@@ -143,6 +144,15 @@ class _PreviewSwap extends SwapViewModel {
       orderbookUpdatedAt: observedAt,
     );
   }
+
+  void displayIntent(SwapIntent intent) {
+    state = state.copyWith(
+      activeIntent: intent,
+      step: intent.status.isTerminal
+          ? SwapUiStep.complete
+          : SwapUiStep.executing,
+    );
+  }
 }
 
 class _PreviewWallet extends ActiveWalletNotifier {
@@ -157,6 +167,7 @@ Widget _app(
   Brightness brightness = Brightness.dark,
   VoidCallback? onFundingRefresh,
   bool usePreviewWallet = false,
+  bool disableAnimations = false,
 }) => ProviderScope(
   overrides: [
     if (usePreviewWallet) activeWalletProvider.overrideWith(_PreviewWallet.new),
@@ -212,8 +223,10 @@ Widget _app(
   child: MaterialApp(
     theme: brightness == Brightness.light ? PTheme.light() : PTheme.dark(),
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: TextScaler.linear(scale)),
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(scale),
+        disableAnimations: disableAnimations,
+      ),
       child: RepaintBoundary(key: const ValueKey('swap-capture'), child: child),
     ),
     home: const SwapScreen(),
@@ -255,6 +268,145 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+  for (final (label, size, scale, reduceMotion) in [
+    ('desktop', const Size(1440, 1000), 1.0, false),
+    ('phone', const Size(390, 1080), 1.0, false),
+    ('large-text', const Size(320, 900), 2.0, true),
+  ]) {
+    testWidgets('fill timeline inserts newest status first at $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now().toUtc();
+      final started = now.subtract(const Duration(seconds: 513));
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.0043'),
+        side: SwapSide.sellArrr,
+      );
+      final plan = quote.plan.withExecutionLegs([
+        SwapExecutionLeg(
+          arrrAmount: Decimal.fromInt(100),
+          relAmount: Decimal.parse('0.43'),
+          priceRelPerArrr: Decimal.parse('0.0043'),
+          isMaker: false,
+        ),
+      ]);
+      final updates = [
+        SwapFillUpdate(SwapFillStage.matching, started),
+        SwapFillUpdate(
+          SwapFillStage.preparing,
+          started.add(const Duration(seconds: 31)),
+        ),
+        SwapFillUpdate(
+          SwapFillStage.awaitingConfirmation,
+          started.add(const Duration(seconds: 135)),
+        ),
+        SwapFillUpdate(
+          SwapFillStage.settling,
+          started.add(const Duration(seconds: 495)),
+        ),
+        SwapFillUpdate(SwapFillStage.settled, now),
+      ];
+      SwapIntent intentWithUpdates(int count) {
+        final complete = count == updates.length;
+        return SwapIntent(
+          id: 'fill-timeline-preview',
+          walletId: quote.walletId,
+          side: quote.side,
+          pair: quote.pair,
+          status: complete
+              ? SwapIntentStatus.completed
+              : SwapIntentStatus.settling,
+          createdAt: started,
+          updatedAt: now,
+          plan: plan,
+          journal: {
+            'orderDispatch': started.toIso8601String(),
+            SwapExecutionJournal.legKey(0): {
+              'progress': SwapFillProgress(
+                updates[count - 1].stage,
+                startedAt: complete ? null : started,
+              ).toJournal(),
+              'progressHistory': updates
+                  .take(count)
+                  .map((update) => update.toJournal())
+                  .toList(),
+            },
+          },
+        );
+      }
+
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            step: SwapUiStep.executing,
+            progress: SwapProgressStage.matchingMarketOrder,
+            activeIntent: intentWithUpdates(3),
+          ),
+          advanced: true,
+          scale: scale,
+          disableAnimations: reduceMotion,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byType(SwapFillTimeline);
+      final previous = find.descendant(
+        of: card,
+        matching: find.text('Waiting for LTC confirmations'),
+      );
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+        listen: false,
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      final before = tester.getTopLeft(previous).dy;
+      model.displayIntent(intentWithUpdates(4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 85));
+      final during = tester.getTopLeft(previous).dy;
+      await tester.pumpAndSettle();
+      final after = tester.getTopLeft(previous).dy;
+      expect(after, greaterThan(before));
+      if (reduceMotion) {
+        expect(during, after);
+      } else {
+        expect(during, inExclusiveRange(before, after));
+      }
+      final latest = tester.getTopLeft(
+        find.descendant(of: card, matching: find.text('Settling')),
+      );
+      expect(latest.dy, lessThan(after));
+      expect(latest.dx, tester.getTopLeft(previous).dx);
+      expect(
+        find.descendant(of: card, matching: find.text('0:06:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('0:01:44')),
+        findsOneWidget,
+      );
+      if (label != 'large-text') await _capture(tester, 'fill-timeline-$label');
+
+      model.displayIntent(intentWithUpdates(5));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1 settled'), findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('Settled')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.textContaining('Elapsed')),
+        findsNothing,
+      );
+      if (label == 'desktop') {
+        await _capture(tester, 'fill-timeline-settled-desktop');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final (label, size, scale, activeFill) in [
     (
       'confirmations-desktop',
@@ -330,6 +482,14 @@ void main() {
             SwapExecutionJournal.legKey(index): {
               'progress': const SwapFillProgress(SwapFillStage.settled)
                   .toJournal(),
+              if (label == 'confirmations-desktop' && index < 2)
+                'progressHistory': [
+                  SwapFillUpdate(SwapFillStage.matching, startedAt).toJournal(),
+                  SwapFillUpdate(
+                    SwapFillStage.settled,
+                    startedAt.add(Duration(minutes: index + 1)),
+                  ).toJournal(),
+                ],
             },
           SwapExecutionJournal.legKey(23): {'progress': current.toJournal()},
           SwapExecutionJournal.legKey(24): {'skipped': true},
@@ -355,6 +515,17 @@ void main() {
       expect(find.text('23 of 82 settled'), findsOneWidget);
       expect(find.text('56'), findsOneWidget);
       expect(find.text('Fill 24'), findsOneWidget);
+      if (label == 'confirmations-desktop') {
+        expect(find.text('Fill 2'), findsOneWidget);
+        expect(find.text('Fill 1'), findsNothing);
+        final previousFills = find.text('Previous fills');
+        await tester.ensureVisible(previousFills);
+        await tester.tap(previousFills);
+        await tester.pumpAndSettle();
+        expect(find.text('Fill 1'), findsOneWidget);
+        await tester.tap(previousFills);
+        await tester.pumpAndSettle();
+      }
       switch (activeFill) {
         case SwapFillStage.awaitingConfirmation:
           expect(find.text('Waiting for LTC confirmations'), findsOneWidget);

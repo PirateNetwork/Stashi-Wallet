@@ -1,5 +1,10 @@
 {
   "@@locale": "en",
+  "Observed at": "Observed at",
+  "Step": "Step",
+  "Time in step": "Time in step",
+  "Previous fills": "Previous fills",
+  "Times reflect when Stashi saw each update.": "Times reflect when Stashi saw each update.",
   " • Change pending {amount}": " • Change pending {amount}",
   " • Change {amount}": " • Change {amount}",
   " • Change {spendable} (+{pending} pending)": " • Change {spendable} (+{pending} pending)",

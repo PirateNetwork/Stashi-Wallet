@@ -1,5 +1,10 @@
 {
   "@@locale": "ru",
+  "Observed at": "Время обнаружения",
+  "Step": "Этап",
+  "Time in step": "Длительность этапа",
+  "Previous fills": "Предыдущие исполнения",
+  "Times reflect when Stashi saw each update.": "Указано время, когда Stashi обнаружил каждое обновление.",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "Тёплые золотые и тёмные тона, вдохновлённые сокровищами",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P всё ещё запускается. Оставьте приложение открытым и повторите проверку соединения через минуту.",

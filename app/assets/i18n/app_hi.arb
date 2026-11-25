@@ -1,5 +1,10 @@
 {
   "@@locale": "hi",
+  "Observed at": "पता चलने का समय",
+  "Step": "चरण",
+  "Time in step": "चरण की अवधि",
+  "Previous fills": "पिछले निष्पादन",
+  "Times reflect when Stashi saw each update.": "समय बताते हैं कि Stashi को हर अपडेट का पता कब चला।",
   "Pirate Gold": "Pirate Gold",
   "Warm gold and dark treasure-inspired tones": "खज़ाने से प्रेरित सुनहरे गर्म और गहरे रंग",
   "I2P is still starting. Keep the app open and try the connection test again in a minute.": "I2P अभी शुरू हो रहा है। ऐप खुला रखें और एक मिनट बाद कनेक्शन की जाँच फिर से करें।",

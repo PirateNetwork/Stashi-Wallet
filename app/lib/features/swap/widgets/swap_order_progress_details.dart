@@ -8,6 +8,7 @@ import '../../../design/themes/wallet_palette.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
+import 'swap_fill_timeline.dart';
 
 class SwapOrderProgressDetails extends StatefulWidget {
   const SwapOrderProgressDetails({
@@ -73,9 +74,25 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
     for (final fill in progress.fills) {
       counts.update(fill.stage, (count) => count + 1, ifAbsent: () => 1);
     }
-    final current = progress.fills.indexed
-        .where((entry) => entry.$2.stage.isCurrent)
-        .toList();
+    // Keep the most recently finished fill on screen so its last update can
+    // animate in place. Older fills remain accessible on large orders.
+    final finished =
+        progress.fills.indexed
+            .where(
+              (entry) =>
+                  !entry.$2.stage.isCurrent && entry.$2.updates.isNotEmpty,
+            )
+            .toList()
+          ..sort((a, b) {
+            final byTime = b.$2.updates.last.observedAt.compareTo(
+              a.$2.updates.last.observedAt,
+            );
+            return byTime == 0 ? b.$1.compareTo(a.$1) : byTime;
+          });
+    final recent = finished.firstOrNull?.$1;
+    final visible = progress.fills.indexed.where(
+      (entry) => entry.$2.stage.isCurrent || entry.$1 == recent,
+    );
     final activity = _activityStage(counts);
     final featured = [
       SwapFillStage.settled,
@@ -146,13 +163,17 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
           children: [
             Text(
               'Started at {time}'.trArgs({
-                'time': _formatTime(context, progress.startedAt, now),
+                'time': formatSwapProgressTime(
+                  context,
+                  progress.startedAt,
+                  now,
+                ),
               }),
               style: PTypography.bodySmall(color: colors.textSecondary),
             ),
             Text(
               'Elapsed {duration}'.trArgs({
-                'duration': _formatDuration(
+                'duration': formatSwapProgressDuration(
                   (progress.finishedAt ?? now).difference(progress.startedAt),
                 ),
               }),
@@ -236,18 +257,39 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
             );
           },
         ),
-        for (final (index, fill) in current) ...[
+        for (final (index, fill) in visible)
+          Padding(
+            key: ValueKey(index),
+            padding: const EdgeInsets.only(top: PSpacing.sm),
+            child: _fillDetails(context, index, fill, now, colors),
+          ),
+        if (finished.length > 1)
+          ExpansionTile(
+            title: Text(
+              'Previous fills'.tr,
+              style: PTypography.bodySmall(color: colors.textPrimary),
+            ),
+            tilePadding: EdgeInsets.zero,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            children: [
+              for (final (index, fill) in finished.skip(1))
+                Padding(
+                  key: ValueKey(index),
+                  padding: const EdgeInsets.only(bottom: PSpacing.sm),
+                  child: _fillDetails(context, index, fill, now, colors),
+                ),
+            ],
+          ),
+        if (visible.any((entry) => entry.$2.updates.isNotEmpty)) ...[
           const SizedBox(height: PSpacing.sm),
-          _fillDetails(
-            context,
-            locale.formatDecimal(index + 1),
-            fill,
-            now,
-            colors,
+          Text(
+            'Times reflect when Stashi saw each update.'.tr,
+            style: PTypography.labelSmall(color: colors.textSecondary),
           ),
         ],
         if (widget.message != null &&
-            (current.isEmpty || widget.status != null)) ...[
+            (activity == null || widget.status != null)) ...[
           const SizedBox(height: PSpacing.md),
           Text(
             widget.message!,
@@ -260,14 +302,14 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
 
   Widget _fillDetails(
     BuildContext context,
-    String number,
+    int index,
     SwapFillProgress fill,
     DateTime now,
     WalletPalette colors,
   ) {
     final deadline = fill.matchDeadline;
     final refund = fill.refundAvailableAt;
-    final status = switch (fill.stage) {
+    String statusFor(SwapFillStage stage) => switch (stage) {
       SwapFillStage.awaitingConfirmation =>
         'Waiting for {ticker} confirmations'.trArgs({
           'ticker': widget.receiveTicker,
@@ -276,63 +318,75 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
       SwapFillStage.matching when deadline != null && !now.isBefore(deadline) =>
         'Checking match result'.tr,
       SwapFillStage.matching => 'Finding a matching order…'.tr,
-      _ => _label(fill.stage),
+      _ => _label(stage),
     };
     return DecoratedBox(
       decoration: _decoration(colors, colors.backgroundElevated),
       child: Padding(
         padding: const EdgeInsets.all(PSpacing.md),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: PSpacing.md,
-          runSpacing: PSpacing.sm,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: PSpacing.md,
+              runSpacing: PSpacing.xs,
               children: [
                 Text(
-                  'Fill {number}'.trArgs({'number': number}),
+                  'Fill {number}'.trArgs({
+                    'number': MaterialLocalizations.of(context)
+                        .formatDecimal(index + 1),
+                  }),
                   style: PTypography.titleSmall(color: colors.textPrimary),
                 ),
-                const SizedBox(height: PSpacing.xs),
-                Text(
-                  status,
-                  style: PTypography.bodySmall(color: colors.textSecondary),
-                ),
-              ],
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
                 if (fill.startedAt case final startedAt?)
                   Text(
                     'Swap started at {time}'.trArgs({
-                      'time': _formatTime(context, startedAt, now),
+                      'time': formatSwapProgressTime(context, startedAt, now),
                     }),
-                    style: PTypography.bodySmall(color: colors.textSecondary),
-                  ),
-                if (deadline != null && now.isBefore(deadline))
-                  Text(
-                    'Match window ends in {duration}'.trArgs({
-                      'duration': _formatDuration(
-                        deadline.difference(now),
-                        roundUp: true,
-                      ),
-                    }),
-                    style: PTypography.bodySmall(color: colors.textSecondary),
-                  ),
-                if (refund != null)
-                  Text(
-                    now.isBefore(refund)
-                        ? 'Refund window opens at {time}'.trArgs({
-                            'time': _formatTime(context, refund, now),
-                          })
-                        : 'Refund window reached. Checking status.'.tr,
                     style: PTypography.bodySmall(color: colors.textSecondary),
                   ),
               ],
             ),
+            if (fill.updates.isEmpty) ...[
+              const SizedBox(height: PSpacing.xs),
+              Text(
+                statusFor(fill.stage),
+                style: PTypography.bodySmall(color: colors.textSecondary),
+              ),
+            ] else ...[
+              const SizedBox(height: PSpacing.sm),
+              SwapFillTimeline(
+                updates: fill.updates,
+                stageLabel: statusFor,
+                now: now,
+                isRunning: widget.progress.finishedAt == null,
+              ),
+            ],
+            if ((deadline != null && now.isBefore(deadline)) || refund != null)
+              Padding(
+                padding: const EdgeInsets.only(top: PSpacing.xs),
+                child: Text(
+                  refund != null
+                      ? now.isBefore(refund)
+                            ? 'Refund window opens at {time}'.trArgs({
+                                'time': formatSwapProgressTime(
+                                  context,
+                                  refund,
+                                  now,
+                                ),
+                              })
+                            : 'Refund window reached. Checking status.'.tr
+                      : 'Match window ends in {duration}'.trArgs({
+                          'duration': formatSwapProgressDuration(
+                            deadline!.difference(now),
+                            roundUp: true,
+                          ),
+                        }),
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                ),
+              ),
           ],
         ),
       ),
@@ -345,26 +399,6 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
         border: Border.all(color: colors.borderSubtle),
         borderRadius: BorderRadius.circular(PSpacing.radiusMD),
       );
-
-  static String _formatTime(BuildContext context, DateTime date, DateTime now) {
-    final local = date.toLocal();
-    final material = MaterialLocalizations.of(context);
-    final time = material.formatTimeOfDay(
-      TimeOfDay.fromDateTime(local),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
-    return DateUtils.isSameDay(local, now)
-        ? time
-        : '${material.formatShortDate(local)} · $time';
-  }
-
-  static String _formatDuration(Duration elapsed, {bool roundUp = false}) {
-    final millis = elapsed.isNegative ? 0 : elapsed.inMilliseconds;
-    final seconds = (millis + (roundUp ? 999 : 0)) ~/ 1000;
-    final minutes = (seconds ~/ 60 % 60).toString().padLeft(2, '0');
-    final remainder = (seconds % 60).toString().padLeft(2, '0');
-    return '${seconds ~/ 3600}:$minutes:$remainder';
-  }
 
   static SwapFillStage? _activityStage(Map<SwapFillStage, int> counts) {
     for (final stage in [
