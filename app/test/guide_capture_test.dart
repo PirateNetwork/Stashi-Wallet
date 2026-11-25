@@ -1433,6 +1433,42 @@ void main() {
     );
   });
 
+  testWidgets('an open Keys page shows an account recovered by rescan', (
+    tester,
+  ) async {
+    var recovered = false;
+    KeyGroupInfo seedAccount(int index) => KeyGroupInfo(
+      id: index + 1,
+      keyType: KeyTypeInfo.seed,
+      seedAccountIndex: index,
+      spendable: true,
+      hasSapling: true,
+      hasIronwood: true,
+      birthdayHeight: 3800000,
+      createdAt: 1,
+    );
+    await _capture(
+      tester,
+      size: const Size(1280, 900),
+      filename: 'seed-account-recovered-desktop.png',
+      platform: TargetPlatform.windows,
+      widget: _walletApp(
+        KeyManagementScreen(
+          keyLoader: (_) async => [
+            seedAccount(0),
+            if (recovered) seedAccount(4),
+          ],
+        ),
+      ),
+      interact: (tester) async {
+        expect(find.text('Seed account 4'), findsNothing);
+        recovered = true;
+        await tester.pump(const Duration(seconds: 5));
+      },
+      verify: (_) => expect(find.text('Seed account 4'), findsOneWidget),
+    );
+  });
+
   testWidgets('captures spending-key import on phone and desktop', (
     tester,
   ) async {
