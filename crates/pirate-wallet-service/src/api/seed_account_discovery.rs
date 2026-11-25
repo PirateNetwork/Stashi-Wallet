@@ -177,11 +177,55 @@ pub(super) fn prepare_legacy_sapling_account_discovery(
     secret: &WalletSecret,
     birthday_height: u32,
 ) -> Result<SeedAccountDiscoveryPreparation> {
-    if secret.extsk.is_empty() || secret.encrypted_mnemonic.is_none() {
-        return Ok(SeedAccountDiscoveryPreparation::default());
-    }
     if repo.legacy_sapling_account_discovery_complete()? {
         return Ok(SeedAccountDiscoveryPreparation::default());
+    }
+    prepare_legacy_seed_candidates(repo, secret, birthday_height)
+}
+
+/// Re-derive retired lookahead keys for an explicit rescan. Persist the keys
+/// and the replay floor together so an ordinary sync after an interruption
+/// cannot advance the old cursor without scanning for the added keys.
+pub(super) fn prepare_legacy_seed_recheck(
+    db: &Database,
+    secret: &WalletSecret,
+    birthday_height: u32,
+) -> Result<SeedAccountDiscoveryPreparation> {
+    let tx = db.unchecked_immediate_transaction()?;
+    let repo = Repository::new(db);
+    let outcome = prepare_legacy_seed_candidates(&repo, secret, birthday_height)?;
+    if outcome.candidate_count > 0 {
+        repo.set_legacy_sapling_account_discovery_complete(false)?;
+        let from_height = repo
+            .get_wallet_birthday_height(secret.account_id)?
+            .unwrap_or(u64::from(birthday_height))
+            .max(1);
+        let spendability = SpendabilityStateStorage::new(db);
+        let pending = spendability.load_state()?.required_rescan_from_height;
+        if outcome.candidates_added > 0 || pending == 0 || pending > from_height {
+            spendability
+                .require_key_history_rescan(from_height, SPENDABILITY_REASON_ERR_RESCAN_REQUIRED)?;
+        }
+    }
+    tx.commit()?;
+    Ok(outcome)
+}
+
+fn prepare_legacy_seed_candidates(
+    repo: &Repository<'_>,
+    secret: &WalletSecret,
+    birthday_height: u32,
+) -> Result<SeedAccountDiscoveryPreparation> {
+    if secret.extsk.is_empty() || secret.encrypted_mnemonic.is_none() {
+        // A signing-locked wallet can still scan candidates it already has.
+        return Ok(SeedAccountDiscoveryPreparation {
+            candidate_count: repo
+                .get_seed_derived_account_keys(secret.account_id)?
+                .into_iter()
+                .filter(|entry| entry.is_discovery_candidate)
+                .count(),
+            ..SeedAccountDiscoveryPreparation::default()
+        });
     }
 
     let mnemonic_bytes = secret
@@ -295,8 +339,13 @@ pub(super) fn prepare_legacy_sapling_account_discovery(
 pub(super) fn finalize_legacy_sapling_account_discovery(
     wallet_id: &WalletId,
 ) -> Result<pirate_storage_sqlite::SeedAccountDiscoveryFinalization> {
-    let (_db, repo) = open_wallet_db_for(wallet_id)?;
-    if repo.legacy_sapling_account_discovery_complete()? {
+    let (db, repo) = open_wallet_db_for(wallet_id)?;
+    if repo.legacy_sapling_account_discovery_complete()?
+        || SpendabilityStateStorage::new(&db)
+            .load_state()?
+            .required_rescan_from_height
+            > 0
+    {
         return Ok(pirate_storage_sqlite::SeedAccountDiscoveryFinalization::default());
     }
     let secret = repo
@@ -344,7 +393,7 @@ fn append_discovery_event(wallet_id: &str, phase: &str, data: serde_json::Value)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pirate_storage_sqlite::{EncryptionAlgorithm, MasterKey};
+    use pirate_storage_sqlite::{EncryptionAlgorithm, MasterKey, NoteRecord, SyncStateStorage};
 
     const MNEMONIC: &str =
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -397,11 +446,11 @@ mod tests {
     }
 
     #[test]
-    fn preparation_derives_the_legacy_gap_once_and_finalization_retires_misses() {
+    fn rescan_rechecks_retired_groups_and_keeps_discovered_accounts_after_reopen() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let key = EncryptionKey::from_passphrase("legacy-discovery", &[0x44; 32]).unwrap();
         let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
-        let db = Database::open(file.path(), &key, master_key).unwrap();
+        let db = Database::open(file.path(), &key, master_key.clone()).unwrap();
         let repo = Repository::new(&db);
         let account_id = repo
             .insert_account(&Account {
@@ -429,6 +478,8 @@ mod tests {
             mnemonic_language: Some(MnemonicLanguage::English.as_key().to_string()),
             created_at: 1,
         };
+        repo.upsert_wallet_secret(&repo.encrypt_wallet_secret_fields(&secret).unwrap())
+            .unwrap();
 
         let first = prepare_legacy_sapling_account_discovery(&repo, &secret, 1).unwrap();
         let second = prepare_legacy_sapling_account_discovery(&repo, &secret, 1).unwrap();
@@ -478,5 +529,116 @@ mod tests {
             .get_seed_derived_account_keys(account_id)
             .unwrap()
             .is_empty());
+        assert_eq!(
+            prepare_legacy_sapling_account_discovery(&repo, &secret, 100)
+                .unwrap()
+                .candidate_count,
+            0,
+        );
+
+        // A later explicit rescan recreates the retired keys as hidden. A
+        // restart immediately after preparing the rescan must preserve both
+        // the candidates and their historical coverage requirement.
+        let recheck = prepare_legacy_seed_recheck(&db, &secret, 100).unwrap();
+        assert_eq!(recheck.candidates_added, 5);
+        drop(repo);
+        drop(db);
+        let db = Database::open_existing(file.path(), &key, master_key.clone()).unwrap();
+        let repo = Repository::new(&db);
+        let spendability = SpendabilityStateStorage::new(&db);
+        let pending = spendability.load_state().unwrap();
+        assert_eq!(pending.required_rescan_from_height, 100);
+        assert!(!pending.spendable);
+        assert!(!repo.legacy_sapling_account_discovery_complete().unwrap());
+        assert_eq!(
+            prepare_legacy_seed_recheck(&db, &secret, 100)
+                .unwrap()
+                .candidates_added,
+            0
+        );
+        assert_eq!(
+            spendability.load_state().unwrap().key_import_generation,
+            pending.key_import_generation
+        );
+
+        let candidates = repo.get_seed_derived_account_keys(account_id).unwrap();
+        assert!(candidates.iter().all(|entry| entry.is_discovery_candidate));
+        let finish = |from, target| {
+            super::super::sync_control::finish_key_history_replay(
+                &db,
+                &secret.wallet_id,
+                pending.key_import_generation,
+                from,
+                target,
+            )
+            .unwrap()
+        };
+        // Store the same note records as the shielded scan would. A spent
+        // Sapling note also establishes that its group was used.
+        for (candidate, pool, spent) in [
+            (&candidates[1], StoredNoteType::Sapling, true),
+            (&candidates[3], StoredNoteType::Ironwood, false),
+        ] {
+            let index = candidate.derivation_index as u8;
+            repo.insert_note(&NoteRecord {
+                id: None,
+                account_id,
+                key_id: Some(candidate.key_id),
+                note_type: pool,
+                value: 50,
+                nullifier: vec![index; 32],
+                commitment: vec![index; 32],
+                spent,
+                height: 200,
+                txid: vec![index; 32],
+                output_index: 0,
+                address_id: None,
+                spent_txid: None,
+                diversifier: None,
+                note: None,
+                position: Some(0),
+                memo: None,
+            })
+            .unwrap();
+        }
+        assert!(!finish(100, 250)); // Only note writes, no committed scan cursor.
+        let sync_state = SyncStateStorage::new(&db);
+        sync_state.save_sync_state(250, 250, 250).unwrap();
+        assert!(!finish(100, 250)); // Updating heights alone leaves writes pending.
+        sync_state
+            .save_sync_progress(&[], 250, 250, 250, 0)
+            .unwrap();
+        assert!(!finish(201, 250)); // A later start cannot satisfy the floor.
+        assert!(finish(100, 250));
+        drop(repo);
+        drop(db);
+
+        let db = Database::open_existing(file.path(), &key, master_key).unwrap();
+        let repo = Repository::new(&db);
+        let visible = repo.get_seed_derived_account_keys(account_id).unwrap();
+        assert_eq!(visible.len(), 2);
+        for (retained, original) in visible.iter().zip([&candidates[1], &candidates[3]]) {
+            assert_eq!(retained.key_id, original.key_id);
+            assert_eq!(retained.derivation_index, original.derivation_index);
+            assert!(!retained.is_discovery_candidate);
+        }
+        assert_eq!(
+            prepare_legacy_seed_recheck(&db, &secret, 100)
+                .unwrap()
+                .candidates_added,
+            3
+        );
+        let rediscovered = repo.get_seed_derived_account_keys(account_id).unwrap();
+        assert_eq!(rediscovered[1], visible[0]);
+        assert_eq!(rediscovered[3], visible[1]);
+
+        let viewing_secret = WalletSecret {
+            extsk: Vec::new(),
+            encrypted_mnemonic: None,
+            ..secret
+        };
+        let locked_recheck = prepare_legacy_seed_recheck(&db, &viewing_secret, 100).unwrap();
+        assert_eq!(locked_recheck.candidates_added, 0);
+        assert_eq!(locked_recheck.candidate_count, 3);
     }
 }

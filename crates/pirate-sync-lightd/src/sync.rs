@@ -2101,9 +2101,8 @@ impl SyncEngine {
         sink.record_known_sync_height(verified_tip_height)
     }
 
-    /// Commit discovery before entering live monitoring, not when that
-    /// effectively infinite task eventually exits. Keep the running decryptor
-    /// in step with retired keys and enable internal change for retained keys.
+    /// Commit discovery before entering live monitoring and remove retired
+    /// keys from the running decryptor.
     async fn finalize_seed_discovery_at_tip(
         &mut self,
         next_height: u64,
@@ -2120,6 +2119,10 @@ impl SyncEngine {
             let repo = Repository::new(db);
             if repo.legacy_sapling_account_discovery_complete()?
                 || repo.seed_key_scan_replay_required()?
+                || SpendabilityStateStorage::new(db)
+                    .load_state()?
+                    .required_rescan_from_height
+                    > 0
             {
                 return Ok(None);
             }
@@ -11849,21 +11852,17 @@ impl TrialDecryptKeys {
                 }
             }
 
-            // The legacy wallet used each ZIP-32 account's external address
-            // directly (including for change), so preparing an internal IVK
-            // would double discovery work without adding historical coverage.
-            if key.seed_derivation_index.is_none() || !key.discovery_candidate {
-                if let Some(dfvk) = key.sapling_dfvk.as_ref() {
-                    let internal_ivk_bytes = dfvk.to_internal_ivk_bytes();
-                    if let Some(ivk_fr) = Option::from(jubjub::Fr::from_bytes(&internal_ivk_bytes))
-                    {
-                        let sapling_ivk = SaplingIvk(ivk_fr);
-                        prepared
-                            .sapling_ivks
-                            .push(PreparedIncomingViewingKey::new(&sapling_ivk));
-                        prepared.sapling_key_ids.push(key.key_id);
-                        prepared.sapling_scopes.push(AddressScope::Internal);
-                    }
+            // Other wallets can also use this seed account's internal Sapling
+            // receivers. Discovery must look for those notes and their spends.
+            if let Some(dfvk) = key.sapling_dfvk.as_ref() {
+                let internal_ivk_bytes = dfvk.to_internal_ivk_bytes();
+                if let Some(ivk_fr) = Option::from(jubjub::Fr::from_bytes(&internal_ivk_bytes)) {
+                    let sapling_ivk = SaplingIvk(ivk_fr);
+                    prepared
+                        .sapling_ivks
+                        .push(PreparedIncomingViewingKey::new(&sapling_ivk));
+                    prepared.sapling_key_ids.push(key.key_id);
+                    prepared.sapling_scopes.push(AddressScope::Internal);
                 }
             }
 
@@ -12932,7 +12931,7 @@ mod tests {
     }
 
     #[test]
-    fn seed_derived_sapling_accounts_use_external_scope_without_counting_as_imports() {
+    fn seed_discovery_can_decrypt_sapling_notes_in_both_scopes() {
         const MNEMONIC: &str =
             "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
         let account_one =
@@ -12961,8 +12960,35 @@ mod tests {
         let inventory =
             SyncKeyInventory::from_sources(std::slice::from_ref(&key), &groups, &prepared);
 
-        assert_eq!(prepared.sapling_ivks.len(), 1);
-        assert_eq!(prepared.sapling_scopes, vec![AddressScope::External]);
+        assert_eq!(prepared.sapling_key_ids, vec![9, 9]);
+        assert_eq!(
+            prepared.sapling_scopes,
+            vec![AddressScope::External, AddressScope::Internal]
+        );
+        let dfvk = account_one.to_extended_fvk();
+        let outputs = [
+            dfvk.to_ivk().to_sapling_ivk_bytes(),
+            dfvk.to_internal_ivk_bytes(),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(scope, ivk)| {
+            let ivk = SaplingIvk(jubjub::Fr::from_bytes(&ivk).unwrap());
+            let recipient = (0..=u8::MAX)
+                .find_map(|index| ivk.to_payment_address(sapling::Diversifier([index; 11])))
+                .unwrap();
+            (
+                SaplingDomain::new(sapling::note_encryption::Zip212Enforcement::On),
+                encrypted_test_sapling_output(recipient, scope as u8),
+            )
+        })
+        .collect::<Vec<_>>();
+        let decrypted = note_batch::try_compact_note_decryption(&prepared.sapling_ivks, &outputs);
+        for (scope, result) in decrypted.into_iter().enumerate() {
+            let ((note, _), ivk_index) = result.expect("discovery decrypts both receivers");
+            assert_eq!(ivk_index, scope);
+            assert_eq!(note.value().inner(), 1);
+        }
         assert_eq!(inventory.seed_derived_count, 1);
         assert_eq!(inventory.seed_discovery_candidate_count, 1);
         assert_eq!(inventory.imported_spending_count, 0);
@@ -13923,6 +13949,13 @@ mod tests {
         let address = recipient_ivk
             .to_payment_address(sapling::Diversifier([0; 11]))
             .expect("zero diversifier is valid");
+        encrypted_test_sapling_output(address, seed)
+    }
+
+    fn encrypted_test_sapling_output(
+        address: sapling::PaymentAddress,
+        seed: u8,
+    ) -> SaplingBatchOutput {
         let note = address.create_note(
             sapling::value::NoteValue::from_raw(1),
             Rseed::AfterZip212([seed; 32]),

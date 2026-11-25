@@ -985,7 +985,12 @@ pub(super) async fn start_sync_with_guard(
             ));
         }
         drop(_operation_guard);
-        return rescan(wallet_id, pending.from_height).await;
+        return rescan_with_request(
+            wallet_id,
+            pending.from_height,
+            RescanRequest::ResumeKeyReplay,
+        )
+        .await;
     }
 
     log_orchard_address_samples(&wallet_id);
@@ -1977,11 +1982,49 @@ fn complete_required_key_replay(
     wallet_id: &WalletId,
     requirement: RequiredKeyReplay,
     replayed_from_height: u64,
+    verified_target_height: u64,
 ) -> Result<bool> {
     let (db, _repo) = open_wallet_db_for(wallet_id)?;
-    SpendabilityStateStorage::new(&db)
-        .complete_required_rescan(requirement.import_generation, replayed_from_height)
-        .map_err(Into::into)
+    finish_key_history_replay(
+        &db,
+        wallet_id,
+        requirement.import_generation,
+        replayed_from_height,
+        verified_target_height,
+    )
+}
+
+pub(super) fn finish_key_history_replay(
+    db: &Database,
+    wallet_id: &str,
+    expected_generation: u64,
+    replayed_from_height: u64,
+    verified_target_height: u64,
+) -> Result<bool> {
+    let tx = db.unchecked_immediate_transaction()?;
+    let state = pirate_storage_sqlite::SyncStateStorage::new(db).load_sync_state()?;
+    if verified_target_height < replayed_from_height
+        || state.local_height < verified_target_height
+        || state.scan_writes_pending
+    {
+        return Ok(false);
+    }
+    if !SpendabilityStateStorage::new(db)
+        .complete_required_rescan(expected_generation, replayed_from_height)?
+    {
+        return Ok(false);
+    }
+    // Commit promotion/cleanup with the coverage gate. A crash must not leave
+    // a wallet claiming this replay finished before the groups are visible.
+    let repo = Repository::new(db);
+    if !repo.legacy_sapling_account_discovery_complete()? {
+        let secret = repo
+            .get_wallet_secret(wallet_id)?
+            .ok_or_else(|| anyhow!("Wallet secret not found for {wallet_id}"))?;
+        repo.finalize_legacy_sapling_account_discovery(secret.account_id)?;
+    }
+    tx.commit()?;
+    Ok(true)
 }
 
 fn plan_rescan_start(effective_from_height: u32, retained_tree_height: u64) -> RescanStartPlan {
@@ -2165,7 +2208,21 @@ async fn wait_for_sync_stop(wallet_id: &WalletId, timeout: Duration) -> Result<(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RescanRequest {
+    Explicit,
+    ResumeKeyReplay,
+}
+
 pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> {
+    rescan_with_request(wallet_id, from_height, RescanRequest::Explicit).await
+}
+
+async fn rescan_with_request(
+    wallet_id: WalletId,
+    from_height: u32,
+    request: RescanRequest,
+) -> Result<()> {
     ensure_not_decoy("Rescan")?;
     supersede_transport_restart(&wallet_id);
     tracing::info!(
@@ -2197,21 +2254,8 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
     validate_rescan_storage(&wallet_id, &passphrase).map_err(|error| {
         rescan_storage_access_error(&wallet_id, "verify encrypted wallet data", error)
     })?;
-    let required_key_replay = {
-        let (db, repo) = open_wallet_db_for(&wallet_id)?;
-        repo.ensure_imported_key_replay_migration()?;
-        let state = SpendabilityStateStorage::new(&db).load_state()?;
-        required_key_replay(&state)?
-    };
-    let mut effective_from_height = clamp_rescan_start(from_height, required_key_replay);
-    if effective_from_height != from_height {
-        tracing::info!(
-            "Adjusting rescan start for wallet {} from {} to durable imported-key floor {}",
-            wallet_id,
-            from_height,
-            effective_from_height
-        );
-    }
+    let key_replay;
+    let mut effective_from_height;
     let truncate_height: u64;
     let rescan_start_plan: RescanStartPlan;
     let mut historical_sapling_mark_positions = Vec::new();
@@ -2328,14 +2372,30 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                 rescan_storage_access_error(&wallet_id, "open encrypted wallet data", e)
             })?;
         let repo = Repository::new(&db);
-        if let Ok(Some(secret)) = repo.get_wallet_secret(&wallet_id) {
-            super::seed_account_discovery::prepare_legacy_sapling_account_discovery(
-                &repo,
-                &secret,
-                get_wallet_meta(&wallet_id)
-                    .map(|wallet| wallet.birthday_height)
-                    .unwrap_or(effective_from_height),
-            )?;
+        repo.ensure_imported_key_replay_migration()?;
+        let secret = repo.get_wallet_secret(&wallet_id)?;
+        if let Some(secret) = &secret {
+            // The retired lookahead came from the legacy mainnet derivation.
+            if request == RescanRequest::Explicit
+                && wallet_network_type(&wallet_id)? == NetworkType::Mainnet
+            {
+                super::seed_account_discovery::prepare_legacy_seed_recheck(
+                    &db,
+                    secret,
+                    get_wallet_meta(&wallet_id)?.birthday_height,
+                )?;
+            }
+        }
+        key_replay = required_key_replay(&SpendabilityStateStorage::new(&db).load_state()?)?;
+        effective_from_height = clamp_rescan_start(from_height, key_replay);
+        if effective_from_height != from_height {
+            tracing::info!(
+                "Adjusting rescan start from {} to required key replay floor {}",
+                from_height,
+                effective_from_height
+            );
+        }
+        if let Some(secret) = secret {
             match repo.get_historical_note_positions(secret.account_id) {
                 Ok(positions) => {
                     for (note_type, position) in positions {
@@ -2819,11 +2879,12 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
             let mut rescan_ok = result.is_ok();
             match &result {
                 Ok(()) => {
-                    if let Some(requirement) = required_key_replay {
+                    if let Some(requirement) = key_replay {
                         match complete_required_key_replay(
                             &wallet_id_for_task,
                             requirement,
                             rescan_start_plan.requested_sync_from_height,
+                            session.last_status.target_height,
                         ) {
                             Ok(true) => tracing::info!(
                                 "Completed verified-key replay requirement for wallet {} at generation {}",
@@ -2833,7 +2894,7 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                             Ok(false) => {
                                 rescan_ok = false;
                                 tracing::warn!(
-                                    "Verified-key replay gate changed before completion for wallet {}; keeping rescan required",
+                                    "Verified-key replay coverage or generation could not be confirmed for wallet {}; keeping rescan required",
                                     wallet_id_for_task
                                 );
                             }
@@ -2846,9 +2907,7 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                                 );
                             }
                         }
-                    }
-                    tracing::info!("Rescan completed for wallet {}", wallet_id_for_task);
-                    if let Err(error) =
+                    } else if let Err(error) =
                         super::seed_account_discovery::finalize_legacy_sapling_account_discovery(
                             &wallet_id_for_task,
                         )
@@ -2859,17 +2918,20 @@ pub(super) async fn rescan(wallet_id: WalletId, from_height: u32) -> Result<()> 
                             error
                         );
                     }
-                    pirate_core::debug_log::with_locked_file(|file| {
-                        let ts = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_millis();
-                        let _ = writeln!(
-                            file,
-                            r#"{{"id":"log_rescan_complete","timestamp":{},"location":"api.rs:rescan","message":"rescan complete","data":{{"wallet_id":"{}","from_height":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"R"}}"#,
-                            ts, wallet_id_for_task, effective_from_height
-                        );
-                    });
+                    tracing::info!("Rescan finished scanning for wallet {}", wallet_id_for_task);
+                    if rescan_ok {
+                        pirate_core::debug_log::with_locked_file(|file| {
+                            let ts = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_millis();
+                            let _ = writeln!(
+                                file,
+                                r#"{{"id":"log_rescan_complete","timestamp":{},"location":"api.rs:rescan","message":"rescan complete","data":{{"wallet_id":"{}","from_height":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"R"}}"#,
+                                ts, wallet_id_for_task, effective_from_height
+                            );
+                        });
+                    }
                 }
                 Err(e) => {
                     tracing::error!("Rescan failed for wallet {}: {:?}", wallet_id_for_task, e);
