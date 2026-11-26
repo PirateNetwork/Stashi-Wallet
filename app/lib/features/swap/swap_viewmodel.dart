@@ -8,12 +8,15 @@ import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/atomic_swap_service.dart' show SwapQuoteChanged;
+import '../../core/swaps/kdf_orderbook_parser.dart' show KdfOrderbook;
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_error_messages.dart';
 import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_market_snapshot.dart';
 import '../../core/swaps/swap_orchestrator.dart';
 import '../../core/swaps/swap_providers.dart';
+import '../../core/swaps/swap_quote_engine.dart'
+    show SwapQuoteUnavailableException;
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
@@ -26,6 +29,73 @@ enum SwapAmountInputMode { pay, receive }
 enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
 enum SwapReviewField { pay, receive, rate, minimum, fees }
+
+typedef SwapQuickAmountPreview = ({
+  int percent,
+  Decimal budget,
+  Decimal? grossReceive,
+});
+
+typedef _BalancePortionQuote = ({
+  SwapQuote quote,
+  Decimal fundingFee,
+  bool cappedByLiquidity,
+});
+
+typedef _QuickAmountContext = ({
+  String walletId,
+  SwapOrchestrator orchestrator,
+  SwapPair pair,
+  SwapSide side,
+  Decimal balance,
+  double slippage,
+  bool keepReceivedBalance,
+  String destination,
+});
+
+class _SupersededQuickAmount implements Exception {
+  const _SupersededQuickAmount();
+}
+
+class _QuickAmountQuotes {
+  _QuickAmountQuotes(this.context);
+
+  final _QuickAmountContext context;
+  final age = Stopwatch()..start();
+  final _ready = <int, _BalancePortionQuote>{};
+  final _pending = <int, Future<_BalancePortionQuote>>{};
+  final warmed = <int>{};
+  bool isWarming = false;
+  bool requestedBook = false;
+  ({KdfOrderbook book, DateTime updatedAt})? market;
+
+  _BalancePortionQuote? ready(int percent) {
+    final result = _ready[percent];
+    return result == null || result.quote.isExpired(DateTime.now().toUtc())
+        ? null
+        : result;
+  }
+
+  Future<_BalancePortionQuote> obtain(
+    int percent,
+    Future<_BalancePortionQuote> Function() load,
+  ) async {
+    final cached = ready(percent);
+    if (cached != null) return cached;
+    final pending = _pending[percent];
+    if (pending != null) return pending;
+
+    final request = load();
+    _pending[percent] = request;
+    try {
+      final result = await request;
+      _ready[percent] = result;
+      return result;
+    } finally {
+      final _ = _pending.remove(percent);
+    }
+  }
+}
 
 const swapLimitPriceDecimals = 8;
 
@@ -43,6 +113,7 @@ class SwapViewModelState {
     this.payAmountText = '',
     this.receiveAmountText = '',
     this.amountInputMode = SwapAmountInputMode.pay,
+    this.pendingQuickAmount,
     this.ltcPayoutAddress = '',
     this.slippagePercent = 1.0,
     this.fundingSource = SwapFundingSource.swapBalance,
@@ -92,6 +163,7 @@ class SwapViewModelState {
   final String payAmountText;
   final String receiveAmountText;
   final SwapAmountInputMode amountInputMode;
+  final SwapQuickAmountPreview? pendingQuickAmount;
   final String ltcPayoutAddress;
   final bool useSwapReceivingAddress;
   final double slippagePercent;
@@ -165,6 +237,7 @@ class SwapViewModelState {
     String? payAmountText,
     String? receiveAmountText,
     SwapAmountInputMode? amountInputMode,
+    SwapQuickAmountPreview? pendingQuickAmount,
     String? ltcPayoutAddress,
     bool? useSwapReceivingAddress,
     double? slippagePercent,
@@ -227,6 +300,9 @@ class SwapViewModelState {
       payAmountText: payAmountText ?? this.payAmountText,
       receiveAmountText: receiveAmountText ?? this.receiveAmountText,
       amountInputMode: amountInputMode ?? this.amountInputMode,
+      pendingQuickAmount:
+          pendingQuickAmount ??
+          (clearQuote || isQuoting == false ? null : this.pendingQuickAmount),
       ltcPayoutAddress: ltcPayoutAddress ?? this.ltcPayoutAddress,
       useSwapReceivingAddress:
           useSwapReceivingAddress ?? this.useSwapReceivingAddress,
@@ -335,8 +411,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   final _fundingBalanceRequests = <SwapAsset, Future<void>>{};
   int _payoutAddressGeneration = 0;
   String? _executionWalletId;
+  _QuickAmountQuotes? _quickAmountQuotes;
 
-  void _invalidateQuote() {
+  void _invalidateQuote({bool keepQuickAmounts = false}) {
+    if (!keepQuickAmounts) _quickAmountQuotes = null;
     _quoteGeneration++;
     _quoteDebounce?.cancel();
     _quoteDeadline?.cancel();
@@ -929,6 +1007,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
       return;
     }
+    _quickAmountQuotes = null;
     final generation = _quoteGeneration;
     final walletGeneration = _walletGeneration;
     try {
@@ -2065,144 +2144,105 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     unawaited(usePayBalancePortion(100));
   }
 
-  /// A percentage selects an all-in budget, not an unspendable principal that
-  /// leaves nothing for service fees or blockchain transactions.
+  /// A percentage selects an all-in budget including service and network fees.
   Future<void> usePayBalancePortion(int percent) async {
     if (percent <= 0 ||
         percent > 100 ||
+        state.step != SwapUiStep.compose ||
         state.isExecuting ||
-        state.isQuoting ||
+        _confirming ||
+        (state.isQuoting && state.pendingQuickAmount == null) ||
         state.fundingSource == SwapFundingSource.externalDeposit) {
       return;
     }
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null) return;
     _seedLimitPrice();
-    if (_limit && !_hasPositiveLimitPrice()) {
+    final limit = _limit;
+    if (limit && !_hasPositiveLimitPrice()) {
       state = state.copyWith(
-        limitPriceError: 'Enter a limit price first.'.tr,
         clearErrors: true,
+        limitPriceError: 'Enter a limit price first.'.tr,
       );
       return;
     }
+
     final snapshot = state;
-    final limit = _limit;
-    final pay = snapshot.payAsset;
-    final Decimal available;
-    if (snapshot.fundingSource == SwapFundingSource.wallet) {
-      final native = ref.read(balanceStreamProvider).asData?.value;
-      if (native == null) return;
-      // The two engines may see the same Sapling notes. Only the chosen
-      // balance is a sound budget for percentages and Max.
-      available = arrrFromZatoshis(native.spendable);
-    } else {
-      available = snapshot.paySwapBalance ?? Decimal.zero;
-    }
-    final budget = (available * Decimal.fromInt(percent) / Decimal.fromInt(100))
-        .toDecimal(scaleOnInfinitePrecision: pay.decimals)
-        .floor(scale: pay.decimals);
+    // The two engines may see the same Sapling notes. Keep one funding source.
+    final nativeBalance = snapshot.fundingSource == SwapFundingSource.wallet
+        ? ref.read(balanceStreamProvider).asData?.value?.spendable
+        : null;
+    final available = snapshot.fundingSource == SwapFundingSource.wallet
+        ? arrrFromZatoshis(nativeBalance ?? BigInt.zero)
+        : snapshot.paySwapBalance ?? Decimal.zero;
+    final budget = _balancePortionBudget(available, percent, snapshot.payAsset);
     if (budget <= Decimal.zero) return;
-    _invalidateQuote();
+
+    final orchestrator = _orchestrator;
+    // Native funding previews build wallet-specific transactions. Only warm
+    // the read-only KDF quotes used by the simple Swap balance flow.
+    final useQuickQuotes =
+        !_advanced &&
+        snapshot.fundingSource == SwapFundingSource.swapBalance &&
+        const {25, 50, 75, 100}.contains(percent);
+    _invalidateQuote(keepQuickAmounts: useQuickQuotes);
     final generation = _quoteGeneration;
     final walletGeneration = _walletGeneration;
+    final batch = useQuickQuotes
+        ? _quickQuotesFor(walletId, orchestrator, snapshot, available)
+        : null;
+    final cached = batch?.ready(percent);
     bool current() =>
         _sameWallet(walletId, walletGeneration) &&
-        generation == _quoteGeneration;
+        generation == _quoteGeneration &&
+        state.step == SwapUiStep.compose;
     state = state.copyWith(
       isQuoting: true,
+      pendingQuickAmount: !_advanced && cached == null
+          ? _quickAmountPreview(percent, budget, batch)
+          : null,
+      receiveAmountText: !_advanced ? '' : null,
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
     );
-    _startQuoteDeadline(generation);
+    if (cached == null) {
+      _startQuoteDeadline(generation);
+      if (batch != null) unawaited(_loadQuickAmountMarket(batch));
+    }
     try {
-      // Starting at half the budget can violate a maker's minimum even when
-      // the user's full budget supports a valid trade. Begin at the requested
-      // budget and let the engine's cost assessment reduce the principal.
-      var principal = budget;
-      var marketCeiling = budget;
-      ({SwapQuote quote, Decimal fundingFee})? approved;
-      for (var attempt = 0; attempt < 5; attempt++) {
-        final quote = limit
-            ? await _orchestrator.quoteLimit(
-                walletId: walletId,
-                side: snapshot.side,
-                pair: snapshot.pair,
-                amount: principal,
-                price: _parseDecimal(snapshot.limitPriceText),
-                keepRelInSwapBalance:
-                    !snapshot.isBuy && snapshot.useSwapReceivingAddress,
-                shouldContinue: current,
-              )
-            : snapshot.isBuy
-            ? await _orchestrator.quoteBuy(
-                walletId: walletId,
-                pair: snapshot.pair,
-                ltcAmount: principal,
-                slippageCap: Decimal.parse(
-                  (snapshot.slippagePercent / 100).toStringAsFixed(4),
-                ),
-                shouldContinue: current,
-              )
-            : await _orchestrator.quoteSell(
-                walletId: walletId,
-                pair: snapshot.pair,
-                arrrAmount: principal,
-                keepRelInSwapBalance: snapshot.useSwapReceivingAddress,
-                slippageCap: Decimal.parse(
-                  (snapshot.slippagePercent / 100).toStringAsFixed(4),
-                ),
-                shouldContinue: current,
-              );
-        if (!current()) return;
-        if (!limit && quote.plan.hasLimitRemainder) {
-          final fillable = quote.plan.marketPayAmount.floor(
-            scale: pay.decimals,
-          );
-          if (fillable <= Decimal.zero || fillable >= principal) {
-            throw const SwapOrchestratorException(
-              'No matching liquidity is available.',
-            );
-          }
-          // Request a fresh quote for the fillable amount. A market order
-          // must not carry an unfilled remainder into review or execution.
-          marketCeiling = fillable;
-          principal = fillable;
-          approved = null;
-          continue;
-        }
-        final required = await _orchestrator.fundingRequirement(quote);
-        if (!current()) return;
-        final fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
-            ? (await _orchestrator.previewNativeFunding(quote)).networkFee
-            : Decimal.zero;
-        if (!current()) return;
-        final affordable = (principal + budget - required - fundingFee).floor(
-          scale: pay.decimals,
-        );
-        final next = affordable < marketCeiling ? affordable : marketCeiling;
-        if (next <= Decimal.zero) {
-          throw StateError('This balance does not cover the blockchain costs.');
-        }
-        if (quote.plan.hasCurrentFeeAssessment &&
-            required + fundingFee <= budget &&
-            (approved == null ||
-                quote.plan.plannedPayAmount >
-                    approved.quote.plan.plannedPayAmount)) {
-          approved = (quote: quote, fundingFee: fundingFee);
-        }
-        if (next == principal) break;
-        principal = next;
+      _BalancePortionQuote result;
+      try {
+        result =
+            cached ??
+            (batch == null
+                ? await _solveBalancePortion(
+                    walletId,
+                    orchestrator,
+                    snapshot,
+                    limit,
+                    budget,
+                    current,
+                  )
+                : await _quoteQuickAmount(batch, percent, snapshot));
+      } on _SupersededQuickAmount {
+        if (batch == null || !current()) return;
+        // This tap joined work that was stopping for an earlier selection.
+        result = await _quoteQuickAmount(batch, percent, snapshot);
       }
       if (!current()) return;
-      if (approved == null) {
-        throw StateError(
-          'A fee-aware maximum is unavailable. Enter a smaller amount and review its costs.',
-        );
+      if (batch != null) {
+        _requireCurrentPortion(() => _quickQuotesAreCurrent(batch));
       }
-      final quote = approved.quote;
+      final quote = result.quote;
+      if (quote.isExpired(DateTime.now().toUtc())) {
+        state = state.copyWith(
+          isQuoting: false,
+          quoteError: 'The quote expired. Select an amount again.'.tr,
+        );
+        return;
+      }
       state = state.copyWith(
-        step: SwapUiStep.compose,
         isQuoting: false,
         amountInputMode: SwapAmountInputMode.pay,
         payAmountText: formatSwapAmount(
@@ -2212,21 +2252,324 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         quote: quote,
         quoteExpiresAt: quote.expiresAt,
         minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
-        fundingNetworkFee: approved.fundingFee,
-        capNotice: marketCeiling < budget
+        fundingNetworkFee: result.fundingFee,
+        capNotice: result.cappedByLiquidity
             ? 'Amount reduced to what the order book can fill within your slippage limit.'
                   .tr
             : null,
       );
+      if (batch != null) unawaited(_warmQuickAmounts(batch, percent, snapshot));
     } catch (error) {
       if (current()) {
         state = state.copyWith(
           isQuoting: false,
-          quoteError: friendlySwapError(error),
+          quoteError: batch != null && !_quickQuotesAreCurrent(batch)
+              ? 'Swap conditions changed. Select an amount again.'.tr
+              : friendlySwapError(error),
         );
       }
     } finally {
       _finishQuoteDeadline(generation);
+    }
+  }
+
+  Decimal _balancePortionBudget(
+    Decimal balance,
+    int percent,
+    SwapAsset asset,
+  ) => (balance * Decimal.fromInt(percent) / Decimal.fromInt(100))
+      .toDecimal(scaleOnInfinitePrecision: asset.decimals)
+      .floor(scale: asset.decimals);
+
+  _QuickAmountContext _quickAmountContext(
+    String walletId,
+    SwapOrchestrator orchestrator,
+    SwapViewModelState snapshot,
+    Decimal balance,
+  ) => (
+    walletId: walletId,
+    orchestrator: orchestrator,
+    pair: snapshot.pair,
+    side: snapshot.side,
+    balance: balance,
+    slippage: snapshot.slippagePercent,
+    keepReceivedBalance: snapshot.useSwapReceivingAddress,
+    destination: snapshot.isBuy || snapshot.useSwapReceivingAddress
+        ? ''
+        : snapshot.ltcPayoutAddress,
+  );
+
+  _QuickAmountQuotes _quickQuotesFor(
+    String walletId,
+    SwapOrchestrator orchestrator,
+    SwapViewModelState snapshot,
+    Decimal balance,
+  ) {
+    final context = _quickAmountContext(
+      walletId,
+      orchestrator,
+      snapshot,
+      balance,
+    );
+    final current = _quickAmountQuotes;
+    if (current != null &&
+        current.context == context &&
+        current.age.elapsed < const Duration(minutes: 1)) {
+      return current;
+    }
+    return _quickAmountQuotes = _QuickAmountQuotes(context)
+      ..market = _warmup.recentOrderbook(walletId, snapshot.pair);
+  }
+
+  bool _quickQuotesAreCurrent(_QuickAmountQuotes batch) =>
+      !_disposed &&
+      identical(_quickAmountQuotes, batch) &&
+      state.step == SwapUiStep.compose &&
+      state.fundingSource == SwapFundingSource.swapBalance &&
+      ref.read(activeWalletProvider) == batch.context.walletId &&
+      _quickAmountContext(
+            batch.context.walletId,
+            _orchestrator,
+            state,
+            state.paySwapBalance ?? Decimal.zero,
+          ) ==
+          batch.context;
+
+  KdfOrderbook? _recentQuickAmountBook(_QuickAmountQuotes? batch) {
+    final market = batch?.market;
+    if (market == null) return null;
+    final age = DateTime.now().toUtc().difference(market.updatedAt);
+    return age.isNegative || age >= const Duration(seconds: 15)
+        ? null
+        : market.book;
+  }
+
+  SwapQuickAmountPreview _quickAmountPreview(
+    int percent,
+    Decimal budget,
+    _QuickAmountQuotes? batch,
+  ) {
+    final book = _recentQuickAmountBook(batch);
+    Decimal? grossReceive;
+    if (book != null && batch != null) {
+      final context = batch.context;
+      final planner = ref.read(swapQuoteEngineProvider);
+      final slippage = Decimal.parse(
+        (context.slippage / 100).toStringAsFixed(4),
+      );
+      // This preview is deliberately before fees. It never becomes a quote.
+      try {
+        final buy = context.side == SwapSide.buyArrr;
+        final plan = buy
+            ? planner.planBuyArrr(
+                relAmount: budget,
+                asks: book.asks,
+                pair: context.pair,
+                slippageCap: slippage,
+              )
+            : planner.planSellArrr(
+                arrrAmount: budget,
+                bids: book.bids,
+                pair: context.pair,
+                slippageCap: slippage,
+              );
+        if (plan.hasMarketFill && !plan.hasLimitRemainder) {
+          grossReceive = buy ? plan.marketArrrAmount : plan.marketRelAmount;
+        }
+      } on SwapQuoteUnavailableException {
+        // An unavailable indicative estimate leaves the live quote in charge.
+      }
+    }
+    return (percent: percent, budget: budget, grossReceive: grossReceive);
+  }
+
+  Future<void> _loadQuickAmountMarket(_QuickAmountQuotes batch) async {
+    if (batch.requestedBook || _recentQuickAmountBook(batch) != null) return;
+    batch.requestedBook = true;
+    try {
+      final context = batch.context;
+      final book = await context.orchestrator.loadOrderbook(
+        context.walletId,
+        pair: context.pair,
+      );
+      if (!_quickQuotesAreCurrent(batch)) return;
+      batch.market = (
+        book: KdfOrderbook(asks: book.asks, bids: book.bids),
+        updatedAt: DateTime.now().toUtc(),
+      );
+      final pending = state.pendingQuickAmount;
+      if (pending != null) {
+        state = state.copyWith(
+          pendingQuickAmount: _quickAmountPreview(
+            pending.percent,
+            pending.budget,
+            batch,
+          ),
+        );
+      }
+    } catch (_) {
+      // A display-only market read cannot prevent a fee-checked quote.
+    }
+  }
+
+  Future<_BalancePortionQuote> _quoteQuickAmount(
+    _QuickAmountQuotes batch,
+    int percent,
+    SwapViewModelState snapshot,
+  ) => batch.obtain(percent, () async {
+    final context = batch.context;
+    var superseded = false;
+    bool current() {
+      if (!_quickQuotesAreCurrent(batch)) return false;
+      if (state.isQuoting && state.pendingQuickAmount?.percent != percent) {
+        superseded = true;
+      }
+      return !superseded;
+    }
+
+    try {
+      return await _solveBalancePortion(
+        context.walletId,
+        context.orchestrator,
+        snapshot,
+        false,
+        _balancePortionBudget(context.balance, percent, snapshot.payAsset),
+        current,
+      );
+    } catch (_) {
+      if (superseded) throw const _SupersededQuickAmount();
+      rethrow;
+    }
+  });
+
+  Future<void> _warmQuickAmounts(
+    _QuickAmountQuotes batch,
+    int selected,
+    SwapViewModelState snapshot,
+  ) async {
+    batch.warmed.add(selected);
+    if (batch.isWarming) return;
+    batch.isWarming = true;
+    try {
+      final remaining = [25, 50, 75, 100]
+        ..sort((a, b) => (a - selected).abs().compareTo((b - selected).abs()));
+      for (final percent in remaining) {
+        if (!_quickQuotesAreCurrent(batch) ||
+            state.isQuoting ||
+            batch.age.elapsed >= const Duration(minutes: 1)) {
+          break;
+        }
+        if (!batch.warmed.add(percent)) continue;
+        try {
+          await _quoteQuickAmount(batch, percent, snapshot);
+        } catch (_) {
+          // An unavailable preview never changes the current selection.
+          // A tap can retry the size against the live market.
+        }
+      }
+    } finally {
+      batch.isWarming = false;
+    }
+  }
+
+  Future<_BalancePortionQuote> _solveBalancePortion(
+    String walletId,
+    SwapOrchestrator orchestrator,
+    SwapViewModelState snapshot,
+    bool limit,
+    Decimal budget,
+    bool Function() current,
+  ) async {
+    final pay = snapshot.payAsset;
+    final cap = Decimal.parse(
+      (snapshot.slippagePercent / 100).toStringAsFixed(4),
+    );
+    // Start at the requested budget so a lower guess cannot miss the maker's
+    // minimum. Every candidate that changes the principal needs its own fees.
+    var principal = budget;
+    var marketCeiling = budget;
+    ({SwapQuote quote, Decimal fundingFee})? approved;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      _requireCurrentPortion(current);
+      final quote = limit
+          ? await orchestrator.quoteLimit(
+              walletId: walletId,
+              side: snapshot.side,
+              pair: snapshot.pair,
+              amount: principal,
+              price: _parseDecimal(snapshot.limitPriceText),
+              keepRelInSwapBalance:
+                  !snapshot.isBuy && snapshot.useSwapReceivingAddress,
+              shouldContinue: current,
+            )
+          : snapshot.isBuy
+          ? await orchestrator.quoteBuy(
+              walletId: walletId,
+              pair: snapshot.pair,
+              ltcAmount: principal,
+              slippageCap: cap,
+              shouldContinue: current,
+            )
+          : await orchestrator.quoteSell(
+              walletId: walletId,
+              pair: snapshot.pair,
+              arrrAmount: principal,
+              keepRelInSwapBalance: snapshot.useSwapReceivingAddress,
+              slippageCap: cap,
+              shouldContinue: current,
+            );
+      _requireCurrentPortion(current);
+      if (!limit && quote.plan.hasLimitRemainder) {
+        final fillable = quote.plan.marketPayAmount.floor(scale: pay.decimals);
+        if (fillable <= Decimal.zero || fillable >= principal) {
+          throw const SwapOrchestratorException(
+            'No matching liquidity is available.',
+          );
+        }
+        // A market order must not carry a remainder into review.
+        marketCeiling = fillable;
+        principal = fillable;
+        approved = null;
+        continue;
+      }
+      final required = await orchestrator.fundingRequirement(quote);
+      _requireCurrentPortion(current);
+      final fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
+          ? (await orchestrator.previewNativeFunding(quote)).networkFee
+          : Decimal.zero;
+      _requireCurrentPortion(current);
+      final affordable = (principal + budget - required - fundingFee).floor(
+        scale: pay.decimals,
+      );
+      final next = affordable < marketCeiling ? affordable : marketCeiling;
+      if (next <= Decimal.zero) {
+        throw StateError('This balance does not cover the blockchain costs.');
+      }
+      if (quote.plan.hasCurrentFeeAssessment &&
+          required + fundingFee <= budget &&
+          (approved == null ||
+              quote.plan.plannedPayAmount >
+                  approved.quote.plan.plannedPayAmount)) {
+        approved = (quote: quote, fundingFee: fundingFee);
+      }
+      if (next == principal) break;
+      principal = next;
+    }
+    if (approved == null) {
+      throw StateError(
+        'A fee-aware maximum is unavailable. Enter a smaller amount and review its costs.',
+      );
+    }
+    return (
+      quote: approved.quote,
+      fundingFee: approved.fundingFee,
+      cappedByLiquidity: marketCeiling < budget,
+    );
+  }
+
+  void _requireCurrentPortion(bool Function() current) {
+    if (!current()) {
+      throw const SwapOrchestratorException('The quote was cancelled.');
     }
   }
 

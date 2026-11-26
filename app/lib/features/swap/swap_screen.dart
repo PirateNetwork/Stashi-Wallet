@@ -112,7 +112,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final balancePortionsEnabled =
         !isAdvanced &&
         state.step == SwapUiStep.compose &&
-        !state.isQuoting &&
+        (!state.isQuoting || state.pendingQuickAmount != null) &&
         !state.isExecuting &&
         (state.fundingSource == SwapFundingSource.wallet
             ? (ref.watch(balanceStreamProvider).asData?.value?.spendable ??
@@ -467,6 +467,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               payAmount: state.payAmountText,
               receiveAmount: state.receiveAmountText,
               isQuoting: state.isQuoting,
+              pendingQuickAmount: state.pendingQuickAmount,
               quoteError: state.quoteError,
               capNotice: state.capNotice,
               walletBalance: walletBalance,
@@ -737,8 +738,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             : state.payAmountText.trim().isNotEmpty &&
                   !state.quote!.plan.hasLimitRemainder);
     return PButton(
-      text:
-          needsFunds || state.fundingSource == SwapFundingSource.externalDeposit
+      text: state.pendingQuickAmount != null
+          ? 'Checking fees…'.tr
+          : needsFunds ||
+                state.fundingSource == SwapFundingSource.externalDeposit
           ? 'Add {ticker}'.trArgs({'ticker': state.payAsset.ticker})
           : advanced
           ? (state.isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr)

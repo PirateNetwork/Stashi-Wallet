@@ -723,6 +723,83 @@ void main() {
   });
 
   test(
+    'quick amounts reuse fee-checked results until the balance changes',
+    () async {
+      final engine = _QuickAmountOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+
+      await harness.vm.usePayBalancePortion(25);
+      final quarter = harness.state.quote!;
+      await _until(() => engine.amounts.contains(Decimal.one));
+      // Max joins the warmup already in progress for the same budget.
+      await harness.vm.usePayBalancePortion(100);
+      final maximum = harness.state.quote!;
+      expect(
+        engine.amounts.where((amount) => amount == Decimal.one),
+        hasLength(1),
+      );
+      final calls = engine.amounts.length;
+      final reselectQuarter = harness.vm.usePayBalancePortion(25);
+      expect(harness.state.quote, same(quarter));
+      await reselectQuarter;
+      final reselectMaximum = harness.vm.usePayBalancePortion(100);
+      expect(harness.state.quote, same(maximum));
+      await reselectMaximum;
+      expect(engine.amounts.length, calls);
+
+      engine.balanceOverride = Decimal.fromInt(2);
+      await harness.vm.refreshFundingBalances();
+      await harness.vm.usePayBalancePortion(25);
+      expect(harness.state.quote!.plan.requestedPayAmount, _fillsBudget('0.5'));
+      expect(harness.state.quote, isNot(same(quarter)));
+    },
+  );
+
+  test(
+    'a quick amount previews immediately and only the latest tap can publish',
+    () async {
+      final engine = _QuickAmountOrchestrator()..deferQuotes = true;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+
+      final first = harness.vm.usePayBalancePortion(25);
+      await _until(
+        () => harness.state.pendingQuickAmount?.grossReceive != null,
+      );
+      expect(harness.state.pendingQuickAmount?.budget, Decimal.parse('0.25'));
+      final next = harness.vm.usePayBalancePortion(50);
+      expect(harness.state.pendingQuickAmount?.budget, Decimal.parse('0.5'));
+      expect(
+        harness.state.pendingQuickAmount?.grossReceive,
+        Decimal.fromInt(50),
+      );
+      expect(harness.state.quote, isNull);
+      await harness.vm.goToReview();
+      expect(harness.state.step, SwapUiStep.compose);
+
+      expect(engine.quoteMayContinue.first!(), isFalse);
+      final latest = harness.vm.usePayBalancePortion(25);
+      expect(harness.state.pendingQuickAmount?.percent, 25);
+      engine.deferQuotes = false;
+
+      // KDF was already stopping the first 25% request when the user came
+      // back to 25%. The latest tap should obtain a fresh exact quote.
+      engine.quotes[0].complete(_quote(Decimal.parse('0.25')));
+      await first;
+      await latest;
+      final selectedQuote = harness.state.quote!;
+      engine.quotes[1].complete(_quote(Decimal.parse('0.5')));
+      await next;
+      expect(harness.state.pendingQuickAmount, isNull);
+      expect(harness.state.quote, same(selectedQuote));
+      expect(selectedQuote.plan.requestedPayAmount, _fillsBudget('0.25'));
+    },
+  );
+
+  test(
     'market sell Max uses the available depth within the slippage limit',
     () async {
       final marketCapacity = Decimal.parse('275.62');
@@ -970,6 +1047,11 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Completer<String>? blockedAddress;
   final limitPrices = <Decimal>[];
   @override
+  Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
+  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async =>
+      (asks: <SwapOrderbookLevel>[], bids: <SwapOrderbookLevel>[]);
+
+  @override
   Future<String> getFundingDepositAddress(
     String walletId, {
     required SwapAsset asset,
@@ -1149,6 +1231,45 @@ class _DepthOrchestrator extends _ControlledOrchestrator {
     );
   }
 }
+
+class _QuickAmountOrchestrator extends _ControlledOrchestrator {
+  final amounts = <Decimal>[];
+
+  @override
+  Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
+  loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async => (
+    asks: [
+      SwapOrderbookLevel(
+        priceLtcPerArrr: Decimal.parse('0.01'),
+        arrrAmount: Decimal.fromInt(500),
+      ),
+    ],
+    bids: <SwapOrderbookLevel>[],
+  );
+
+  @override
+  Future<SwapQuote> quoteBuy({
+    required String walletId,
+    required Decimal ltcAmount,
+    Decimal? slippageCap,
+    SwapPair pair = SwapPair.arrrLtc,
+    bool Function()? shouldContinue,
+  }) {
+    amounts.add(ltcAmount);
+    return super.quoteBuy(
+      walletId: walletId,
+      ltcAmount: ltcAmount,
+      slippageCap: slippageCap,
+      pair: pair,
+      shouldContinue: shouldContinue,
+    );
+  }
+}
+
+Matcher _fillsBudget(String expected) => allOf(
+  lessThanOrEqualTo(Decimal.parse(expected)),
+  greaterThan(Decimal.parse(expected) - Decimal.parse('0.00000002')),
+);
 
 Future<void> _until(bool Function() ready) async {
   final timeout = DateTime.now().add(const Duration(seconds: 5));

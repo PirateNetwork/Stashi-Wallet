@@ -1,5 +1,10 @@
 {
   "@@locale": "tr",
+  "Budget including fees": "Ücretler dâhil bütçe",
+  "Checking fees…": "Ücretler kontrol ediliyor…",
+  "Estimated receive before fees": "Ücretler öncesi tahmini alım tutarı",
+  "Swap conditions changed. Select an amount again.": "Takas koşulları değişti. Yeniden bir tutar seçin.",
+  "The quote expired. Select an amount again.": "Fiyat teklifinin süresi doldu. Yeniden bir tutar seçin.",
   "No unfilled orders to cancel.": "İptal edilecek gerçekleşmemiş emir yok.",
   "Observed at": "Algılanma zamanı",
   "Step": "Adım",

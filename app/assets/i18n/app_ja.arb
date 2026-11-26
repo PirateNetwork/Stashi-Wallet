@@ -1,5 +1,10 @@
 {
   "@@locale": "ja",
+  "Budget including fees": "手数料込みの予算",
+  "Checking fees…": "手数料を確認中…",
+  "Estimated receive before fees": "手数料差し引き前の受取予定額",
+  "Swap conditions changed. Select an amount again.": "スワップ条件が変わりました。金額を選び直してください。",
+  "The quote expired. Select an amount again.": "見積もりの有効期限が切れました。金額を選び直してください。",
   "No unfilled orders to cancel.": "キャンセルできる未約定の注文はありません。",
   "Observed at": "検知時刻",
   "Step": "ステップ",

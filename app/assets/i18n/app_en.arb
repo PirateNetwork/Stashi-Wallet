@@ -1,5 +1,10 @@
 {
   "@@locale": "en",
+  "Budget including fees": "Budget including fees",
+  "Checking fees…": "Checking fees…",
+  "Estimated receive before fees": "Estimated receive before fees",
+  "Swap conditions changed. Select an amount again.": "Swap conditions changed. Select an amount again.",
+  "The quote expired. Select an amount again.": "The quote expired. Select an amount again.",
   "No unfilled orders to cancel.": "No unfilled orders to cancel.",
   "Observed at": "Observed at",
   "Step": "Step",

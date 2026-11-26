@@ -1,5 +1,10 @@
 {
   "@@locale": "it",
+  "Budget including fees": "Budget incluse le commissioni",
+  "Checking fees…": "Verifica delle commissioni…",
+  "Estimated receive before fees": "Importo stimato prima delle commissioni",
+  "Swap conditions changed. Select an amount again.": "Le condizioni dello scambio sono cambiate. Seleziona di nuovo un importo.",
+  "The quote expired. Select an amount again.": "La quotazione è scaduta. Seleziona di nuovo un importo.",
   "No unfilled orders to cancel.": "Non ci sono ordini ineseguiti da annullare.",
   "Observed at": "Rilevato alle",
   "Step": "Fase",

@@ -1065,6 +1065,43 @@ void main() {
   }
 
   testWidgets(
+    'quick amount preview keeps other sizes tappable and review disabled',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 1050);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(
+            fundingLtcBalance: Decimal.parse('0.06817338'),
+            isQuoting: true,
+            pendingQuickAmount: (
+              percent: 50,
+              budget: Decimal.parse('0.03408669'),
+              grossReceive: Decimal.parse('10.80527031'),
+            ),
+          ),
+          advanced: false,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Budget including fees'), findsOneWidget);
+      expect(find.text('Estimated receive before fees'), findsOneWidget);
+      expect(find.text('0.03408669'), findsOneWidget);
+      expect(find.text('10.80527031'), findsOneWidget);
+      final review = find.widgetWithText(PButton, 'Checking fees…');
+      expect(tester.widget<PButton>(review).onPressed, isNull);
+      final max = find.widgetWithText(TextButton, 'Max');
+      await tester.tap(max);
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      expect(model.balancePortions, [100]);
+      await _capture(tester, 'swap-quick-amounts-checking-fees');
+    },
+  );
+
+  testWidgets(
     'simple Swap shows the selected spendable balance and four quick amounts',
     (tester) async {
       tester.view.devicePixelRatio = 1;

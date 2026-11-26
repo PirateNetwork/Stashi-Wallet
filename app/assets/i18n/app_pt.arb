@@ -1,5 +1,10 @@
 {
   "@@locale": "pt",
+  "Budget including fees": "Orçamento com taxas incluídas",
+  "Checking fees…": "Verificando as taxas…",
+  "Estimated receive before fees": "Valor estimado a receber antes das taxas",
+  "Swap conditions changed. Select an amount again.": "As condições da troca mudaram. Escolha um valor novamente.",
+  "The quote expired. Select an amount again.": "A cotação expirou. Escolha um valor novamente.",
   "No unfilled orders to cancel.": "Não há ordens por executar para cancelar.",
   "Observed at": "Detectado às",
   "Step": "Etapa",

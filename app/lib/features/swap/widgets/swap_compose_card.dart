@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
+import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
+import '../swap_viewmodel.dart' show SwapQuickAmountPreview;
 import 'swap_advanced_panel.dart';
 import 'swap_asset_icon.dart';
 import 'swap_receiving_address.dart';
@@ -34,6 +36,7 @@ class SwapComposeCard extends StatelessWidget {
     required this.onSlippageChanged,
     this.onBalancePortion,
     this.balancePortionsEnabled = false,
+    this.pendingQuickAmount,
     this.onAssetSelected,
     this.capNotice,
     this.feeLabel,
@@ -65,6 +68,7 @@ class SwapComposeCard extends StatelessWidget {
   final ValueChanged<double> onSlippageChanged;
   final ValueChanged<int>? onBalancePortion;
   final bool balancePortionsEnabled;
+  final SwapQuickAmountPreview? pendingQuickAmount;
   final SwapAssetSelectionCallback? onAssetSelected;
   final String? feeLabel;
   final String? rateLabel;
@@ -146,6 +150,8 @@ class SwapComposeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pending = pendingQuickAmount;
+    final grossReceive = pending?.grossReceive;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -158,9 +164,14 @@ class SwapComposeCard extends StatelessWidget {
           child: Column(
             children: [
               _PremiumAssetInput(
-                label: 'Swap amount'.tr,
+                label: pending == null
+                    ? 'Swap amount'.tr
+                    : 'Budget including fees'.tr,
                 asset: isBuy ? pair.relAsset : SwapAsset.arrr,
-                amount: payAmount,
+                amount: pending == null
+                    ? payAmount
+                    : formatSwapAmount(pending.budget),
+                readOnly: pending != null,
                 hint: '0',
                 balanceLabel: isBuy || walletBalance == null
                     ? 'Swap balance'.tr
@@ -181,6 +192,7 @@ class SwapComposeCard extends StatelessWidget {
                         onSelected: balancePortionsEnabled
                             ? onBalancePortion
                             : null,
+                        pendingPercent: pending?.percent,
                       ),
               ),
               SizedBox(
@@ -222,10 +234,15 @@ class SwapComposeCard extends StatelessWidget {
                 ),
               ),
               _PremiumAssetInput(
-                label: 'You receive'.tr,
+                label: grossReceive == null
+                    ? 'You receive'.tr
+                    : 'Estimated receive before fees'.tr,
                 asset: isBuy ? SwapAsset.arrr : pair.relAsset,
-                amount: receiveAmount,
+                amount: grossReceive == null
+                    ? receiveAmount
+                    : formatSwapAmount(grossReceive),
                 hint: isQuoting ? '...' : '0',
+                readOnly: pending != null,
                 balanceLabel: isBuy
                     ? 'To Stashi Wallet'.tr
                     : useSwapReceivingAddress
@@ -419,9 +436,10 @@ class _SwapDetailRow extends StatelessWidget {
 }
 
 class _BalancePortions extends StatelessWidget {
-  const _BalancePortions({required this.onSelected});
+  const _BalancePortions({required this.onSelected, this.pendingPercent});
 
   final ValueChanged<int>? onSelected;
+  final int? pendingPercent;
 
   @override
   Widget build(BuildContext context) {
@@ -451,20 +469,26 @@ class _BalancePortions extends StatelessWidget {
                 for (final portion in [25, 50, 75, 100])
                   SizedBox(
                     width: width,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            PSpacing.radiusSM,
+                    child: Semantics(
+                      selected: pendingPercent == portion,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: EdgeInsets.zero,
+                          backgroundColor: pendingPercent == portion
+                              ? colors.backgroundElevated
+                              : null,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              PSpacing.radiusSM,
+                            ),
                           ),
                         ),
+                        onPressed: onSelected == null
+                            ? null
+                            : () => onSelected!(portion),
+                        child: Text(portion == 100 ? 'Max'.tr : '$portion%'),
                       ),
-                      onPressed: onSelected == null
-                          ? null
-                          : () => onSelected!(portion),
-                      child: Text(portion == 100 ? 'Max'.tr : '$portion%'),
                     ),
                   ),
               ],
@@ -488,6 +512,7 @@ class _PremiumAssetInput extends StatefulWidget {
     this.onAssetTap,
     this.fundingControl,
     this.balancePortions,
+    this.readOnly = false,
   });
 
   final String label;
@@ -500,6 +525,7 @@ class _PremiumAssetInput extends StatefulWidget {
   final VoidCallback? onAssetTap;
   final Widget? fundingControl;
   final Widget? balancePortions;
+  final bool readOnly;
 
   @override
   State<_PremiumAssetInput> createState() => _PremiumAssetInputState();
@@ -578,6 +604,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                   textField: true,
                   child: TextField(
                     controller: _controller,
+                    readOnly: widget.readOnly,
                     onChanged: widget.onChanged,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,

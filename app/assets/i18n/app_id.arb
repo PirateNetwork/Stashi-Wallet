@@ -1,5 +1,10 @@
 {
   "@@locale": "id",
+  "Budget including fees": "Anggaran termasuk biaya",
+  "Checking fees…": "Memeriksa biaya…",
+  "Estimated receive before fees": "Perkiraan jumlah diterima sebelum biaya",
+  "Swap conditions changed. Select an amount again.": "Ketentuan swap berubah. Pilih kembali jumlahnya.",
+  "The quote expired. Select an amount again.": "Kuotasi telah kedaluwarsa. Pilih kembali jumlahnya.",
   "No unfilled orders to cancel.": "Tidak ada order yang belum terisi untuk dibatalkan.",
   "Observed at": "Waktu terdeteksi",
   "Step": "Tahap",

@@ -1,5 +1,10 @@
 {
   "@@locale": "ur",
+  "Budget including fees": "فیس سمیت بجٹ",
+  "Checking fees…": "فیس کی جانچ ہو رہی ہے…",
+  "Estimated receive before fees": "فیس سے پہلے متوقع وصولی",
+  "Swap conditions changed. Select an amount again.": "سواپ کی شرائط بدل گئی ہیں۔ رقم دوبارہ منتخب کریں۔",
+  "The quote expired. Select an amount again.": "قیمت کی پیشکش کی میعاد ختم ہو گئی ہے۔ رقم دوبارہ منتخب کریں۔",
   "No unfilled orders to cancel.": "منسوخ کرنے کے لیے کوئی غیر مکمل آرڈر نہیں ہے۔",
   "Observed at": "دیکھنے کا وقت",
   "Step": "مرحلہ",
