@@ -18,6 +18,80 @@ import 'package:pirate_wallet/features/settings/providers/preferences_providers.
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'review refresh requires confirmation of the quote shown on screen',
+    () async {
+      final engine = _ControlledOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.updatePayAmount('0.5');
+      await _until(() => harness.state.quote != null);
+      await harness.vm.goToReview();
+      final shown = harness.state.quote!;
+      final address = harness.state.arrReceivingAddress;
+
+      engine.reviewRefresh = Completer<SwapQuote>();
+      final first = harness.vm.refreshReviewQuote(shown);
+      expect(harness.state.isQuoting, isTrue);
+      await harness.vm.confirmReviewedQuote(shown);
+      expect(engine.acceptCalls, 0);
+      engine.reviewRefresh!.completeError(
+        StateError('Fee preview unavailable'),
+      );
+      await first;
+      expect(
+        harness.state.reviewRefreshError,
+        contains('Fee preview unavailable'),
+      );
+      await harness.vm.confirmReviewedQuote(shown);
+      expect(engine.acceptCalls, 0);
+
+      engine.reviewRefresh = Completer<SwapQuote>();
+      final retry = harness.vm.refreshReviewQuote(shown);
+      final updated = _quote(
+        shown.plan.marketPayAmount,
+        id: 'updated-review',
+        arrrAmount: Decimal.fromInt(49),
+      );
+      engine.reviewRefresh!.complete(updated);
+      await retry;
+      expect(engine.reviewRefreshAddress, address);
+      expect(harness.state.arrReceivingAddress, address);
+      expect(harness.state.quoteExpiresAt, updated.expiresAt);
+      expect(harness.state.reviewRefreshError, isNull);
+      expect(harness.state.updatedReviewFields, {
+        SwapReviewField.receive,
+        SwapReviewField.rate,
+        SwapReviewField.minimum,
+      });
+      await harness.vm.confirmReviewedQuote(shown);
+      expect(engine.acceptCalls, 0);
+      await harness.vm.confirmReviewedQuote(updated);
+      expect(engine.acceptCalls, 1);
+    },
+  );
+
+  test('going back retires a pending review refresh', () async {
+    final engine = _ControlledOrchestrator();
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.updatePayAmount('0.5');
+    await _until(() => harness.state.quote != null);
+    await harness.vm.goToReview();
+    final shown = harness.state.quote!;
+    engine.reviewRefresh = Completer<SwapQuote>();
+    final requesting = harness.vm.refreshReviewQuote(shown);
+    harness.vm.backToCompose();
+    expect(engine.isReviewRefreshCurrent!(), isFalse);
+    engine.reviewRefresh!.complete(_quote(Decimal.one, id: 'late'));
+    await requesting;
+    expect(harness.state.step, SwapUiStep.compose);
+    expect(harness.state.quote, same(shown));
+    expect(harness.state.isQuoting, isFalse);
+  });
+
   test('first refresh shows warm data while requesting live values', () async {
     final funding = Completer<Decimal>();
     final engine = _DepthOrchestrator()..blockedBalance = funding;
@@ -711,6 +785,7 @@ SwapQuote _quote(
   String id = 'quote',
   SwapSide side = SwapSide.buyArrr,
   Decimal? remainderArrr,
+  Decimal? arrrAmount,
 }) {
   final buy = side == SwapSide.buyArrr;
   final pay = buy ? SwapAsset.ltc : SwapAsset.arrr;
@@ -736,7 +811,8 @@ SwapQuote _quote(
     plan: SwapPlan(
       side: side,
       referencePriceLtcPerArrr: Decimal.parse('0.01'),
-      marketArrrAmount: buy ? principal * Decimal.fromInt(100) : principal,
+      marketArrrAmount:
+          arrrAmount ?? (buy ? principal * Decimal.fromInt(100) : principal),
       marketLtcAmount: buy ? principal : principal * Decimal.parse('0.01'),
       remainderLtcAmount: Decimal.zero,
       remainderArrrAmount: remainderArrr ?? Decimal.zero,
@@ -884,6 +960,9 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   SwapIntent? saved;
   int executeCalls = 0;
   int refreshCalls = 0;
+  Completer<SwapQuote>? reviewRefresh;
+  String? reviewRefreshAddress;
+  bool Function()? isReviewRefreshCurrent;
   String? acceptedReceivingAddress;
   String? acceptedSource;
   int acceptCalls = 0;
@@ -998,6 +1077,17 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) async {
     refreshCalls += 1;
     return _quote(intent.plan.marketPayAmount, id: 'funded-review');
+  }
+
+  @override
+  Future<SwapQuote> refreshReviewQuote(
+    SwapQuote quote, {
+    String? arrrPayoutAddress,
+    required bool Function() shouldContinue,
+  }) {
+    reviewRefreshAddress = arrrPayoutAddress;
+    isReviewRefreshCurrent = shouldContinue;
+    return reviewRefresh!.future;
   }
 
   @override

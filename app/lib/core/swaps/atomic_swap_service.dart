@@ -591,11 +591,23 @@ class AtomicSwapService {
     intent.arrReceivingAddress,
   );
 
+  Future<SwapQuote> refreshReviewQuote(
+    SwapQuote quote, {
+    String? arrrPayoutAddress,
+    required bool Function() shouldContinue,
+  }) => _refreshPlanQuote(
+    quote.walletId,
+    quote.plan,
+    arrrPayoutAddress,
+    shouldContinue: shouldContinue,
+  );
+
   Future<SwapQuote> _refreshPlanQuote(
     String walletId,
     SwapPlan plan,
-    String? arrrPayoutAddress,
-  ) {
+    String? arrrPayoutAddress, {
+    bool Function()? shouldContinue,
+  }) {
     if (plan.limitPriceRelPerArrr != null) {
       return quoteLimit(
         walletId: walletId,
@@ -605,6 +617,7 @@ class AtomicSwapService {
         price: plan.limitPriceRelPerArrr!,
         keepRelInSwapBalance: plan.keepRelInSwapBalance,
         arrrPayoutAddress: arrrPayoutAddress,
+        shouldContinue: shouldContinue,
       );
     }
     return _quote(
@@ -615,6 +628,7 @@ class AtomicSwapService {
       plan.slippageCap,
       keepRelInSwapBalance: plan.keepRelInSwapBalance,
       arrrPayoutAddress: arrrPayoutAddress,
+      shouldContinue: shouldContinue,
     );
   }
 

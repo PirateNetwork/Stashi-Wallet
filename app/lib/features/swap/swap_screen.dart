@@ -317,6 +317,17 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           onRetry: state.step == SwapUiStep.error ? vm.retryAfterError : null,
         );
       case SwapUiStep.review:
+        final quote = state.quote;
+        final isCurrentRoute = ModalRoute.isCurrentOf(context) ?? true;
+        void refreshQuote() {
+          final lifecycle = WidgetsBinding.instance.lifecycleState;
+          if (mounted &&
+              isCurrentRoute &&
+              (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+              quote != null) {
+            unawaited(vm.refreshReviewQuote(quote));
+          }
+        }
         return SwapReviewSheet(
           side: state.side,
           pair: state.pair,
@@ -332,7 +343,12 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           minimumReceiveLabel: state.minReceiveAmountText == null
               ? null
               : '${state.minReceiveAmountText} ${state.receiveAsset.ticker}',
-          quoteExpiresAt: state.quoteExpiresAt,
+          quoteExpiresAt: state.isExecuting ? null : quote?.expiresAt,
+          isRefreshingQuote: state.isQuoting,
+          quoteRefreshError: state.reviewRefreshError,
+          updatedFields: state.updatedReviewFields,
+          onQuoteExpired: state.isExecuting ? null : refreshQuote,
+          onRetryQuote: refreshQuote,
           isLimit:
               isAdvanced &&
               state.advancedOrderType == SwapAdvancedOrderType.limit,
@@ -622,6 +638,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     bool isAdvanced,
     double maxWidth,
   ) {
+    final reviewed = state.quote;
     return PrimaryActionDock(
       padding: EdgeInsets.zero,
       child: PPageBody(
@@ -653,9 +670,14 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                         : 'Confirm swap'.tr,
                     fullWidth: true,
                     loading: state.isExecuting,
-                    onPressed: state.isExecuting || state.isQuoting
+                    onPressed:
+                        state.isExecuting ||
+                            state.isQuoting ||
+                            state.reviewRefreshError != null ||
+                            reviewed == null ||
+                            reviewed.isExpired(DateTime.now().toUtc())
                         ? null
-                        : vm.confirmSwap,
+                        : () => unawaited(vm.confirmReviewedQuote(reviewed)),
                   );
                   if (constraints.maxWidth < 280 ||
                       (constraints.maxWidth < 400 &&

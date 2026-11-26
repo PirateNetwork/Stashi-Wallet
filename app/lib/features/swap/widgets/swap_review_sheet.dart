@@ -11,6 +11,7 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/molecules/p_card.dart';
+import '../swap_viewmodel.dart' show SwapReviewField;
 
 class SwapReviewSheet extends StatelessWidget {
   const SwapReviewSheet({
@@ -23,6 +24,11 @@ class SwapReviewSheet extends StatelessWidget {
     this.destinationAddress,
     this.minimumReceiveLabel,
     this.quoteExpiresAt,
+    this.isRefreshingQuote = false,
+    this.quoteRefreshError,
+    this.updatedFields = const {},
+    this.onQuoteExpired,
+    this.onRetryQuote,
     this.isLimit = false,
     this.requiresFunding = false,
     this.feeDetails = const [],
@@ -41,6 +47,11 @@ class SwapReviewSheet extends StatelessWidget {
   final String? destinationAddress;
   final String? minimumReceiveLabel;
   final DateTime? quoteExpiresAt;
+  final bool isRefreshingQuote;
+  final String? quoteRefreshError;
+  final Set<SwapReviewField> updatedFields;
+  final VoidCallback? onQuoteExpired;
+  final VoidCallback? onRetryQuote;
   final bool isLimit;
   final bool requiresFunding;
   final List<String> feeDetails;
@@ -89,7 +100,9 @@ class SwapReviewSheet extends StatelessWidget {
           amount(
             requiresFunding ? 'Swap amount'.tr : 'Total you pay'.tr,
             '${formatSwapAmount(_parse(payAmount))} $payTicker',
-            AppColors.textPrimary,
+            updatedFields.contains(SwapReviewField.pay)
+                ? AppColors.warning
+                : AppColors.textPrimary,
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 20),
@@ -98,7 +111,9 @@ class SwapReviewSheet extends StatelessWidget {
           amount(
             'Estimated receive'.tr,
             '${formatSwapAmount(_parse(receiveAmount))} $receiveTicker',
-            AppColors.accentPrimary,
+            updatedFields.contains(SwapReviewField.receive)
+                ? AppColors.warning
+                : AppColors.accentPrimary,
           ),
           const SizedBox(height: 24),
           if (executionSummary != null) ...[
@@ -127,23 +142,78 @@ class SwapReviewSheet extends StatelessWidget {
             const SizedBox(height: 24),
           ],
           if (rateLabel != null)
-            _ReviewRow(label: 'Rate'.tr, value: rateLabel!),
+            _ReviewRow(
+              label: 'Rate'.tr,
+              value: rateLabel!,
+              updated: updatedFields.contains(SwapReviewField.rate),
+            ),
           if (minimumReceiveLabel != null) ...[
             const SizedBox(height: 12),
-            _ReviewRow(label: 'Minimum'.tr, value: minimumReceiveLabel!),
+            _ReviewRow(
+              label: 'Minimum'.tr,
+              value: minimumReceiveLabel!,
+              updated: updatedFields.contains(SwapReviewField.minimum),
+            ),
           ],
           if (costRows.isNotEmpty)
             for (final row in costRows) ...[
               const SizedBox(height: 12),
-              _ReviewRow(label: row.label, value: row.amount),
+              _ReviewRow(
+                label: row.label,
+                value: row.amount,
+                updated: updatedFields.contains(SwapReviewField.fees),
+              ),
             ]
           else if (feeLabel != null) ...[
             const SizedBox(height: 12),
-            _ReviewRow(label: 'Fees'.tr, value: feeLabel!),
+            _ReviewRow(
+              label: 'Fees'.tr,
+              value: feeLabel!,
+              updated: updatedFields.contains(SwapReviewField.fees),
+            ),
           ],
-          if (quoteExpiresAt != null && !requiresFunding) ...[
+          if (updatedFields.isNotEmpty) ...[
             const SizedBox(height: 16),
-            _QuoteValidity(expiresAt: quoteExpiresAt!),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Quote updated. Review the highlighted changes.'.tr,
+                style: PTypography.bodySmall(color: AppColors.warning),
+              ),
+            ),
+          ],
+          if (isRefreshingQuote ||
+              quoteRefreshError != null ||
+              quoteExpiresAt != null) ...[
+            const SizedBox(height: 16),
+            if (isRefreshingQuote)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Refreshing quote…'.tr,
+                  style: PTypography.bodySmall(color: AppColors.textSecondary),
+                ),
+              )
+            else if (quoteRefreshError case final error?) ...[
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: PTypography.bodySmall(color: AppColors.warning),
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: onRetryQuote,
+                  child: Text('Retry'.tr),
+                ),
+              ),
+            ] else
+              _QuoteValidity(
+                expiresAt: quoteExpiresAt!,
+                onExpired: onQuoteExpired,
+              ),
           ],
           if (feeDetails.isNotEmpty)
             ExpansionTile(
@@ -216,8 +286,9 @@ class SwapReviewSheet extends StatelessWidget {
 }
 
 class _QuoteValidity extends StatefulWidget {
-  const _QuoteValidity({required this.expiresAt});
+  const _QuoteValidity({required this.expiresAt, this.onExpired});
   final DateTime expiresAt;
+  final VoidCallback? onExpired;
   @override
   State<_QuoteValidity> createState() => _QuoteValidityState();
 }
@@ -228,7 +299,11 @@ class _QuoteValidityState extends State<_QuoteValidity> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (!DateTime.now().toUtc().isBefore(widget.expiresAt)) {
+        widget.onExpired?.call();
+      }
+      setState(() {});
     });
   }
 
@@ -240,13 +315,11 @@ class _QuoteValidityState extends State<_QuoteValidity> {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = widget.expiresAt
-        .toUtc()
-        .difference(DateTime.now().toUtc())
-        .inSeconds;
+    final remaining = widget.expiresAt.difference(DateTime.now().toUtc());
+    final seconds = (remaining.inMilliseconds / 1000).ceil();
     return Text(
       seconds <= 0
-          ? 'Quote expired. Refresh the quote before confirming.'.tr
+          ? 'Refreshing quote…'.tr
           : 'Quote valid for {seconds}s'.trArgs({'seconds': '$seconds'}),
       style: PTypography.bodySmall(
         color: seconds <= 0 ? AppColors.warning : AppColors.textSecondary,
@@ -256,10 +329,15 @@ class _QuoteValidityState extends State<_QuoteValidity> {
 }
 
 class _ReviewRow extends StatelessWidget {
-  const _ReviewRow({required this.label, required this.value});
+  const _ReviewRow({
+    required this.label,
+    required this.value,
+    this.updated = false,
+  });
 
   final String label;
   final String value;
+  final bool updated;
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +347,9 @@ class _ReviewRow extends StatelessWidget {
     );
     final valueWidget = Text(
       value,
-      style: PTypography.bodySmall(color: AppColors.textPrimary),
+      style: PTypography.bodySmall(
+        color: updated ? AppColors.warning : AppColors.textPrimary,
+      ).copyWith(fontWeight: updated ? FontWeight.w600 : null),
       textAlign: TextAlign.end,
     );
     return LayoutBuilder(

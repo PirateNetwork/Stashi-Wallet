@@ -25,6 +25,8 @@ enum SwapAmountInputMode { pay, receive }
 
 enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
+enum SwapReviewField { pay, receive, rate, minimum, fees }
+
 const swapLimitPriceDecimals = 8;
 
 Duration _swapBootstrapRetryDelay(int attempt) {
@@ -76,6 +78,8 @@ class SwapViewModelState {
     this.orderbookUpdatedAt,
     this.orderbookError,
     this.quoteExpiresAt,
+    this.reviewRefreshError,
+    this.updatedReviewFields = const {},
     this.minReceiveAmountText,
     this.availablePayAmount,
     this.fundingNetworkFee,
@@ -95,6 +99,8 @@ class SwapViewModelState {
   final DateTime? orderbookUpdatedAt;
   final String? orderbookError;
   final DateTime? quoteExpiresAt;
+  final String? reviewRefreshError;
+  final Set<SwapReviewField> updatedReviewFields;
   final String? minReceiveAmountText;
   final Decimal? availablePayAmount;
   final Decimal? fundingNetworkFee;
@@ -166,6 +172,8 @@ class SwapViewModelState {
     DateTime? orderbookUpdatedAt,
     String? orderbookError,
     DateTime? quoteExpiresAt,
+    String? reviewRefreshError,
+    Set<SwapReviewField>? updatedReviewFields,
     String? minReceiveAmountText,
     Decimal? availablePayAmount,
     Decimal? fundingNetworkFee,
@@ -207,9 +215,11 @@ class SwapViewModelState {
     bool clearProgress = false,
     bool clearOrderbookError = false,
     bool clearOrderbook = false,
+    bool clearReviewRefreshError = false,
   }) {
     final unavailable =
         unavailableFundingAssets ?? this.unavailableFundingAssets;
+    final reviewing = (step ?? this.step) == SwapUiStep.review && !clearQuote;
     return SwapViewModelState(
       step: step ?? this.step,
       pair: pair ?? this.pair,
@@ -229,6 +239,12 @@ class SwapViewModelState {
           ? null
           : orderbookError ?? this.orderbookError,
       quoteExpiresAt: clearQuote ? null : quoteExpiresAt ?? this.quoteExpiresAt,
+      reviewRefreshError: reviewing && !clearReviewRefreshError
+          ? reviewRefreshError ?? this.reviewRefreshError
+          : null,
+      updatedReviewFields: reviewing
+          ? updatedReviewFields ?? this.updatedReviewFields
+          : const {},
       minReceiveAmountText: clearQuote
           ? null
           : minReceiveAmountText ?? this.minReceiveAmountText,
@@ -962,7 +978,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   void backToCompose() {
     if (state.step == SwapUiStep.review) {
       if (state.isExecuting || _confirming) return;
-      state = state.copyWith(step: SwapUiStep.compose, clearErrors: true);
+      _invalidateQuote();
+      state = state.copyWith(
+        step: SwapUiStep.compose,
+        isQuoting: false,
+        clearErrors: true,
+      );
       return;
     }
     _stopDepositPolling();
@@ -1337,8 +1358,139 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
+  Future<void> refreshReviewQuote(SwapQuote shown) async {
+    if (_confirming ||
+        state.step != SwapUiStep.review ||
+        !identical(shown, state.quote) ||
+        ref.read(activeWalletProvider) != shown.walletId ||
+        state.isQuoting ||
+        state.isExecuting) {
+      return;
+    }
+    final snapshot = state;
+    _invalidateQuote();
+    final request = _quoteGeneration;
+    final walletGeneration = _walletGeneration;
+    bool current() =>
+        _sameWallet(shown.walletId, walletGeneration) &&
+        request == _quoteGeneration &&
+        state.step == SwapUiStep.review &&
+        identical(state.quote, shown);
+    state = state.copyWith(isQuoting: true, clearReviewRefreshError: true);
+
+    Future<({SwapQuote quote, Decimal? fundingFee})> fetch() async {
+      final quote = await _orchestrator.refreshReviewQuote(
+        shown,
+        arrrPayoutAddress: snapshot.arrReceivingAddress,
+        shouldContinue: current,
+      );
+      if (!current()) return (quote: quote, fundingFee: null);
+      if (shown.plan.limitPriceRelPerArrr == null &&
+          quote.plan.hasLimitRemainder) {
+        throw const SwapOrchestratorException(
+          'Not enough liquidity for this amount. Go back to adjust the swap.',
+        );
+      }
+      if (shown.plan.hasCurrentFeeAssessment &&
+          !quote.plan.hasCurrentFeeAssessment) {
+        throw const SwapOrchestratorException(
+          'Current fees are unavailable. Try refreshing the quote again.',
+        );
+      }
+      final fundingFee = snapshot.fundingSource == SwapFundingSource.wallet
+          ? (await _orchestrator.previewNativeFunding(quote)).networkFee
+          : null;
+      return (quote: quote, fundingFee: fundingFee);
+    }
+
+    try {
+      final refreshed = await fetch().timeout(_quoteTimeout);
+      if (!current()) return;
+      final quote = refreshed.quote;
+      if (quote.isExpired(DateTime.now().toUtc())) {
+        throw TimeoutException('Quote expired');
+      }
+      final changes = _updatedTerms(
+        shown,
+        quote,
+        snapshot.fundingNetworkFee,
+        refreshed.fundingFee,
+      );
+      final required = quote.plan.feeAssessment?.requiredPayAmount;
+      final underfunded =
+          snapshot.fundingSource == SwapFundingSource.swapBalance &&
+          (required == null ||
+              (state.paySwapBalance ?? Decimal.zero) < required);
+      state = state.copyWith(
+        quote: quote,
+        quoteExpiresAt: quote.expiresAt,
+        receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
+        minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
+        fundingNetworkFee: refreshed.fundingFee,
+        isQuoting: false,
+        updatedReviewFields: changes.isEmpty ? null : changes,
+        reviewRefreshError: underfunded
+            ? 'The updated total exceeds your swap balance. Go back to adjust the amount.'
+                  .tr
+            : null,
+      );
+    } catch (error) {
+      if (!current()) return;
+      _invalidateQuote();
+      state = state.copyWith(
+        isQuoting: false,
+        reviewRefreshError: error is TimeoutException
+            ? 'Quote timed out. Try again.'.tr
+            : friendlySwapError(error),
+      );
+    }
+  }
+
+  Set<SwapReviewField> _updatedTerms(
+    SwapQuote previous,
+    SwapQuote current,
+    Decimal? previousFundingFee,
+    Decimal? currentFundingFee,
+  ) {
+    final before = previous.plan.feeAssessment;
+    final after = current.plan.feeAssessment;
+    final feesChanged =
+        previousFundingFee != currentFundingFee ||
+        before?.isMaker != after?.isMaker ||
+        before?.totalServiceFee.amount != after?.totalServiceFee.amount ||
+        SwapAsset.values.any(
+          (asset) =>
+              before?.networkFeeFor(asset) != after?.networkFeeFor(asset),
+        );
+    return {
+      if (previous.plan.requestedPayAmount +
+              (previousFundingFee ?? Decimal.zero) !=
+          current.plan.requestedPayAmount + (currentFundingFee ?? Decimal.zero))
+        SwapReviewField.pay,
+      if (previous.plan.expectedReceiveAmount !=
+          current.plan.expectedReceiveAmount)
+        SwapReviewField.receive,
+      if (previous.plan.effectiveMarketPriceRelPerArrr !=
+          current.plan.effectiveMarketPriceRelPerArrr)
+        SwapReviewField.rate,
+      if (previous.minimumReceiveAmount != current.minimumReceiveAmount)
+        SwapReviewField.minimum,
+      if (feesChanged) SwapReviewField.fees,
+    };
+  }
+
+  Future<void> confirmReviewedQuote(SwapQuote shown) async {
+    if (!identical(state.quote, shown)) return;
+    await confirmSwap();
+  }
+
   Future<void> confirmSwap() async {
-    if (_confirming || state.isExecuting) return;
+    if (_confirming ||
+        state.step != SwapUiStep.review ||
+        state.isExecuting ||
+        state.reviewRefreshError != null) {
+      return;
+    }
     final walletId = ref.read(activeWalletProvider);
     final quote = state.quote;
     if (walletId == null ||
@@ -1351,17 +1503,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
     if (!_validateSellAddressOrReport()) return;
     if (quote.isExpired(DateTime.now().toUtc())) {
-      final refreshing = _refreshQuote();
-      final request = _quoteGeneration;
-      await refreshing;
-      if (!_disposed &&
-          request == _quoteGeneration &&
-          state.step == SwapUiStep.review &&
-          state.quote != null) {
-        state = state.copyWith(
-          quoteError: 'The quote expired. Review the refreshed amounts before confirming.',
-        );
-      }
+      await refreshReviewQuote(quote);
       return;
     }
     _confirming = true;

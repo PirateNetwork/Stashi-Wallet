@@ -218,6 +218,15 @@ class SwapOrchestrator {
 
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) =>
       _service.refreshIntentQuote(intent);
+  Future<SwapQuote> refreshReviewQuote(
+    SwapQuote quote, {
+    String? arrrPayoutAddress,
+    required bool Function() shouldContinue,
+  }) => _service.refreshReviewQuote(
+    quote,
+    arrrPayoutAddress: arrrPayoutAddress,
+    shouldContinue: shouldContinue,
+  );
   Future<Decimal> fundingRequirement(SwapQuote quote) =>
       _service.fundingRequirement(quote);
   Future<SwapIntent> reload(SwapIntent intent) => _service.reload(intent);

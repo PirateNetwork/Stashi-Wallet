@@ -46,6 +46,7 @@ SwapQuote _fundedQuote(
   Decimal? arrrAmount,
   List<SwapFeeAmount>? networkFees,
   bool? keepRelInSwapBalance,
+  DateTime? createdAt,
 }) {
   final arrr = arrrAmount ?? Decimal.fromInt(100);
   final rel = price * arrr;
@@ -84,7 +85,7 @@ SwapQuote _fundedQuote(
     relAsset: pair.relAsset,
     requestedLtcAmount: fees.requiredPayAmount,
     fees: SwapFeeBreakdown.fromAssessment(fees, pair: pair),
-    createdAt: DateTime.now().toUtc(),
+    createdAt: createdAt ?? DateTime.now().toUtc(),
     plan: SwapPlan(
       side: side,
       pair: pair,
@@ -125,6 +126,7 @@ class _PreviewSwap extends SwapViewModel {
   final SwapViewModelState initial;
   final VoidCallback? onFundingRefresh;
   final balancePortions = <int>[];
+  int reviewRefreshes = 0;
   @override
   SwapViewModelState build() => initial;
   @override
@@ -137,6 +139,12 @@ class _PreviewSwap extends SwapViewModel {
 
   @override
   Future<void> refreshOrders() async {}
+
+  @override
+  Future<void> refreshReviewQuote(SwapQuote shown) async {
+    reviewRefreshes++;
+    state = state.copyWith(isQuoting: true, clearReviewRefreshError: true);
+  }
 
   @override
   Future<void> usePayBalancePortion(int percent) async {
@@ -692,6 +700,90 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'review refreshes automatically and disables confirmation until a new quote',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 1100);
+      addTearDown(tester.view.reset);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final expired = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.00315'),
+        arrrAmount: Decimal.fromInt(22),
+        createdAt: DateTime.now().toUtc().subtract(const Duration(minutes: 2)),
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(expired).copyWith(
+            step: SwapUiStep.review,
+            arrReceivingAddress: 'pirate1reviewfixture',
+            minReceiveAmountText: formatSwapAmount(
+              expired.minimumReceiveAmount,
+            ),
+          ),
+          advanced: false,
+          usePreviewWallet: true,
+        ),
+      );
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      final confirm = find.widgetWithText(PButton, 'Confirm swap');
+      expect(tester.widget<PButton>(confirm).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(model.reviewRefreshes, 1);
+      expect(find.text('Refreshing quote…'), findsOneWidget);
+      expect(tester.widget<PButton>(confirm).onPressed, isNull);
+      await tester.pumpAndSettle();
+      await _capture(tester, 'review-quote-refreshing');
+
+      model.displayFundingState(
+        (state) => state.copyWith(
+          isQuoting: false,
+          reviewRefreshError: 'Fee preview unavailable.',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(model.reviewRefreshes, 1);
+      expect(tester.widget<PButton>(confirm).onPressed, isNull);
+      await _capture(tester, 'review-quote-retry');
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pump();
+      expect(model.reviewRefreshes, 2);
+
+      final fresh = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.003168'),
+        arrrAmount: Decimal.parse('21.875'),
+      );
+      model.displayFundingState(
+        (state) => state.copyWith(
+          quote: fresh,
+          receiveAmountText: formatSwapAmount(fresh.plan.expectedReceiveAmount),
+          minReceiveAmountText: formatSwapAmount(fresh.minimumReceiveAmount),
+          isQuoting: false,
+          updatedReviewFields: {
+            SwapReviewField.rate,
+            SwapReviewField.receive,
+            SwapReviewField.minimum,
+          },
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('Quote valid for'), findsOneWidget);
+      expect(
+        find.text('Quote updated. Review the highlighted changes.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<PButton>(confirm).onPressed, isNotNull);
+      await tester.pumpAndSettle();
+      await _capture(tester, 'review-quote-updated');
+    },
+  );
 
   testWidgets(
     'desktop review dock spans the viewport and keeps fees readable',
