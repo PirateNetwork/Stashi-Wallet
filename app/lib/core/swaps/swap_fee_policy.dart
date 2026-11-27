@@ -17,7 +17,7 @@ class SwapFeePolicyException implements Exception {
 class SwapFeePolicy {
   const SwapFeePolicy();
 
-  // KDF 0625aa1e quotes its generic 496-byte spend for ARRR. The shielded
+  // KDF Reloaded quotes its generic 496-byte spend for ARRR. The shielded
   // claim builder (z_htlc::z_p2sh_spend) uses a fixed 1,000 atomic units.
   static final _genericArrrClaimFee = Decimal.parse('0.00000496');
   static final _shieldedArrrClaimFee = Decimal.parse('0.00001');

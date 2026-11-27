@@ -218,7 +218,7 @@ void main() {
           return Stream.value(kdf_types.ActivationProgress.success());
         },
         rpcForTesting: (request) async {
-          if (request['method'] == 'version') return {'result': '0625aa1'};
+          if (request['method'] == 'version') return {'result': 'fbdf870'};
           if (request['method'] == 'orderbook') {
             return {
               'net_id': 8762,

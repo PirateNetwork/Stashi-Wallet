@@ -155,7 +155,7 @@ class ReloadedPrefetchTest(unittest.TestCase):
     def test_desktop_lock_matches_runtime_preview_pins(self):
         lock = json.loads(SCRIPT.with_name("kdf-reloaded.lock.json").read_text())
         source = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_reloaded_session.dart").read_text()
-        for platform in ("windows", "linux", "macos-x64", "macos-arm64"):
+        for platform in ("windows", "linux", "linux-arm64", "macos-x64", "macos-arm64"):
             self.assertIn(lock["artifacts"][platform]["sha256"], source)
         self.assertIn(lock["commit"], source)
 
