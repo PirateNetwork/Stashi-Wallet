@@ -538,6 +538,88 @@ void main() {
     });
   }
 
+  testWidgets('a single market swap uses the Fill 1 timeline', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 930);
+    addTearDown(tester.view.reset);
+    final now = DateTime.now().toUtc();
+    final started = now.subtract(const Duration(minutes: 8));
+    final quote = _fundedQuote(
+      SwapPair.arrrLtc,
+      Decimal.parse('0.0043'),
+      side: SwapSide.sellArrr,
+    );
+    final updates = [
+      SwapFillUpdate(SwapFillStage.matching, started),
+      SwapFillUpdate(
+        SwapFillStage.preparing,
+        started.add(const Duration(seconds: 12)),
+      ),
+      SwapFillUpdate(
+        SwapFillStage.awaitingConfirmation,
+        started.add(const Duration(minutes: 2)),
+      ),
+      SwapFillUpdate(
+        SwapFillStage.settling,
+        now.subtract(const Duration(seconds: 18)),
+      ),
+    ];
+    final intent = SwapIntent(
+      id: 'standalone-fill-preview',
+      walletId: quote.walletId,
+      side: quote.side,
+      pair: quote.pair,
+      status: SwapIntentStatus.settling,
+      createdAt: started,
+      updatedAt: now,
+      plan: quote.plan,
+      marketSwapUuid: 'market-order',
+      childSwapUuids: const ['market-order'],
+      journal: {
+        'orderDispatch': started.toIso8601String(),
+        SwapOrderProgress.standaloneFillKey: {
+          'progress': SwapFillProgress(
+            SwapFillStage.settling,
+            startedAt: updates[1].observedAt,
+          ).toJournal(),
+          'progressHistory': updates
+              .map((update) => update.toJournal())
+              .toList(),
+        },
+      },
+    );
+    await tester.pumpWidget(
+      _app(
+        _fundedState(quote).copyWith(
+          step: SwapUiStep.executing,
+          progress: SwapProgressStage.matchingMarketOrder,
+          activeIntent: intent,
+        ),
+        advanced: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Fill 1'), findsOneWidget);
+    expect(find.text('0 of 1 settled'), findsOneWidget);
+    expect(find.text('Time in step'), findsOneWidget);
+    expect(find.text('Back to Swap'), findsOneWidget);
+    expect(find.text('Match and settle'), findsNothing);
+    final timeline = find.byType(SwapFillTimeline);
+    expect(timeline, findsOneWidget);
+    expect(
+      tester
+          .getTopLeft(
+            find.descendant(of: timeline, matching: find.text('Settling')),
+          )
+          .dy,
+      lessThan(
+        tester.getTopLeft(find.text('Waiting for LTC confirmations')).dy,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await _capture(tester, 'single-market-swap-fill-timeline');
+  });
+
   for (final (label, size, scale, activeFill) in [
     (
       'confirmations-desktop',

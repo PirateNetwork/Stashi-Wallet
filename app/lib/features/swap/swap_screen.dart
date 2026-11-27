@@ -124,7 +124,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final screenSize = MediaQuery.sizeOf(context);
     final screenWidth = screenSize.width;
     final isMobile = PSpacing.isHandset(screenSize);
-    final maxWidth = isAdvanced ? 1440.0 : 520.0;
+    final orderProgress = _trackedOrderProgress(state);
+    final maxWidth = isAdvanced || orderProgress != null ? 1440.0 : 520.0;
 
     final quote = state.quote;
     final rateLabel = quote == null ? null : _tradeRateLabel(quote);
@@ -190,6 +191,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                         state: state,
                         vm: vm,
                         isAdvanced: isAdvanced,
+                        orderProgress: orderProgress,
                         walletBalance: walletBalance,
                         balancePortionsEnabled: balancePortionsEnabled,
                         rateLabel: rateLabel,
@@ -246,10 +248,28 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         : '1 ARRR ≈ ${rounded == '0' ? price : rounded} ${quote.pair.relTicker}';
   }
 
+  SwapOrderProgress? _trackedOrderProgress(SwapViewModelState state) {
+    final intent = state.activeIntent;
+    if (intent == null ||
+        !const {
+          SwapUiStep.executing,
+          SwapUiStep.complete,
+          SwapUiStep.error,
+        }.contains(state.step) ||
+        (intent.journal['orderDispatch'] == null &&
+            intent.marketSwapUuid == null &&
+            intent.limitOrderUuid == null)) {
+      return null;
+    }
+    final progress = SwapOrderProgress.fromIntent(intent);
+    return progress.fills.isEmpty ? null : progress;
+  }
+
   Widget _buildBody({
     required SwapViewModelState state,
     required SwapViewModel vm,
     required bool isAdvanced,
+    required SwapOrderProgress? orderProgress,
     required String? walletBalance,
     required bool balancePortionsEnabled,
     required String? rateLabel,
@@ -280,13 +300,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         final cancellation = intent == null
             ? SwapUnfilledCancellation.unavailable
             : SwapUnfilledCancellation.forIntent(intent);
-        final orderProgress =
-            intent != null &&
-                (intent.journal['orderDispatch'] != null ||
-                    intent.marketSwapUuid != null ||
-                    intent.limitOrderUuid != null)
-            ? SwapOrderProgress.fromIntent(intent)
-            : null;
         return SwapProgressView(
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
@@ -302,9 +315,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           limitPrice: intent?.plan.limitPriceRelPerArrr?.toString(),
           transactionIds: _transactionReceipts(intent),
           keepsReceivedBalance: intent?.plan.keepRelInSwapBalance ?? false,
-          orderProgress: orderProgress?.fills.isNotEmpty == true
-              ? orderProgress
-              : null,
+          orderProgress: orderProgress,
           backLabel: isAdvanced ? 'Back to Trade'.tr : 'Back to Swap'.tr,
           isCancelling: state.isCancelling,
           noUnfilledOrders:

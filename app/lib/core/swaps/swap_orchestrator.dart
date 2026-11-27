@@ -691,6 +691,7 @@ class SwapOrchestrator {
         }
         late final Set<String> children;
         late final bool closed;
+        KdfOrderSnapshot? standaloneOrder;
         var makerOpen = intent.limitOrderUuid != null;
         if (intent.plan.executionLegs.isNotEmpty) {
           final execution = await _service.observeExecutionLegs(intent);
@@ -702,6 +703,7 @@ class SwapOrchestrator {
           final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
           if (uuid == null) return;
           final order = await _service.inspectOrder(intent.walletId, uuid);
+          standaloneOrder = order;
           children = {...intent.childSwapUuids, ...order.startedSwaps};
           if (intent.journal['cancellationPending'] == true) {
             final verifiedClosed = {
@@ -744,8 +746,12 @@ class SwapOrchestrator {
         var failed = false;
         var refundPending = false;
         DateTime? refundAvailableAt;
+        KdfSwapExecution? standaloneFill;
         for (final child in children) {
           final fill = await _service.inspectSwap(intent.walletId, child);
+          if (standaloneOrder != null && children.length == 1) {
+            standaloneFill = fill;
+          }
           if (fill.phase == KdfSwapPhase.refundPending) {
             refundPending = pending = true;
             refundAvailableAt = fill.refundAvailableAt ?? refundAvailableAt;
@@ -758,6 +764,13 @@ class SwapOrchestrator {
           } else {
             pending = true;
           }
+        }
+        if (standaloneOrder != null) {
+          intent = await _service.recordStandaloneFillProgress(
+            intent,
+            order: standaloneOrder,
+            fill: standaloneFill,
+          );
         }
         // Settle an order once, after its remainder closes and all child swaps
         // terminate. This avoids multiplying fixed delivery costs per fill.

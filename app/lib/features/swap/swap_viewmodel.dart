@@ -569,7 +569,6 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     if (intent == null ||
         !_isShowingOrder(intent) ||
         intent.status.isTerminal ||
-        intent.plan.executionLegs.isEmpty ||
         walletId != intent.walletId) {
       return;
     }

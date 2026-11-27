@@ -11,6 +11,7 @@ import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
@@ -320,6 +321,44 @@ void main() {
       expect(harness.state.step, SwapUiStep.review);
       expect(harness.state.quote!.id, reviewedId);
       expect(engine.executeCalls, 0);
+    },
+  );
+
+  test(
+    'the displayed single market order reloads new fill observations',
+    () async {
+      final engine = _ControlledOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      final intent = _intent(status: SwapIntentStatus.settling)
+          .copyWith(marketSwapUuid: 'market-order');
+      engine.saved = intent;
+      harness.vm.resumeIntent(intent);
+      await _until(() => harness.state.activeIntent?.id == intent.id);
+      expect(intent.plan.executionLegs, isEmpty);
+
+      final now = intent.updatedAt.add(const Duration(seconds: 1));
+      const progress = SwapFillProgress(SwapFillStage.preparing);
+      engine.saved = intent.copyWith(
+        updatedAt: now,
+        journal: {
+          SwapOrderProgress.standaloneFillKey: {
+            'progress': progress.toJournal(),
+            'progressHistory': [
+              SwapFillUpdate(progress.stage, now).toJournal(),
+            ],
+          },
+        },
+      );
+      await harness.vm.refreshActiveOrder();
+      expect(
+        SwapOrderProgress.fromIntent(harness.state.activeIntent!)
+            .fills
+            .single
+            .stage,
+        SwapFillStage.preparing,
+      );
     },
   );
 

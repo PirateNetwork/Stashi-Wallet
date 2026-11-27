@@ -9,6 +9,7 @@ import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -56,6 +57,94 @@ void main() {
     engine.orderPhase = maker ? KdfOrderPhase.active : KdfOrderPhase.filled;
     return active;
   }
+
+  test(
+    'a standalone market swap records observed fill stages across polls',
+    () async {
+      final intent = await started();
+      expect(intent.plan.executionLegs, isEmpty);
+      final unopened = SwapOrderProgress.fromIntent(intent).fills.single;
+      expect(unopened.stage, SwapFillStage.checking);
+      expect(unopened.updates, isEmpty);
+
+      engine.children = [];
+      engine.orderPhase = KdfOrderPhase.active;
+      engine.fills['order'] = const KdfSwapExecution(
+        uuid: 'order',
+        phase: KdfSwapPhase.matching,
+      );
+      final matching = SwapOrderProgress.fromIntent(
+        await orchestrator.reconcile(intent),
+      ).fills.single;
+      expect(matching.stage, SwapFillStage.matching);
+      expect(matching.matchDeadline, isNull);
+
+      engine.children = ['order'];
+      engine.orderPhase = KdfOrderPhase.filled;
+      engine.fills['order'] = const KdfSwapExecution(
+        uuid: 'order',
+        role: 'taker',
+        phase: KdfSwapPhase.negotiating,
+      );
+      await orchestrator.reconcile(intent);
+      engine.fills['order'] = const KdfSwapExecution(
+        uuid: 'order',
+        role: 'taker',
+        phase: KdfSwapPhase.settling,
+        events: ['MakerPaymentWaitConfirmStarted'],
+      );
+      await orchestrator.reconcile(intent);
+      final waiting = await orchestrator.reconcile(intent);
+      final reopened = SwapIntent.fromJson(waiting.toJson());
+      final history = SwapOrderProgress.fromIntent(reopened).fills.single;
+      expect(history.updates.map((update) => update.stage), [
+        SwapFillStage.matching,
+        SwapFillStage.preparing,
+        SwapFillStage.awaitingConfirmation,
+      ]);
+      expect(engine.broadcasts, isEmpty);
+
+      engine.fills['order'] = engine.fill('order');
+      final pendingDelivery = await orchestrator.reconcile(intent);
+      expect(pendingDelivery.status, SwapIntentStatus.settling);
+      expect(
+        SwapOrderProgress.fromIntent(pendingDelivery).fills.single.stage,
+        SwapFillStage.settled,
+      );
+      engine.confirmed = true;
+      final delivered = await orchestrator.reconcile(intent);
+      expect(delivered.status, SwapIntentStatus.completed);
+      expect(
+        SwapOrderProgress.fromIntent(delivered).fills.single.updates,
+        hasLength(4),
+      );
+      expect(engine.dispatches, 0);
+      expect(engine.broadcasts, hasLength(2));
+    },
+  );
+
+  test('an open maker order shows a fill only after KDF reports one', () async {
+    final intent = await started(maker: true);
+    engine.children = [];
+    final open = await orchestrator.reconcile(intent);
+    expect(SwapOrderProgress.fromIntent(open).fills, isEmpty);
+
+    engine.children = ['matched'];
+    engine.fills['matched'] = const KdfSwapExecution(
+      uuid: 'matched',
+      orderUuid: 'maker',
+      role: 'maker',
+      phase: KdfSwapPhase.settling,
+      events: ['TakerPaymentWaitConfirmStarted'],
+    );
+    final active = await orchestrator.reconcile(intent);
+    expect(active.status, SwapIntentStatus.limitOrderPlaced);
+    expect(
+      SwapOrderProgress.fromIntent(active).fills.single.stage,
+      SwapFillStage.awaitingConfirmation,
+    );
+    expect(engine.broadcasts, isEmpty);
+  });
 
   test('buy fees are in LTC without a phantom ARRR service reserve', () async {
     final quote = await service.quoteBuyArrr(
@@ -112,8 +201,8 @@ void main() {
     expect(intent.arrReceivingAddress, ironwoodDestination);
     await service.validateForExecution(intent);
 
-      engine.fills['fill'] = engine.fill('fill', net: '99.99999');
-      engine.confirmed = true;
+    engine.fills['fill'] = engine.fill('fill', net: '99.99999');
+    engine.confirmed = true;
     await orchestrator.executeBuyFlow(
       intent: intent,
       requiredLtc: intent.requestedPayAmount,

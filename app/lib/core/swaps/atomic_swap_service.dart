@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../ffi/ffi_bridge.dart';
 import '../i18n/arb_text_localizer.dart';
 import 'kdf_swap_engine.dart';
+import 'kdf_swap_payloads.dart';
 import 'kdf_orderbook_parser.dart';
 import 'swap_execution_journal.dart';
 import 'swap_fee_policy.dart';
@@ -1030,6 +1031,7 @@ class AtomicSwapService {
                   terminal &&
                   observedTaker != null &&
                   _preFundingFailure(observedTaker),
+              matchWindow: KdfSwapPayloads.targetedMatchWindow,
             );
       final progressData = progress?.toJournal();
       final recordedProgress = record['progress'];
@@ -1288,6 +1290,66 @@ class AtomicSwapService {
       withWallet(walletId, () => _engine.inspectSwap(uuid));
   Future<KdfOrderSnapshot> inspectOrder(String walletId, String uuid) =>
       withWallet(walletId, () => _engine.inspectOrder(uuid));
+
+  /// Save UI observations without changing dispatch or settlement state.
+  Future<SwapIntent> recordStandaloneFillProgress(
+    SwapIntent intent, {
+    required KdfOrderSnapshot order,
+    required KdfSwapExecution? fill,
+  }) async {
+    final maker = intent.limitOrderUuid != null;
+    final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
+    final role = maker ? 'maker' : 'taker';
+    if (order.uuid != uuid ||
+        (order.role != null && order.role != role) ||
+        intent.childSwapUuids.length > 1 ||
+        (maker && fill == null) ||
+        (fill != null &&
+            (!intent.childSwapUuids.contains(fill.uuid) ||
+                (fill.orderUuid != null && fill.orderUuid != uuid) ||
+                (fill.role != null && fill.role != role)))) {
+      return intent;
+    }
+    final progress = SwapFillProgress.observed(
+      order: order,
+      // KDF reports matching for the taker UUID until a swap exists. Use
+      // the order status in that interval, without a targeted-fill deadline.
+      fill: !maker && fill?.phase == KdfSwapPhase.matching ? null : fill,
+      receiptVerified:
+          fill != null &&
+          fill.isSuccessful &&
+          fill.receiveConfirmed &&
+          fill.myAmount != null &&
+          fill.otherAmount != null,
+      preFundingFailure: fill != null && _preFundingFailure(fill),
+    );
+    const key = SwapOrderProgress.standaloneFillKey;
+    final data = progress.toJournal();
+    final saved = intent.journal[key];
+    final previous = saved is Map ? saved : const <Object?, Object?>{};
+    final previousData = previous['progress'];
+    if (!progress.isNewObservation(previous) &&
+        mapEquals(previousData is Map ? previousData : null, data)) {
+      return intent;
+    }
+    final observedAt = DateTime.now().toUtc();
+    return update(intent, (latest) {
+      final saved = latest.journal[key];
+      final record = saved is Map ? saved : const <Object?, Object?>{};
+      return latest.copyWith(
+        journal: {
+          ...latest.journal,
+          key: {
+            'progress': data,
+            'progressHistory': progress.isNewObservation(record)
+                ? progress.appendObservation(record, observedAt)
+                : record['progressHistory'],
+          },
+        },
+      );
+    });
+  }
+
   Future<SwapFeeAssessment> assessFill(
     SwapIntent intent,
     KdfSwapExecution fill,

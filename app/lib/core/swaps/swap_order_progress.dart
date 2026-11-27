@@ -1,6 +1,5 @@
 import 'package:decimal/decimal.dart';
 
-import 'kdf_swap_payloads.dart';
 import 'swap_execution_journal.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
@@ -74,15 +73,16 @@ class SwapFillProgress {
     required KdfSwapExecution? fill,
     required bool receiptVerified,
     required bool preFundingFailure,
+    Duration? matchWindow,
   }) {
     if (receiptVerified) return const SwapFillProgress(SwapFillStage.settled);
     if (fill == null) {
       return switch (order.phase) {
         KdfOrderPhase.active || KdfOrderPhase.matching => SwapFillProgress(
           SwapFillStage.matching,
-          matchDeadline: order.createdAt?.add(
-            KdfSwapPayloads.targetedMatchWindow,
-          ),
+          matchDeadline: matchWindow == null
+              ? null
+              : order.createdAt?.add(matchWindow),
         ),
         KdfOrderPhase.expired || KdfOrderPhase.cancelled =>
           const SwapFillProgress(SwapFillStage.skipped),
@@ -91,9 +91,10 @@ class SwapFillProgress {
       };
     }
     final events = fill.events;
+    final counterparty = fill.role == 'maker' ? 'Taker' : 'Maker';
     final waitingForPayment =
-        events.contains('MakerPaymentWaitConfirmStarted') &&
-        !events.contains('MakerPaymentValidatedAndConfirmed');
+        events.contains('${counterparty}PaymentWaitConfirmStarted') &&
+        !events.contains('${counterparty}PaymentValidatedAndConfirmed');
     final waitingForReceipt =
         !fill.receiveConfirmed && fill.receiveTxHash != null;
     final stage = switch (fill.phase) {
@@ -179,18 +180,38 @@ class SwapFillProgress {
 }
 
 class SwapOrderProgress {
+  static const standaloneFillKey = 'standaloneFillProgress';
+
   SwapOrderProgress.fromIntent(SwapIntent intent)
     : startedAt =
           _savedDate(intent.journal['orderDispatch']) ?? intent.createdAt,
       finishedAt = intent.status.isTerminal ? intent.updatedAt : null,
-      fills = List.unmodifiable([
-        for (final (index, leg) in intent.plan.executionLegs.indexed)
-          if (!leg.isMaker) _readLeg(intent, index),
-      ]);
+      fills = List.unmodifiable(
+        intent.plan.executionLegs.isEmpty
+            ? [?_readStandaloneFill(intent)]
+            : [
+                for (final (index, leg) in intent.plan.executionLegs.indexed)
+                  if (!leg.isMaker) _readLeg(intent, index),
+              ],
+      );
 
   final DateTime startedAt;
   final DateTime? finishedAt;
   final List<SwapFillProgress> fills;
+
+  static SwapFillProgress? _readStandaloneFill(SwapIntent intent) {
+    if (intent.childSwapUuids.length > 1) return null;
+    if (intent.journal[standaloneFillKey]
+        case final Map<Object?, Object?> record) {
+      final progress = SwapFillProgress._read(record);
+      if (progress != null) return progress;
+    }
+    // A saved market order can be reopened before its first observed status.
+    // Older terminal records keep their existing summary without a timeline.
+    return intent.marketSwapUuid != null && !intent.status.isTerminal
+        ? const SwapFillProgress(SwapFillStage.checking)
+        : null;
+  }
 
   static SwapFillProgress _readLeg(SwapIntent intent, int index) {
     final record = intent.journal[SwapExecutionJournal.legKey(index)];
