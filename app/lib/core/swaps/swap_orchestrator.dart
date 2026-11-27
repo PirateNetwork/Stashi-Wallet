@@ -817,18 +817,17 @@ class SwapOrchestrator {
           final fee = await _service.assessFills(intent, successful);
           final accepted = intent.acceptedQuote;
           final approved = accepted?.plan.feeAssessment;
+          // The policy rounds the fee once in atomic units. Reapplying the
+          // already-rounded quote as a ratio rejects valid smaller fills.
           if (accepted == null ||
               approved == null ||
+              !approved.isCurrentPolicy ||
+              fee.payAsset != approved.payAsset ||
               fee.executedPayAmount > approved.executedPayAmount ||
-              (intent.plan.executionLegs.isEmpty
-                  ? fee.isMaker != (intent.limitOrderUuid != null) ||
-                        fee.totalServiceFee.amount *
-                                approved.executedPayAmount >
-                            approved.totalServiceFee.amount *
-                                fee.executedPayAmount
-                  : fee.takerPayAmount > approved.takerPayAmount ||
-                        fee.totalServiceFee.amount >
-                            approved.totalServiceFee.amount)) {
+              fee.takerPayAmount > approved.takerPayAmount ||
+              fee.totalServiceFee.amount > approved.totalServiceFee.amount ||
+              (intent.plan.executionLegs.isEmpty &&
+                  fee.isMaker != (intent.limitOrderUuid != null))) {
             throw StateError(
               'Executed costs exceed the reviewed service-fee terms. Automatic collection stopped.',
             );

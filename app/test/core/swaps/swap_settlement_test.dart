@@ -31,16 +31,16 @@ void main() {
   });
   tearDown(() => orchestrator.dispose());
 
-  Future<SwapIntent> started({bool maker = false}) async {
+  Future<SwapIntent> started({bool maker = false, String amount = '1'}) async {
     final quote = maker
         ? await service.quoteLimit(
             walletId: 'wallet',
             side: SwapSide.buyArrr,
             pair: SwapPair.arrrLtc,
-            amount: d('1'),
+            amount: d(amount),
             price: d('0.01'),
           )
-        : await service.quoteBuyArrr(walletId: 'wallet', ltcAmount: d('1'));
+        : await service.quoteBuyArrr(walletId: 'wallet', ltcAmount: d(amount));
     final intent = await service.prepareAcceptedQuote(
       quote: quote,
       source: 'swapBalance',
@@ -145,6 +145,32 @@ void main() {
     );
     expect(engine.broadcasts, isEmpty);
   });
+
+  test(
+    'an atomic-unit reduction in principal can keep the same rounded fee',
+    () async {
+      engine.quotedProtocolFee = '0.00002';
+      final active = await started(amount: '0.02004002');
+      final intent = active.copyWith(status: SwapIntentStatus.recoveryRequired);
+      await store.upsert(intent);
+      final gross = intent.plan.marketArrrAmount;
+      engine.fills['fill'] = engine.fill(
+        'fill',
+        principal: '0.02004001',
+        gross: gross.toString(),
+        net: (gross - d('0.0001')).toString(),
+        protocolAmount: '0.00002',
+      );
+      engine.confirmed = true;
+      final completed = await orchestrator.reconcile(intent);
+      expect(completed.status, SwapIntentStatus.completed);
+      expect(completed.actualPayAmount, d('0.02004001'));
+      final fee = engine.broadcasts.singleWhere((tx) => tx.coin == 'LTC');
+      expect(fee.amount + d('0.00002'), d('0.00010020'));
+      await orchestrator.reconcile(intent);
+      expect(engine.broadcasts, hasLength(2));
+    },
+  );
 
   test('buy fees are in LTC without a phantom ARRR service reserve', () async {
     final quote = await service.quoteBuyArrr(
@@ -676,6 +702,7 @@ class _Engine extends KdfSwapEngine {
   Decimal price = d('0.01');
   Decimal balance = d('10');
   Decimal? protocol = d('0.001287');
+  String quotedProtocolFee = '0.001287';
   String arrClaimQuote = '0.0001';
   String arrWithdrawalEstimate = '0.0001';
   KdfSwapPhase phase = KdfSwapPhase.succeeded;
@@ -725,7 +752,7 @@ class _Engine extends KdfSwapEngine {
     final buy = plan.side == SwapSide.buyArrr;
     return {
       'result': {
-        'taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.001287', false),
+        'taker_fee': _fee(buy ? 'LTC' : 'ARRR', quotedProtocolFee, false),
         'base_coin_fee': _fee('ARRR', buy ? arrClaimQuote : '0.0001', buy),
         'rel_coin_fee': _fee('LTC', '0.0001', !buy),
         'fee_to_send_taker_fee': _fee(buy ? 'LTC' : 'ARRR', '0.0001', false),
