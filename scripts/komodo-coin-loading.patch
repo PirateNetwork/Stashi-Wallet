@@ -1,0 +1,45 @@
+diff --git a/packages/komodo_coins/lib/src/komodo_asset_update_manager.dart b/packages/komodo_coins/lib/src/komodo_asset_update_manager.dart
+index 3aadee0..9f08e97 100644
+--- a/packages/komodo_coins/lib/src/komodo_asset_update_manager.dart
++++ b/packages/komodo_coins/lib/src/komodo_asset_update_manager.dart
+@@ -140,2 +140,3 @@ class KomodoAssetsUpdateManager implements AssetsUpdateManager {
+       final runtimeConfig = await _getRuntimeConfig();
++      final shouldUpdate = enableAutoUpdate && runtimeConfig.runtimeUpdatesEnabled;
+       final configProviders = await _createConfigSources(runtimeConfig);
+@@ -156,3 +157,3 @@ class KomodoAssetsUpdateManager implements AssetsUpdateManager {
+         repository: repository,
+-        updateStrategy: enableAutoUpdate ? _updateStrategy : NoUpdateStrategy(),
++        updateStrategy: shouldUpdate ? _updateStrategy : NoUpdateStrategy(),
+         fallbackProvider: localProvider,
+@@ -169,3 +170,3 @@ class KomodoAssetsUpdateManager implements AssetsUpdateManager {
+       // Start background updates if enabled
+-      if (enableAutoUpdate) {
++      if (shouldUpdate) {
+         _updatesManager!.startBackgroundUpdates();
+@@ -232,5 +233,7 @@ class KomodoAssetsUpdateManager implements AssetsUpdateManager {
+
+-    // Add storage source
+-    final repository = _dataFactory.createRepository(config, _transformer);
+-    sources.add(StorageCoinConfigSource(repository: repository));
++    // A bundled-only app must also ignore updates cached by previous versions.
++    if (config.runtimeUpdatesEnabled) {
++      final repository = _dataFactory.createRepository(config, _transformer);
++      sources.add(StorageCoinConfigSource(repository: repository));
++    }
+
+diff --git a/packages/komodo_coins/lib/src/startup/startup_coins_provider.dart b/packages/komodo_coins/lib/src/startup/startup_coins_provider.dart
+index 8915557..b3c6dc9 100644
+--- a/packages/komodo_coins/lib/src/startup/startup_coins_provider.dart
++++ b/packages/komodo_coins/lib/src/startup/startup_coins_provider.dart
+@@ -21,3 +21,4 @@ class StartupCoinsProvider {
+   /// - Uses only read paths and does not attempt to update or persist assets.
+-  /// - If local storage already contains assets, returns those.
++  /// - If runtime updates are enabled and local storage contains assets,
++  ///   returns those.
+   /// - Otherwise, falls back to the bundled local asset provider.
+@@ -66,3 +67,4 @@ class StartupCoinsProvider {
+       final sources = <CoinConfigSource>[
+-        StorageCoinConfigSource(repository: repository),
++        if (runtimeConfig.runtimeUpdatesEnabled)
++          StorageCoinConfigSource(repository: repository),
+         AssetBundleCoinConfigSource(provider: localProvider),

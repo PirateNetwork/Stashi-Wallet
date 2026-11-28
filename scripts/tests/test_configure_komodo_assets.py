@@ -72,7 +72,7 @@ class ConfigureKomodoAssetsTest(unittest.TestCase):
         )
         return temporary, package_config, config_path
 
-    def test_disables_network_mutation_without_changing_runtime_policy(self) -> None:
+    def test_disables_build_downloads_and_runtime_coin_updates(self) -> None:
         temporary, package_config, config_path = self._fixture()
         self.addCleanup(temporary.cleanup)
 
@@ -88,7 +88,7 @@ class ConfigureKomodoAssetsTest(unittest.TestCase):
         self.assertFalse(config["api"]["fetch_at_build_enabled"])
         self.assertFalse(config["coins"]["fetch_at_build_enabled"])
         self.assertFalse(config["coins"]["update_commit_on_build"])
-        self.assertTrue(config["coins"]["runtime_updates_enabled"])
+        self.assertFalse(config["coins"]["runtime_updates_enabled"])
         self.assertEqual(
             config["coins"]["cdn_branch_mirrors"],
             {"main": "https://example.invalid"},
@@ -110,6 +110,7 @@ class ConfigureKomodoAssetsTest(unittest.TestCase):
         config = json.loads(config_path.read_text(encoding="utf-8"))
         self.assertTrue(config["api"]["fetch_at_build_enabled"])
         self.assertTrue(config["coins"]["fetch_at_build_enabled"])
+        self.assertTrue(config["coins"]["runtime_updates_enabled"])
 
     def test_rejects_asset_paths_outside_the_resolved_package(self) -> None:
         temporary, package_config, config_path = self._fixture()

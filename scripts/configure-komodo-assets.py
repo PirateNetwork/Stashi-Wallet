@@ -17,6 +17,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 from typing import Any
@@ -25,6 +26,7 @@ from urllib.parse import unquote, urljoin, urlparse
 
 PACKAGE_NAME = "komodo_defi_framework"
 PIN_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+COIN_LOADING_PATCH = Path(__file__).with_name("komodo-coin-loading.patch")
 
 
 class ConfigurationError(RuntimeError):
@@ -226,6 +228,7 @@ def configure(package_config_path: Path) -> tuple[Path, int, int, bool]:
     _require_bool(api, "fetch_at_build_enabled", config_path)
     _require_bool(coins, "fetch_at_build_enabled", config_path)
     _require_bool(coins, "update_commit_on_build", config_path)
+    _require_bool(coins, "runtime_updates_enabled", config_path)
     platforms = api.get("platforms")
     if not isinstance(platforms, dict) or not platforms:
         raise ConfigurationError(f"No pinned KDF platforms configured in {config_path}")
@@ -241,15 +244,34 @@ def configure(package_config_path: Path) -> tuple[Path, int, int, bool]:
             api["fetch_at_build_enabled"],
             coins["fetch_at_build_enabled"],
             coins["update_commit_on_build"],
+            coins["runtime_updates_enabled"],
         ),
     )
     api["fetch_at_build_enabled"] = False
     coins["fetch_at_build_enabled"] = False
     coins["update_commit_on_build"] = False
+    coins["runtime_updates_enabled"] = False
     if changed:
         _write_json_atomically(config_path, config)
 
     return config_path, mapped_files, folder_files, changed
+
+
+def configure_coin_loading(framework_root: Path) -> None:
+    # The pinned SDK parses runtime_updates_enabled but doesn't enforce it on
+    # either coin-loading path. Apply the policy to both before packaging.
+    sdk_root = framework_root.parents[1]
+    command = ["git", "-C", str(sdk_root), "apply"]
+    patch = str(COIN_LOADING_PATCH.resolve())
+    if subprocess.run(
+        [*command, "--reverse", "--check", patch], capture_output=True
+    ).returncode == 0:
+        return
+    result = subprocess.run([*command, patch], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ConfigurationError(
+            f"Could not configure bundled coin loading for the pinned SDK: {result.stderr.strip()}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -268,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         config_path, mapped_files, folder_files, changed = configure(
             args.package_config,
         )
+        configure_coin_loading(config_path.parents[1])
     except ConfigurationError as exc:
         print(f"[configure-komodo-assets][ERROR] {exc}", file=sys.stderr)
         return 1
