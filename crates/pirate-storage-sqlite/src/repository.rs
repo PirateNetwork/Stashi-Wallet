@@ -4879,6 +4879,7 @@ impl<'a> Repository<'a> {
             received_external: i64,
             received_internal: i64,
             sent: i64,
+            ironwood_net: i64,
             intent_amount: Option<i64>,
             intent_fee: Option<u64>,
             intent_broadcast_at: Option<i64>,
@@ -4896,6 +4897,7 @@ impl<'a> Repository<'a> {
                     received_external: 0,
                     received_internal: 0,
                     sent: 0,
+                    ironwood_net: 0,
                     intent_amount: None,
                     intent_fee: None,
                     intent_broadcast_at: None,
@@ -5018,6 +5020,10 @@ impl<'a> Repository<'a> {
                     }
                 }
 
+                if note_type == crate::models::NoteType::Ironwood {
+                    entry.ironwood_net = entry.ironwood_net.saturating_add(value);
+                }
+
                 if entry.memo.is_none() && memo.is_some() {
                     entry.memo = memo;
                 }
@@ -5037,7 +5043,10 @@ impl<'a> Repository<'a> {
                     entry.height = entry_height;
                 }
 
-                entry.sent = entry.sent.saturating_add(value); // total_sent
+                entry.sent = entry.sent.saturating_add(value);
+                if note_type == crate::models::NoteType::Ironwood {
+                    entry.ironwood_net = entry.ironwood_net.saturating_sub(value);
+                }
             }
         }
 
@@ -5295,7 +5304,17 @@ impl<'a> Repository<'a> {
                     expiry_height: None,
                 });
             } else if self_transfer {
-                let transfer_amount = entry.intent_amount.unwrap_or(entry.received_external);
+                let transfer_amount = entry.intent_amount.unwrap_or_else(|| {
+                    // A different wallet implementation can return change to
+                    // a regular receive address. The receiving pool's net
+                    // credit excludes this change from a cross-pool transfer.
+                    let sapling_net = net_amount.saturating_sub(entry.ironwood_net);
+                    match (sapling_net.signum(), entry.ironwood_net.signum()) {
+                        (-1, 1) => entry.ironwood_net,
+                        (1, -1) => sapling_net,
+                        _ => entry.received_external,
+                    }
+                });
                 transactions.push(TransactionRecord {
                     txid: txid.clone(),
                     height: entry.height,
@@ -9386,6 +9405,102 @@ mod tests {
                 assert_eq!(split.len(), 2);
                 assert_eq!(split.iter().filter(|row| row.has_outgoing).count(), 1);
             }
+        }
+    }
+
+    #[test]
+    fn cross_pool_self_transfer_excludes_change_to_an_external_address() {
+        let db = test_db();
+        let repo = Repository::new(&db);
+        for (source, destination) in [
+            (NoteType::Sapling, NoteType::Ironwood),
+            (NoteType::Ironwood, NoteType::Sapling),
+        ] {
+            let account_id = repo
+                .insert_account(&Account {
+                    id: None,
+                    name: format!("{source:?} to {destination:?}"),
+                    created_at: 1,
+                })
+                .unwrap();
+            let spend_txid = vec![0x55 + account_id as u8; 32];
+            let spend_txid_hex = txid_hex_from_bytes(&spend_txid);
+            let input = 2_800_000_000;
+            let payout = 2_520_123_456;
+            let fee = 10_000;
+            insert_received_note(
+                &repo,
+                account_id,
+                vec![0x11; 32],
+                source,
+                0,
+                input,
+                100,
+                None,
+                None,
+                false,
+                0x31,
+            );
+            assert!(repo
+                .mark_note_spent_by_nullifier_with_txid(account_id, &[0x31; 32], &spend_txid)
+                .unwrap());
+            for (index, pool, value) in
+                [(0, source, input - payout - fee), (1, destination, payout)]
+            {
+                let address = Address {
+                    id: None,
+                    key_id: None,
+                    account_id,
+                    diversifier_index: index,
+                    diversifier_index_88: None,
+                    address: format!("address-{account_id}-{index}"),
+                    address_type: match pool {
+                        NoteType::Sapling => AddressType::Sapling,
+                        NoteType::Ironwood => AddressType::Ironwood,
+                    },
+                    label: None,
+                    created_at: 1,
+                    color_tag: ColorTag::None,
+                    address_scope: AddressScope::External,
+                };
+                repo.upsert_address(&address).unwrap();
+                let address_id = repo
+                    .get_address_by_string(account_id, &address.address)
+                    .unwrap()
+                    .unwrap()
+                    .id;
+                insert_received_note(
+                    &repo,
+                    account_id,
+                    spend_txid.clone(),
+                    pool,
+                    i64::from(index),
+                    value,
+                    101,
+                    address_id,
+                    None,
+                    false,
+                    0x41 + index as u8,
+                );
+            }
+            repo.upsert_transaction(&spend_txid_hex, 101, 2_100, fee)
+                .unwrap();
+
+            let get_rows = |split| {
+                repo.get_transactions_with_options(account_id, None, 101, 1, split)
+                    .unwrap()
+                    .into_iter()
+                    .filter(|row| row.txid == spend_txid_hex)
+                    .collect::<Vec<_>>()
+            };
+            let mut split = get_rows(true);
+            split.sort_by_key(|row| row.amount);
+            assert_eq!(split.len(), 2);
+            assert_eq!((split[0].amount, split[0].fee), (-payout, fee as u64));
+            assert_eq!((split[1].amount, split[1].fee), (payout, 0));
+            let net = get_rows(false);
+            assert_eq!(net.len(), 1);
+            assert_eq!(net[0].amount, -fee);
         }
     }
 
