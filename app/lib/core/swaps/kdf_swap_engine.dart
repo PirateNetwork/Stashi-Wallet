@@ -1031,10 +1031,24 @@ class KdfSwapEngine {
     KdfSwapExecution fill,
     SwapFeeAssessment approved,
   ) async {
+    final debits = await confirmedTakerDebits(fill, approved.payAsset);
+    return debits != null &&
+        fill.myAmount! <= approved.executedPayAmount &&
+        debits.protocol >= approved.protocolFee.amount &&
+        debits.payment + debits.protocol <=
+            approved.requiredPayAmount - approved.appFee.amount;
+  }
+
+  /// Confirmed wallet debits, inclusive of miner fees, for a V1 taker's
+  /// separate payment and protocol fee transactions.
+  Future<({Decimal payment, Decimal protocol})?> confirmedTakerDebits(
+    KdfSwapExecution fill,
+    SwapAsset payAsset,
+  ) async {
     final payment = fill.takerPaymentTxHash;
     final fee = fill.protocolFeeTxHash;
     final principal = fill.myAmount;
-    final coin = approved.payAsset.ticker;
+    final coin = payAsset.ticker;
     if (fill.role != 'taker' ||
         fill.myCoin?.toUpperCase() != coin.toUpperCase() ||
         (fill.phase != KdfSwapPhase.settling && !fill.isSuccessful) ||
@@ -1042,9 +1056,8 @@ class KdfSwapEngine {
         fee == null ||
         payment == fee ||
         principal == null ||
-        principal <= Decimal.zero ||
-        principal > approved.executedPayAmount) {
-      return false;
+        principal <= Decimal.zero) {
+      return null;
     }
 
     Future<Decimal?> confirmedDebit(String hash) async {
@@ -1059,18 +1072,18 @@ class KdfSwapEngine {
       final debit = _verifiedBalanceChange(row.transaction);
       return debit != null &&
               debit < Decimal.zero &&
+              debit == debit.truncate(scale: payAsset.decimals) &&
               _historyIsConfirmed(row.transaction, row.currentHeight)
           ? -debit
           : null;
     }
 
     final paid = await confirmedDebit(payment);
-    if (paid == null || paid < principal) return false;
+    if (paid == null || paid < principal) return null;
     final protocolDebit = await confirmedDebit(fee);
-    return protocolDebit != null &&
-        protocolDebit >= approved.protocolFee.amount &&
-        paid + protocolDebit <=
-            approved.requiredPayAmount - approved.appFee.amount;
+    return protocolDebit == null
+        ? null
+        : (payment: paid, protocol: protocolDebit);
   }
 
   Future<KdfSwapExecution> _settlementFromHistory(

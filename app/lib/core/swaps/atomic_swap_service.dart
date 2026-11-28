@@ -25,6 +25,10 @@ class SwapQuoteChanged implements Exception {
       'The quote changed. Review the updated amounts and costs before continuing.';
 }
 
+class SwapDeliveryFeeLimitExceeded implements Exception {
+  const SwapDeliveryFeeLimitExceeded();
+}
+
 class AtomicSwapService {
   AtomicSwapService({
     required this._engine,
@@ -1546,6 +1550,7 @@ class AtomicSwapService {
     required String address,
     required Decimal amount,
     required Decimal maxNetworkFee,
+    ({KdfSwapExecution fill, SwapFeeAssessment approved})? standaloneLtcFee,
   }) async {
     final latest = await reload(intent);
     if (latest.journal[action] != null) return;
@@ -1554,10 +1559,24 @@ class AtomicSwapService {
       address: address,
       amount: amount,
     );
-    if (prepared.networkFee == null || prepared.networkFee! > maxNetworkFee) {
-      throw StateError(
-        'Delivery costs changed. Review the blockchain reserve before sending funds or collecting a fee.',
-      );
+    final networkFee = prepared.networkFee;
+    if (networkFee == null ||
+        networkFee != networkFee.truncate(scale: asset.decimals)) {
+      throw const SwapDeliveryFeeLimitExceeded();
+    }
+    if (networkFee > maxNetworkFee) {
+      // KDF can fold uneconomical LTC change into the miner fee. Use the
+      // unused portion of this order's approved total only after verifying
+      // both earlier debits, including their miner fees.
+      final debits = standaloneLtcFee == null
+          ? null
+          : await _engine.confirmedTakerDebits(standaloneLtcFee.fill, asset);
+      if (debits == null ||
+          debits.protocol < standaloneLtcFee!.fill.protocolFee! ||
+          debits.payment + debits.protocol + amount + networkFee >
+              standaloneLtcFee.approved.requiredPayAmount) {
+        throw const SwapDeliveryFeeLimitExceeded();
+      }
     }
     await journal.patch(latest, action, {
       ...prepared.toJson(),

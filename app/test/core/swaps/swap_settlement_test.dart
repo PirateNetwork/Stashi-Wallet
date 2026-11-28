@@ -186,6 +186,66 @@ void main() {
     expect(quote.plan.requestedPayAmount, d('1.0053'));
   });
 
+  for (final (name, minerFee, verified, completes) in [
+    (
+      'uses the confirmed remainder at the approved total',
+      '0.00020001',
+      true,
+      true,
+    ),
+    (
+      'rejects one atomic unit over the approved total',
+      '0.00020002',
+      true,
+      false,
+    ),
+    (
+      'requires confirmed debits before reusing the reserve',
+      '0.00020001',
+      false,
+      false,
+    ),
+  ]) {
+    test('LTC settlement $name', () async {
+      engine.quotedProtocolFee = '0.00008';
+      final active = await started(amount: '0.04000001');
+      final intent = active.copyWith(status: SwapIntentStatus.recoveryRequired);
+      await store.upsert(intent);
+      final gross = intent.plan.marketArrrAmount;
+      engine.fills['fill'] = engine.fill(
+        'fill',
+        principal: '0.04',
+        gross: gross.toString(),
+        net: (gross - d('0.0001')).toString(),
+        protocolAmount: '0.00008',
+      );
+      engine.confirmed = true;
+      engine.ltcWithdrawalFee = d(minerFee);
+      if (verified) {
+        engine.takerDebits = (payment: d('0.04004'), protocol: d('0.00014'));
+      }
+
+      final result = await orchestrator.reconcile(intent);
+      expect(
+        result.status,
+        completes
+            ? SwapIntentStatus.completed
+            : SwapIntentStatus.recoveryRequired,
+      );
+      if (!completes) {
+        expect(result.journal['fee-settlement'], isNull);
+        expect(engine.broadcasts, isEmpty);
+        return;
+      }
+      final fee = engine.broadcasts.singleWhere((tx) => tx.coin == 'LTC');
+      expect(fee.address, appTakerFeeRecipientLtcAddress);
+      expect(fee.amount, d('0.00012'));
+      expect(fee.networkFee, d(minerFee));
+      await orchestrator.reconcile(intent);
+      expect(engine.broadcasts, hasLength(2));
+    });
+  }
+
   test('review corrects the ARRR claim and reprices Ironwood delivery before dispatch', () async {
     const ironwoodDestination =
         'pirate13lens6t3edjt3emcnyydmr4a0h5j5689s635mw874xv7l5spd7h8vag2ltn7a9qkg67tjz3um7w';
@@ -708,6 +768,8 @@ class _Engine extends KdfSwapEngine {
   KdfSwapPhase phase = KdfSwapPhase.succeeded;
   KdfOrderPhase orderPhase = KdfOrderPhase.filled;
   SwapAsset? expensiveAsset;
+  Decimal? ltcWithdrawalFee;
+  ({Decimal payment, Decimal protocol})? takerDebits;
   List<String> children = ['fill'];
   Map<String, KdfSwapExecution> fills = {};
   int preparations = 0;
@@ -798,6 +860,12 @@ class _Engine extends KdfSwapEngine {
   Future<KdfSwapExecution> inspectSwap(String uuid) async =>
       fills[uuid] ?? fill(uuid);
 
+  @override
+  Future<({Decimal payment, Decimal protocol})?> confirmedTakerDebits(
+    KdfSwapExecution fill,
+    SwapAsset payAsset,
+  ) async => takerDebits;
+
   KdfSwapExecution fill(
     String uuid, {
     String principal = '1',
@@ -836,7 +904,9 @@ class _Engine extends KdfSwapEngine {
       amount: amount!,
       txHex: preparations.toRadixString(16).padLeft(2, '0'),
       txHash: preparations.toRadixString(16).padLeft(64, '0'),
-      networkFee: d(expensiveAsset == asset ? '0.0002' : '0.0001'),
+      networkFee:
+          (asset == SwapAsset.ltc ? ltcWithdrawalFee : null) ??
+          d(expensiveAsset == asset ? '0.0002' : '0.0001'),
     );
   }
 

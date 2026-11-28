@@ -813,6 +813,8 @@ class SwapOrchestrator {
           );
           return;
         }
+        var failureMessage = 'Confirmed swap amounts could not be reconciled with the approved order. Check recovery to try again.'
+            .tr;
         try {
           final fee = await _service.assessFills(intent, successful);
           final accepted = intent.acceptedQuote;
@@ -876,6 +878,8 @@ class SwapOrchestrator {
             );
           }
           if (!intent.plan.keepRelInSwapBalance) {
+            failureMessage = 'The fill is confirmed. Stashi could not prepare delivery to the receiving address. Check recovery to try again.'
+                .tr;
             await _service.prepareDelivery(
               intent,
               action: 'payout-settlement',
@@ -886,6 +890,8 @@ class SwapOrchestrator {
             );
           }
           if (fee.appFee.amount > Decimal.zero) {
+            failureMessage = 'The fill is confirmed. Stashi could not prepare the service fee transfer. Check recovery to try again.'
+                .tr;
             await _service.prepareDelivery(
               intent,
               action: 'fee-settlement',
@@ -893,8 +899,20 @@ class SwapOrchestrator {
               address: fee.appFeeRecipient,
               amount: fee.appFee.amount,
               maxNetworkFee: feeReserve,
+              standaloneLtcFee:
+                  fee.payAsset == SwapAsset.ltc &&
+                      !fee.isMaker &&
+                      intent.marketSwapUuid != null &&
+                      intent.limitOrderUuid == null &&
+                      intent.plan.executionLegs.isEmpty &&
+                      children.length == 1 &&
+                      successful.length == 1
+                  ? (fill: successful.single, approved: approved)
+                  : null,
             );
           }
+          failureMessage = 'The fill is confirmed. Stashi could not finish sending or verifying the final transfers. Check recovery to try again.'
+              .tr;
           intent = await _service.reload(intent);
           if (_disposed ||
               intent.journal['automaticSettlementAbandoned'] == true) {
@@ -988,14 +1006,16 @@ class SwapOrchestrator {
                       : 'Swap settled and delivery confirmed.'.tr
                 : 'Delivery broadcast. Waiting for blockchain confirmation…'.tr,
           );
+        } on SwapDeliveryFeeLimitExceeded {
+          await _service.markIntentFailed(
+            intent,
+            'The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.'
+                .tr,
+          );
         } catch (_) {
           // Engine/RPC errors may contain transaction data. Persist only a
           // fixed, actionable message; signed recovery bytes stay in the journal.
-          await _service.markIntentFailed(
-            intent,
-            'Automatic settlement needs review. Confirmed proceeds and signed delivery records were preserved. Check recovery before starting another swap.'
-                .tr,
-          );
+          await _service.markIntentFailed(intent, failureMessage);
         }
       }),
     );
