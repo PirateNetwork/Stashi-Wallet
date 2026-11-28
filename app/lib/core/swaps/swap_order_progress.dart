@@ -199,6 +199,10 @@ class SwapOrderProgress {
   final DateTime? finishedAt;
   final List<SwapFillProgress> fills;
 
+  bool get fillsSettled =>
+      fills.isNotEmpty &&
+      fills.every((fill) => fill.stage == SwapFillStage.settled);
+
   static SwapFillProgress? _readStandaloneFill(SwapIntent intent) {
     if (intent.childSwapUuids.length > 1) return null;
     if (intent.journal[standaloneFillKey]

@@ -629,6 +629,8 @@ void main() {
     final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
     final now = DateTime.now().toUtc();
     const fill = SwapFillProgress(SwapFillStage.settled);
+    const recoveryMessage =
+        'The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.';
     final intent = SwapIntent(
       id: 'checking-delivery-preview',
       walletId: quote.walletId,
@@ -639,6 +641,7 @@ void main() {
       updatedAt: now,
       plan: quote.plan,
       marketSwapUuid: 'saved-market-order',
+      lastError: recoveryMessage,
       journal: {
         SwapOrderProgress.standaloneFillKey: {
           'progress': fill.toJournal(),
@@ -653,6 +656,7 @@ void main() {
           activeIntent: intent,
           isCheckingRecovery: true,
           progress: SwapProgressStage.failed,
+          executionError: recoveryMessage,
         ),
         advanced: false,
       ),
@@ -660,12 +664,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Final settlement pending'), findsOneWidget);
     expect(find.text('1 of 1 settled'), findsOneWidget);
+    expect(find.text(recoveryMessage), findsOneWidget);
     expect(find.textContaining('Funds may still be locked'), findsNothing);
     final button = find.widgetWithText(PButton, 'Checking status');
     expect(tester.widget<PButton>(button).loading, isTrue);
     expect(tester.widget<PButton>(button).onPressed, isNull);
     expect(tester.takeException(), isNull);
     await _capture(tester, 'single-swap-recovery-check');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _app(
+        SwapViewModelState(history: [intent], incompleteIntents: [intent]),
+        advanced: false,
+        usePreviewWallet: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pending = find.text('Final settlement pending', skipOffstage: false);
+    expect(pending, findsNWidgets(2));
+    expect(find.text('Needs attention', skipOffstage: false), findsNothing);
+    await tester.ensureVisible(find.text('Recent swaps'));
+    await tester.pumpAndSettle();
+    await _capture(tester, 'single-swap-settlement-history');
   });
 
   for (final (label, size, scale, activeFill) in [

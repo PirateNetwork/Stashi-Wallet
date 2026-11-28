@@ -70,9 +70,7 @@ class SwapProgressView extends StatelessWidget {
     final isComplete = intentStatus == SwapIntentStatus.completed;
     final steps = _stepsForStage(stage, isError, isComplete);
     final details = orderProgress;
-    final fillsSettled =
-        details?.fills.every((fill) => fill.stage == SwapFillStage.settled) ??
-        false;
+    final fillsSettled = details?.fillsSettled ?? false;
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final title = switch (intentStatus) {
       SwapIntentStatus.refundPending => 'Refund pending'.tr,

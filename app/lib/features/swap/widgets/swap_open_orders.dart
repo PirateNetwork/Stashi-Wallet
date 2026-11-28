@@ -13,6 +13,7 @@ import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_execution_journal.dart';
 import '../../../core/swaps/swap_history_csv.dart';
 import '../../../core/swaps/swap_models.dart';
+import '../../../core/swaps/swap_order_progress.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
@@ -96,6 +97,7 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
           const SizedBox(height: PSpacing.md),
           ...intents.map((intent) {
             final cancellation = SwapUnfilledCancellation.forIntent(intent);
+            final status = _HistoryRow._statusFor(intent);
             return Padding(
               key: ValueKey(intent.id),
               padding: const EdgeInsets.only(bottom: PSpacing.sm),
@@ -106,10 +108,8 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                   style: PTypography.titleSmall(color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
-                  _HistoryRow._statusFor(intent.status).label,
-                  style: PTypography.bodySmall(
-                    color: _HistoryRow._statusFor(intent.status).color,
-                  ),
+                  status.label,
+                  style: PTypography.bodySmall(color: status.color),
                 ),
                 children: [
                   _OrderDetail(
@@ -560,7 +560,7 @@ class _HistoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isBuy = intent.side == SwapSide.buyArrr;
-    final status = _statusFor(intent.status);
+    final status = _statusFor(intent);
     final payTicker = isBuy ? intent.pair.relTicker : 'ARRR';
     final receiveTicker = isBuy ? 'ARRR' : intent.pair.relTicker;
     final summary =
@@ -631,8 +631,8 @@ class _HistoryRow extends StatelessWidget {
     );
   }
 
-  static ({Color color, String label}) _statusFor(SwapIntentStatus status) {
-    return switch (status) {
+  static ({Color color, String label}) _statusFor(SwapIntent intent) {
+    return switch (intent.status) {
       SwapIntentStatus.prepared => (
         color: AppColors.warning,
         label: 'Prepared'.tr,
@@ -672,7 +672,9 @@ class _HistoryRow extends StatelessWidget {
       ),
       SwapIntentStatus.recoveryRequired => (
         color: AppColors.warning,
-        label: 'Needs attention'.tr,
+        label: SwapOrderProgress.fromIntent(intent).fillsSettled
+            ? 'Final settlement pending'.tr
+            : 'Needs attention'.tr,
       ),
     };
   }
