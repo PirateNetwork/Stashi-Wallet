@@ -620,6 +620,54 @@ void main() {
     await _capture(tester, 'single-market-swap-fill-timeline');
   });
 
+  testWidgets('recovery checks delivery after a confirmed fill', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 930);
+    addTearDown(tester.view.reset);
+    final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+    final now = DateTime.now().toUtc();
+    const fill = SwapFillProgress(SwapFillStage.settled);
+    final intent = SwapIntent(
+      id: 'checking-delivery-preview',
+      walletId: quote.walletId,
+      side: quote.side,
+      pair: quote.pair,
+      status: SwapIntentStatus.recoveryRequired,
+      createdAt: now.subtract(const Duration(minutes: 8)),
+      updatedAt: now,
+      plan: quote.plan,
+      marketSwapUuid: 'saved-market-order',
+      journal: {
+        SwapOrderProgress.standaloneFillKey: {
+          'progress': fill.toJournal(),
+          'progressHistory': [SwapFillUpdate(fill.stage, now).toJournal()],
+        },
+      },
+    );
+    await tester.pumpWidget(
+      _app(
+        _fundedState(quote).copyWith(
+          step: SwapUiStep.error,
+          activeIntent: intent,
+          isCheckingRecovery: true,
+          progress: SwapProgressStage.failed,
+        ),
+        advanced: false,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Final settlement pending'), findsOneWidget);
+    expect(find.text('1 of 1 settled'), findsOneWidget);
+    expect(find.textContaining('Funds may still be locked'), findsNothing);
+    final button = find.widgetWithText(PButton, 'Checking status');
+    expect(tester.widget<PButton>(button).loading, isTrue);
+    expect(tester.widget<PButton>(button).onPressed, isNull);
+    expect(tester.takeException(), isNull);
+    await _capture(tester, 'single-swap-recovery-check');
+  });
+
   for (final (label, size, scale, activeFill) in [
     (
       'confirmations-desktop',
@@ -1182,6 +1230,62 @@ void main() {
       await _capture(tester, 'swap-quick-amounts-checking-fees');
     },
   );
+
+  testWidgets('a quick amount replaces a selected longer input in one form', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 930);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        SwapViewModelState(
+          payAmountText: '0.01234567',
+          fundingLtcBalance: Decimal.parse('0.0004'),
+        ),
+        advanced: false,
+      ),
+    );
+    await tester.pump();
+    final input = find.byType(EditableText).first;
+    await tester.showKeyboard(input);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '0.01234567',
+        selection: TextSelection(baseOffset: 0, extentOffset: 10),
+      ),
+    );
+    await tester.pump();
+    final model = ProviderScope.containerOf(
+      tester.element(find.byType(SwapScreen)),
+    ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+    model.displayFundingState(
+      (state) => state.copyWith(
+        isQuoting: true,
+        pendingQuickAmount: (
+          percent: 25,
+          budget: Decimal.parse('0.0001'),
+          grossReceive: null,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SwapComposeCard), findsOneWidget);
+    expect(tester.widget<EditableText>(input).controller.selection.end, 6);
+
+    model.displayFundingState(
+      (state) => state.copyWith(
+        payAmountText: '',
+        isQuoting: false,
+        quoteError: 'This trade is too small. Increase the LTC amount to at least 0.000546.',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SwapComposeCard), findsOneWidget);
+    await _capture(tester, 'single-swap-form-after-quick-amount-error');
+  });
 
   testWidgets(
     'simple Swap shows the selected spendable balance and four quick amounts',

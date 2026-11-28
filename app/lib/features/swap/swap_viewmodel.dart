@@ -123,6 +123,7 @@ class SwapViewModelState {
     this.isQuoting = false,
     this.isExecuting = false,
     this.isCancelling = false,
+    this.isCheckingRecovery = false,
     this.quoteError,
     this.executionError,
     this.quote,
@@ -182,6 +183,7 @@ class SwapViewModelState {
   final bool isQuoting;
   final bool isExecuting;
   final bool isCancelling;
+  final bool isCheckingRecovery;
   final String? quoteError;
   final String? executionError;
   final SwapQuote? quote;
@@ -256,6 +258,7 @@ class SwapViewModelState {
     bool? isQuoting,
     bool? isExecuting,
     bool? isCancelling,
+    bool? isCheckingRecovery,
     String? quoteError,
     String? executionError,
     SwapQuote? quote,
@@ -338,6 +341,12 @@ class SwapViewModelState {
       isQuoting: isQuoting ?? (!clearQuote && this.isQuoting),
       isExecuting: isExecuting ?? this.isExecuting,
       isCancelling: isCancelling ?? this.isCancelling,
+      isCheckingRecovery:
+          isCheckingRecovery ??
+          (!clearIntent &&
+              (activeIntent == null ||
+                  activeIntent.id == this.activeIntent?.id) &&
+              this.isCheckingRecovery),
       quoteError: clearErrors ? null : (quoteError ?? this.quoteError),
       executionError: clearErrors
           ? null
@@ -1871,7 +1880,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   void retryAfterError() {
     final intent = state.activeIntent;
     if (intent != null) {
-      resumeIntent(intent);
+      resumeIntent(intent, checkRecovery: true);
       return;
     }
     _cancelRequested = false;
@@ -1925,7 +1934,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     unawaited(_bootstrap());
   }
 
-  void resumeIntent(SwapIntent intent) {
+  void resumeIntent(SwapIntent intent, {bool checkRecovery = false}) {
     if (ref.read(activeWalletProvider) != intent.walletId) return;
     _stopDepositPolling();
 
@@ -1952,7 +1961,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       SwapIntentStatus.recoveryRequired,
       SwapIntentStatus.failed,
     }.contains(intent.status)) {
-      unawaited(_continueStartedSwap(intent));
+      unawaited(_continueStartedSwap(intent, checkRecovery: checkRecovery));
       return;
     }
 
@@ -1984,9 +1993,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
-  Future<void> _continueStartedSwap(SwapIntent intent) async {
+  Future<void> _continueStartedSwap(
+    SwapIntent intent, {
+    required bool checkRecovery,
+  }) async {
+    if (checkRecovery && state.isCheckingRecovery) return;
     final generation = _walletGeneration;
     _presentIntent(intent);
+    if (checkRecovery) state = state.copyWith(isCheckingRecovery: true);
     try {
       final current = await _orchestrator.reconcile(
         intent,
@@ -2001,6 +2015,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       }
     } finally {
       if (_sameWallet(intent.walletId, generation)) {
+        if (checkRecovery && _isShowingOrder(intent)) {
+          state = state.copyWith(isCheckingRecovery: false);
+        }
         _refreshOrdersAndBalances(intent.walletId);
       }
     }

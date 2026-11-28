@@ -30,6 +30,7 @@ class SwapProgressView extends StatelessWidget {
     this.onCancelUnfilled,
     this.noUnfilledOrders = false,
     this.isCancelling = false,
+    this.isCheckingRecovery = false,
     this.keepsReceivedBalance = false,
     this.orderProgress,
     this.backLabel,
@@ -53,6 +54,7 @@ class SwapProgressView extends StatelessWidget {
   final VoidCallback? onCancelUnfilled;
   final bool noUnfilledOrders;
   final bool isCancelling;
+  final bool isCheckingRecovery;
   final bool keepsReceivedBalance;
   final SwapOrderProgress? orderProgress;
   final String? backLabel;
@@ -68,11 +70,17 @@ class SwapProgressView extends StatelessWidget {
     final isComplete = intentStatus == SwapIntentStatus.completed;
     final steps = _stepsForStage(stage, isError, isComplete);
     final details = orderProgress;
+    final fillsSettled =
+        details?.fills.every((fill) => fill.stage == SwapFillStage.settled) ??
+        false;
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final title = switch (intentStatus) {
       SwapIntentStatus.refundPending => 'Refund pending'.tr,
       SwapIntentStatus.refunded => 'Swap refunded'.tr,
-      SwapIntentStatus.recoveryRequired => 'Funds need attention'.tr,
+      SwapIntentStatus.recoveryRequired =>
+        fillsSettled
+            ? 'Final settlement pending'.tr
+            : 'Funds need attention'.tr,
       SwapIntentStatus.completed => 'Swap complete'.tr,
       SwapIntentStatus.cancelled => 'Cancelled'.tr,
       SwapIntentStatus.limitOrderPlaced => 'Limit order open'.tr,
@@ -352,7 +360,8 @@ class SwapProgressView extends StatelessWidget {
           ],
           if (intentStatus == SwapIntentStatus.refundPending ||
               intentStatus == SwapIntentStatus.refunded ||
-              intentStatus == SwapIntentStatus.recoveryRequired) ...[
+              (intentStatus == SwapIntentStatus.recoveryRequired &&
+                  !fillsSettled)) ...[
             const SizedBox(height: PSpacing.lg),
             Text(
               intentStatus == SwapIntentStatus.refunded
@@ -370,9 +379,12 @@ class SwapProgressView extends StatelessWidget {
             const SizedBox(height: PSpacing.xl),
             if (needsAttention && onRetry != null) ...[
               PButton(
-                text: 'Check recovery'.tr,
+                text: isCheckingRecovery
+                    ? 'Checking status'.tr
+                    : 'Check recovery'.tr,
                 fullWidth: true,
-                onPressed: onRetry,
+                loading: isCheckingRecovery,
+                onPressed: isCheckingRecovery ? null : onRetry,
               ),
               const SizedBox(height: PSpacing.sm),
               PButton(

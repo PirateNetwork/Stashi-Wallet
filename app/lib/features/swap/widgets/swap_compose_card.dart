@@ -546,14 +546,13 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
     if (oldWidget.amount != widget.amount &&
         _controller.text != widget.amount) {
       final selection = _controller.selection;
-      _controller.text = widget.amount;
-      if (selection.isValid && selection.baseOffset <= widget.amount.length) {
-        _controller.selection = selection;
-      } else {
-        _controller.selection = TextSelection.collapsed(
-          offset: widget.amount.length,
-        );
-      }
+      final length = widget.amount.length;
+      _controller.value = TextEditingValue(
+        text: widget.amount,
+        selection: selection.isValid && selection.end <= length
+            ? selection
+            : TextSelection.collapsed(offset: length),
+      );
     }
   }
 

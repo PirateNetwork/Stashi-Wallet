@@ -318,6 +318,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           orderProgress: orderProgress,
           backLabel: isAdvanced ? 'Back to Trade'.tr : 'Back to Swap'.tr,
           isCancelling: state.isCancelling,
+          isCheckingRecovery: state.isCheckingRecovery,
           noUnfilledOrders:
               cancellation == SwapUnfilledCancellation.noneRemaining,
           onCancelUnfilled: cancellation == SwapUnfilledCancellation.available

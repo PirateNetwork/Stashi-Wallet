@@ -362,6 +362,36 @@ void main() {
     },
   );
 
+  test(
+    'checking recovery shows progress and reopens the same order once',
+    () async {
+      final engine = _RecoveryOrchestrator();
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      final intent = _intent(status: SwapIntentStatus.recoveryRequired)
+          .copyWith(marketSwapUuid: 'saved-order');
+      engine.saved = intent;
+      harness.vm.resumeIntent(intent);
+      await _until(() => engine.reconciliations.length == 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(harness.state.step, SwapUiStep.error);
+
+      final result = engine.recoveryResult = Completer<SwapIntent>();
+      harness.vm.retryAfterError();
+      harness.vm.retryAfterError();
+      expect(harness.state.isCheckingRecovery, isTrue);
+      expect(engine.reconciliations, [intent.id, intent.id]);
+
+      engine.saved = intent.copyWith(status: SwapIntentStatus.completed);
+      result.complete(engine.saved!);
+      await _until(() => harness.state.step == SwapUiStep.complete);
+      expect(harness.state.isCheckingRecovery, isFalse);
+      expect(harness.state.activeIntent?.id, intent.id);
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test('late funding response from another wallet cannot populate current balances', () async {
     final engine = _ControlledOrchestrator()
       ..blockedBalance = Completer<Decimal>();
@@ -1248,6 +1278,20 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Future<SwapIntent> cancelIntent(SwapIntent intent) =>
       cancelResult?.future ??
       Future.value(intent.copyWith(status: SwapIntentStatus.cancelled));
+}
+
+class _RecoveryOrchestrator extends _ControlledOrchestrator {
+  final reconciliations = <String>[];
+  Completer<SwapIntent>? recoveryResult;
+
+  @override
+  Future<SwapIntent> reconcile(
+    SwapIntent supplied, {
+    SwapProgressCallback? onProgress,
+  }) {
+    reconciliations.add(supplied.id);
+    return recoveryResult?.future ?? Future.value(supplied);
+  }
 }
 
 class _DepthOrchestrator extends _ControlledOrchestrator {
