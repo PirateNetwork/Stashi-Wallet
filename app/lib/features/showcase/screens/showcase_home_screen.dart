@@ -88,9 +88,12 @@ class _ShowcaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 300,
-      height: 200,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: 300,
+        maxWidth: 300,
+        minHeight: 200,
+      ),
       child: PCard(
         onTap: onTap,
         child: Column(

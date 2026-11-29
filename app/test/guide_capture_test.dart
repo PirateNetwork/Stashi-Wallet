@@ -43,6 +43,7 @@ import 'package:pirate_wallet/features/settings/screens/licenses_screen.dart';
 import 'package:pirate_wallet/features/swap/kdf_reloaded_market_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
+import 'package:pirate_wallet/features/showcase/screens/showcase_home_screen.dart';
 
 import 'support/restored_wallet_api.dart';
 
@@ -2130,6 +2131,7 @@ void _registerReviewCaptures() {
     'licenses': () => const LicensesScreen(),
     'payment-proof': () => const PaymentDisclosureVerifierScreen(),
     'swap': () => const SwapScreen(),
+    'showcase': () => const ShowcaseHomeScreen(),
   };
   for (final page in pages.entries) {
     testWidgets('responsive review ${page.key}', (tester) async {
