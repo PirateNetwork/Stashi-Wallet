@@ -303,10 +303,7 @@ class _TerminalTabs extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(mainAxisSize: MainAxisSize.min, children: tabs),
-      ),
+      child: Wrap(children: tabs),
     );
   }
 }

@@ -687,6 +687,31 @@ void main() {
     await tester.ensureVisible(find.text('Recent swaps'));
     await tester.pumpAndSettle();
     await _capture(tester, 'single-swap-settlement-history');
+
+    for (final (label, size, scale) in [
+      ('phone', const Size(390, 844), 1.0),
+      ('phone-large-text', const Size(320, 844), 2.0),
+      ('tablet', const Size(800, 1280), 1.0),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(history: [intent], incompleteIntents: [intent]),
+          advanced: false,
+          scale: scale,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final status = find.text('Final settlement pending').last;
+      await tester.ensureVisible(status);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(status.hitTestable(), findsOneWidget);
+      expect(tester.getRect(status).right, lessThanOrEqualTo(size.width));
+      await _capture(tester, 'single-swap-settlement-history-$label');
+    }
   });
 
   for (final (label, size, scale, activeFill) in [
@@ -1924,6 +1949,13 @@ void main() {
           SwapMarketColors.of(tester.element(action)).buy,
         );
         if (size.width < 600 || scale > 1.3) {
+          for (final label in ['Order', 'Order book', 'Chart']) {
+            final tab = find.widgetWithText(TextButton, label).first;
+            final bounds = tester.getRect(tab);
+            expect(bounds.left, greaterThanOrEqualTo(0));
+            expect(bounds.right, lessThanOrEqualTo(size.width));
+            expect(tab.hitTestable(), findsOneWidget);
+          }
           await tester.ensureVisible(find.text('Order book').first);
           await tester.tap(find.text('Order book').first);
           await tester.pumpAndSettle();
@@ -1931,6 +1963,10 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.ensureVisible(find.text('Chart').first);
           await tester.tap(find.text('Chart').first);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(
+            find.widgetWithText(TextButton, 'Order').first,
+          );
           await tester.pumpAndSettle();
           await _capture(tester, 'trade-${pair.name}-$label-price-loaded');
           if (candleCanvas.evaluate().isNotEmpty) {

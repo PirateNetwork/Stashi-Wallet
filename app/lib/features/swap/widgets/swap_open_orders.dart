@@ -567,56 +567,88 @@ class _HistoryRow extends StatelessWidget {
         intent.status == SwapIntentStatus.completed &&
             intent.actualPayAmount != null &&
             intent.actualReceiveAmount != null
-        ? '${formatSwapAmount(intent.actualPayAmount!)} $payTicker → '
-              '${formatSwapAmount(intent.actualReceiveAmount!)} $receiveTicker'
-        : '${'Trade amount'.tr} · ${formatSwapAmount(intent.plan.plannedPayAmount)} $payTicker';
+        ? '${formatSwapAmount(intent.actualPayAmount!)}\u00a0$payTicker → '
+              '${formatSwapAmount(intent.actualReceiveAmount!)}\u00a0$receiveTicker'
+        : '${'Trade amount'.tr} · ${formatSwapAmount(intent.plan.plannedPayAmount)}\u00a0$payTicker';
     final actionLabel = _actionLabel(intent.status);
     final canResume = onResume != null && actionLabel != null;
 
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr,
+          style: PTypography.titleSmall(color: AppColors.textPrimary),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          summary,
+          style: PTypography.bodySmall(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Updated {time}'.trArgs({'time': _timeLabel(intent.updatedAt)}),
+          style: PTypography.labelSmall(color: AppColors.textSecondary),
+        ),
+        if (intent.status == SwapIntentStatus.failed &&
+            (intent.lastError?.isNotEmpty ?? false)) ...[
+          const SizedBox(height: 2),
+          Text(
+            intent.lastError!,
+            style: PTypography.labelSmall(color: AppColors.error),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+    final badge = canResume
+        ? _ResumeStatusPill(status: status, actionLabel: actionLabel)
+        : _StatusBadge(status: status);
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final content = Padding(
       padding: const EdgeInsets.all(PSpacing.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 360 * textScale) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr,
-                  style: PTypography.titleSmall(color: AppColors.textPrimary),
+                details,
+                const SizedBox(height: PSpacing.sm),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: _StatusBadge(status: status)),
+                    if (canResume) ...[
+                      const SizedBox(width: PSpacing.xs),
+                      Tooltip(
+                        message: actionLabel,
+                        child: PIcon(
+                          Icons.chevron_right,
+                          color: AppColors.accentPrimary,
+                          size: 16,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  summary,
-                  style: PTypography.bodySmall(color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Updated {time}'.trArgs({
-                    'time': _timeLabel(intent.updatedAt),
-                  }),
-                  style: PTypography.labelSmall(color: AppColors.textSecondary),
-                ),
-                if (intent.status == SwapIntentStatus.failed &&
-                    (intent.lastError?.isNotEmpty ?? false)) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    intent.lastError!,
-                    style: PTypography.labelSmall(color: AppColors.error),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
               ],
-            ),
-          ),
-          const SizedBox(width: PSpacing.sm),
-          if (canResume)
-            _ResumeStatusPill(status: status, actionLabel: actionLabel)
-          else
-            _StatusBadge(status: status),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: details),
+              const SizedBox(width: PSpacing.sm),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.6,
+                ),
+                child: badge,
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -743,10 +775,12 @@ class _ResumeStatusPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            status.label,
-            style: PTypography.labelSmall(color: status.color),
-            textAlign: TextAlign.center,
+          Flexible(
+            child: Text(
+              status.label,
+              style: PTypography.labelSmall(color: status.color),
+              textAlign: TextAlign.center,
+            ),
           ),
           const SizedBox(width: PSpacing.xs),
           Container(
