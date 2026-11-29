@@ -147,6 +147,7 @@ flutter:
     - assets/bip39/
     - assets/security/
     - assets/swaps/seed-nodes.json
+    - assets/swaps/servers-v1.json
     - assets/icons/
     - assets/icons/coins/
     - assets/fonts/Inter/OFL.txt

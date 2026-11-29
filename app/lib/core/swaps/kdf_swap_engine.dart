@@ -22,6 +22,7 @@ import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'kdf_seed_nodes.dart';
 import 'kdf_swap_payloads.dart';
+import 'kdf_swap_servers.dart';
 import 'kdf_trade_numbers.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
@@ -223,6 +224,7 @@ class KdfSwapEngine {
   String? _walletId;
   String? _rpcPassword;
   KdfReloadedArrrScan? _arrrScan;
+  KdfSwapServers? _swapServers;
   KdfSwapNetworkPolicy? _networkPolicy;
   Future<void>? _startup;
   String? _startupWalletId;
@@ -448,7 +450,9 @@ class KdfSwapEngine {
     }
     final progress =
         _assetActivationForTesting?.call(ticker) ??
-        sdk!.assets.activateAsset(_findAsset(sdk, ticker));
+        sdk!.assets.activateAsset(
+          _swapServers!.forActivation(_findAsset(sdk, ticker)),
+        );
     final updates = StreamIterator(
       progress.map((step) {
         _assertActivationEpoch(sdk, generation);
@@ -1675,6 +1679,7 @@ class KdfSwapEngine {
     _walletId = null;
     _rpcPassword = null;
     _arrrScan = null;
+    _swapServers = null;
     _networkPolicy = null;
     final activations = _assetActivations.values.toList();
     _assetActivations.clear();
@@ -1765,6 +1770,9 @@ class KdfSwapEngine {
     }
     if (generation != _lifecycleGeneration) return;
     await _assertDesktopRpcPortAvailable();
+    if (generation != _lifecycleGeneration) return;
+    _currentNetworkPolicy().assertSupported();
+    final swapServers = await loadKdfSwapServers();
     if (generation != _lifecycleGeneration) return;
     // KDF is registered with the same seed as the active Stashi Wallet. If a
     // swap gets interrupted, the KDF balances remain recoverable in Komodo
@@ -1892,6 +1900,7 @@ class KdfSwapEngine {
       _walletId = walletId;
       _rpcPassword = rpcPassword;
       _arrrScan = arrrScan;
+      _swapServers = swapServers;
       _networkPolicy = policy;
       _runtimeVerification = verification;
     } catch (error) {

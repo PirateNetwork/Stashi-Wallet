@@ -18,6 +18,7 @@ import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
 import 'package:pirate_wallet/core/swaps/kdf_seed_nodes.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_payloads.dart';
+import 'package:pirate_wallet/core/swaps/kdf_swap_servers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 
 /// Opt-in network check of the SDK path used by KdfSwapEngine. The native
@@ -35,7 +36,7 @@ void main() {
       Platform.environment['STASHI_KDF_RELOADED_SMOKE_PUBLIC_BOOK'] == 'true';
 
   test(
-    'activates an unfunded ARRR wallet through the production SDK strategy',
+    'activates the supported swap coins with the bundled server list',
     () async {
       final engineFile = File(executable!);
       expect(
@@ -181,12 +182,26 @@ void main() {
               arrr.id,
               ZhtlcUserConfig(zcashParamsPath: params!),
             );
+            final servers = KdfSwapServers.parse(
+              await rootBundle.loadString('assets/swaps/servers-v1.json'),
+            );
             await ensureKdfAssetActivated(
-              sdk.assets.activateAsset(arrr),
+              sdk.assets.activateAsset(servers.forActivation(arrr)),
               ticker: 'ARRR',
               timeout: const Duration(seconds: 65),
             );
             Zone.root.print('SDK smoke: ARRR activation complete');
+            for (final coin in [SwapAsset.ltc, SwapAsset.varrr]) {
+              final ticker = coin.ticker;
+              phase = '$ticker activation';
+              final asset = sdk.assets.findAssetsByConfigId(ticker).single;
+              await ensureKdfAssetActivated(
+                sdk.assets.activateAsset(servers.forActivation(asset)),
+                ticker: ticker,
+                timeout: const Duration(seconds: 90),
+              );
+              Zone.root.print('SDK smoke: $ticker activation complete');
+            }
           }, _LiveHttpOverrides());
         } catch (error) {
           failure = StateError(
@@ -250,7 +265,7 @@ void main() {
     },
     // Startup, optional market discovery and activation have separate limits.
     // Leave time for their combined budget and disposable-session shutdown.
-    timeout: const Timeout(Duration(minutes: 5)),
+    timeout: const Timeout(Duration(minutes: 8)),
     skip:
         !enabled ||
         !Platform.isWindows ||
