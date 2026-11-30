@@ -132,29 +132,6 @@ enum AppLocalePreference {
   }
 }
 
-enum SwapInterfacePreference {
-  simple,
-  advanced;
-
-  String get label {
-    switch (this) {
-      case SwapInterfacePreference.simple:
-        return 'Simple swap'.tr;
-      case SwapInterfacePreference.advanced:
-        return 'Advanced trading'.tr;
-    }
-  }
-
-  String get description {
-    switch (this) {
-      case SwapInterfacePreference.simple:
-        return 'Guided swap with simple steps'.tr;
-      case SwapInterfacePreference.advanced:
-        return 'Order book, limits, and slippage controls'.tr;
-    }
-  }
-}
-
 enum CurrencyPreference {
   usd,
   eur,
@@ -430,37 +407,6 @@ class CurrencyPreferenceNotifier extends Notifier<CurrencyPreference> {
     state = CurrencyPreference.values.firstWhere(
       (pref) => pref.name == raw,
       orElse: () => CurrencyPreference.usd,
-    );
-  }
-}
-
-class SwapInterfacePreferenceNotifier
-    extends Notifier<SwapInterfacePreference> {
-  late final AppPreferenceStorage _storage;
-  static const String _storageKey = 'ui_swap_interface_pref_v1';
-
-  @override
-  SwapInterfacePreference build() {
-    _storage = appPreferenceStorage;
-    _load();
-    return SwapInterfacePreference.simple;
-  }
-
-  Future<void> setPreference(SwapInterfacePreference preference) async {
-    state = preference;
-    await _storage.write(key: _storageKey, value: preference.name);
-  }
-
-  Future<void> _load() async {
-    final raw = await _storage.read(key: _storageKey);
-    if (!ref.mounted) return;
-    if (raw == null || raw.isEmpty) {
-      state = SwapInterfacePreference.simple;
-      return;
-    }
-    state = SwapInterfacePreference.values.firstWhere(
-      (pref) => pref.name == raw,
-      orElse: () => SwapInterfacePreference.simple,
     );
   }
 }
@@ -901,11 +847,6 @@ final currencyPreferenceProvider =
 final localePreferenceProvider =
     NotifierProvider<LocalePreferenceNotifier, AppLocalePreference>(
       LocalePreferenceNotifier.new,
-    );
-
-final swapInterfacePreferenceProvider =
-    NotifierProvider<SwapInterfacePreferenceNotifier, SwapInterfacePreference>(
-      SwapInterfacePreferenceNotifier.new,
     );
 
 final seedPhraseLanguagePreferenceProvider =

@@ -50,7 +50,7 @@ void main() {
         const SwapViewModelState(
           payAmountText: '1',
           limitPriceText: '0.0025',
-          useAdvancedOverride: true,
+          isAdvanced: true,
           advancedOrderType: SwapAdvancedOrderType.limit,
           fundingSource: SwapFundingSource.swapBalance,
         ),

@@ -17,7 +17,6 @@ import '../../core/swaps/swap_orchestrator.dart';
 import '../../core/swaps/swap_providers.dart';
 import '../../core/swaps/swap_quote_engine.dart'
     show SwapQuoteUnavailableException;
-import '../../features/settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
 enum SwapUiStep { compose, review, deposit, executing, complete, error }
@@ -143,7 +142,7 @@ class SwapViewModelState {
     this.fundingActionMessage,
     this.incompleteIntents = const [],
     this.history = const [],
-    this.useAdvancedOverride,
+    this.isAdvanced = false,
     this.capNotice,
     this.limitPriceError,
     this.depositDetected = false,
@@ -205,7 +204,7 @@ class SwapViewModelState {
 
   /// All persisted intents (most recent first) used for the history list.
   final List<SwapIntent> history;
-  final bool? useAdvancedOverride;
+  final bool isAdvanced;
 
   /// Informational notice (not an error) - e.g. amount auto-capped by slippage.
   final String? capNotice;
@@ -226,9 +225,6 @@ class SwapViewModelState {
   };
   SwapAsset get receiveAsset => isBuy ? SwapAsset.arrr : pair.relAsset;
   String get relTicker => pair.relTicker;
-  bool get isAdvanced =>
-      useAdvancedOverride ??
-      false; // resolved in provider with preference fallback
   bool get isLimit =>
       isAdvanced && advancedOrderType == SwapAdvancedOrderType.limit;
 
@@ -278,7 +274,7 @@ class SwapViewModelState {
     String? fundingActionMessage,
     List<SwapIntent>? incompleteIntents,
     List<SwapIntent>? history,
-    bool? useAdvancedOverride,
+    bool? isAdvanced,
     String? capNotice,
     String? limitPriceError,
     bool? depositDetected,
@@ -386,7 +382,7 @@ class SwapViewModelState {
           : (fundingActionMessage ?? this.fundingActionMessage),
       incompleteIntents: incompleteIntents ?? this.incompleteIntents,
       history: history ?? this.history,
-      useAdvancedOverride: useAdvancedOverride ?? this.useAdvancedOverride,
+      isAdvanced: isAdvanced ?? this.isAdvanced,
       capNotice: clearCapNotice ? null : (capNotice ?? this.capNotice),
       limitPriceError: clearLimitPriceError
           ? null
@@ -455,13 +451,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   SwapOrchestrator get _orchestrator => ref.read(swapOrchestratorProvider);
   KdfSwapWarmupService get _warmup => ref.read(kdfSwapWarmupServiceProvider);
 
-  /// The effective advanced flag, resolving the in-session override against the
-  /// saved preference. [SwapViewModelState.isAdvanced] only knows about the
-  /// override, so business logic must use this.
-  bool get _advanced =>
-      state.useAdvancedOverride ??
-      (ref.read(swapInterfacePreferenceProvider) ==
-          SwapInterfacePreference.advanced);
+  bool get _advanced => state.isAdvanced;
 
   bool get _limit =>
       _advanced && state.advancedOrderType == SwapAdvancedOrderType.limit;
@@ -639,14 +629,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
-  void setAdvancedOverride({required bool? value}) {
+  void setTradeMode(bool trade) {
+    if (state.isAdvanced == trade) return;
     _invalidateQuote();
     state = state.copyWith(
-      useAdvancedOverride: value,
+      isAdvanced: trade,
       amountInputMode: SwapAmountInputMode.pay,
       clearQuote: true,
     );
-    if (value ?? false) {
+    if (trade) {
       _seedLimitPrice();
       unawaited(refreshOrderbook());
     }
@@ -1624,6 +1615,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                         state.activeIntent?.id == intent.id);
     }
 
+    // A confirmed order can still need a wallet signature after navigation.
+    final execution = ref.keepAlive();
     try {
       final intent = await _orchestrator.acceptQuote(
         quote: quote,
@@ -1666,6 +1659,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         if (acceptedIntent != null) _refreshOrdersAndBalances(walletId);
         if (state.step == SwapUiStep.compose) _scheduleQuote();
       }
+      execution.close();
     }
   }
 
@@ -2814,16 +2808,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 }
 
 final swapViewModelProvider =
-    NotifierProvider<SwapViewModel, SwapViewModelState>(SwapViewModel.new);
+    NotifierProvider.autoDispose<SwapViewModel, SwapViewModelState>(
+      SwapViewModel.new,
+    );
 
-final swapUsesAdvancedUiProvider = Provider<bool>((ref) {
-  final override = ref.watch(
-    swapViewModelProvider.select((state) => state.useAdvancedOverride),
-  );
-  if (override != null) return override;
-  return ref.watch(swapInterfacePreferenceProvider) ==
-      SwapInterfacePreference.advanced;
-});
+final swapUsesAdvancedUiProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(swapViewModelProvider.select((state) => state.isAdvanced)),
+);
 
 final swapWalletBalanceProvider = Provider<String?>((ref) {
   final balance = ref.watch(balanceStreamProvider).asData?.value;

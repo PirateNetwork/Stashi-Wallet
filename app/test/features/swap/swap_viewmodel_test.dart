@@ -134,7 +134,7 @@ void main() {
         addTearDown(subscription.close);
 
         final vm = container.read(swapViewModelProvider.notifier);
-        vm.setAdvancedOverride(value: false);
+        vm.setTradeMode(false);
         final intent = _waitingForDepositIntent();
         vm.resumeIntent(intent);
 

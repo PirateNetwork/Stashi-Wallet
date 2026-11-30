@@ -224,12 +224,9 @@ Widget _app(
             );
     }),
     swapViewModelProvider.overrideWith(
-      () => _PreviewSwap(
-        state.copyWith(useAdvancedOverride: advanced),
-        onFundingRefresh,
-      ),
+      () =>
+          _PreviewSwap(state.copyWith(isAdvanced: advanced), onFundingRefresh),
     ),
-    swapUsesAdvancedUiProvider.overrideWithValue(advanced),
     swapWalletBalanceProvider.overrideWithValue('250'),
     activeWalletMetaProvider.overrideWithValue(null),
     arrrUsdPriceQuoteProvider.overrideWith(
@@ -345,6 +342,28 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+
+  testWidgets('reopening Swap after Trade selects Swap again', (tester) async {
+    await tester.pumpWidget(_app(const SwapViewModelState(), advanced: false));
+    await tester.pumpAndSettle();
+    expect(find.byType(SwapComposeCard), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Trade'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SwapComposeCard), findsNothing);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushReplacement<void, void>(
+      MaterialPageRoute(builder: (_) => const SizedBox.shrink()),
+    );
+    await tester.pumpAndSettle();
+    navigator.pushReplacement<void, void>(
+      MaterialPageRoute(builder: (_) => const SwapScreen()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SwapComposeCard), findsOneWidget);
+  });
+
   for (final (label, size, scale, reduceMotion) in [
     ('desktop', const Size(1440, 1000), 1.0, false),
     ('phone', const Size(390, 1080), 1.0, false),

@@ -15,7 +15,6 @@ import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
-import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -179,7 +178,7 @@ void main() {
       final harness = _Harness(engine);
       addTearDown(harness.dispose);
       await harness.ready();
-      harness.vm.setAdvancedOverride(value: true);
+      harness.vm.setTradeMode(true);
       await _until(() => harness.state.orderbookUpdatedAt != null);
       harness.vm.updatePayAmount('0.25');
       final side = harness.state.side;
@@ -673,7 +672,7 @@ void main() {
       final harness = _Harness(engine);
       addTearDown(harness.dispose);
       await harness.ready();
-      harness.vm.setAdvancedOverride(value: true);
+      harness.vm.setTradeMode(true);
       await _until(() => harness.state.orderbookUpdatedAt != null);
       harness.vm.setAdvancedOrderType(SwapAdvancedOrderType.limit);
       expect(harness.state.limitPriceText, '0.0025');
@@ -694,7 +693,7 @@ void main() {
     final harness = _Harness(engine);
     addTearDown(harness.dispose);
     await harness.ready();
-    harness.vm.setAdvancedOverride(value: true);
+    harness.vm.setTradeMode(true);
     await _until(() => harness.state.orderbookUpdatedAt != null);
     harness.vm.setAdvancedOrderType(SwapAdvancedOrderType.limit);
     await harness.vm.usePayBalancePortion(25);
@@ -1015,7 +1014,6 @@ class _Harness {
               ),
             ),
           ),
-        swapInterfacePreferenceProvider.overrideWith(_Interface.new),
         kdfSwapWarmupServiceProvider.overrideWith((ref) => warmup ?? _Warmup()),
         swapOrchestratorProvider.overrideWith((ref) => engine),
         if (quoteTimeout != null)
@@ -1051,11 +1049,6 @@ class _Wallet extends ActiveWalletNotifier {
   WalletId? build() => 'wallet-a';
   WalletId? get walletId => state;
   set walletId(String id) => state = id;
-}
-
-class _Interface extends SwapInterfacePreferenceNotifier {
-  @override
-  SwapInterfacePreference build() => SwapInterfacePreference.simple;
 }
 
 class _Warmup extends KdfSwapWarmupService {

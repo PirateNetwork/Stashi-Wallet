@@ -14,7 +14,6 @@ import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_order_progress.dart';
 import '../../core/swaps/swap_candle_providers.dart';
 import '../../design/tokens/spacing.dart';
-import '../../features/settings/providers/preferences_providers.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_icon.dart';
 import '../../ui/molecules/connection_status_indicator.dart';
@@ -830,16 +829,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 shape: const RoundedRectangleBorder(),
                 side: BorderSide.none,
               ),
-              onPressed: () async {
-                await ref
-                    .read(swapInterfacePreferenceProvider.notifier)
-                    .setPreference(
-                      entry.$1
-                          ? SwapInterfacePreference.advanced
-                          : SwapInterfacePreference.simple,
-                    );
-                vm.setAdvancedOverride(value: entry.$1);
-              },
+              onPressed: () => vm.setTradeMode(entry.$1),
               child: Container(
                 padding: const EdgeInsets.only(bottom: 8),
                 decoration: BoxDecoration(

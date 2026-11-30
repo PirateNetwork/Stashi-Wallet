@@ -37,7 +37,6 @@ import 'package:pirate_wallet/features/settings/screens/theme_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/currency_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/language_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/seed_phrase_language_screen.dart';
-import 'package:pirate_wallet/features/settings/screens/swap_interface_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/terms_screen.dart';
 import 'package:pirate_wallet/features/settings/screens/licenses_screen.dart';
 import 'package:pirate_wallet/features/swap/kdf_reloaded_market_screen.dart';
@@ -2126,7 +2125,6 @@ void _registerReviewCaptures() {
     'currency': () => const CurrencyScreen(),
     'language': () => const LanguageScreen(),
     'phrase-language': () => const SeedPhraseLanguageScreen(),
-    'swap-preferences': () => const SwapInterfaceScreen(),
     'terms': () => const TermsScreen(),
     'licenses': () => const LicensesScreen(),
     'payment-proof': () => const PaymentDisclosureVerifierScreen(),

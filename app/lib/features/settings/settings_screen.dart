@@ -316,24 +316,6 @@ class SettingsScreen extends ConsumerWidget {
           ),
 
           _SettingsSection(
-            title: 'Trading'.tr,
-            children: [
-              Consumer(
-                builder: (context, ref, _) {
-                  final mode = ref.watch(swapInterfacePreferenceProvider);
-                  return PListTile(
-                    leading: const PIcon(Icons.swap_horiz),
-                    title: 'Swap interface'.tr,
-                    subtitle: mode.label,
-                    onTap: () => context.push('/settings/swap-interface'),
-                    trailing: const PIcon(Icons.chevron_right),
-                  );
-                },
-              ),
-            ],
-          ),
-
-          _SettingsSection(
             title: 'Advanced'.tr,
             children: [
               Consumer(
