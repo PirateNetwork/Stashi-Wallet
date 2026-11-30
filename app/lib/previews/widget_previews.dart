@@ -14,17 +14,19 @@ import '../core/i18n/arb_text_localizer.dart';
 
 @Preview(name: 'Wallet Sheet', group: 'Wallet Shell', size: Size(390, 780))
 Widget paySheetPreview() {
-  return MaterialApp(
-    theme: PTheme.dark(),
-    home: Scaffold(
-      backgroundColor: AppColors.backgroundBase,
-      body: Align(
-        alignment: Alignment.bottomCenter,
-        child: PaySheet(
-          onSend: () {},
-          onReceive: () {},
-          onVerify: () {},
-          onSwap: () {},
+  return ProviderScope(
+    child: MaterialApp(
+      theme: PTheme.dark(),
+      home: Scaffold(
+        backgroundColor: AppColors.backgroundBase,
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: PaySheet(
+            onSend: () {},
+            onReceive: () {},
+            onVerify: () {},
+            onSwap: () {},
+          ),
         ),
       ),
     ),

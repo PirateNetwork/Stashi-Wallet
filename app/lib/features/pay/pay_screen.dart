@@ -11,6 +11,7 @@ import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/state/balance_visibility_provider.dart';
+import '../settings/providers/preferences_providers.dart';
 
 /// The route remains /pay for saved links. Its content is now the real Wallets
 /// inventory, using the same mutation handlers as the wallet switcher.
@@ -75,18 +76,7 @@ class PayScreen extends ConsumerWidget {
             icon: Icons.fact_check_outlined,
             onTap: () => context.push('/payment-disclosure'),
           ),
-          PaymentToolRow(
-            title: 'Swap'.tr,
-            detail: kKdfReloadedPreviewEnabled
-                ? 'Browse swap markets'.tr
-                : kAtomicSwapsEnabled
-                ? 'Swap ARRR'.tr
-                : 'Unavailable in this release'.tr,
-            icon: Icons.swap_horiz,
-            onTap: kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled
-                ? () => context.push('/swap')
-                : null,
-          ),
+          _SwapToolRow(onTap: () => context.push('/swap')),
         ],
       ),
     );
@@ -177,24 +167,38 @@ class PaySheet extends StatelessWidget {
                 icon: Icons.fact_check_outlined,
                 onTap: onVerify,
               ),
-              PaymentToolRow(
-                title: 'Swap'.tr,
-                detail: kKdfReloadedPreviewEnabled
-                    ? 'Browse swap markets'.tr
-                    : kAtomicSwapsEnabled
-                    ? 'Swap ARRR'.tr
-                    : 'Unavailable in this release'.tr,
-                icon: Icons.swap_horiz,
-                onTap: kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled
-                    ? onSwap
-                    : null,
-              ),
+              _SwapToolRow(onTap: onSwap),
             ],
           ),
         ),
       ),
     ),
   );
+}
+
+class _SwapToolRow extends ConsumerWidget {
+  const _SwapToolRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preview = kKdfReloadedPreviewEnabled;
+    final availableInBuild = kAtomicSwapsEnabled || preview;
+    final enabled = availableInBuild && ref.watch(allowKomodoSwapApisProvider);
+    return PaymentToolRow(
+      title: 'Swap'.tr,
+      detail: !availableInBuild
+          ? 'Unavailable in this release'.tr
+          : !enabled
+          ? 'Disabled'.tr
+          : preview
+          ? 'Browse swap markets'.tr
+          : 'Swap ARRR'.tr,
+      icon: Icons.swap_horiz,
+      onTap: enabled ? onTap : null,
+    );
+  }
 }
 
 class PaymentToolRow extends StatelessWidget {

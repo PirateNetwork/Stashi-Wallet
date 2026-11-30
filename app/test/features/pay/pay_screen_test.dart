@@ -9,6 +9,7 @@ import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_availability.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/features/pay/pay_screen.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/ui/atoms/p_icon.dart';
 import 'package:pirate_wallet/ui/state/balance_visibility_provider.dart';
 
@@ -103,19 +104,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-    'tools retain every callback and respect swap build availability',
-    (tester) async {
+  for (final swapsAllowed in [false, true]) {
+    testWidgets('wallet tools respect swap permission $swapsAllowed', (
+      tester,
+    ) async {
       final activated = <String>[];
       await tester.pumpWidget(
-        MaterialApp(
-          theme: PTheme.dark(),
-          home: Scaffold(
-            body: PaySheet(
-              onSend: () => activated.add('send'),
-              onReceive: () => activated.add('receive'),
-              onVerify: () => activated.add('verify'),
-              onSwap: () => activated.add('swap'),
+        ProviderScope(
+          overrides: [
+            allowKomodoSwapApisProvider.overrideWithValue(swapsAllowed),
+          ],
+          child: MaterialApp(
+            theme: PTheme.dark(),
+            home: Scaffold(
+              body: PaySheet(
+                onSend: () => activated.add('send'),
+                onReceive: () => activated.add('receive'),
+                onVerify: () => activated.add('verify'),
+                onSwap: () => activated.add('swap'),
+              ),
             ),
           ),
         ),
@@ -129,31 +136,37 @@ void main() {
       final swap = find
           .ancestor(of: find.text('Swap'), matching: find.byType(InkWell))
           .first;
-      if (kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled) {
-        expect(tester.widget<InkWell>(swap).onTap, isNotNull);
-        await tester.tap(find.text('Swap'));
-        expect(activated, ['send', 'receive', 'verify', 'swap']);
-        expect(find.text('Unavailable in this release'), findsNothing);
-      } else {
-        expect(tester.widget<InkWell>(swap).onTap, isNull);
-        expect(find.text('Unavailable in this release'), findsOneWidget);
-        expect(activated, ['send', 'receive', 'verify']);
-      }
-    },
-  );
+      final availableInBuild =
+          kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled;
+      final enabled = availableInBuild && swapsAllowed;
+      expect(tester.widget<InkWell>(swap).onTap != null, enabled);
+      if (enabled) await tester.tap(find.text('Swap'));
+      expect(activated, ['send', 'receive', 'verify', if (enabled) 'swap']);
+      expect(
+        find.text('Unavailable in this release'),
+        availableInBuild ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text('Disabled'),
+        availableInBuild && !swapsAllowed ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   testWidgets('tools use square artwork inside their wider alignment slot', (
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PaySheet(
-            onSend: () {},
-            onReceive: () {},
-            onVerify: () {},
-            onSwap: () {},
-            toolsOnly: true,
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: PaySheet(
+              onSend: () {},
+              onReceive: () {},
+              onVerify: () {},
+              onSwap: () {},
+              toolsOnly: true,
+            ),
           ),
         ),
       ),
@@ -182,19 +195,21 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: PTheme.dark(),
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: size,
-              textScaler: const TextScaler.linear(1.6),
-            ),
-            child: Scaffold(
-              body: PaySheet(
-                onSend: () {},
-                onReceive: () {},
-                onVerify: () {},
-                onSwap: () {},
+        ProviderScope(
+          child: MaterialApp(
+            theme: PTheme.dark(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: const TextScaler.linear(1.6),
+              ),
+              child: Scaffold(
+                body: PaySheet(
+                  onSend: () {},
+                  onReceive: () {},
+                  onVerify: () {},
+                  onSwap: () {},
+                ),
               ),
             ),
           ),

@@ -27,6 +27,7 @@ import '../features/address_book/address_book_screen.dart';
 import '../features/settings/verify_build_screen.dart';
 import '../features/settings/screens/node_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/providers/preferences_providers.dart';
 import '../features/onboarding/screens/welcome_screen.dart';
 import '../features/onboarding/screens/create_or_import_screen.dart';
 import '../features/onboarding/screens/passphrase_setup_screen.dart';
@@ -72,12 +73,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshListenable: authenticationChanges,
     debugLogDiagnostics: false,
     redirect: (context, state) {
-      if (!kAtomicSwapsEnabled &&
-          !kKdfReloadedPreviewEnabled &&
-          state.uri.path == '/swap') {
-        return '/pay';
-      }
-
       final walletsExistAsync = ref.read(walletsExistProvider);
       final walletsAsync = ref.read(walletsProvider);
       final hasPassphraseAsync = ref.read(hasAppPassphraseProvider);
@@ -379,6 +374,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/swap',
         name: 'swap',
+        redirect: (_, _) async {
+          if (!(kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled)) {
+            return '/pay';
+          }
+          await Future.wait([
+            ref.read(externalApiMasterProvider.notifier).initialLoad,
+            ref.read(externalKomodoSwapApiProvider.notifier).initialLoad,
+          ]);
+          if (!ref.mounted) return null;
+          return ref.read(allowKomodoSwapApisProvider) ? null : '/pay';
+        },
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
@@ -689,6 +695,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  if (kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled) {
+    ref.listen(allowKomodoSwapApisProvider, (_, _) => router.refresh());
+  }
   ref.onDispose(() {
     router.dispose();
     authenticationChanges.dispose();

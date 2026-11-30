@@ -728,21 +728,31 @@ class BiometricsPreferenceNotifier extends Notifier<bool> {
 
 abstract class _BoolPreferenceNotifier extends Notifier<bool> {
   late final AppPreferenceStorage _storage;
+  Future<void>? _initialLoad;
+  bool _changedByUser = false;
 
   String get storageKey;
   bool get defaultValue;
-  bool get _initialValue =>
-      !(Platform.isMacOS && storageKey.startsWith('ui_external_api_')) &&
-      defaultValue;
+  bool get defaultValueOnMacOS =>
+      !storageKey.startsWith('ui_external_api_') && defaultValue;
+
+  // Keep permission off until storage can confirm whether the user opted out.
+  bool get waitForInitialLoad => false;
+  bool get _defaultValue =>
+      Platform.isMacOS ? defaultValueOnMacOS : defaultValue;
+  bool get _initialValue => !waitForInitialLoad && _defaultValue;
+
+  Future<void> get initialLoad => _initialLoad ?? Future<void>.value();
 
   @override
   bool build() {
     _storage = appPreferenceStorage;
-    _load();
+    _initialLoad = _load();
     return _initialValue;
   }
 
   Future<void> setValue({required bool value}) async {
+    _changedByUser = true;
     state = value;
     await _storage.write(key: storageKey, value: value.toString());
   }
@@ -750,16 +760,16 @@ abstract class _BoolPreferenceNotifier extends Notifier<bool> {
   Future<void> _load() async {
     try {
       final raw = await _storage.read(key: storageKey);
-      if (!ref.mounted) {
+      if (!ref.mounted || _changedByUser) {
         return;
       }
       if (raw == null || raw.isEmpty) {
-        state = _initialValue;
+        state = _defaultValue;
         return;
       }
       state = raw.toLowerCase() == 'true';
     } catch (_) {
-      if (ref.mounted) state = _initialValue;
+      if (ref.mounted && !_changedByUser) state = _initialValue;
     }
   }
 }
@@ -781,6 +791,12 @@ class ExternalApiMasterNotifier extends _BoolPreferenceNotifier {
 
   @override
   bool get defaultValue => true;
+
+  @override
+  bool get defaultValueOnMacOS => defaultValue;
+
+  @override
+  bool get waitForInitialLoad => true;
 
   Future<void> setEnabled({required bool enabled}) => setValue(value: enabled);
 }
@@ -821,6 +837,12 @@ class ExternalKomodoSwapApiNotifier extends _BoolPreferenceNotifier {
 
   @override
   bool get defaultValue => true;
+
+  @override
+  bool get defaultValueOnMacOS => defaultValue;
+
+  @override
+  bool get waitForInitialLoad => true;
 
   Future<void> setEnabled({required bool enabled}) => setValue(value: enabled);
 }
