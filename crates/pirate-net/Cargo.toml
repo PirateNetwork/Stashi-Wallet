@@ -15,7 +15,8 @@ embedded-i2p = []
 pirate-core = { path = "../pirate-core", default-features = false }
 
 # Tor/Arti for privacy-first networking
-arti-client = { workspace = true, features = ["bridge-client", "onion-service-client", "pt-client"], optional = true }
+# Bundle SQLite when this crate is used without the wallet's SQLCipher library.
+arti-client = { workspace = true, features = ["bridge-client", "onion-service-client", "pt-client", "static-sqlite"], optional = true }
 tor-rtcompat = { workspace = true, optional = true }
 
 tokio = { workspace = true }
