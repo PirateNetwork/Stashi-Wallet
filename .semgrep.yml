@@ -20,6 +20,8 @@ rules:
       exclude:
         - "crates/pirate-ffi-frb/**/*.rs"  # Allow in FFI layer only
         - "crates/pirate-ffi-native/**/*.rs"  # Allow native C ABI FFI boundary
+        # Upstream tor-dirmgr 0.48.0 uses unsafe for its cache's mmap and UTF-8 fast paths.
+        - "crates/third_party/tor-dirmgr/src/storage.rs"
 
   - id: rust-unwrap-usage
     patterns:
@@ -156,6 +158,10 @@ rules:
       TODO/FIXME comment found. Ensure all TODOs are tracked in TODO.md before release.
     severity: INFO
     languages: [rust]  # Dart excluded to reduce memory usage
+    paths:
+      exclude:
+        # The Stashi release TODO policy applies to Stashi's own work.
+        - "crates/third_party/tor-dirmgr/**"
 
   # Note: generic-sensitive-data-log disabled for wallet codebase
   # These terms (mnemonic, seed, key) are legitimate domain language
@@ -197,4 +203,6 @@ rules:
         - "crates/**/src/**"
       exclude:
         - "crates/**/tests/**"
+        # This upstream file documents Tor's SHA1 document identifiers.
+        - "crates/third_party/tor-dirmgr/src/docid.rs"
 
