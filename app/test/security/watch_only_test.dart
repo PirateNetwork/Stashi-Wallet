@@ -1,189 +1,103 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:pirate_wallet/ui/atoms/p_icon.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/features/settings/watch_only_screen.dart';
+import 'package:pirate_wallet/ui/atoms/p_button.dart';
 
-import '../test_flags.dart';
+const _walletId = 'fixture-wallet';
+const _accountId = 7;
+const _receiveAddress = 'pirate1fixture-address';
+const _viewingKey = 'fixture-ironwood-viewing-key';
 
-final bool _skipFfiTests = shouldSkipFfiTests();
+class _ViewingKeyApi extends Fake implements RustLibApi {
+  final exports = <int>[];
+
+  @override
+  Future<bool> crateApiVerifyAppPassphrase({
+    required String passphrase,
+  }) async => passphrase == 'disposable fixture passphrase';
+
+  @override
+  Future<String?> crateApiGetActiveWallet() async => _walletId;
+
+  @override
+  Future<String> crateApiCurrentReceiveAddress({
+    required String walletId,
+  }) async => _receiveAddress;
+
+  @override
+  Future<List<AddressBalanceInfo>> crateApiListAddressBalances({
+    required String walletId,
+    int? keyId,
+  }) async => [
+    AddressBalanceInfo(
+      address: _receiveAddress,
+      keyId: _accountId,
+      addressId: 1,
+      diversifierIndex: 0,
+      createdAt: 0,
+      balance: BigInt.zero,
+      spendable: BigInt.zero,
+      pending: BigInt.zero,
+      colorTag: AddressBookColorTag.none,
+    ),
+  ];
+
+  @override
+  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+    required String walletId,
+    required int keyId,
+  }) async {
+    expect(walletId, _walletId);
+    exports.add(keyId);
+    return const KeyExportInfo(
+      keyId: _accountId,
+      saplingViewingKey: 'fixture-sapling-viewing-key',
+      ironwoodViewingKey: _viewingKey,
+      ironwoodSpendingKey: 'fixture-spending-key',
+    );
+  }
+}
 
 void main() {
-  group('View Only Wallet Tests', () {
-    testWidgets('Shows export and import tabs', (WidgetTester tester) async {
+  testWidgets(
+    'viewing-key export requires verification and uses the active pool',
+    (tester) async {
+      final api = _ViewingKeyApi();
+      RustLib.initMock(api: api);
+      addTearDown(RustLib.dispose);
       await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
+        const ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
       );
 
-      // Should show both tabs
-      expect(find.text('Export Sapling Viewing Key'), findsOneWidget);
-      expect(find.text('Import Sapling Viewing Key'), findsOneWidget);
-    }, skip: _skipFfiTests);
+      final export = find.widgetWithText(PButton, 'Export');
+      await tester.ensureVisible(export);
+      await tester.tap(export);
+      await tester.pumpAndSettle();
+      expect(find.text('Verify passphrase'), findsOneWidget);
+      expect(api.exports, isEmpty);
 
-    testWidgets('Export tab shows IVK info', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
+      await tester.enterText(find.byType(TextField), 'incorrect');
+      await tester.tap(find.text('Verify'));
+      await tester.pumpAndSettle();
+      expect(find.text('Passphrase is incorrect'), findsOneWidget);
+      expect(api.exports, isEmpty);
+      expect(find.text(_viewingKey), findsNothing);
+
+      await tester.enterText(
+        find.byType(TextField),
+        'disposable fixture passphrase',
       );
-
-      // Should be on export tab by default
-      expect(find.text('Export Sapling viewing key'), findsOneWidget);
-      expect(find.text('About viewing keys'), findsOneWidget);
-      expect(find.textContaining('View incoming transactions'), findsOneWidget);
-      expect(find.textContaining('Cannot spend'), findsOneWidget);
-      expect(find.textContaining('Useful for accounting'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Export button reveals IVK', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Tap export button
-      await tester.tap(find.text('Export Sapling Viewing Key'));
+      await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
-
-      // Should show IVK (after API call simulation)
-      expect(find.text('Sapling viewing key'), findsOneWidget);
-      expect(find.textContaining('zxviews'), findsOneWidget);
-
-      // Should show copy button
-      expect(find.text('Copy to clipboard'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Can copy IVK to clipboard', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Export IVK
-      await tester.tap(find.text('Export Sapling Viewing Key'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-
-      // Copy to clipboard
-      await tester.tap(find.text('Copy to clipboard'));
-      await tester.pumpAndSettle();
-
-      // Should show success message
-      expect(find.text('Viewing key copied'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Import tab shows form fields', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Should show form fields
-      expect(find.text('Import view only wallet'), findsOneWidget);
-      expect(find.text('Wallet name'), findsOneWidget);
-      expect(find.text('Sapling viewing key'), findsOneWidget);
-      expect(find.text('Birthday height (optional)'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Shows view only badge in import tab', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Should show badge
-      expect(find.text('View only'), findsOneWidget);
-      expect(find.textContaining('cannot spend'), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is PIcon && widget.icon == Icons.visibility_off,
-        ),
-        findsOneWidget,
-      );
-    }, skip: _skipFfiTests);
-
-    testWidgets('Validates wallet name is required', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Try to import without name
-      await tester.tap(find.text('Import view only wallet'));
-      await tester.pumpAndSettle();
-
-      // Should show error
-      expect(find.text('Please enter a wallet name'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Validates IVK is required', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Enter name only
-      await tester.enterText(find.byType(TextField).at(0), 'Test Wallet');
-
-      // Try to import
-      await tester.tap(find.text('Import view only wallet'));
-      await tester.pumpAndSettle();
-
-      // Should show error
-      expect(find.text('Please enter a Sapling viewing key'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Validates IVK format', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Enter invalid IVK
-      await tester.enterText(find.byType(TextField).at(0), 'Test Wallet');
-      await tester.enterText(find.byType(TextField).at(1), 'invalid-ivk');
-
-      // Try to import
-      await tester.tap(find.text('Import view only wallet'));
-      await tester.pumpAndSettle();
-
-      // Should show error
-      expect(find.text('Invalid Sapling viewing key format.'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Birthday height is optional', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: WatchOnlyScreen())),
-      );
-
-      // Switch to import tab
-      await tester.tap(find.text('Import Sapling Viewing Key'));
-      await tester.pumpAndSettle();
-
-      // Enter valid data without birthday
-      await tester.enterText(find.byType(TextField).at(0), 'Test Wallet');
-      await tester.enterText(find.byType(TextField).at(1), 'zxviews1qtest');
-
-      // Should not show error for missing birthday
-      await tester.tap(find.text('Import view only wallet'));
-      await tester.pumpAndSettle();
-
-      // No error about birthday
-      expect(find.textContaining('birthday'), findsNothing);
-    }, skip: _skipFfiTests);
-  });
+      expect(api.exports, [_accountId]);
+      expect(find.text(_viewingKey), findsOneWidget);
+      expect(find.text('fixture-sapling-viewing-key'), findsNothing);
+      expect(find.text('fixture-spending-key'), findsNothing);
+    },
+  );
 }

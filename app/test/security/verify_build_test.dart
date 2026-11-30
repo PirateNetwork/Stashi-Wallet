@@ -1,128 +1,53 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:pirate_wallet/ui/atoms/p_icon.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/features/settings/verify_build_screen.dart';
 
-import '../test_flags.dart';
-
-final bool _skipFfiTests = shouldSkipFfiTests();
+class _BuildApi extends Fake implements RustLibApi {
+  @override
+  Future<BuildInfo> crateApiGetBuildInfo() async => const BuildInfo(
+    version: '0.3.9',
+    gitCommit: '0123456789abcdef0123456789abcdef01234567',
+    buildDate: '2026-11-30T02:00:00Z',
+    rustVersion: '1.92.0',
+    targetTriple: 'x86_64-pc-windows-msvc',
+  );
+}
 
 void main() {
-  group('Verify Build Screen Tests', () {
-    testWidgets('Shows build information', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: VerifyBuildScreen())),
-      );
+  testWidgets('displays installed version and native build details offline', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Stashi Wallet',
+      packageName: 'com.pirate.wallet',
+      version: '1.2.7',
+      buildNumber: '10207',
+      buildSignature: '',
+    );
+    RustLib.initMock(api: _BuildApi());
+    addTearDown(RustLib.dispose);
 
-      // Wait for loading
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [allowGithubApisProvider.overrideWithValue(false)],
+        child: const MaterialApp(home: VerifyBuildScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      // Should show header
-      expect(find.text('Reproducible Builds'), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is PIcon && widget.icon == Icons.verified_user,
-        ),
-        findsOneWidget,
-      );
-
-      // Should show build info
-      expect(find.text('Build Information'), findsOneWidget);
-      final hasBuildFields = find.text('Version').evaluate().isNotEmpty;
-      if (hasBuildFields) {
-        expect(find.text('Git Commit'), findsOneWidget);
-        expect(find.text('Build Date'), findsOneWidget);
-        expect(find.text('Rust Version'), findsOneWidget);
-        expect(find.text('Target'), findsOneWidget);
-      } else {
-        expect(find.text('Build information unavailable.'), findsOneWidget);
-      }
-    }, skip: _skipFfiTests);
-
-    testWidgets('Shows official verification summary', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: VerifyBuildScreen())),
-      );
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('Official Release Verification'), findsOneWidget);
-      expect(find.text('Build Information'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Copy action does not throw when copy controls exist', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: VerifyBuildScreen())),
-      );
-
-      await tester.pumpAndSettle();
-
-      // Tap first copy button
-      final copyButtons = find.byWidgetPredicate(
-        (widget) => widget is PIcon && widget.icon == Icons.copy,
-      );
-      if (copyButtons.evaluate().isEmpty) {
-        return;
-      }
-      await tester.ensureVisible(copyButtons.first);
-      await tester.tap(copyButtons.first, warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      // Should not throw after copy action.
-      expect(tester.takeException(), isNull);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Shows resource links', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: VerifyBuildScreen())),
-      );
-
-      await tester.pumpAndSettle();
-
-      // Scroll to bottom
-      await tester.dragUntilVisible(
-        find.text('Resources'),
-        find.byType(SingleChildScrollView),
-        Offset(0, -300),
-      );
-
-      // Should show resource links
-      expect(find.text('Resources'), findsOneWidget);
-      expect(find.text('Verification Guide'), findsOneWidget);
-      expect(find.text('Source Code'), findsOneWidget);
-      expect(find.text('Security Practices'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Can copy git commit hash', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(child: MaterialApp(home: VerifyBuildScreen())),
-      );
-
-      await tester.pumpAndSettle();
-
-      // Find the copy button next to git commit
-      final gitCommitLabel = find.text('Git Commit');
-      if (gitCommitLabel.evaluate().isEmpty) {
-        return;
-      }
-
-      await tester.ensureVisible(gitCommitLabel);
-      final copyButton = find
-          .byWidgetPredicate(
-            (widget) => widget is PIcon && widget.icon == Icons.copy,
-          )
-          .first;
-      await tester.ensureVisible(copyButton);
-      await tester.tap(copyButton, warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      // Should not throw after copy action.
-      expect(tester.takeException(), isNull);
-    }, skip: _skipFfiTests);
+    expect(find.text('Official Release Verification'), findsOneWidget);
+    expect(find.text('Build Information'), findsOneWidget);
+    expect(find.text('1.2.7'), findsOneWidget);
+    expect(find.text('x86_64-pc-windows-msvc'), findsOneWidget);
+    expect(find.text('0.3.9'), findsNothing);
+    expect(
+      find.textContaining('Outbound GitHub checks are disabled'),
+      findsOneWidget,
+    );
   });
 }
