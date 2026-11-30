@@ -2,7 +2,9 @@ const {spawnSync} = require('node:child_process');
 const path = require('node:path');
 
 function runNode(script) {
-  const result = spawnSync(process.execPath, ['-e', script], {
+  // React Native 0.74 still loads Node's built-in punycode. Node 24
+  // prints DEP0040 even when the middleware and certificate checks succeed.
+  const result = spawnSync(process.execPath, ['--disable-warning=DEP0040', '-e', script], {
     cwd: path.resolve(__dirname, '..'),
     encoding: 'utf8',
     timeout: 10000,
