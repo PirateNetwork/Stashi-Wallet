@@ -49,6 +49,7 @@ pubspec.yaml text eol=lf
 pubspec.lock text eol=lf linguist-generated=true
 # Keep the imported UI catalogue byte-comparable to its pinned upstream source.
 app/third_party/komodo_ui/** linguist-vendored=true -whitespace
+crates/third_party/tor-dirmgr/** linguist-vendored=true -whitespace
 go.mod text eol=lf
 go.sum text eol=lf linguist-generated=true
 package.json text eol=lf
