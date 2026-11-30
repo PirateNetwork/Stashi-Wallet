@@ -327,6 +327,7 @@ pub async fn qortal_send_p2sh(
     require_wallet_signing_session(&wallet_id)?;
     let network_type = active_network_type(&wallet_id)?;
     let script_pubkey = validate_send_request(network_type, &request)?;
+    let recipients = parse_qortal_recipients(network_type, &request.output)?;
 
     let (db, repo) = open_wallet_db_for(&wallet_id)?;
     let secret = repo
@@ -379,7 +380,7 @@ pub async fn qortal_send_p2sh(
         }
     }
 
-    let notes = repo.get_unspent_selectable_notes_filtered(
+    let mut notes = repo.get_unspent_selectable_notes_filtered(
         secret.account_id,
         Some(vec![source_key_id]),
         None,
@@ -389,6 +390,14 @@ pub async fn qortal_send_p2sh(
             "Input address {} belongs to a key group with no spendable shielded notes",
             request.input
         ));
+    }
+    if QortalP2shFundingPlan::requires_sapling_spends(&recipients) {
+        notes.retain(|note| note.note_type == pirate_core::selection::NoteType::Sapling);
+        if notes.is_empty() {
+            return Err(anyhow!(
+                "Qortal P2SH funding requires spendable Sapling notes"
+            ));
+        }
     }
 
     let spendability = sync_control::require_spendability_ready_with_sync_trigger(&wallet_id)?;
@@ -404,8 +413,6 @@ pub async fn qortal_send_p2sh(
     } else {
         None
     };
-
-    let recipients = parse_qortal_recipients(network_type, &request.output)?;
 
     let has_orchard_spends = notes
         .iter()

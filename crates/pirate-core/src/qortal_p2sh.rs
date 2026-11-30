@@ -122,6 +122,16 @@ pub struct QortalP2shFundingPlan<'a> {
     pub script_each_recipient: bool,
 }
 
+impl QortalP2shFundingPlan<'_> {
+    /// Positive transparent outputs need Pirate's Sapling P2SH exception.
+    /// Zero-value script outputs on otherwise shielded sends do not use it.
+    pub fn requires_sapling_spends(recipients: &[QortalRecipient]) -> bool {
+        recipients.iter().any(|recipient| {
+            matches!(recipient, QortalRecipient::Transparent { amount, .. } if *amount > 0)
+        })
+    }
+}
+
 pub struct QortalP2shRedeemPlan {
     pub network_type: pirate_params::NetworkType,
     pub target_height: u32,
@@ -341,7 +351,7 @@ fn add_outputs_and_script(
 }
 
 pub fn build_qortal_p2sh_funding_transaction(
-    plan: QortalP2shFundingPlan<'_>,
+    mut plan: QortalP2shFundingPlan<'_>,
 ) -> Result<crate::shielded_builder::SignedShieldedTransaction> {
     let script_pubkey = build_script_pubkey(&plan.script_pubkey)?;
     let total_value = recipient_total(&plan.recipients)?;
@@ -350,9 +360,21 @@ pub fn build_qortal_p2sh_funding_transaction(
         .checked_add(plan.fee)
         .ok_or_else(|| Error::AmountOverflow("Output + fee overflow".to_string()))?;
 
+    let requires_sapling = QortalP2shFundingPlan::requires_sapling_spends(&plan.recipients);
+    if requires_sapling {
+        plan.available_notes
+            .retain(|note| note.note_type == NoteType::Sapling);
+    }
     let selector =
         crate::selection::NoteSelector::new(crate::selection::SelectionStrategy::SmallestFirst);
-    let selection = selector.select_notes(plan.available_notes, total_value, plan.fee)?;
+    let selection = selector
+        .select_notes(plan.available_notes, total_value, plan.fee)
+        .map_err(|error| match error {
+            Error::InsufficientFunds(message) if requires_sapling => Error::InsufficientFunds(
+                format!("Qortal P2SH funding requires spendable Sapling notes: {message}"),
+            ),
+            error => error,
+        })?;
     let change = selection
         .total_value
         .checked_sub(target_total)
@@ -993,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn funding_plan_rejects_insufficient_funds() {
+    fn funding_plan_does_not_use_ironwood_to_cover_a_p2sh_output() {
         let sapling_key = sample_spending_key();
         let result = build_qortal_p2sh_funding_transaction(QortalP2shFundingPlan {
             network_type: pirate_params::NetworkType::Mainnet,
@@ -1001,13 +1023,10 @@ mod tests {
             default_ironwood_spending_key: None,
             sapling_spending_keys_by_id: HashMap::new(),
             ironwood_spending_keys_by_id: HashMap::new(),
-            available_notes: vec![SelectableNote::new(
-                10_000,
-                vec![0u8; 32],
-                1,
-                vec![1u8; 32],
-                0,
-            )],
+            available_notes: vec![
+                SelectableNote::new(10_000, vec![0u8; 32], 1, vec![1u8; 32], 0),
+                SelectableNote::new_ironwood(100_000, vec![2u8; 32], 1, vec![3u8; 32], 0),
+            ],
             target_height: 200_000,
             ironwood_activation_height: None,
             ironwood_anchor: None,
@@ -1019,7 +1038,7 @@ mod tests {
         });
 
         let err = result.unwrap_err().to_string();
-        assert!(err.contains("Insufficient funds"));
+        assert!(err.contains("Qortal P2SH funding requires spendable Sapling notes"));
     }
 
     #[test]

@@ -113,7 +113,7 @@ as one logical batch (`batch_num: 0`, `batch_total: 1`).
 | `list` | Returns incoming, outgoing, and change metadata |
 | `export` | Returns the active-pool address and matching keys from its spendable key group |
 | `send` | Selects the key group identified by the supplied wallet-owned input address |
-| `sendp2sh` | Funds the supplied P2SH script from that key group's Sapling or Ironwood notes |
+| `sendp2sh` | Funds a positive-value P2SH output from the selected key group's Sapling notes |
 | `redeemp2sh` | Redeems or refunds funding output zero |
 | `encryptionstatus` | Always reports encrypted storage |
 | `encrypt`, `decrypt`, `unlock` | Transition-compatible success responses; storage is unlocked by `configurestorage()` |
