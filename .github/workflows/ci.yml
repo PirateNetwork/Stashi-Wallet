@@ -648,7 +648,7 @@ jobs:
         if: matrix.platform == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+          sudo apt-get install -y clang g++-12 cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
 
       - name: Resolve tagged application version
         run: bash scripts/sync-version-from-tag.sh
@@ -779,6 +779,8 @@ jobs:
 
       - name: Build Linux
         if: matrix.platform == 'Linux'
+        env:
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/scripts/linux-release-toolchain.cmake
         run: |
           cd app
           status=1
@@ -2030,6 +2032,7 @@ jobs:
             zlib1g-dev \
             pkg-config \
             clang \
+            g++-12 \
             cmake \
             ninja-build \
             libblkid-dev \
@@ -2059,6 +2062,7 @@ jobs:
       - name: Build AppImage
         env:
           GITHUB_API_PUBLIC_READONLY_TOKEN: ${{ github.token }}
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/scripts/linux-release-toolchain.cmake
         run: |
           chmod +x scripts/build-linux.sh
           REPRODUCIBLE=1 ./scripts/build-linux.sh appimage
@@ -2066,12 +2070,14 @@ jobs:
       - name: Build Flatpak manifest
         env:
           GITHUB_API_PUBLIC_READONLY_TOKEN: ${{ github.token }}
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/scripts/linux-release-toolchain.cmake
         run: |
           REPRODUCIBLE=1 ./scripts/build-linux.sh flatpak
 
       - name: Build Debian package
         env:
           GITHUB_API_PUBLIC_READONLY_TOKEN: ${{ github.token }}
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/scripts/linux-release-toolchain.cmake
         run: |
           REPRODUCIBLE=1 ./scripts/build-linux.sh deb
           deb_file=dist/linux/Stashi-Wallet-amd64.deb
@@ -2192,6 +2198,7 @@ jobs:
             zlib1g-dev \
             pkg-config \
             clang \
+            g++-12 \
             cmake \
             ninja-build \
             libblkid-dev \
@@ -2217,6 +2224,7 @@ jobs:
       - name: Build ARM64 Debian package
         env:
           GITHUB_API_PUBLIC_READONLY_TOKEN: ${{ github.token }}
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/scripts/linux-release-toolchain.cmake
         run: |
           chmod +x scripts/build-linux.sh
           REPRODUCIBLE=1 ./scripts/build-linux.sh deb
