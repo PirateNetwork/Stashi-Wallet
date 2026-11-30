@@ -183,7 +183,7 @@ default-features = false
 version = "0.10.3"
 
 [dependencies.rusqlite]
-version = ">=0.36.0, <0.41.0"
+version = ">=0.36.0, <0.43.0"
 features = ["time"]
 
 [dependencies.safelog]

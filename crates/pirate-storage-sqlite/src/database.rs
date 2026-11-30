@@ -287,6 +287,11 @@ mod tests {
             .query_row("PRAGMA cipher_version", [], |row| row.get(0))
             .unwrap();
         assert!(!version.is_empty(), "SQLCipher version should be non-empty");
+        assert!(
+            rusqlite::version_number() >= 3_054_000,
+            "SQLCipher uses SQLite {}, which predates the fix for CVE-2026-119375",
+            rusqlite::version()
+        );
 
         let provider_version: String = db
             .conn()

@@ -38,6 +38,11 @@ unused-allowed-license = "allow"
 ignore = false
 registries = []
 
+[[licenses.exceptions]]
+crate = "sqlcipher-src@=420.0.0"
+# This archive includes public-domain SQLite and the optional LibTomCrypt provider.
+allow = ["blessing", "WTFPL"]
+
 [[licenses.clarify]]
 crate = "allo-isolate@0.1.27"
 expression = "Apache-2.0"
