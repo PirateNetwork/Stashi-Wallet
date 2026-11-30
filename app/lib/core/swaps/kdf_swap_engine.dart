@@ -832,9 +832,8 @@ class KdfSwapEngine {
   }
 
   Future<Decimal> estimateArrrWithdrawalFee(String destination) {
-    // The pinned KDF withdrawal builder applies this fixed fee to Pirate1
-    // outputs. get_trade_fee only returns the destination-independent rate.
-    // The wallet supplies the address, and KDF validates it before execution.
+    // KDF applies a fixed fee to Ironwood outputs even when the coin specifies
+    // a different fee. get_trade_fee reports the coin's configured fee.
     final address = destination.toLowerCase();
     if (address.startsWith('pirate1') ||
         address.startsWith('pirate-test1') ||

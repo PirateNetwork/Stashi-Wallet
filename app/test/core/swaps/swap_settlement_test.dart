@@ -246,18 +246,18 @@ void main() {
     });
   }
 
-  test('review corrects the ARRR claim and reprices Ironwood delivery before dispatch', () async {
+  test('review keeps the ARRR claim fee and reprices Ironwood delivery before dispatch', () async {
     const ironwoodDestination =
         'pirate13lens6t3edjt3emcnyydmr4a0h5j5689s635mw874xv7l5spd7h8vag2ltn7a9qkg67tjz3um7w';
     engine.arrClaimQuote = '0.00000496';
-    engine.arrWithdrawalEstimate = '0.00001';
+    engine.arrWithdrawalEstimate = '0.00000496';
     final initial = await service.quoteBuyArrr(
       walletId: 'wallet',
       ltcAmount: d('1'),
     );
     expect(
       initial.plan.feeAssessment!.receiveDeduction(SwapAsset.arrr),
-      d('0.00002'),
+      d('0.00000992'),
     );
 
     late SwapQuote revised;
@@ -275,9 +275,9 @@ void main() {
     expect(engine.dispatches, 0);
     expect(
       revised.plan.feeAssessment!.receiveDeduction(SwapAsset.arrr),
-      d('0.00011'),
+      d('0.00010496'),
     );
-    expect(revised.minimumReceiveAmount, d('99.99989'));
+    expect(revised.minimumReceiveAmount, d('99.99989504'));
 
     final intent = await service.prepareAcceptedQuote(
       quote: revised,
@@ -287,7 +287,7 @@ void main() {
     expect(intent.arrReceivingAddress, ironwoodDestination);
     await service.validateForExecution(intent);
 
-    engine.fills['fill'] = engine.fill('fill', net: '99.99999');
+    engine.fills['fill'] = engine.fill('fill', net: '99.99999504');
     engine.confirmed = true;
     await orchestrator.executeBuyFlow(
       intent: intent,

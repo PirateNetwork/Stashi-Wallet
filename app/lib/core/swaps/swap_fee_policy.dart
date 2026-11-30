@@ -17,11 +17,6 @@ class SwapFeePolicyException implements Exception {
 class SwapFeePolicy {
   const SwapFeePolicy();
 
-  // KDF Reloaded quotes its generic 496-byte spend for ARRR. The shielded
-  // claim builder (z_htlc::z_p2sh_spend) uses a fixed 1,000 atomic units.
-  static final _genericArrrClaimFee = Decimal.parse('0.00000496');
-  static final _shieldedArrrClaimFee = Decimal.parse('0.00001');
-
   SwapFeeAssessment assessTaker({
     required SwapAsset payAsset,
     required Decimal executedPayAmount,
@@ -195,21 +190,13 @@ class SwapFeePolicy {
     try {
       final asset = SwapAsset.parse(raw['coin'] as String);
       final fromVolume = raw['paid_from_trading_vol'] as bool;
-      final quotedAmount = _baseUnits(
-        raw,
-        asset.decimals,
-        roundUp: kind != SwapFeeKind.protocol,
-      );
-      final amount =
-          kind == SwapFeeKind.network &&
-              asset == SwapAsset.arrr &&
-              fromVolume &&
-              quotedAmount == _genericArrrClaimFee
-          ? _shieldedArrrClaimFee
-          : quotedAmount;
       return SwapFeeAmount(
         asset: asset,
-        amount: amount,
+        amount: _baseUnits(
+          raw,
+          asset.decimals,
+          roundUp: kind != SwapFeeKind.protocol,
+        ),
         kind: kind,
         source: name,
         paidFromTradingVolume: fromVolume,
