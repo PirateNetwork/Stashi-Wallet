@@ -11,6 +11,8 @@ on:
 env:
   RUST_VERSION: "1.92.0"
   FLUTTER_VERSION: "3.50.1"
+  # Update with FLUTTER_VERSION for the Linux ARM64 source checkout.
+  FLUTTER_FRAMEWORK_REVISION: "ae9b586f34a8443573f82ef57c3bf914a908cbf7"
   DART_VERSION: "3.14.0"
   FRB_CODEGEN_VERSION: "2.13.0"
   # Go 1.26 is the last release supporting our macOS 12 deployment target.
@@ -75,12 +77,7 @@ jobs:
 
       - name: Setup Flutter for Linux ARM64
         if: matrix.arch == 'arm64'
-        run: |
-          git clone --depth 1 --branch "$FLUTTER_VERSION" \
-            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter-arm64"
-          test "$(git -C "$RUNNER_TEMP/flutter-arm64" rev-parse HEAD)" = \
-            "c197ca5199e9ee5661e865596c9c07294dfab51c"
-          echo "$RUNNER_TEMP/flutter-arm64/bin" >> "$GITHUB_PATH"
+        run: bash scripts/setup-flutter-linux-arm64.sh
 
       - name: Install headless graphics test dependencies
         run: |
@@ -2160,11 +2157,7 @@ jobs:
       # supplies the native Dart SDK without cross-compiling an x86 build.
       - name: Setup Flutter for Linux ARM64
         run: |
-          git clone --depth 1 --branch "$FLUTTER_VERSION" \
-            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter-arm64"
-          test "$(git -C "$RUNNER_TEMP/flutter-arm64" rev-parse HEAD)" = \
-            "c197ca5199e9ee5661e865596c9c07294dfab51c"
-          echo "$RUNNER_TEMP/flutter-arm64/bin" >> "$GITHUB_PATH"
+          bash scripts/setup-flutter-linux-arm64.sh
           "$RUNNER_TEMP/flutter-arm64/bin/flutter" --version
           "$RUNNER_TEMP/flutter-arm64/bin/flutter" precache --linux
 
