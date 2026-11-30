@@ -11,7 +11,7 @@ public final class QortalJniSmoke {
         int start = json.indexOf(prefix);
         int end = json.indexOf('"', start + prefix.length());
         if (start < 0 || end < 0) {
-            throw new AssertionError("Could not parse " + field + " from: " + json);
+            throw new AssertionError("Could not parse JSON field " + field);
         }
         return json.substring(start + prefix.length(), end);
     }
@@ -87,15 +87,17 @@ public final class QortalJniSmoke {
         String legacySaplingAddress =
                 "zs1ra3g8uphtg8ad7p8ye76pg06nr9rg5y8m5ycq40vpw4nvae6amehenaafv02g3dny9myxz7f60s";
         String exported = LiteWalletJni.execute("export", "");
-        if (!exported.contains(legacySaplingAddress)
-                || !exported.contains("\"private_key\"")) {
-            throw new AssertionError("Legacy address/key export mismatch: " + exported);
+        String receiveAddress = jsonStringField(exported, "address");
+        if (!receiveAddress.startsWith("pirate1")
+                || !jsonStringField(exported, "private_key").startsWith("pirate-secret-extended-key1")
+                || !jsonStringField(exported, "viewing_key").startsWith("pirate-extended-viewing-key1")) {
+            throw new AssertionError("Receive export must use Ironwood for both the address and its keys");
         }
         String balance = LiteWalletJni.execute("balance", "");
         int saplingPosition = balance.indexOf(legacySaplingAddress);
-        int ironwoodPosition = balance.indexOf("pirate1");
-        if (saplingPosition < 0 || (ironwoodPosition >= 0 && ironwoodPosition < saplingPosition)) {
-            throw new AssertionError("Qortal balance is not Sapling-first: " + balance);
+        int ironwoodPosition = balance.indexOf(receiveAddress);
+        if (saplingPosition < 0 || ironwoodPosition <= saplingPosition) {
+            throw new AssertionError("Qortal balance must list the legacy Sapling address before the Ironwood receive address");
         }
         String encryption = LiteWalletJni.execute("encryptionstatus", "");
         if (!encryption.contains("\"encrypted\":true")
