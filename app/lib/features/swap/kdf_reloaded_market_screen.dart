@@ -86,7 +86,19 @@ class _KdfReloadedMarketScreenState
             ),
             const SizedBox(height: PSpacing.lg),
             if (blockReason != null)
-              PCard(child: Text(blockReason.tr))
+              PCard(
+                child: Text(switch (blockReason) {
+                  KdfMarketBlockReason.transportChanging =>
+                    'Swaps are paused while the network connection changes.'.tr,
+                  KdfMarketBlockReason.unavailable =>
+                    'The swap preview is unavailable in this session.'.tr,
+                  KdfMarketBlockReason.apiDisabled =>
+                    'Enable Komodo Swaps in Outbound API Calls to view orders.'
+                        .tr,
+                  KdfMarketBlockReason.nonDirect =>
+                    'KDF Reloaded requires Direct networking.'.tr,
+                }),
+              )
             else
               market!.when(
                 skipLoadingOnRefresh: false,
@@ -102,10 +114,12 @@ class _KdfReloadedMarketScreenState
                   ),
                 ),
                 error: (error, _) => PCard(
-                  child: Text(
-                    error is KdfReloadedException
-                        ? error.message.tr
-                        : 'Could not load the swap market.'.tr,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Could not load the swap market.'.tr),
+                      if (error is KdfReloadedException) Text(error.message),
+                    ],
                   ),
                 ),
               ),

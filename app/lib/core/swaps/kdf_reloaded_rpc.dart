@@ -119,14 +119,14 @@ class KdfReloadedRpc {
     }
     final clock = Stopwatch()..start();
     while (clock.elapsed < timeout) {
-      final status = await _authenticated('task::enable_z_coin::status', {
+      final progress = await _authenticated('task::enable_z_coin::status', {
         'task_id': taskId,
         'forget_if_finished': true,
       });
-      if (status case {'status': 'Ok', 'details': final details}) {
+      if (progress case {'status': 'Ok', 'details': final details}) {
         return scan.verifyResult(details);
       }
-      if (status is! Map || status['status'] != 'InProgress') {
+      if (progress is! Map || progress['status'] != 'InProgress') {
         throw const KdfReloadedException(
           'KDF could not complete the ARRR scan.',
         );

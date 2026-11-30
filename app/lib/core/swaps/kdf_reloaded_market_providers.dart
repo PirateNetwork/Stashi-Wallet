@@ -12,32 +12,42 @@ import 'kdf_reloaded_rpc.dart';
 import 'kdf_reloaded_session.dart';
 import 'swap_models.dart';
 
-final kdfReloadedBlockReasonProvider = Provider.autoDispose<String?>((ref) {
-  final unlocked = ref.watch(appUnlockedProvider);
-  final decoy = ref.watch(decoyModeProvider);
-  final allowSwapApis = ref.watch(allowKomodoSwapApisProvider);
-  final tunnel = ref.watch(tunnelModeProvider);
-  final networkSessionsReady = ref.watch(externalNetworkSessionsReadyProvider);
-  if (!networkSessionsReady) {
-    return 'Swaps are paused while the network connection changes.';
-  }
-  if (!unlocked || decoy) {
-    return 'The swap preview is unavailable in this session.';
-  }
-  if (!allowSwapApis) {
-    return 'Enable Komodo Swaps in Outbound API Calls to view orders.';
-  }
-  if (tunnel is! TunnelMode_Direct) {
-    return 'KDF Reloaded requires Direct networking.';
-  }
-  return null;
-}, retry: (_, _) => null);
+enum KdfMarketBlockReason {
+  transportChanging,
+  unavailable,
+  apiDisabled,
+  nonDirect,
+}
+
+final kdfReloadedBlockReasonProvider =
+    Provider.autoDispose<KdfMarketBlockReason?>((ref) {
+      final unlocked = ref.watch(appUnlockedProvider);
+      final decoy = ref.watch(decoyModeProvider);
+      final allowSwapApis = ref.watch(allowKomodoSwapApisProvider);
+      final tunnel = ref.watch(tunnelModeProvider);
+      final networkSessionsReady = ref.watch(
+        externalNetworkSessionsReadyProvider,
+      );
+      if (!networkSessionsReady) {
+        return KdfMarketBlockReason.transportChanging;
+      }
+      if (!unlocked || decoy) {
+        return KdfMarketBlockReason.unavailable;
+      }
+      if (!allowSwapApis) {
+        return KdfMarketBlockReason.apiDisabled;
+      }
+      if (tunnel is! TunnelMode_Direct) {
+        return KdfMarketBlockReason.nonDirect;
+      }
+      return null;
+    }, retry: (_, _) => null);
 
 final kdfReloadedSessionProvider = Provider.autoDispose<KdfReloadedSession>((
   ref,
 ) {
   final blocked = ref.watch(kdfReloadedBlockReasonProvider);
-  if (blocked != null) throw KdfReloadedException(blocked);
+  if (blocked != null) throw KdfReloadedException(blocked.name);
   final session = KdfReloadedSession.fromEnvironment(enforceTransport: true);
   final unregister = transportChangeBarrier.register(session.close);
   ref.onDispose(() {

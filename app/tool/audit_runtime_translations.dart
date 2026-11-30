@@ -171,6 +171,11 @@ final class TranslationAuditVisitor extends RecursiveAstVisitor<void> {
       }
       if (current is NamedArgument &&
           uiArgumentNames.contains(current.name.lexeme)) {
+        if (current.parent?.parent
+            case MethodInvocation(methodName: final methodName)
+            when methodName.name == 'appendDebugEvent') {
+          return false;
+        }
         return true;
       }
       if (current is VariableDeclaration &&
@@ -301,6 +306,7 @@ bool shouldTranslateUiLiteral(String path, String value) {
   if (const <String>{
     '*******',
     ', ',
+    '+',
     '-',
     '—',
     '0',

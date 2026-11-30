@@ -48,14 +48,14 @@ void main() {
     final tunnel =
         container.read(tunnelModeProvider.notifier) as _TestTunnelModeNotifier;
     tunnel.modeForTest = const TunnelMode.tor();
-    expect(subscription.read(), contains('Direct networking'));
+    expect(subscription.read(), KdfMarketBlockReason.nonDirect);
     tunnel.modeForTest = const TunnelMode.direct();
     expect(subscription.read(), isNull);
 
     final unlocked =
         container.read(appUnlockedProvider.notifier) as _UnlockedNotifier;
     unlocked.lockForTest();
-    expect(subscription.read(), contains('unavailable in this session'));
+    expect(subscription.read(), KdfMarketBlockReason.unavailable);
   });
 
   test('retries KDF warmup and reads supported markets and balances', () async {
