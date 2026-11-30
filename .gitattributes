@@ -18,6 +18,7 @@
 *.bash text eol=lf
 *.zsh text eol=lf
 *.fish text eol=lf
+*.patch text eol=lf
 
 # Windows scripts
 *.bat text eol=crlf
