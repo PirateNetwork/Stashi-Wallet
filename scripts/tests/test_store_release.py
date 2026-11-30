@@ -109,7 +109,7 @@ class StoreReleaseTest(unittest.TestCase):
         hook = workflow.split("  notify-flathub:\n", 1)[1].split("  publish-react-native-npm:\n", 1)[0]
         self.assertIn("needs: release", hook)
         self.assertIn("vars.FLATHUB_AUTO_UPDATE_ENABLED == 'true'", hook)
-        self.assertIn("github.repository == 'PirateNetwork/Pirate-Unified-Light-Wallet'", hook)
+        self.assertIn(f"github.repository == '{store.UPSTREAM}'", hook)
         self.assertIn("secrets.FLATHUB_RELEASE_DISPATCH_TOKEN", hook)
         # GitHub_TOKEN-created releases will not trigger a second published-event workflow.
         self.assertNotIn("release: published", hook)

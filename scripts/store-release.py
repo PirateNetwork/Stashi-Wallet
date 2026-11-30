@@ -18,7 +18,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 STABLE_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-UPSTREAM = "PirateNetwork/Pirate-Unified-Light-Wallet"
+UPSTREAM = "PirateNetwork/Stashi-Wallet"
 
 
 def release_metadata(tag, pubspec, gradle, commit):

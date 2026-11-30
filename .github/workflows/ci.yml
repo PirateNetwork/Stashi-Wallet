@@ -3090,7 +3090,7 @@ jobs:
     # Keep this in the release workflow: GITHUB_TOKEN releases do not trigger
     # another release:published workflow.
     if: >-
-      github.repository == 'PirateNetwork/Pirate-Unified-Light-Wallet' &&
+      github.repository == 'PirateNetwork/Stashi-Wallet' &&
       github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/v') &&
       vars.FLATHUB_AUTO_UPDATE_ENABLED == 'true'
