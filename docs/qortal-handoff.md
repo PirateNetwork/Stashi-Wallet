@@ -123,9 +123,11 @@ service also accepts its native field name `addr`.
 
 The top-level `balance` totals include internal change. Its `z_addresses` array
 contains external receive-address rows only, matching Qortal's address-picker
-contract, and must not be summed to reconstruct the wallet total. For sends, the
-supplied external address identifies its owning key group; note selection also
-includes that group's internal change so post-Ironwood funds remain spendable.
+contract, and must not be summed to reconstruct the wallet total. It includes a
+primary external address for each available pool, with Sapling first for legacy
+clients. For sends, the supplied external address identifies its owning key
+group; note selection also includes that group's internal change so post-Ironwood
+funds remain spendable. Ordinary sends can pay either shielded pool.
 The `export` command follows activation as well: it returns Sapling key material
 before Ironwood and the matching Ironwood address and keys afterward.
 

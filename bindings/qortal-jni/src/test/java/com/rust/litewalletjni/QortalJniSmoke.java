@@ -86,6 +86,7 @@ public final class QortalJniSmoke {
         }
         String legacySaplingAddress =
                 "zs1ra3g8uphtg8ad7p8ye76pg06nr9rg5y8m5ycq40vpw4nvae6amehenaafv02g3dny9myxz7f60s";
+        String balance = LiteWalletJni.execute("balance", "");
         String exported = LiteWalletJni.execute("export", "");
         String receiveAddress = jsonStringField(exported, "address");
         if (!receiveAddress.startsWith("pirate1")
@@ -93,7 +94,6 @@ public final class QortalJniSmoke {
                 || !jsonStringField(exported, "viewing_key").startsWith("pirate-extended-viewing-key1")) {
             throw new AssertionError("Receive export must use Ironwood for both the address and its keys");
         }
-        String balance = LiteWalletJni.execute("balance", "");
         int saplingPosition = balance.indexOf(legacySaplingAddress);
         int ironwoodPosition = balance.indexOf(receiveAddress);
         if (saplingPosition < 0 || ironwoodPosition <= saplingPosition) {
@@ -163,7 +163,7 @@ public final class QortalJniSmoke {
             throw new AssertionError("Second wallet restore failed: " + secondInitialized);
         }
         String secondExport = LiteWalletJni.execute("export", "");
-        if (secondExport.contains(legacySaplingAddress)) {
+        if (receiveAddress.equals(jsonStringField(secondExport, "address"))) {
             throw new AssertionError("Wallet state leaked into the second namespace");
         }
 
@@ -172,7 +172,7 @@ public final class QortalJniSmoke {
                 "https://127.0.0.1:1/", "", seed, "100000", "", "");
         walletId = jsonStringField(originalReopened, "wallet_id");
         String originalExport = LiteWalletJni.execute("export", "");
-        if (!originalExport.contains(legacySaplingAddress)) {
+        if (!receiveAddress.equals(jsonStringField(originalExport, "address"))) {
             throw new AssertionError("Original namespace did not reopen after wallet switch");
         }
 

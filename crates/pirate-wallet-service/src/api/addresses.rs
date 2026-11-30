@@ -125,15 +125,71 @@ pub(super) fn current_receive_address(wallet_id: WalletId) -> Result<String> {
     let address_type = receive_address_type(&viewing_keys, ironwood_receive_enabled(&wallet_id)?)?;
     let network_type = address_prefix_network_type(&wallet_id)?;
     backfill_full_diversifier_indices(&repo, secret.account_id, network_type, &viewing_keys)?;
-    let current_index = repo.get_current_diversifier_index_for_scope_and_type(
+    get_or_create_receive_address(
+        &repo,
         secret.account_id,
+        &viewing_keys,
+        network_type,
+        address_type,
+    )
+}
+
+/// Qortal's balance response also serves as its source-address picker. Make
+/// each available pool discoverable even if it has never received a payment.
+pub(super) fn ensure_qortal_receive_addresses(wallet_id: &WalletId) -> Result<()> {
+    if is_decoy_mode_active() {
+        return Ok(());
+    }
+    let (_db, repo) = open_wallet_db_for(wallet_id)?;
+    let secret = repo
+        .get_wallet_secret(wallet_id)?
+        .ok_or_else(|| anyhow!("Wallet secret not found for {}", wallet_id))?;
+    let key_id = ensure_primary_account_key(&repo, wallet_id, &secret)?;
+    let key = repo
+        .get_account_key_by_id(key_id)?
+        .ok_or_else(|| anyhow!("Primary key group not found"))?;
+    let viewing_keys = viewing_keys_for_account_key(&key)?;
+    let network_type = address_prefix_network_type(wallet_id)?;
+    backfill_full_diversifier_indices(&repo, secret.account_id, network_type, &viewing_keys)?;
+
+    if viewing_keys.sapling.is_some() {
+        get_or_create_receive_address(
+            &repo,
+            secret.account_id,
+            &viewing_keys,
+            network_type,
+            AddressType::Sapling,
+        )?;
+    }
+    if viewing_keys.ironwood.is_some() && ironwood_receive_enabled(wallet_id)? {
+        get_or_create_receive_address(
+            &repo,
+            secret.account_id,
+            &viewing_keys,
+            network_type,
+            AddressType::Ironwood,
+        )?;
+    }
+    Ok(())
+}
+
+fn get_or_create_receive_address(
+    repo: &Repository<'_>,
+    account_id: i64,
+    viewing_keys: &AddressViewingKeys,
+    network_type: NetworkType,
+    address_type: AddressType,
+) -> Result<String> {
+    let key_id = viewing_keys.key_id;
+    let current_index = repo.get_current_diversifier_index_for_scope_and_type(
+        account_id,
         key_id,
         pirate_storage_sqlite::AddressScope::External,
         address_type,
     )?;
 
     if let Some(addr_record) = repo.get_address_by_index_for_scope_and_type(
-        secret.account_id,
+        account_id,
         key_id,
         current_index,
         pirate_storage_sqlite::AddressScope::External,
@@ -148,12 +204,12 @@ pub(super) fn current_receive_address(wallet_id: WalletId) -> Result<String> {
     }
 
     let (addr_string, diversifier_index_88) =
-        derive_receive_address(&viewing_keys, network_type, [0; 11], address_type)?;
+        derive_receive_address(viewing_keys, network_type, [0; 11], address_type)?;
 
     let address = pirate_storage_sqlite::Address {
         id: None,
         key_id: Some(key_id),
-        account_id: secret.account_id,
+        account_id,
         diversifier_index: current_index,
         diversifier_index_88: Some(diversifier_index_88),
         address: addr_string.clone(),

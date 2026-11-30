@@ -94,6 +94,7 @@ fn update_sync_session(session: &mut SyncSession, status: &SyncStatus) -> Qortal
 /// Return the legacy Qortal balance object with numeric arrrtoshi values.
 pub fn qortal_balance(wallet_id: WalletId) -> Result<Value> {
     let balance = get_balance(wallet_id.clone())?;
+    super::addresses::ensure_qortal_receive_addresses(&wallet_id)?;
     let mut address_balances = list_address_balances(wallet_id, None)?;
     address_balances.sort_by_key(|entry| {
         let pool_order = if entry.address.starts_with("zs")
