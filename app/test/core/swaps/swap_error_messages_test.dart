@@ -10,22 +10,14 @@ void main() {
     expect(message, startsWith("There aren't enough orders on the book"));
   });
 
-  test(
-    'blocked privacy routes explain the policy without exposing RPC data',
-    () {
-      for (final (policy, route) in [
-        (const KdfSwapNetworkPolicy.tor(), 'Tor'),
-        (const KdfSwapNetworkPolicy.socks5(), 'SOCKS5'),
-      ]) {
-        try {
-          policy.assertSupported();
-          fail('Unsupported routing must not start KDF.');
-        } catch (error) {
-          final message = friendlySwapError(error);
-          expect(message, contains('cannot enforce $route routing yet'));
-          expect(message, contains('stays enabled'));
-        }
-      }
-    },
-  );
+  test('blocked SOCKS5 routing explains the policy', () {
+    try {
+      const KdfSwapNetworkPolicy.socks5().assertSupported();
+      fail('Unsupported routing must not start KDF.');
+    } on KdfSwapEngineException catch (error) {
+      final message = friendlySwapError(error);
+      expect(message, contains('cannot enforce SOCKS5 routing yet'));
+      expect(message, contains('stays enabled'));
+    }
+  });
 }

@@ -158,7 +158,7 @@ void main() {
       'ltc.example.com',
     );
 
-    Future<KdfSwapServers> load(Future<String> Function() download) =>
+    Future<KdfSwapServers> load(Future<String> Function()? download) =>
         loadKdfSwapServers(
           download: download,
           cacheFile: () async => cache,
@@ -167,6 +167,8 @@ void main() {
         );
 
     await load(() async => updated);
+    expect(await cache.readAsString(), updated);
+    await load(null);
     expect(await cache.readAsString(), updated);
     await load(() async => throw TimeoutException('server unavailable'));
     await load(() async => '{"LTC": {}}');

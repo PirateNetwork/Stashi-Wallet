@@ -1723,7 +1723,6 @@
   "Estimated from current offers. Unfilled amounts that meet the minimum go on the order book.": "Stima basata sulle offerte attuali. Le quantità residue che raggiungono il minimo vengono inserite nel libro ordini.",
   "Fills can overlap once earlier payments and fees confirm.": "Le esecuzioni possono sovrapporsi dopo la conferma dei pagamenti e delle commissioni precedenti.",
   "Maker order: 0% service fee. Network fees still apply.": "Maker order: 0% service fee. Network fees still apply.",
-  "Swaps cannot enforce Tor routing yet. Your Tor setting stays enabled.": "Swaps cannot enforce Tor routing yet. Your Tor setting stays enabled.",
   "Swaps cannot enforce SOCKS5 routing yet. Your proxy setting stays enabled.": "Swaps cannot enforce SOCKS5 routing yet. Your proxy setting stays enabled.",
   "Swaps cannot enforce I2P routing yet. Your I2P setting stays enabled.": "Swaps cannot enforce I2P routing yet. Your I2P setting stays enabled.",
   "Cancel unfilled order": "Cancel unfilled order",

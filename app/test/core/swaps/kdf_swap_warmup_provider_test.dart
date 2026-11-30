@@ -299,7 +299,7 @@ void main() {
     await _waitFor(() => engine.ensureStartedCalls == 2);
   });
 
-  test('Tor readiness never bypasses the unsupported routing policy', () async {
+  test('unlocking a Tor wallet does not start direct swap warmup', () async {
     _TestTunnelModeNotifier.mode = const TunnelMode.tor();
     _TestTorStatusNotifier.initialStatus = const TorStatusDetails(
       status: 'bootstrapping',

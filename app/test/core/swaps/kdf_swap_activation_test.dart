@@ -234,7 +234,7 @@ void main() {
       throwsA(isA<KdfSwapEngineException>()),
     );
     await _flushActivation();
-    policy = const KdfSwapNetworkPolicy.tor();
+    policy = const KdfSwapNetworkPolicy.socks5();
     progress.add(kdf_types.ActivationProgress.success());
     await completion;
     await progress.close();

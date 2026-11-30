@@ -258,7 +258,7 @@ void main() {
       throwsA(isA<KdfSwapEngineException>()),
     );
     await Future<void>.delayed(Duration.zero);
-    policy = const KdfSwapNetworkPolicy.tor();
+    policy = const KdfSwapNetworkPolicy.socks5();
     response.complete(_peers());
     await complete;
     expect(calls, 1);

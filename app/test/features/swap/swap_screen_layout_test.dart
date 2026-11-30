@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart' show TunnelMode;
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -187,6 +188,15 @@ class _PreviewWallet extends ActiveWalletNotifier {
   String build() => 'layout-test-wallet';
 }
 
+class _PreviewTunnelMode extends TunnelModeNotifier {
+  _PreviewTunnelMode(this.mode);
+
+  final TunnelMode mode;
+
+  @override
+  TunnelMode build() => mode;
+}
+
 Widget _app(
   SwapViewModelState state, {
   required bool advanced,
@@ -195,8 +205,10 @@ Widget _app(
   VoidCallback? onFundingRefresh,
   bool usePreviewWallet = false,
   bool disableAnimations = false,
+  TunnelMode tunnelMode = const TunnelMode.direct(),
 }) => ProviderScope(
   overrides: [
+    tunnelModeProvider.overrideWith(() => _PreviewTunnelMode(tunnelMode)),
     if (usePreviewWallet) activeWalletProvider.overrideWith(_PreviewWallet.new),
     swapCandleAccessProvider.overrideWithValue(true),
     swapCandleWarmupProvider.overrideWith((ref) {}),
@@ -342,6 +354,58 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+
+  for (final (label, size) in [
+    ('desktop', const Size(1440, 1000)),
+    ('phone', const Size(390, 844)),
+  ]) {
+    testWidgets('a Tor wallet can use the normal Swap and Trade UI on $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final price = Decimal.parse('0.003');
+      final quote = _fundedQuote(SwapPair.arrrLtc, price);
+      final state = _fundedState(quote).copyWith(
+        orderbookAsks: [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: price,
+            arrrAmount: Decimal.fromInt(250),
+          ),
+        ],
+        orderbookBids: [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.0029'),
+            arrrAmount: Decimal.fromInt(180),
+          ),
+        ],
+        orderbookUpdatedAt: DateTime.now().toUtc(),
+      );
+
+      await tester.pumpWidget(
+        _app(state, advanced: false, tunnelMode: const TunnelMode.tor()),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SwapComposeCard), findsOneWidget);
+      final review = find.widgetWithText(PButton, 'Review swap');
+      expect(tester.widget<PButton>(review).onPressed, isNotNull);
+      await _capture(tester, 'swap-on-tor-$label');
+
+      await tester.tap(find.widgetWithText(TextButton, 'Trade'));
+      await tester.pumpAndSettle();
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      model.displayFundingState((state) => state.copyWith(quote: quote));
+      await tester.pumpAndSettle();
+      expect(find.byType(SwapComposeCard), findsNothing);
+      final buy = find.widgetWithText(PButton, 'Buy ARRR');
+      expect(tester.widget<PButton>(buy).onPressed, isNotNull);
+      await _capture(tester, 'trade-on-tor-$label');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('reopening Swap after Trade selects Swap again', (tester) async {
     await tester.pumpWidget(_app(const SwapViewModelState(), advanced: false));

@@ -4,6 +4,8 @@ import 'package:decimal/decimal.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
     as kdf_framework;
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -250,29 +252,39 @@ void main() {
       },
     );
 
+    test('a Tor wallet permits startup with its own swap policy', () async {
+      final starter = _StartupRecorder();
+      final engine = KdfSwapEngine(
+        networkPolicyReader: () =>
+            KdfSwapNetworkPolicy.forWalletTransport(const TunnelMode.tor()),
+        startupForTesting: starter.start,
+      );
+      addTearDown(engine.dispose);
+
+      final startup = engine.ensureStarted('wallet-a');
+      expect(starter.starts.single.policyName, 'wallet-tor');
+      starter.complete(0);
+      await startup;
+    });
+
     test(
-      'refuses Tor startup without silently falling back to direct',
+      'stale Direct policy cannot start KDF after switching to Tor',
       () async {
-        var policy = const KdfSwapNetworkPolicy.direct();
-        final starter = _StartupRecorder();
-        final engine = KdfSwapEngine(
-          networkPolicyReader: () => policy,
-          startupForTesting: starter.start,
-        );
+        RustLib.initMock(api: _TorWalletApi());
+        addTearDown(RustLib.dispose);
+        final engine = KdfSwapEngine();
         addTearDown(engine.dispose);
 
-        final first = engine.ensureStarted('wallet-a');
-        await Future<void>.delayed(Duration.zero);
-        policy = const KdfSwapNetworkPolicy.tor();
         await expectLater(
           engine.ensureStarted('wallet-a'),
-          throwsA(isA<KdfSwapEngineException>()),
+          throwsA(
+            isA<KdfSwapEngineException>().having(
+              (error) => error.message,
+              'message',
+              'Swaps are paused while the network connection changes.',
+            ),
+          ),
         );
-
-        expect(starter.starts, hasLength(1));
-        expect(starter.starts[0].policyName, 'direct');
-        starter.complete(0);
-        await first;
       },
     );
   });
@@ -1078,6 +1090,14 @@ void main() {
       );
     },
   );
+}
+
+class _TorWalletApi implements RustLibApi {
+  @override
+  Future<TunnelMode> crateApiGetTunnel() async => const TunnelMode.tor();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _StartupRecorder {

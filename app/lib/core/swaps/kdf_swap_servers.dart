@@ -130,33 +130,35 @@ String? _lightwalletdEndpoint(String input) {
   return 'https://${uri.host}:${uri.port}';
 }
 
-/// Called inside swap startup after the Direct transport and outbound API
-/// checks. The caller waits for startup when switching network modes.
+/// Loads a valid server list. A caller can omit the network update by passing
+/// a null [download] to use the last valid list or the bundled defaults.
 Future<KdfSwapServers> loadKdfSwapServers({
-  Future<String> Function() download = _downloadServerList,
+  Future<String> Function()? download = _downloadServerList,
   Future<File?> Function() cacheFile = _serverCacheFile,
   Future<String> Function() loadBundled = _bundledServerList,
 }) async {
   final cache = await cacheFile();
-  try {
-    final text = await download();
-    final servers = KdfSwapServers.parse(text);
-    if (cache != null) {
-      try {
-        await _saveServerList(cache, text);
-      } on FileSystemException {
-        // A valid response is usable even when the cache is unwritable.
+  if (download != null) {
+    try {
+      final text = await download();
+      final servers = KdfSwapServers.parse(text);
+      if (cache != null) {
+        try {
+          await _saveServerList(cache, text);
+        } on FileSystemException {
+          // A valid response is usable even when the cache is unwritable.
+        }
       }
+      return servers;
+    } on IOException {
+      // Fall back to the last valid list when the update cannot be downloaded.
+    } on HttpException {
+      // An unsuccessful response is not a server list.
+    } on TimeoutException {
+      // The startup deadline expired.
+    } on FormatException {
+      // Keep the existing cache if the remote document is invalid.
     }
-    return servers;
-  } on IOException {
-    // Fall back to the last valid list when the update cannot be downloaded.
-  } on HttpException {
-    // An unsuccessful response is not a server list.
-  } on TimeoutException {
-    // The startup deadline expired.
-  } on FormatException {
-    // Keep the existing cache if the remote document is invalid.
   }
   if (cache != null) {
     try {

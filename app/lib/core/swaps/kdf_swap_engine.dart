@@ -12,7 +12,13 @@ import 'package:komodo_defi_framework/komodo_defi_framework.dart'
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 
 import '../ffi/ffi_bridge.dart';
-import '../ffi/generated/models.dart' show TunnelMode_Direct;
+import '../ffi/generated/models.dart'
+    show
+        TunnelMode,
+        TunnelMode_Direct,
+        TunnelMode_I2p,
+        TunnelMode_Socks5,
+        TunnelMode_Tor;
 import '../i18n/arb_text_localizer.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
@@ -129,12 +135,8 @@ class KdfSwapNetworkPolicy {
   const KdfSwapNetworkPolicy.direct()
     : this._(name: 'direct', isSupported: true);
 
-  const KdfSwapNetworkPolicy.tor()
-    : this._(
-        name: 'tor',
-        isSupported: false,
-        blockedMessage: 'Swaps are unavailable with Tor until the swap engine can enforce Tor routing. Your privacy setting has not changed.',
-      );
+  const KdfSwapNetworkPolicy._directWithTorWallet()
+    : this._(name: 'wallet-tor', isSupported: true);
 
   const KdfSwapNetworkPolicy.socks5()
     : this._(
@@ -145,6 +147,18 @@ class KdfSwapNetworkPolicy {
 
   const KdfSwapNetworkPolicy.blocked(this.name, this.blockedMessage)
     : isSupported = false;
+
+  factory KdfSwapNetworkPolicy.forWalletTransport(TunnelMode mode) =>
+      switch (mode) {
+        TunnelMode_Direct() => const KdfSwapNetworkPolicy.direct(),
+        TunnelMode_Tor() => const KdfSwapNetworkPolicy._directWithTorWallet(),
+        TunnelMode_I2p() => KdfSwapNetworkPolicy.blocked(
+          'I2P',
+          'Swaps are unavailable with I2P until the swap engine can enforce I2P routing. Your privacy setting has not changed.'
+              .tr,
+        ),
+        TunnelMode_Socks5() => const KdfSwapNetworkPolicy.socks5(),
+      };
 
   final String name;
   final bool isSupported;
@@ -1760,9 +1774,13 @@ class KdfSwapEngine {
     if (generation != _lifecycleGeneration) return;
 
     policy.assertSupported();
-    // The transport can be changed through FFI before the UI's provider has
-    // received its new value. Consult the native selection before any launch.
-    if (await FfiBridge.getTunnel() is! TunnelMode_Direct) {
+    // A Direct-mode background warmup must not launch KDF if the wallet has
+    // already switched to Tor but the UI still has the old transport value.
+    final walletTransport = await FfiBridge.getTunnel();
+    final nativePolicy = KdfSwapNetworkPolicy.forWalletTransport(
+      walletTransport,
+    );
+    if (!_sameNetworkPolicy(policy, nativePolicy)) {
       throw const KdfSwapEngineException(
         'Swaps are paused while the network connection changes.',
       );
@@ -1771,7 +1789,11 @@ class KdfSwapEngine {
     await _assertDesktopRpcPortAvailable();
     if (generation != _lifecycleGeneration) return;
     _currentNetworkPolicy().assertSupported();
-    final swapServers = await loadKdfSwapServers();
+    // The server-list refresh uses a separate direct HTTP client. Keep that
+    // request out of Tor wallet sessions and use the local list for KDF.
+    final swapServers = walletTransport is TunnelMode_Tor
+        ? await loadKdfSwapServers(download: null)
+        : await loadKdfSwapServers();
     if (generation != _lifecycleGeneration) return;
     // KDF is registered with the same seed as the active Stashi Wallet. If a
     // swap gets interrupted, the KDF balances remain recoverable in Komodo

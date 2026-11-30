@@ -3,13 +3,7 @@ import 'dart:async';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../ffi/generated/models.dart'
-    show
-        TunnelMode,
-        TunnelMode_Direct,
-        TunnelMode_I2p,
-        TunnelMode_Socks5,
-        TunnelMode_Tor;
+import '../ffi/generated/models.dart' show TunnelMode_Tor;
 import '../providers/wallet_providers.dart';
 import '../network/transport_change_barrier.dart';
 import '../network/transport_change_provider.dart';
@@ -36,7 +30,7 @@ final kdfSwapEngineProvider = Provider<KdfSwapEngine>((ref) {
   final tunnelMode = ref.watch(tunnelModeProvider);
   final swapApisAllowed = ref.watch(allowKomodoSwapApisProvider);
   final policy = swapApisAllowed
-      ? _kdfNetworkPolicyForTunnelMode(tunnelMode)
+      ? KdfSwapNetworkPolicy.forWalletTransport(tunnelMode)
       : KdfSwapNetworkPolicy.blocked(
           'Komodo Swaps'.tr,
           'Komodo swap outbound API calls are disabled in Settings. Enable Komodo Swaps under Outbound API Calls to use swaps.'
@@ -59,19 +53,6 @@ final kdfSwapEngineProvider = Provider<KdfSwapEngine>((ref) {
   });
   return engine;
 });
-
-KdfSwapNetworkPolicy _kdfNetworkPolicyForTunnelMode(TunnelMode mode) {
-  return switch (mode) {
-    TunnelMode_Direct() => const KdfSwapNetworkPolicy.direct(),
-    TunnelMode_Tor() => const KdfSwapNetworkPolicy.tor(),
-    TunnelMode_I2p() => KdfSwapNetworkPolicy.blocked(
-      'I2P',
-      'Swaps are unavailable with I2P until the swap engine can enforce I2P routing. Your privacy setting has not changed.'
-          .tr,
-    ),
-    TunnelMode_Socks5() => const KdfSwapNetworkPolicy.socks5(),
-  };
-}
 
 final atomicSwapServiceProvider = Provider<AtomicSwapService>((ref) {
   return AtomicSwapService(
@@ -123,12 +104,14 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
       !isUnlocked ||
       isDecoy ||
       !swapApisAllowed ||
-      !_kdfNetworkPolicyForTunnelMode(tunnelMode).isSupported) {
+      !KdfSwapNetworkPolicy.forWalletTransport(tunnelMode).isSupported) {
     unawaited(warmup.dispose());
     return;
   }
 
-  if (walletMeta == null) {
+  // On Tor, opening Swap starts the separate Direct session. Unlocking the
+  // wallet must not start that session ahead of the user's visit.
+  if (walletMeta == null || tunnelMode is TunnelMode_Tor) {
     return;
   }
 

@@ -26,11 +26,11 @@ void main() {
     );
   });
 
-  test('public market still enforces the selected privacy transport', () async {
+  test('public market stays blocked when the wallet uses SOCKS5', () async {
     final requests = <Map<String, dynamic>>[];
     final engine = _ActivationUnavailableEngine(
       requests: requests,
-      policy: const KdfSwapNetworkPolicy.tor(),
+      policy: const KdfSwapNetworkPolicy.socks5(),
     );
     final service = AtomicSwapService(
       engine: engine,
