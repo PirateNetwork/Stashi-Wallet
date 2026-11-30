@@ -1,302 +1,184 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:pirate_wallet/ui/atoms/p_icon.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
+import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/features/settings/export_seed_screen.dart';
+import 'package:pirate_wallet/ui/molecules/seed_phrase_grid.dart';
 
-import '../test_flags.dart';
+const _walletId = 'fixture-wallet';
+const _passphrase = 'disposable fixture passphrase';
+final _fixtureWords = List.filled(12, 'fixture');
 
-final bool _skipFfiTests = shouldSkipFfiTests();
+class _SeedExportApi extends Fake implements RustLibApi {
+  final calls = <String>[];
+  Completer<String>? pendingStart;
 
-void main() {
-  group('Seed Export Security Tests', () {
-    testWidgets('Shows full-screen warning before export', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
+  @override
+  Future<String> crateApiStartSeedExport({required String walletId}) async {
+    expect(walletId, _walletId);
+    calls.add('start');
+    return await pendingStart?.future ?? 'Warning';
+  }
 
-      // Should show warning screen initially
-      expect(find.text('Reveal recovery phrase'), findsOneWidget);
-      expect(find.text('Never share your phrase'), findsOneWidget);
-      expect(find.text('Store offline'), findsOneWidget);
-      expect(find.text('We will never ask'), findsOneWidget);
+  @override
+  Future<String> crateApiAcknowledgeSeedWarning() async {
+    calls.add('acknowledge');
+    return 'Biometric';
+  }
 
-      // Should have continue button
-      expect(find.text('I understand the risk'), findsOneWidget);
+  @override
+  Future<String> crateApiSkipSeedBiometric() async {
+    calls.add('passphrase required');
+    return 'Passphrase';
+  }
 
-      // Should have cancel button
-      expect(find.text('Cancel'), findsOneWidget);
-    }, skip: _skipFfiTests);
+  @override
+  Future<void> crateApiCancelSeedExport() async {
+    calls.add('cancel');
+  }
 
-    testWidgets('Can cancel from warning screen', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ExportSeedScreen(
-                          walletId: 'test-wallet',
-                          walletName: 'Test Wallet',
-                        ),
-                      ),
-                    );
-                  },
-                  child: Text('Open'),
+  @override
+  Future<List<String>> crateApiExportSeedWithPassphrase({
+    required String walletId,
+    required String passphrase,
+    MnemonicLanguage? mnemonicLanguage,
+  }) async {
+    expect(walletId, _walletId);
+    calls.add('export');
+    if (passphrase != _passphrase) throw StateError('Incorrect passphrase');
+    return _fixtureWords;
+  }
+
+  @override
+  Future<MnemonicInspection> crateApiInspectMnemonic({
+    required String mnemonic,
+  }) async => const MnemonicInspection(
+    isValid: true,
+    detectedLanguage: MnemonicLanguage.english,
+    ambiguousLanguages: [],
+    wordCount: 12,
+  );
+}
+
+Future<void> _tap(WidgetTester tester, String label) async {
+  final button = find.text(label);
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _open(WidgetTester tester) async {
+  const biometrics = MethodChannel('plugins.flutter.io/local_auth');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(biometrics, (_) async => false);
+  addTearDown(() => messenger.setMockMethodCallHandler(biometrics, null));
+
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => const ExportSeedScreen(
+                    walletId: _walletId,
+                    walletName: 'Fixture wallet',
+                  ),
                 ),
               ),
+              child: const Text('Open export'),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
+  await _tap(tester, 'Open export');
+}
 
-      // Open seed export
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
+void main() {
+  late _SeedExportApi api;
 
-      // Tap cancel
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+  setUp(() {
+    api = _SeedExportApi();
+    RustLib.initMock(api: api);
+  });
+  tearDown(RustLib.dispose);
 
-      // Should return to previous screen
-      expect(find.text('Open'), findsOneWidget);
-    }, skip: _skipFfiTests);
+  testWidgets('the warning can be cancelled without opening a seed export', (
+    tester,
+  ) async {
+    await _open(tester);
+    expect(find.text('Never share your phrase'), findsOneWidget);
+    expect(find.byType(SeedPhraseGrid), findsNothing);
+    expect(api.calls, isEmpty);
 
-    testWidgets('Progresses to biometric step after warning', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
+    await _tap(tester, 'Cancel and go back');
+    expect(find.text('Open export'), findsOneWidget);
+    expect(api.calls, isEmpty);
+  });
 
-      // Accept warning
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
+  testWidgets('leaving while the native export opens cancels the session', (
+    tester,
+  ) async {
+    final pendingStart = Completer<String>();
+    api.pendingStart = pendingStart;
+    await _open(tester);
+    final continueButton = find.text('Continue to recovery phrase');
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pump();
+    expect(api.calls, ['start']);
 
-      // Should show biometric screen
-      expect(find.text('Confirm with biometrics'), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is PIcon && widget.icon == Icons.fingerprint,
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Verify'), findsOneWidget);
-      expect(find.text('Use passphrase instead'), findsOneWidget);
-    }, skip: _skipFfiTests);
+    await tester.pumpWidget(const SizedBox.shrink());
+    pendingStart.complete('Warning');
+    await tester.pumpAndSettle();
 
-    testWidgets('Can skip biometric and use passphrase only', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
+    expect(api.calls, ['start', 'cancel']);
+  });
 
-      // Accept warning
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
+  testWidgets('a rejected passphrase leaves the phrase hidden', (tester) async {
+    await _open(tester);
+    await _tap(tester, 'Continue to recovery phrase');
+    expect(find.text('Confirm with biometrics'), findsOneWidget);
+    await _tap(tester, 'Use passphrase instead');
 
-      // Skip biometric
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'incorrect');
+    await _tap(tester, 'Reveal recovery phrase');
+    expect(find.textContaining('Failed to verify passphrase'), findsOneWidget);
+    expect(find.byType(SeedPhraseGrid), findsNothing);
+    expect(api.calls, [
+      'start',
+      'acknowledge',
+      'passphrase required',
+      'export',
+    ]);
 
-      // Should show passphrase screen
-      expect(find.text('Enter your passphrase'), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is PIcon && widget.icon == Icons.lock,
-        ),
-        findsOneWidget,
-      );
-    }, skip: _skipFfiTests);
+    await _tap(tester, 'Cancel');
+    expect(find.text('Open export'), findsOneWidget);
+    expect(api.calls.last, 'cancel');
+  });
 
-    testWidgets('Requires passphrase entry', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
+  testWidgets('an accepted passphrase reveals only the returned phrase', (
+    tester,
+  ) async {
+    await _open(tester);
+    await _tap(tester, 'Continue to recovery phrase');
+    await _tap(tester, 'Use passphrase instead');
 
-      // Navigate to passphrase step
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), _passphrase);
+    await _tap(tester, 'Reveal recovery phrase');
+    final grid = tester.widget<SeedPhraseGrid>(find.byType(SeedPhraseGrid));
+    expect(grid.words, _fixtureWords);
+    expect(find.byType(TextField), findsNothing);
 
-      // Try to verify without entering passphrase
-      await tester.tap(find.text('Reveal recovery phrase'));
-      await tester.pumpAndSettle();
-
-      // Should show error
-      expect(find.text('Enter your passphrase'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Displays mnemonic grid after verification', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
-
-      // Navigate through steps
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
-
-      // Enter passphrase
-      await tester.enterText(find.byType(TextField), 'test-passphrase');
-      await tester.tap(find.text('Reveal recovery phrase'));
-      await tester.pumpAndSettle(Duration(seconds: 1));
-
-      // Should show seed display
-      expect(find.text('Recovery phrase'), findsOneWidget);
-      expect(find.text('Copy to clipboard (clears in 30s)'), findsOneWidget);
-      expect(find.text('Done, saved offline'), findsOneWidget);
-
-      // Should show mnemonic words
-      expect(find.textContaining('1. '), findsWidgets);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Copy button starts countdown timer', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
-
-      // Navigate to seed display
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'test-passphrase');
-      await tester.tap(find.text('Reveal recovery phrase'));
-      await tester.pumpAndSettle(Duration(seconds: 1));
-
-      // Tap copy
-      await tester.tap(find.text('Copy to clipboard (clears in 30s)'));
-      await tester.pumpAndSettle();
-
-      // Should show countdown
-      expect(find.textContaining('Clipboard clears in'), findsOneWidget);
-      expect(find.textContaining('30s'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Confirms before exit when seed is revealed', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
-
-      // Navigate to seed display
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'test-passphrase');
-      await tester.tap(find.text('Reveal recovery phrase'));
-      await tester.pumpAndSettle(Duration(seconds: 1));
-
-      // Try to close
-      await tester.tap(
-        find.byWidgetPredicate(
-          (widget) => widget is PIcon && widget.icon == Icons.close,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Should show confirmation dialog
-      expect(find.text('Exit without saving?'), findsOneWidget);
-    }, skip: _skipFfiTests);
-
-    testWidgets('Confirms seed was saved before exit', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ExportSeedScreen(
-              walletId: 'test-wallet',
-              walletName: 'Test Wallet',
-            ),
-          ),
-        ),
-      );
-
-      // Navigate to seed display
-      await tester.tap(find.text('I understand the risk'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Use passphrase instead'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'test-passphrase');
-      await tester.tap(find.text('Reveal recovery phrase'));
-      await tester.pumpAndSettle(Duration(seconds: 1));
-
-      // Tap done
-      await tester.tap(find.text('Done, saved offline'));
-      await tester.pumpAndSettle();
-
-      // Should show confirmation
-      expect(find.text('Confirm backup'), findsOneWidget);
-      expect(
-        find.text('Have you written down your recovery phrase?'),
-        findsOneWidget,
-      );
-    }, skip: _skipFfiTests);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'cancel');
   });
 }

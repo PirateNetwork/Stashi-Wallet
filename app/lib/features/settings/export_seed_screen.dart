@@ -66,7 +66,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
   bool _step2Complete = false; // Biometric passed
   bool _step3Complete = false; // Passphrase verified
   bool _seedRevealed = false;
-  bool _exportStarted = false;
+  bool _nativeExportStarted = false;
   String? _mnemonic;
   MnemonicLanguage? _displayLanguage;
   String? _verifiedPassphrase;
@@ -80,8 +80,8 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
   void dispose() {
     _passphraseController.dispose();
     _clipboardTimer?.cancel();
-    if (_exportStarted && !_isDecoyMode()) {
-      FfiBridge.cancelSeedExport();
+    if (_nativeExportStarted) {
+      unawaited(FfiBridge.cancelSeedExport());
     }
     _enableScreenshots();
     super.dispose();
@@ -91,6 +91,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
     String mnemonic, {
     String? verifiedPassphrase,
   }) async {
+    if (!mounted) return;
     if (_isDecoyMode()) {
       final preferred = ref.read(seedPhraseLanguagePreferenceProvider);
       _disableScreenshots();
@@ -106,12 +107,12 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
     }
 
     final inspection = await FfiBridge.inspectMnemonic(mnemonic);
+    if (!mounted) return;
     final language =
         inspection.detectedLanguage ??
         ref.read(seedPhraseLanguagePreferenceProvider);
 
     _disableScreenshots();
-    if (!mounted) return;
     setState(() {
       _mnemonic = mnemonic;
       _displayLanguage = language;
@@ -347,9 +348,9 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             variant: PButtonVariant.outline,
             fullWidth: true,
             onPressed: () async {
-              if (_exportStarted) {
+              if (_nativeExportStarted) {
                 await FfiBridge.cancelSeedExport();
-                _exportStarted = false;
+                _nativeExportStarted = false;
               }
               if (mounted) {
                 Navigator.pop(context);
@@ -420,20 +421,25 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
     try {
       if (_isDecoyMode()) {
-        _exportStarted = true;
         setState(() => _step1Complete = true);
         return;
       }
-      if (!_exportStarted) {
+      if (!_nativeExportStarted) {
         await FfiBridge.startSeedExport(widget.walletId);
-        _exportStarted = true;
+        if (!mounted) {
+          await FfiBridge.cancelSeedExport();
+          return;
+        }
+        _nativeExportStarted = true;
       }
       await FfiBridge.acknowledgeSeedWarning();
-      setState(() => _step1Complete = true);
+      if (mounted) setState(() => _step1Complete = true);
     } catch (e) {
-      setState(
-        () => _error = 'Failed to start export: {error}'.trArgs({'error': e}),
-      );
+      if (mounted) {
+        setState(
+          () => _error = 'Failed to start export: {error}'.trArgs({'error': e}),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -545,9 +551,9 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
           PTextButton(
             label: 'Cancel'.tr,
             onPressed: () async {
-              if (_exportStarted) {
+              if (_nativeExportStarted) {
                 await FfiBridge.cancelSeedExport();
-                _exportStarted = false;
+                _nativeExportStarted = false;
               }
               _enableScreenshots();
               if (mounted) {
@@ -715,6 +721,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         return;
       }
       final available = await BiometricAuth.isAvailable();
+      if (!mounted) return;
       if (!available) {
         setState(
           () => _error = 'Biometrics are not available on this device.'.tr,
@@ -726,9 +733,11 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         reason: 'Verify to reveal your recovery phrase'.tr,
         biometricOnly: true,
       );
+      if (!mounted) return;
 
       if (authenticated) {
         await FfiBridge.completeSeedBiometric(true);
+        if (!mounted) return;
         final words = await FfiBridge.exportSeedWithCachedPassphrase(
           widget.walletId,
         );
@@ -737,13 +746,17 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         setState(() => _error = 'Biometric authentication failed'.tr);
       }
     } on BiometricException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() {
-        _error = 'Biometric authentication error: {error}'.trArgs({'error': e});
-      });
+      if (mounted) {
+        setState(() {
+          _error = 'Biometric authentication error: {error}'.trArgs({
+            'error': e,
+          });
+        });
+      }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -759,12 +772,15 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         return;
       }
       await FfiBridge.skipSeedBiometric();
-      setState(() => _step2Complete = true);
+      if (mounted) setState(() => _step2Complete = true);
     } catch (e) {
-      setState(
-        () =>
-            _error = 'Failed to skip biometrics: {error}'.trArgs({'error': e}),
-      );
+      if (mounted) {
+        setState(
+          () => _error = 'Failed to skip biometrics: {error}'.trArgs({
+            'error': e,
+          }),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -786,7 +802,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
     try {
       if (_isDecoyMode()) {
         await _applyRevealedMnemonic(DecoyData.mnemonic());
-        _passphraseController.clear();
+        if (mounted) _passphraseController.clear();
         return;
       }
       final verifiedPassphrase = _passphraseController.text;
@@ -798,15 +814,17 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         words.join(' '),
         verifiedPassphrase: verifiedPassphrase,
       );
-      _passphraseController.clear();
+      if (mounted) _passphraseController.clear();
     } catch (e) {
-      setState(
-        () => _error = 'Failed to verify passphrase: {error}'.trArgs({
-          'error': e,
-        }),
-      );
+      if (mounted) {
+        setState(
+          () => _error = 'Failed to verify passphrase: {error}'.trArgs({
+            'error': e,
+          }),
+        );
+      }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -822,6 +840,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         _clipboardTimer?.cancel();
       },
     );
+    if (!mounted) return;
 
     ref.read(_clipboardCountdownProvider.notifier).value =
         ClipboardManager.remainingTime?.inSeconds ?? 30;
@@ -837,7 +856,6 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
       ref.read(_clipboardCountdownProvider.notifier).value = remaining;
     });
 
-    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Copied. Clears in 30 seconds.'.tr),
@@ -848,6 +866,7 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
   Future<void> _clearClipboard() async {
     await ClipboardManager.clearNow();
+    if (!mounted) return;
     ref.read(_clipboardCountdownProvider.notifier).clear();
     _clipboardTimer?.cancel();
   }
@@ -882,9 +901,9 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
     if (confirmed ?? false) {
       await _clearClipboard();
-      if (_exportStarted && !_isDecoyMode()) {
+      if (_nativeExportStarted) {
         await FfiBridge.cancelSeedExport();
-        _exportStarted = false;
+        _nativeExportStarted = false;
       }
       _enableScreenshots();
       if (mounted) Navigator.pop(context);
@@ -922,9 +941,9 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
     if (confirmed ?? false) {
       await _clearClipboard();
-      if (_exportStarted && !_isDecoyMode()) {
+      if (_nativeExportStarted) {
         await FfiBridge.cancelSeedExport();
-        _exportStarted = false;
+        _nativeExportStarted = false;
       }
       _enableScreenshots();
       if (mounted) Navigator.pop(context);
