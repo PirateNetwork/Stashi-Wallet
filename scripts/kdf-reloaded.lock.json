@@ -1,44 +1,44 @@
 {
-  "release": "v0.4.2-beta.1",
-  "commit": "fbdf870e8851b98ee37fbcedad5d0bc2bc8d02ba",
-  "base_url": "https://github.com/kdf-reloaded/kdf/releases/download/v0.4.2-beta.1/",
+  "release": "v0.5.0-beta.2",
+  "commit": "c1b2834b78ef682808d443168ad46433bac94910",
+  "base_url": "https://github.com/kdf-reloaded/kdf/releases/download/v0.5.0-beta.2/",
   "artifacts": {
     "windows": {
-      "name": "kdf-v0.4.2-beta.1-x86_64-pc-windows-msvc.exe",
-      "sha256": "52594763911ae6f1dac8462200dda17bc30d62fa4d7a80dbeeea7092baecc2e4"
+      "name": "kdf-v0.5.0-beta.2-x86_64-pc-windows-msvc.exe",
+      "sha256": "925c095ce764dd90088ed564b0fe56c3ad9f0e8a68f4d16e65133b9ed85a4a84"
     },
     "linux": {
-      "name": "kdf-v0.4.2-beta.1-x86_64-unknown-linux-gnu",
-      "sha256": "a5a55f0f154e7914badb540a79c6d25322286d6d6caa97facd23496802bf7757"
+      "name": "kdf-v0.5.0-beta.2-x86_64-unknown-linux-gnu",
+      "sha256": "6949af71e54049128be9a036e1432fc581890dd23df59be6c644ab2692fb0699"
     },
     "linux-arm64": {
-      "name": "kdf-v0.4.2-beta.1-aarch64-unknown-linux-gnu",
-      "sha256": "660ed77827b1e9f15943703a10258cf62ef23b27de4301d2a5fadf57b52a7655"
+      "name": "kdf-v0.5.0-beta.2-aarch64-unknown-linux-gnu",
+      "sha256": "6e069f43e7e039f7b0b06e945afc18ef90fb09fd2f29e5e62e6978900cbd5ac1"
     },
     "android-aarch64": {
-      "name": "libkdf-v0.4.2-beta.1-aarch64-linux-android.a",
-      "sha256": "b18a082c7da435bbd3391ca22106c44febcc456db6f3dfb4450627daffeb8c38"
+      "name": "libkdf-v0.5.0-beta.2-aarch64-linux-android.a",
+      "sha256": "53c1e23b7d8babcc634403661306b6aaab05e237b54a755a2e77438e35e75eb8"
     },
     "android-armv7": {
-      "name": "libkdf-v0.4.2-beta.1-armv7-linux-androideabi.a",
-      "sha256": "011bdb817f1f39b4580bfc0913e71e4aaf28c9b06b52f02543e2cd1e0fe09a45"
+      "name": "libkdf-v0.5.0-beta.2-armv7-linux-androideabi.a",
+      "sha256": "77248d046425fbd89baf1db08e500bc15dee1fc004b74a8a28a5580d2860519f"
     },
     "ios": {
-      "name": "libkdf-v0.4.2-beta.1-aarch64-apple-ios.a",
-      "sha256": "3474bda5b9c8602d65788aac8ee14bc2f9f58892390b82219a0be42736734dea"
+      "name": "libkdf-v0.5.0-beta.2-aarch64-apple-ios.a",
+      "sha256": "ce1a3c8fac85672566f45b2cd549f4a7f41fc9322ac12c9ce5ffbb480a5c8833"
     },
     "macos-x64": {
-      "name": "kdf-v0.4.2-beta.1-x86_64-apple-darwin",
-      "sha256": "2ef7608069ed6adfa10c7c17059207c5c6b686f080bba69509b45f26c1b7b1a4"
+      "name": "kdf-v0.5.0-beta.2-x86_64-apple-darwin",
+      "sha256": "b7e30faef472d519e11f00c703bbc78d8a42b3fb69cd135f43d1982719a593b2"
     },
     "macos-arm64": {
-      "name": "kdf-v0.4.2-beta.1-aarch64-apple-darwin",
-      "sha256": "2d473e3360135d0ea48b883d657940e8a2625e58f3ee0c8d264f1c42111648a9"
+      "name": "kdf-v0.5.0-beta.2-aarch64-apple-darwin",
+      "sha256": "b6b408356dce9a0830d73c39b2b450a4afcee736c7d5f135a518f10d61130d3e"
     }
   },
   "licenses": {
     "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
     "LICENSE": "b26838854a965aa44e8081e6a6201d786bdad0c66477d0691d0608db015b4898",
-    "THIRDPARTY-LICENSES": "45bd0c289b61d5f84044443e586bc399b8ff1af77645d88287d3661603664d18"
+    "THIRDPARTY-LICENSES": "10fd49c550c1094dcfbc0051be30be0e827cb7ef8651b137681337065e3ae5c4"
   }
 }

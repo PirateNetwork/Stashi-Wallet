@@ -163,8 +163,9 @@ class ReloadedPrefetchTest(unittest.TestCase):
         lock = json.loads(SCRIPT.with_name("kdf-reloaded.lock.json").read_text())
         engine = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_swap_engine.dart").read_text()
         smoke = (SCRIPT.parents[1] / "app/test/core/swaps/kdf_sdk_live_smoke_test.dart").read_text()
-        self.assertIn("_pinnedReloadedVersion = '" + lock["commit"][:7] + "'", engine)
-        self.assertIn("version['result'] != '" + lock["commit"][:7] + "'", smoke)
+        rpc_version = f"R{lock['release'].removeprefix('v')}-{lock['commit'][:7]}"
+        self.assertIn(f"_pinnedReloadedVersion = '{rpc_version}'", engine)
+        self.assertIn(f"version['result'] != '{rpc_version}'", smoke)
         self.assertIn(lock["artifacts"]["windows"]["sha256"], smoke)
 
 

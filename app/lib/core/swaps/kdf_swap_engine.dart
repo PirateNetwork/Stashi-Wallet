@@ -206,7 +206,7 @@ class KdfSwapEngine {
   static const supportedBase = 'ARRR';
   static const supportedRel = 'LTC';
   static const supportedVarrr = 'vARRR';
-  static const _pinnedReloadedVersion = 'fbdf870';
+  static const _pinnedReloadedVersion = 'R0.5.0-beta.2-c1b2834';
   static const _walletPasswordKeyPrefix = 'pirate_kdf_wallet_password_v1';
   static const _walletScanStartKeyPrefix = 'pirate_kdf_wallet_scan_start_v1';
 

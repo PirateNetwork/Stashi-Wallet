@@ -15,19 +15,19 @@ import 'kdf_reloaded_rpc.dart';
 import 'kdf_seed_nodes.dart';
 import 'swap_models.dart';
 
-// SHA-256 of the separately distributed upstream v0.4.2-beta.1 executables.
-// Commit fbdf870e8851b98ee37fbcedad5d0bc2bc8d02ba.
+// SHA-256 of the separately distributed upstream v0.5.0-beta.2 executables.
+// Commit c1b2834b78ef682808d443168ad46433bac94910.
 const _releaseDigests = {
   'windows_x64':
-      '52594763911ae6f1dac8462200dda17bc30d62fa4d7a80dbeeea7092baecc2e4',
+      '925c095ce764dd90088ed564b0fe56c3ad9f0e8a68f4d16e65133b9ed85a4a84',
   'linux_x64':
-      'a5a55f0f154e7914badb540a79c6d25322286d6d6caa97facd23496802bf7757',
+      '6949af71e54049128be9a036e1432fc581890dd23df59be6c644ab2692fb0699',
   'linux_arm64':
-      '660ed77827b1e9f15943703a10258cf62ef23b27de4301d2a5fadf57b52a7655',
+      '6e069f43e7e039f7b0b06e945afc18ef90fb09fd2f29e5e62e6978900cbd5ac1',
   'macos_x64':
-      '2ef7608069ed6adfa10c7c17059207c5c6b686f080bba69509b45f26c1b7b1a4',
+      'b7e30faef472d519e11f00c703bbc78d8a42b3fb69cd135f43d1982719a593b2',
   'macos_arm64':
-      '2d473e3360135d0ea48b883d657940e8a2625e58f3ee0c8d264f1c42111648a9',
+      'b6b408356dce9a0830d73c39b2b450a4afcee736c7d5f135a518f10d61130d3e',
 };
 const _registryAssets = 'packages/komodo_defi_framework/assets/config';
 const _relayTcpPort = 42845; // KDF's TCP port for netid 8762.
