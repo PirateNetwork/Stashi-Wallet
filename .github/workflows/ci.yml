@@ -421,7 +421,13 @@ jobs:
 
       - name: Run cargo deny
         run: |
+          set -euo pipefail
           cd crates
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != v1.2.7 && "$GITHUB_REF_NAME" != v1.2.7-* ]] &&
+             grep -Fq 'RUSTSEC-2026-0543' ../deny.toml; then
+            echo 'Remove the temporary chrono advisory exception from deny.toml before tagging another release.' >&2
+            exit 1
+          fi
           cargo deny check --config ../deny.toml
 
   security-semgrep-rust:
