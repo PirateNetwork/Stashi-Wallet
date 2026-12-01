@@ -1,0 +1,377 @@
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+@@ -3,5 +3,5 @@
+
++import 'package:flutter/foundation.dart';
+ import 'package:komodo_defi_framework/src/config/kdf_config.dart';
+ import 'package:komodo_defi_framework/src/exceptions/kdf_exception.dart';
+-import 'package:komodo_defi_framework/src/native/kdf_executable_finder.dart';
+ import 'package:komodo_defi_framework/src/operations/kdf_operations_interface.dart';
+@@ -12,2 +12,4 @@
+
++import 'stashi_kdf_startup_pipe.dart';
++
+ class KdfOperationsLocalExecutable implements IKdfOperations {
+@@ -17,7 +19,4 @@
+     Duration startupTimeout = const Duration(seconds: 30),
+-    KdfExecutableFinder? executableFinder,
+     this.executableName = 'kdf',
+-  }) : _startupTimeout = startupTimeout,
+-       _executableFinder =
+-           executableFinder ?? KdfExecutableFinder(logCallback: _logCallback);
++  }) : _startupTimeout = startupTimeout;
+
+@@ -44,3 +43,2 @@
+   final void Function(String) _logCallback;
+-  final KdfExecutableFinder _executableFinder;
+   final String executableName;
+@@ -61,6 +59,3 @@
+     try {
+-      return await _executableFinder.findExecutable(
+-            executableName: executableName,
+-          ) !=
+-          null;
++      return await _bundledExecutable() != null;
+     } catch (e) {
+@@ -74,5 +69,3 @@
+   Future<Process> _startKdf(JsonMap params) async {
+-    final executablePath = (await _executableFinder.findExecutable(
+-      executableName: executableName,
+-    ))?.absolute.path;
++    final executablePath = await _bundledExecutable();
+     if (executablePath == null) {
+@@ -85,6 +78,2 @@
+
+-    // Local builds may lose the execute bit. Installed bundles may be
+-    // read-only, so only repair permissions when the binary cannot run.
+-    await _tryGrantExecutablePermissions(executablePath);
+-
+     if (!params.containsKey('coins')) {
+@@ -100,7 +89,5 @@
+       final coinsList = params.value<List<JsonMap>>('coins');
+-      final sensitiveArgs = JsonMap.of(params)..remove('coins');
+-
+-      // Store the coins list in a temp file to avoid command line argument and
+-      // environment variable value size limits (varies from 4-128 KB).
+-      // Pass the config directly to the executable as an argument.
++      final config = JsonMap.of(params)..remove('coins');
++
++      // Coins are public and can outgrow the bounded startup pipe.
+       final tempDir = await getTemporaryDirectory();
+@@ -116,5 +103,7 @@
+
+-      final newProcess = await Process.start(executablePath, [
+-        sensitiveArgs.toJsonString(),
+-      ], environment: environment);
++      final newProcess = await startKdfWithPrivateConfig(
++        executablePath,
++        environment,
++        config,
++      );
+
+@@ -143,17 +132,28 @@
+
+-  /// Repair the execute bit on a writable local build when needed.
+-  Future<void> _tryGrantExecutablePermissions(String executablePath) async {
+-    if (Platform.isLinux || Platform.isMacOS) {
+-      final executable = await Process.run('test', ['-x', executablePath]);
+-      if (executable.exitCode == 0) return;
+-
+-      final result = await Process.run('chmod', ['+x', executablePath]);
+-      if (result.exitCode != 0) {
+-        throw KdfException(
+-          'Failed to make executable executable: ${result.stderr}',
+-          type: KdfExceptionType.permissionError,
+-          stackTrace: StackTrace.current,
+-        );
+-      }
+-    }
++  Future<String?> _bundledExecutable() async {
++    // The isolated SDK smoke test supplies a checksum-verified fixture.
++    final fixture = kDebugMode ? Zone.current[#stashiKdfSmokeExecutable] : null;
++    if (fixture is String && p.isAbsolute(fixture)) return fixture;
++
++    final host = File(Platform.resolvedExecutable).parent;
++    final root = Platform.isMacOS ? host.parent : host;
++    final relative = switch (Platform.operatingSystem) {
++      'windows' => ['$executableName.exe'],
++      'linux' => ['lib', executableName],
++      'macos' => [
++        'Frameworks',
++        'komodo_defi_framework.framework',
++        'Versions',
++        'Current',
++        'Helpers',
++        executableName,
++      ],
++      _ => throw UnsupportedError('No bundled KDF helper on this platform.'),
++    };
++    final helper = File(p.joinAll([root.path, ...relative]));
++    if (!await helper.exists()) return null;
++    final resolved = await helper.resolveSymbolicLinks();
++    return p.isWithin(await root.resolveSymbolicLinks(), resolved)
++        ? resolved
++        : null;
+   }
+@@ -161,9 +161,5 @@
+   void _attachProcessListeners(Process newProcess, Directory tempDir) {
+-    stdoutSub = newProcess.stdout.listen((event) {
+-      _logCallback('[INFO]: ${String.fromCharCodes(event)}');
+-    });
+-
+-    stderrSub = newProcess.stderr.listen((event) {
+-      _logCallback('[ERROR]: ${String.fromCharCodes(event)}');
+-    });
++    // KDF receives key material. Keep its stream contents out of app logs.
++    stdoutSub = newProcess.stdout.listen((_) {});
++    stderrSub = newProcess.stderr.listen((_) {});
+
+@@ -195,9 +191,3 @@
+
+-    final coinsCount = params.valueOrNull<List<dynamic>>('coins')?.length;
+-    final logParams = {
+-      ...params,
+-      'coins': '{{OMITTED $coinsCount ITEMS}}',
+-      'log_level': logLevel ?? 3,
+-    }.censored().toJsonString();
+-    _logCallback('Starting KDF with parameters: $logParams');
++    _logCallback('Starting bundled KDF.');
+
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
+@@ -19,4 +19,4 @@
+ }) {
+-  try {
+-    return KdfOperationsNativeLibrary.create(
++  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
++    return KdfOperationsLocalExecutable.create(
+       logCallback: logCallback,
+@@ -24,10 +24,7 @@
+     );
+-  } catch (e) {
+-    final executable = KdfOperationsLocalExecutable.create(
+-      logCallback: logCallback,
+-      config: config,
+-    );
+-
+-    return executable;
+-  }
++  }
++  return KdfOperationsNativeLibrary.create(
++    logCallback: logCallback,
++    config: config,
++  );
+ }
+--- /dev/null
++++ b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_pipe.dart
+@@ -0,0 +1,210 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:ffi';
++import 'dart:io';
++import 'dart:isolate';
++import 'dart:math';
++import 'dart:typed_data';
++
++import 'package:ffi/ffi.dart';
++
++const _handoffTimeout = Duration(seconds: 10);
++
++/// KDF reads MM_CONF_PATH to EOF. The path can name a pipe instead of a file.
++Future<Process> startKdfWithPrivateConfig(
++  String executable,
++  Map<String, String> environment,
++  Map<String, dynamic> config,
++) async {
++  final payload = utf8.encode(jsonEncode(config));
++  try {
++    if (payload.length > 16 * 1024) {
++      throw StateError('KDF startup configuration exceeds the pipe limit.');
++    }
++    if (Platform.isWindows) {
++      return await _startWindowsKdf(executable, environment, payload);
++    }
++    final process = await Process.start(
++      executable,
++      const [],
++      environment: {...environment, 'MM_CONF_PATH': '/dev/stdin'},
++    );
++    try {
++      process.stdin.add(payload);
++      await process.stdin.close().timeout(_handoffTimeout);
++      return process;
++    } catch (_) {
++      await _stopFailedStartup(process);
++      rethrow;
++    }
++  } finally {
++    payload.fillRange(0, payload.length, 0);
++  }
++}
++
++Future<void> _stopFailedStartup(Process process) async {
++  // Dart uses TerminateProcess on Windows. On Unix KDF must not retain the
++  // inherited pipe or start later with a partial configuration.
++  process.kill(
++    Platform.isWindows ? ProcessSignal.sigterm : ProcessSignal.sigkill,
++  );
++  await process.exitCode;
++  await Future.wait([
++    process.stdout.drain<void>(),
++    process.stderr.drain<void>(),
++  ]);
++}
++
++Future<Process> _startWindowsKdf(
++  String executable,
++  Map<String, String> environment,
++  Uint8List payload,
++) async {
++  final kernel = DynamicLibrary.open('kernel32.dll');
++  final create = kernel
++      .lookupFunction<
++        IntPtr Function(
++          Pointer<Utf16>,
++          Uint32,
++          Uint32,
++          Uint32,
++          Uint32,
++          Uint32,
++          Uint32,
++          Pointer<Void>,
++        ),
++        int Function(
++          Pointer<Utf16>,
++          int,
++          int,
++          int,
++          int,
++          int,
++          int,
++          Pointer<Void>,
++        )
++      >('CreateNamedPipeW');
++  final connect = kernel
++      .lookupFunction<
++        Int32 Function(IntPtr, Pointer<Void>),
++        int Function(int, Pointer<Void>)
++      >('ConnectNamedPipe');
++  final getClientPid = kernel
++      .lookupFunction<
++        Int32 Function(IntPtr, Pointer<Uint32>),
++        int Function(int, Pointer<Uint32>)
++      >('GetNamedPipeClientProcessId');
++  final lastError = kernel.lookupFunction<Uint32 Function(), int Function()>(
++    'GetLastError',
++  );
++  final write = kernel
++      .lookupFunction<
++        Int32 Function(
++          IntPtr,
++          Pointer<Uint8>,
++          Uint32,
++          Pointer<Uint32>,
++          Pointer<Void>,
++        ),
++        int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)
++      >('WriteFile');
++  final close = kernel
++      .lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
++
++  const outbound = 0x00000002;
++  const firstInstance = 0x00080000;
++  const noWait = 0x00000001;
++  const rejectRemote = 0x00000008;
++  const pipeConnected = 535;
++  const pipeListening = 536;
++  const invalidHandle = -1;
++
++  final random = Random.secure();
++  final suffix = List.generate(24, (_) => random.nextInt(256));
++  final pipeName = r'\\.\pipe\stashi-kdf-' + base64Url.encode(suffix);
++  final name = pipeName.toNativeUtf16();
++  final handle = create(
++    name,
++    outbound | firstInstance,
++    noWait | rejectRemote,
++    1,
++    payload.length,
++    0,
++    0,
++    nullptr,
++  );
++  malloc.free(name);
++  if (handle == invalidHandle) {
++    throw StateError('Could not create the KDF startup pipe.');
++  }
++
++  try {
++    final process = await Process.start(
++      executable,
++      const [],
++      environment: {...environment, 'MM_CONF_PATH': pipeName},
++    );
++    Future<bool>? flush;
++    try {
++      final timer = Stopwatch()..start();
++      while (connect(handle, nullptr) == 0) {
++        final error = lastError();
++        if (error == pipeConnected) break;
++        if (error != pipeListening) {
++          throw StateError('Could not connect the KDF startup pipe.');
++        }
++        if (timer.elapsed >= _handoffTimeout) {
++          throw TimeoutException('KDF startup pipe connection timed out.');
++        }
++        await Future<void>.delayed(const Duration(milliseconds: 10));
++      }
++
++      using((arena) {
++        final value = arena<Uint32>();
++        // A pipe name can be observed by other processes. The OS must identify
++        // the reader as the exact process we just launched before we write.
++        if (getClientPid(handle, value) == 0 || value.value != process.pid) {
++          throw StateError('Unexpected reader on the KDF startup pipe.');
++        }
++        final buffer = arena<Uint8>(payload.length);
++        final bytes = buffer.asTypedList(payload.length);
++        try {
++          bytes.setAll(0, payload);
++          if (write(handle, buffer, payload.length, value, nullptr) == 0 ||
++              value.value != payload.length) {
++            throw StateError(
++              'Could not deliver the KDF startup configuration.',
++            );
++          }
++        } finally {
++          bytes.fillRange(0, payload.length, 0);
++        }
++      });
++
++      // Flush waits until the reader consumes the data. CloseHandle below
++      // supplies EOF. Do not disconnect, which would discard buffered data.
++      flush = _flushWindowsPipe(handle);
++      if (!await flush.timeout(_handoffTimeout)) {
++        throw StateError('KDF closed its startup pipe before reading it.');
++      }
++      return process;
++    } catch (_) {
++      await _stopFailedStartup(process);
++      // Killing the reader unblocks FlushFileBuffers. Join it before closing
++      // the handle so the worker never operates on a recycled handle.
++      if (flush != null) await flush.catchError((Object _) => false);
++      rethrow;
++    }
++  } finally {
++    close(handle);
++  }
++}
++
++Future<bool> _flushWindowsPipe(int handle) => Isolate.run(() {
++  final kernel = DynamicLibrary.open('kernel32.dll');
++  final flush = kernel
++      .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
++        'FlushFileBuffers',
++      );
++  return flush(handle) != 0;
++});

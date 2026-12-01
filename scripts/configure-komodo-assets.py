@@ -26,7 +26,10 @@ from urllib.parse import unquote, urljoin, urlparse
 
 PACKAGE_NAME = "komodo_defi_framework"
 PIN_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-COIN_LOADING_PATCH = Path(__file__).with_name("komodo-coin-loading.patch")
+SDK_PATCHES = (
+    "komodo-coin-loading.patch",
+    "kdf-desktop-launch.patch",
+)
 
 
 class ConfigurationError(RuntimeError):
@@ -257,21 +260,20 @@ def configure(package_config_path: Path) -> tuple[Path, int, int, bool]:
     return config_path, mapped_files, folder_files, changed
 
 
-def configure_coin_loading(framework_root: Path) -> None:
-    # The pinned SDK parses runtime_updates_enabled but doesn't enforce it on
-    # either coin-loading path. Apply the policy to both before packaging.
+def configure_sdk_sources(framework_root: Path) -> None:
     sdk_root = framework_root.parents[1]
     command = ["git", "-C", str(sdk_root), "apply"]
-    patch = str(COIN_LOADING_PATCH.resolve())
-    if subprocess.run(
-        [*command, "--reverse", "--check", patch], capture_output=True
-    ).returncode == 0:
-        return
-    result = subprocess.run([*command, patch], capture_output=True, text=True)
-    if result.returncode != 0:
-        raise ConfigurationError(
-            f"Could not configure bundled coin loading for the pinned SDK: {result.stderr.strip()}"
-        )
+    for name in SDK_PATCHES:
+        patch = str(Path(__file__).resolve().with_name(name))
+        if subprocess.run(
+            [*command, "--reverse", "--check", patch], capture_output=True
+        ).returncode == 0:
+            continue
+        result = subprocess.run([*command, patch], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise ConfigurationError(
+                f"Could not apply {name} to the pinned SDK: {result.stderr.strip()}"
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -290,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         config_path, mapped_files, folder_files, changed = configure(
             args.package_config,
         )
-        configure_coin_loading(config_path.parents[1])
+        configure_sdk_sources(config_path.parents[1])
     except ConfigurationError as exc:
         print(f"[configure-komodo-assets][ERROR] {exc}", file=sys.stderr)
         return 1

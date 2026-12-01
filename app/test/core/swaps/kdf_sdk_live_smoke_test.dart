@@ -95,7 +95,7 @@ void main() {
       );
       // SDK failures can include RPC bodies or the generated mnemonic. Suppress
       // its debug output and report only the phase and a fixed classification.
-      await runZoned(() async {
+      Future<void> runSmoke() async {
         StateError? failure;
         try {
           await HttpOverrides.runWithHttpOverrides(() async {
@@ -261,7 +261,13 @@ void main() {
         }
         final result = failure;
         if (result != null) throw result;
-      }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
+      }
+
+      await runZoned(
+        runSmoke,
+        zoneValues: {#stashiKdfSmokeExecutable: '${workspace.path}/kdf.exe'},
+        zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
+      );
     },
     // Startup, optional market discovery and activation have separate limits.
     // Leave time for their combined budget and disposable-session shutdown.
