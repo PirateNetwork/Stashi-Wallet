@@ -8,7 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pirate_wallet/core/ffi/generated/models.dart' show TunnelMode;
+import 'package:pirate_wallet/core/ffi/generated/models.dart'
+    show TunnelMode, WalletMeta;
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
@@ -39,6 +40,18 @@ import 'package:pirate_wallet/ui/organisms/primary_action_dock.dart';
 
 import '../../support/test_font_loader.dart';
 import '../../support/tooltip_finder.dart';
+
+// Public Orchard test vector encoded with Pirate's mainnet Ironwood prefix.
+const _previewReceiveAddress =
+    'pirate13lens6t3edjt3emcnyydmr4a0h5j5689s635mw874xv7l5spd7h8vag2ltn7a9qkg67tjz3um7w';
+const _previewWallet = WalletMeta(
+  id: 'layout-test-wallet',
+  name: 'My ARRR Wallet 1',
+  createdAt: 0,
+  watchOnly: false,
+  birthdayHeight: 3800000,
+  networkType: 'mainnet',
+);
 
 SwapQuote _fundedQuote(
   SwapPair pair,
@@ -209,7 +222,12 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     tunnelModeProvider.overrideWith(() => _PreviewTunnelMode(tunnelMode)),
-    if (usePreviewWallet) activeWalletProvider.overrideWith(_PreviewWallet.new),
+    if (usePreviewWallet) ...[
+      activeWalletProvider.overrideWith(_PreviewWallet.new),
+      currentAddressProvider.overrideWith(
+        (ref) async => _previewReceiveAddress,
+      ),
+    ],
     swapCandleAccessProvider.overrideWithValue(true),
     swapCandleWarmupProvider.overrideWith((ref) {}),
     swapCandleHistoryProvider.overrideWith((ref, interval) async {
@@ -240,7 +258,9 @@ Widget _app(
           _PreviewSwap(state.copyWith(isAdvanced: advanced), onFundingRefresh),
     ),
     swapWalletBalanceProvider.overrideWithValue('250'),
-    activeWalletMetaProvider.overrideWithValue(null),
+    activeWalletMetaProvider.overrideWithValue(
+      usePreviewWallet ? _previewWallet : null,
+    ),
     arrrUsdPriceQuoteProvider.overrideWith(
       (ref) => Stream.value(
         ArrrPriceQuote(
@@ -679,6 +699,7 @@ void main() {
           activeIntent: intent,
         ),
         advanced: false,
+        usePreviewWallet: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -1295,7 +1316,9 @@ void main() {
       addTearDown(tester.view.reset);
       final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.002502'));
       expect(quote.plan.hasCurrentFeeAssessment, isTrue);
-      await tester.pumpWidget(_app(_fundedState(quote), advanced: false));
+      await tester.pumpWidget(
+        _app(_fundedState(quote), advanced: false, usePreviewWallet: true),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       await _capture(
         tester,
@@ -1317,6 +1340,13 @@ void main() {
           findsNothing,
         );
         await _capture(tester, 'swap-rate-and-fees');
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        final confirm = find.widgetWithText(PButton, 'Confirm swap');
+        expect(tester.widget<PButton>(confirm).onPressed, isNotNull);
+        expect(find.text(_previewReceiveAddress), findsOneWidget);
+        await _capture(tester, 'swap-review-desktop');
       }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1981,6 +2011,7 @@ void main() {
             advanced: true,
             brightness: brightness,
             scale: scale,
+            usePreviewWallet: true,
           ),
         );
         await tester.pump(const Duration(milliseconds: 500));
@@ -2082,6 +2113,10 @@ void main() {
             await _capture(tester, 'trade-${pair.name}-$label-price-detail');
           }
           await tester.ensureVisible(find.text('Depth').first);
+          await tester.tap(find.text('Depth').first);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'trade-${pair.name}-$label-depth-loaded');
+        } else if (pair == SwapPair.arrrLtc && label == 'desktop') {
           await tester.tap(find.text('Depth').first);
           await tester.pumpAndSettle();
           await _capture(tester, 'trade-${pair.name}-$label-depth-loaded');

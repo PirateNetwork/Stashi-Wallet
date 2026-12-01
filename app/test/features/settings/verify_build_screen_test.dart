@@ -22,7 +22,6 @@ const _buildInfo = <String, String>{
   'gitCommit': '0123456789abcdef0123456789abcdef01234567',
   'buildDate': '2026-09-05T12:00:00Z',
   'rustVersion': '1.90.0',
-  'targetTriple': 'x86_64-pc-windows-msvc',
 };
 
 const _verifiedResult = ReleaseVerificationResult(
@@ -38,6 +37,21 @@ const _verifiedResult = ReleaseVerificationResult(
   expectedHash:
       'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   matchedChecksumName: 'Stashi Wallet.exe',
+);
+
+const _verifiedAndroidResult = ReleaseVerificationResult(
+  status: ReleaseVerificationStatus.match,
+  reason: ReleaseVerificationReason.none,
+  releaseTag: 'v1.2.1',
+  releaseUrl: 'https://github.com/PirateNetwork/Pirate-Unified-Light-Wallet/releases/tag/v1.2.1',
+  signatureAssetName: 'signatures-v1.2.1.zip',
+  checksumAssetName: 'sha256sum-v1.2.1.txt',
+  localArtifactPath: '/data/app/com.pirate.wallet/base.apk',
+  localArtifactName: 'base.apk',
+  localHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  expectedHash:
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  matchedChecksumName: 'Stashi-Wallet-android-V8.apk',
 );
 
 const _unavailableResult = ReleaseVerificationResult(
@@ -56,6 +70,7 @@ Future<void> _pumpScreen(
   WidgetTester tester,
   Size size, {
   ReleaseVerificationResult result = _verifiedResult,
+  String targetTriple = 'x86_64-pc-windows-msvc',
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -73,7 +88,10 @@ Future<void> _pumpScreen(
         home: RepaintBoundary(
           key: _captureBoundaryKey,
           child: VerifyBuildScreen(
-            buildInfoLoader: () async => _buildInfo,
+            buildInfoLoader: () async => {
+              ..._buildInfo,
+              'targetTriple': targetTriple,
+            },
             releaseVerifier: (_, _) async => result,
           ),
         ),
@@ -113,7 +131,12 @@ void main() {
   testWidgets('stacks release and build details at phone width', (
     tester,
   ) async {
-    await _pumpScreen(tester, const Size(360, 900));
+    await _pumpScreen(
+      tester,
+      const Size(360, 900),
+      result: _verifiedAndroidResult,
+      targetTriple: 'aarch64-linux-android',
+    );
 
     final verification = tester.getTopLeft(
       find.text('Official Release Verification'),
@@ -122,6 +145,7 @@ void main() {
     expect(buildInfo.dy, greaterThan(verification.dy));
     expect(find.text('Verify now'), findsOneWidget);
     expect(find.text('Technical details'), findsOneWidget);
+    expect(find.text('base.apk'), findsOneWidget);
     expect(find.text('Local SHA256'), findsNothing);
     expect(tester.takeException(), isNull);
     await _captureIfRequested(tester, 'verify-build-phone.png');
@@ -171,6 +195,7 @@ void main() {
       tester,
       const Size(1280, 900),
       result: _unavailableResult,
+      targetTriple: 'aarch64-apple-darwin',
     );
 
     expect(find.text('Check unavailable'), findsOneWidget);

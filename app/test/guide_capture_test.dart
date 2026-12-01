@@ -257,7 +257,6 @@ Widget _walletApp(
   bool unlocked = true,
   bool includeReceiveState = false,
   String? receiveError,
-  bool includeAppVersion = false,
   bool light = false,
   bool highContrast = false,
   double textScale = 1,
@@ -303,6 +302,8 @@ Widget _walletApp(
       syncCompletionRotationWatcherProvider.overrideWith((ref) {}),
       walletInitRotationWatcherProvider.overrideWith((ref) {}),
       kdfSwapWarmupProvider.overrideWith((ref) {}),
+      resolvedBiometricsEnabledProvider.overrideWith((ref) async => false),
+      biometricAvailabilityProvider.overrideWith((ref) async => true),
       appThemeModeProvider.overrideWith(
         light ? _LightThemeMode.new : _DarkThemeMode.new,
       ),
@@ -332,28 +333,30 @@ Widget _walletApp(
         receiveViewModelProvider.overrideWith(
           () => _GuideReceiveViewModel(error: receiveError),
         ),
-      if (includeAppVersion)
-        appVersionProvider.overrideWith((ref) async => 'v1.2.6'),
+      appVersionProvider.overrideWith((ref) async => 'v1.2.7'),
     ],
-    child: MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: light
-          ? PTheme.light(highContrast: highContrast)
-          : PTheme.dark(highContrast: highContrast),
-      builder: (context, child) {
-        final palette = AppColors.of(context);
-        AppColors.syncWithTheme(
-          Theme.of(context).brightness,
-          light: light ? palette : null,
-          dark: light ? null : palette,
-        );
-        return MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        );
-      },
-      home: RepaintBoundary(key: _captureBoundaryKey, child: child),
+    // Resolve the theme after the capture has selected its target platform.
+    child: Builder(
+      builder: (context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: light
+            ? PTheme.light(highContrast: highContrast)
+            : PTheme.dark(highContrast: highContrast),
+        builder: (context, child) {
+          final palette = AppColors.of(context);
+          AppColors.syncWithTheme(
+            Theme.of(context).brightness,
+            light: light ? palette : null,
+            dark: light ? null : palette,
+          );
+          return MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          );
+        },
+        home: RepaintBoundary(key: _captureBoundaryKey, child: child),
+      ),
     ),
   );
 }
@@ -1013,28 +1016,22 @@ void main() {
     );
   });
 
-  testWidgets('captures wallet hub on phone and desktop', (tester) async {
-    final sheet = PaySheet(
-      onSend: () {},
-      onReceive: () {},
-      onVerify: () {},
-      onSwap: () {},
+  testWidgets('captures Wallets on phone and desktop', (tester) async {
+    const wallets = AppShell(
+      location: '/pay',
+      child: PayScreen(useScaffold: false),
     );
     await _capture(
       tester,
       size: const Size(390, 844),
       filename: 'pay-phone.png',
-      widget: _app(Scaffold(body: sheet)),
+      widget: _walletApp(wallets),
     );
     await _capture(
       tester,
       size: const Size(1280, 900),
       filename: 'pay-desktop.png',
-      widget: _app(
-        Scaffold(
-          body: Center(child: SizedBox(width: 780, child: sheet)),
-        ),
-      ),
+      widget: _walletApp(wallets),
       platform: TargetPlatform.windows,
     );
   });
@@ -1077,7 +1074,6 @@ void main() {
             ],
             child: const KdfReloadedMarketScreen(),
           ),
-          includeAppVersion: true,
           textScale: textScale,
         ),
         verify: (tester) {
@@ -1121,7 +1117,7 @@ void main() {
         tester,
         size: const Size(1280, 850),
         filename: file,
-        widget: _walletApp(widget, includeAppVersion: true),
+        widget: _walletApp(widget),
         platform: TargetPlatform.windows,
         verify: (tester) =>
             expect(find.text('Browse swap markets'), findsOneWidget),
@@ -1202,13 +1198,13 @@ void main() {
       tester,
       size: const Size(390, 844),
       filename: 'settings-phone.png',
-      widget: _walletApp(const SettingsScreen(), includeAppVersion: true),
+      widget: _walletApp(const SettingsScreen()),
     );
     await _capture(
       tester,
       size: const Size(1280, 900),
       filename: 'settings-desktop.png',
-      widget: _walletApp(const SettingsScreen(), includeAppVersion: true),
+      widget: _walletApp(const SettingsScreen()),
       platform: TargetPlatform.windows,
     );
   });
@@ -1876,7 +1872,6 @@ void _registerViewportCaptures() {
               ),
               light: light,
               textScale: variant.scale,
-              includeAppVersion: true,
             ),
             verify: (tester) {
               final shell = tester.getRect(find.byType(AppShell));
@@ -2169,7 +2164,6 @@ void _registerReviewCaptures() {
           ),
           textScale: 1.6,
           includeReceiveState: true,
-          includeAppVersion: true,
         ),
       );
     });
@@ -2217,7 +2211,6 @@ void _registerReviewCaptures() {
               ),
               light: light,
               includeReceiveState: true,
-              includeAppVersion: true,
             ),
           );
         }
@@ -2299,7 +2292,6 @@ void _registerUtilityCaptures() {
             screen,
             light: variant.light,
             textScale: variant.scale,
-            includeAppVersion: true,
           ),
           interact: (tester) async {
             if (page == 'privacy-dialog') {
