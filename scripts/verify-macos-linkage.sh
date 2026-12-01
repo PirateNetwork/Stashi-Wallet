@@ -27,7 +27,7 @@ while IFS= read -r -d '' candidate; do
   fi
 
   mach_o_count=$((mach_o_count + 1))
-  if ! linkage="$(otool -L "$candidate")"; then
+  if ! linkage="$(otool -arch all -L "$candidate")"; then
     echo "Unable to inspect Mach-O dependencies: $candidate" >&2
     invalid_count=$((invalid_count + 1))
     continue

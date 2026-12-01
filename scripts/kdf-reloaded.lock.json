@@ -36,6 +36,11 @@
       "sha256": "b6b408356dce9a0830d73c39b2b450a4afcee736c7d5f135a518f10d61130d3e"
     }
   },
+  "macos_libusb": {
+    "base_url": "https://github.com/libusb/libusb/releases/download/v1.0.30/",
+    "name": "libusb-1.0.30.tar.bz2",
+    "sha256": "fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf"
+  },
   "licenses": {
     "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
     "LICENSE": "b26838854a965aa44e8081e6a6201d786bdad0c66477d0691d0608db015b4898",

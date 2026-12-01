@@ -564,6 +564,9 @@ if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
   autofail "Build failed: App not found in $APP_OUTPUT_DIR"
 fi
 
+log "Bundling the KDF helper's macOS dependencies..."
+python3 "$SCRIPT_DIR/prefetch-kdf-reloaded.py" macos --bundle-macos-app "$APP_PATH"
+
 stage_rust_macos_universal "$APP_PATH"
 
 log "Verifying universal app bundle..."
@@ -614,6 +617,9 @@ else
   log "Re-signing macOS app ad-hoc..."
   adhoc_sign_app_bundle "$APP_PATH"
 fi
+
+log "Checking the signed KDF helper can start..."
+"$APP_PATH/Contents/Frameworks/komodo_defi_framework.framework/Versions/Current/Helpers/kdf" --version
 
 # Authenticate the executable users actually run, independently of the DMG.
 # This manifest is folded into the release's PGP-signed verification bundle.

@@ -13,6 +13,19 @@ SPEC.loader.exec_module(MODULE)
 
 
 class ReloadedPrefetchTest(unittest.TestCase):
+    def test_macos_libusb_is_detected_in_either_universal_slice(self):
+        helper = Path("Stashi Wallet.app/Contents/Frameworks/Helpers/kdf")
+        homebrew = "/opt/homebrew/opt/libusb/lib/libusb-1.0.0.dylib"
+        linkage = (
+            f"{helper} (architecture x86_64):\n"
+            "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1.0.0)\n"
+            f"{helper} (architecture arm64):\n"
+            f"\t{homebrew} (compatibility version 1.0.0, current version 1.0.0)\n"
+        )
+        with patch.object(MODULE.subprocess, "check_output", return_value=linkage) as otool:
+            self.assertEqual(MODULE.macos_libusb_dependencies(helper), {homebrew})
+        otool.assert_called_once_with(["otool", "-arch", "all", "-L", str(helper)], text=True)
+
     def fixture(self, root):
         cache = root / "cache"
         cache.mkdir()

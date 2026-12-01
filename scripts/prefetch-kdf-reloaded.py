@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import platform as host_platform
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +25,7 @@ PLATFORM_DIRECTORIES = {
     "android-armv7": "android/app/src/main/cpp/libs/armeabi-v7a",
 }
 STATIC_LIBRARY_PLATFORMS = {"ios", "android-aarch64", "android-armv7"}
+MACOS_LIBUSB_NAME = "libusb-1.0.0.dylib"
 SDK_AUTH_SOURCE_SHA256 = "e3c0cd722a044117e56462e342b9c968f8969247f3931425cb9b113b95b8d233"
 
 
@@ -170,14 +174,96 @@ def copy_notices(platform: str, sdk: Path, destination: Path, lock: dict) -> Non
         shutil.copyfile(source / name, destination / name)
 
 
+def macos_libusb_dependencies(helper: Path) -> set[str]:
+    linkage = subprocess.check_output(
+        ["otool", "-arch", "all", "-L", str(helper)], text=True,
+    )
+    dependencies = (
+        line.strip().partition(" (compatibility version ")[0]
+        for line in linkage.splitlines() if line.startswith((" ", "\t"))
+    )
+    return {name for name in dependencies if Path(name).name == MACOS_LIBUSB_NAME}
+
+
+def bundle_macos_libusb(app: Path, cache: Path, lock: dict) -> None:
+    frameworks = (app / "Contents/Frameworks").resolve()
+    helper = (frameworks / "komodo_defi_framework.framework/Versions/Current/Helpers/kdf").resolve()
+    if not helper.is_relative_to(frameworks):
+        raise RuntimeError("The KDF helper resolves outside the bundled Frameworks directory.")
+    subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", str(helper)], check=True)
+    dependencies = macos_libusb_dependencies(helper)
+    if not dependencies:
+        return
+
+    # The helper is a separate process. Resolve the library relative to the
+    # helper Mach-O so it also works when the app bundle has been moved.
+    destination = frameworks / MACOS_LIBUSB_NAME
+    install_name = "@loader_path/" + os.path.relpath(destination, helper.parent)
+    spec = lock["macos_libusb"]
+    archive = obtain(spec, spec["base_url"], cache).resolve()
+    with tempfile.TemporaryDirectory(prefix="stashi-libusb-") as temp:
+        work = Path(temp)
+        subprocess.run(["tar", "-xjf", str(archive), "-C", temp], check=True)
+        source = work / spec["name"].removesuffix(".tar.bz2")
+        xcrun = ["xcrun", "--sdk", "macosx"]
+        sdk = subprocess.check_output([*xcrun, "--show-sdk-path"], text=True).strip()
+        cc = shlex.quote(subprocess.check_output([*xcrun, "--find", "clang"], text=True).strip())
+        cxx = shlex.quote(subprocess.check_output([*xcrun, "--find", "clang++"], text=True).strip())
+        build_host = f"{host_platform.machine()}-apple-darwin"
+        slices = []
+        for arch in ("arm64", "x86_64"):
+            build = work / arch
+            build.mkdir()
+            env = {
+                **os.environ,
+                "CC": f"{cc} -arch {arch}",
+                "CXX": f"{cxx} -arch {arch}",
+                "CFLAGS": "-O2",
+                "CXXFLAGS": "-O2",
+                "SDKROOT": sdk,
+                "MACOSX_DEPLOYMENT_TARGET": "12.0",
+            }
+            subprocess.run([
+                str(source / "configure"), f"--build={build_host}",
+                f"--host={arch}-apple-darwin", "--enable-shared", "--disable-static",
+            ], cwd=build, env=env, check=True)
+            subprocess.run(["make", "-C", "libusb", "-j2"], cwd=build, env=env, check=True)
+            slices.append(build / "libusb/.libs" / MACOS_LIBUSB_NAME)
+
+        library = work / MACOS_LIBUSB_NAME
+        subprocess.run(["lipo", "-create", *map(str, slices), "-output", str(library)], check=True)
+        subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", str(library)], check=True)
+        subprocess.run(["install_name_tool", "-id", f"@rpath/{MACOS_LIBUSB_NAME}", str(library)], check=True)
+        install_file(library, destination)
+
+        notices = app / "Contents/Resources/kdf"
+        notices.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / "COPYING", notices / "libusb-COPYING")
+        (notices / "libusb-source.txt").write_text(
+            f"{spec['base_url']}{spec['name']}\nSHA-256: {spec['sha256']}\n", encoding="utf-8",
+        )
+
+    for dependency in sorted(dependencies - {install_name}):
+        subprocess.run(["install_name_tool", "-change", dependency, install_name, str(helper)], check=True)
+    if macos_libusb_dependencies(helper) != {install_name}:
+        raise RuntimeError("Bundled KDF still has an unresolved libusb installation path.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("platform", choices=PLATFORM_DIRECTORIES)
     parser.add_argument("--sdk-root", type=Path)
-    parser.add_argument("--copy-notices-to", type=Path)
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--copy-notices-to", type=Path)
+    operation.add_argument("--bundle-macos-app", type=Path)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "stashi-kdf-reloaded")
     args = parser.parse_args()
     lock = json.loads(Path(__file__).with_name("kdf-reloaded.lock.json").read_text(encoding="utf-8"))
+    if args.bundle_macos_app:
+        if args.platform != "macos":
+            parser.error("--bundle-macos-app requires the macos platform")
+        bundle_macos_libusb(args.bundle_macos_app, args.cache, lock)
+        return
     package_config = Path(__file__).resolve().parent.parent / "app/.dart_tool/package_config.json"
     root = args.sdk_root or sdk_root(package_config)
     if args.copy_notices_to:
