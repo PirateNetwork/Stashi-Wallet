@@ -1517,7 +1517,7 @@ void main() {
   );
 
   testWidgets(
-    'funding explains overlapping ARRR and retains explicit withdrawal',
+    'funding shows available balances and retains explicit withdrawal',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
@@ -1532,18 +1532,13 @@ void main() {
       );
       final manage = find.text('Manage swap funds');
       await tester.ensureVisible(manage);
+      expect(find.text('Available balances'), findsOneWidget);
       await tester.tap(manage);
       await tester.pumpAndSettle();
       final withdraw = find.widgetWithText(PButton, 'Withdraw');
       await tester.ensureVisible(withdraw);
       await tester.pumpAndSettle();
       await _capture(tester, 'swap-phone-manage-funds');
-      expect(
-        find.text(
-          'ARRR available for swaps may also appear in your Stashi balance.',
-        ),
-        findsOneWidget,
-      );
       expect(withdraw.hitTestable(), findsOneWidget);
       expect(find.text('Move ARRR to Stashi'), findsNothing);
       expect(tester.takeException(), isNull);

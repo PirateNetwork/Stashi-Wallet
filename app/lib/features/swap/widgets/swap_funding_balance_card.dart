@@ -98,7 +98,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
       ),
       subtitle: Text(
         _hasFunds
-            ? 'Available balances and recovery'.tr
+            ? 'Available balances'.tr
             : 'Deposit, withdraw, or recover funds'.tr,
         style: PTypography.bodySmall(
           color: AppColors.of(context).textSecondary,
@@ -175,14 +175,6 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
-              if ((arrrBalance ?? Decimal.zero) > Decimal.zero) ...[
-                const SizedBox(height: PSpacing.sm),
-                Text(
-                  'ARRR available for swaps may also appear in your Stashi balance.'
-                      .tr,
-                  style: PTypography.bodySmall(color: colors.textSecondary),
-                ),
-              ],
               if (error != null) ...[
                 const SizedBox(height: PSpacing.md),
                 _Notice(
