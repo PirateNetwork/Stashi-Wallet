@@ -25,6 +25,7 @@ PLATFORM_DIRECTORIES = {
     "android-armv7": "android/app/src/main/cpp/libs/armeabi-v7a",
 }
 STATIC_LIBRARY_PLATFORMS = {"ios", "android-aarch64", "android-armv7"}
+MACOS_ARCHITECTURES = ("arm64", "x86_64")
 MACOS_LIBUSB_NAME = "libusb-1.0.0.dylib"
 SDK_AUTH_SOURCE_SHA256 = "e3c0cd722a044117e56462e342b9c968f8969247f3931425cb9b113b95b8d233"
 
@@ -174,6 +175,12 @@ def copy_notices(platform: str, sdk: Path, destination: Path, lock: dict) -> Non
         shutil.copyfile(source / name, destination / name)
 
 
+def require_macos_universal_binary(path: Path) -> None:
+    architectures = subprocess.check_output(["lipo", str(path), "-archs"], text=True).split()
+    if not set(MACOS_ARCHITECTURES).issubset(architectures):
+        raise RuntimeError(f"Expected arm64 and x86_64 in {path}, found: {' '.join(architectures)}")
+
+
 def macos_libusb_dependencies(helper: Path) -> set[str]:
     linkage = subprocess.check_output(
         ["otool", "-arch", "all", "-L", str(helper)], text=True,
@@ -190,7 +197,7 @@ def bundle_macos_libusb(app: Path, cache: Path, lock: dict) -> None:
     helper = (frameworks / "komodo_defi_framework.framework/Versions/Current/Helpers/kdf").resolve()
     if not helper.is_relative_to(frameworks):
         raise RuntimeError("The KDF helper resolves outside the bundled Frameworks directory.")
-    subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", str(helper)], check=True)
+    require_macos_universal_binary(helper)
     dependencies = macos_libusb_dependencies(helper)
     if not dependencies:
         return
@@ -211,7 +218,7 @@ def bundle_macos_libusb(app: Path, cache: Path, lock: dict) -> None:
         cxx = shlex.quote(subprocess.check_output([*xcrun, "--find", "clang++"], text=True).strip())
         build_host = f"{host_platform.machine()}-apple-darwin"
         slices = []
-        for arch in ("arm64", "x86_64"):
+        for arch in MACOS_ARCHITECTURES:
             build = work / arch
             build.mkdir()
             env = {
@@ -232,7 +239,7 @@ def bundle_macos_libusb(app: Path, cache: Path, lock: dict) -> None:
 
         library = work / MACOS_LIBUSB_NAME
         subprocess.run(["lipo", "-create", *map(str, slices), "-output", str(library)], check=True)
-        subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", str(library)], check=True)
+        require_macos_universal_binary(library)
         subprocess.run(["install_name_tool", "-id", f"@rpath/{MACOS_LIBUSB_NAME}", str(library)], check=True)
         install_file(library, destination)
 

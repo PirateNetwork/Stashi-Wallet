@@ -13,6 +13,15 @@ SPEC.loader.exec_module(MODULE)
 
 
 class ReloadedPrefetchTest(unittest.TestCase):
+    def test_macos_universal_verification_requires_both_architectures(self):
+        binary = Path("Stashi Wallet.app/Contents/Frameworks/Helpers/kdf")
+        with patch.object(MODULE.subprocess, "check_output", return_value="x86_64 arm64\n") as lipo:
+            MODULE.require_macos_universal_binary(binary)
+            lipo.assert_called_once_with(["lipo", str(binary), "-archs"], text=True)
+        with patch.object(MODULE.subprocess, "check_output", return_value="arm64\n"):
+            with self.assertRaisesRegex(RuntimeError, "Expected arm64 and x86_64"):
+                MODULE.require_macos_universal_binary(binary)
+
     def test_macos_libusb_is_detected_in_either_universal_slice(self):
         helper = Path("Stashi Wallet.app/Contents/Frameworks/Helpers/kdf")
         homebrew = "/opt/homebrew/opt/libusb/lib/libusb-1.0.0.dylib"
