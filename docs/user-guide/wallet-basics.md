@@ -28,7 +28,7 @@ The connection status indicator reports whether Stashi Wallet is connected. When
 
 ### Synchronisation information
 
-The synchronisation area shows the current stage, blockchain height, progress, and estimated completion time when available. Common stages include **Preparing sync**, downloading, scanning, and **Synced**. Keep the application open if the operating system restricts background activity.
+The synchronisation area shows the current stage, blockchain height, progress, and estimated completion time when available. After the wallet catches up, look for the compact **Synced** indicator on Home. Select it to see the scan details. Keep the application open if the operating system restricts background activity.
 
 ## Wallets
 
@@ -38,7 +38,7 @@ The Wallets page provides access to send, receive, swap, and payment verificatio
 |---|---|
 | ![Wallets page on a mobile device](images/pay-phone.png) | ![Wallets page on a desktop computer](images/pay-desktop.png) |
 
-Scroll on a small screen to view every available action. Depending on the selected wallet and available features, the page can include send, receive, sweep, swap, and payment disclosure tools.
+Scroll on a small screen to view the available actions. **Swap** appears under **Payment tools** in builds that support it and opens the [Swap and Trade](swaps.md) screen. Home also offers **More tools > Swap**.
 
 ## Activity
 

@@ -120,7 +120,7 @@
           <h3>Optional external services</h3>
           <p>
             Non-lightwalletd internet features are controlled under
-            <strong>Settings &gt; Privacy and Network &gt; Outbound API Calls</strong>.
+            <strong>Settings &gt; Privacy and Network &gt; External connections</strong>.
             These controls are enabled by default and can be switched off. Depending
             on the features you use, Stashi Wallet may contact:
           </p>
@@ -129,6 +129,13 @@
             <li><strong>GitHub</strong> for release metadata, signed verification files, and desktop update checks</li>
             <li><strong>Komodo DeFi Framework services and peer networks</strong> for swap order books, quotes, balances, orders, and settlement</li>
           </ul>
+          <p>
+            When you open swaps with Tor selected, the wallet continues to
+            synchronise over Tor and the local swap engine connects directly.
+            Swap peers and the blockchain servers contacted by the swap engine
+            can see your IP address. Turn off <strong>Komodo Swaps</strong> to
+            disable swap access.
+          </p>
           <p>
             These services receive the request content and standard connection
             metadata needed to respond. Stashi Wallet does not send wallet recovery
@@ -200,7 +207,7 @@
           <ul>
             <li>Select Direct, Tor, SOCKS5, or I2P networking where supported.</li>
             <li>Select a lightwalletd endpoint or use Auto endpoint selection.</li>
-            <li>Disable price, GitHub, update, or swap requests under Outbound API Calls.</li>
+            <li>Disable price, GitHub, update, or swap requests under External connections.</li>
             <li>Leave camera, biometric, and notification permissions disabled unless you want the related feature.</li>
             <li>Enable debug logging only when you need diagnostic information.</li>
             <li>Delete local wallet data using the wallet controls or the operating system.</li>

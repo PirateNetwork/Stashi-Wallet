@@ -47,6 +47,7 @@ CHAPTERS = [
     ("getting-started.md", "Install and set up Stashi Wallet"),
     ("wallet-basics.md", "Wallet basics"),
     ("send-receive.md", "Receive and send ARRR"),
+    ("swaps.md", "Swap and Trade"),
     ("keys-and-accounts.md", "Seed accounts, keys, and addresses"),
     ("migration.md", "Move from Treasure Chest or Pirate Wallet Lite"),
     ("network-and-sync.md", "Network privacy and synchronisation"),
@@ -615,7 +616,7 @@ def build_story():
         AccessibleParagraph("User guide", styles["CoverSub"]),
         Spacer(1, 10 * mm),
         AccessibleParagraph(
-            "Setup, recovery, payments, privacy, key management, verification, and troubleshooting.",
+            "Setup, recovery, payments, swaps, privacy, key management, verification, and troubleshooting.",
             styles["CoverSub"],
         ),
         Spacer(1, 50 * mm),

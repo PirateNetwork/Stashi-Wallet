@@ -59,26 +59,17 @@ Automatic recovery checks the standard account and the bounded Sapling lookahead
 
 ## Payment disclosure
 
-Payment disclosure tools can prove selected facts about a transaction to a person that you choose. Disclosure data can reveal information that is otherwise shielded.
+Payment proofs let someone verify an individual shielded payment. A proof can reveal the recipient, amount, and memo for that payment.
 
-1. Open the payment disclosure tool from Wallets.
-2. Read the information that the proof or disclosure will reveal.
-3. Verify the transaction and recipient.
-4. Share the disclosure only with the intended recipient.
+1. To share a proof, open the outgoing transaction in **Activity**. Under **Payment proof**, select the copy control next to the output you want to share. Check the recipient when the transaction has multiple outputs.
+2. To verify someone else's proof, open **Wallets > Verify payment**, paste the proof or the message containing it, and choose **Verify proof**.
+3. Read the result and compare the revealed recipient, amount, and memo with the payment you expected.
 
 Do not confuse a payment disclosure with a seed phrase or viewing key. Do not provide broader authority when a transaction proof is sufficient.
 
 ## Swaps
 
-When swaps are available in your Stashi Wallet version, the swap interface uses the local KDF engine and external order book and quote services.
-
-- Enable the **Komodo Swaps** outbound permission.
-- Check the selected wallet and funding balance.
-- Review both assets, the rate, minimums, fees, and timeout conditions.
-- Keep the application running while an active swap requires it.
-- Do not assume that a displayed quote is guaranteed until the order is accepted.
-
-Swaps have risks beyond a normal ARRR transfer.
+See [Swap and Trade](swaps.md) for funding, market and limit orders, fill tracking, and recovery.
 
 ## Local privacy data
 
@@ -91,6 +82,4 @@ Wallet labels, colour tags, address book notes, preferences, cached blocks, and 
 
 ## Independent release verification
 
-Use unsigned release files for close byte comparison because platform signing, notarisation, and store packaging can change the final package bytes. Check the signed checksum manifest first, then compare a locally reproduced unsigned file with the matching published unsigned file.
-
-See [Verify Builds](../verify-build.md) for package names, compilation scripts, checksum commands, provenance information, and Software Bill of Materials (SBOM) details.
+Check the signed checksum manifest first, then compare your local unsigned build with the matching published unsigned file. Signing, notarisation, and store packaging can change the final bytes. See [Verify Builds](../verify-build.md) for commands, provenance, and the Software Bill of Materials.

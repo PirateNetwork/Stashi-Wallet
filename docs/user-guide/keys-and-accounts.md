@@ -1,6 +1,6 @@
 # Seed accounts, keys, and addresses
 
-[Previous: Send and receive](send-receive.md) | [Guide contents](README.md) | [Next: Moving from another wallet](migration.md)
+[Previous: Swap and Trade](swaps.md) | [Guide contents](README.md) | [Next: Moving from another wallet](migration.md)
 
 Open **Settings > Keys & addresses** to view the key groups available to the selected wallet.
 
@@ -36,6 +36,16 @@ Add seed accounts in the following circumstances:
 - You know that a payment was sent to a higher-numbered account.
 
 Do not add large numbers of accounts without a reason. Each added key group gives the scanner more keys to test and can increase scanning work.
+
+### Archive or restore a seed account
+
+1. Open **Settings > Keys & addresses** and find the secondary seed account.
+2. Open **Account actions** and choose **Archive**, when available.
+3. To restore it, expand **Archived seed accounts** and choose **Restore** beside that account.
+
+Archiving hides an account from the main list and preserves its keys and addresses. It requires a synced wallet and a secondary account with no unspent funds, including pending receipts. An archived account reappears if Stashi finds a confirmed unspent payment or a confirmed receipt after the account was archived. For accounts skipped during automatic recovery, see [Find funds in higher seed accounts](migration.md#find-funds-in-higher-seed-accounts).
+
+![Keys and addresses with an archived seed account and its Restore action](images/archived-seed-account-desktop.png)
 
 ## Imported spending keys
 

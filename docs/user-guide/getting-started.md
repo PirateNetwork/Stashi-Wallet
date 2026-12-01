@@ -75,7 +75,7 @@ Do not photograph the seed phrase, store it in a cloud note, send it by email, o
 3. Enter all 24 words in order. Check the spelling and language if the seed phrase is rejected.
 4. Create the local passphrase and decide whether to enable biometrics.
 5. Review or change the suggested wallet name.
-6. Enter the wallet birthday height. Use a block height from before the wallet first received funds. An earlier height is safe but requires more time to scan.
+6. Choose **Approximate date** or **Exact block height** from before your first transaction. If you are unsure when the wallet was first used, choose **I do not know** to scan the full history. A full scan takes longer.
 7. Finish the setup and allow the scan to complete.
 8. Check the balance and Activity page.
 9. If the previous wallet used additional ZIP-32 seed accounts, follow [Find funds in higher seed accounts](migration.md#find-funds-in-higher-seed-accounts).

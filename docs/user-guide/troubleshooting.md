@@ -23,6 +23,14 @@ Complete the following checks in order:
 9. In Auto node mode, allow Stashi Wallet to replace an endpoint that is connected but not serving current blocks.
 10. Rescan from a height before the missing transaction.
 
+<!-- page-break -->
+
+### A sent payment is marked expired
+
+Open the payment in Activity and compare its transaction ID with the recipient's record or a trusted block explorer. If the recipient or the chain already shows that transaction as confirmed, let Stashi finish synchronising and use a [rescan](network-and-sync.md#rescan-the-wallet) from before the payment if the status still disagrees. Sending again before checking can pay the recipient twice.
+
+![Expired payment details showing the instruction to check with the recipient before sending again](images/transaction-expiry-mobile.png)
+
 ## Stuck on Preparing sync
 
 1. Wait several minutes after an update, local data upgrade, key import, or seed-account addition.
@@ -39,7 +47,7 @@ If a server is reachable but its block height is stale, Auto endpoint selection 
 
 The fiat value is for information only. ARRR funds and transaction construction do not depend on it.
 
-1. Confirm that **Allow non-lightserver API calls** is enabled under **Settings > Privacy and Network > Outbound API Calls**.
+1. Confirm that **Allow external services** is enabled under **Settings > Privacy and Network > External connections**.
 2. Confirm that **Live Price Feeds** is enabled.
 3. Check the internet connection and selected transport.
 4. Leave the Home screen open while the price refreshes.
@@ -51,7 +59,7 @@ Stashi Wallet tries CoinGecko first and uses CoinPaprika and CoinMarketCap as al
 
 1. Include the network fee in the required total.
 2. Wait for incoming funds to confirm.
-3. Select **Auto (all keys)** in the source selector.
+3. Select **Auto (all keys)** under **Additional options > Spend from**.
 4. If you select a specific key, compare its spendable balance with the amount.
 5. Wait for any transaction using the same notes to finish or fail.
 6. If the wallet has many small notes, enable auto consolidation or send a smaller amount first.
@@ -60,8 +68,8 @@ The wallet-wide balance can include notes from several keys. A selected key cann
 
 ## Verify build cannot download files
 
-1. Open **Settings > Privacy and Network > Outbound API Calls**.
-2. Enable **Allow non-lightserver API calls** and **Verify Build GitHub Checks**.
+1. Open **Settings > Privacy and Network > External connections**.
+2. Enable **Allow external services** and **Verify Build GitHub Checks**.
 3. Check the selected transport. GitHub must be reachable through it.
 4. Try Tor, SOCKS5, or Direct if I2P or the selected transport cannot reach GitHub.
 5. Select **Verify now** again.
@@ -70,28 +78,11 @@ A download error is not a mismatch. If online verification remains unavailable, 
 
 ## AppImage does not open
 
-1. Confirm that you downloaded the AppImage for x86_64 Linux.
-2. Make it executable in the file manager, or run the following command:
-
-```bash
-chmod +x Stashi-Wallet-linux-x86_64.AppImage
-```
-
-3. Start it from a terminal to view any error:
-
-```bash
-./Stashi-Wallet-linux-x86_64.AppImage
-```
-
-4. If the distribution blocks FUSE, use the AppImage extract-and-run support:
-
-```bash
-./Stashi-Wallet-linux-x86_64.AppImage --appimage-extract-and-run
-```
-
+1. Confirm that you downloaded the AppImage for x86_64 Linux. Verify its checksum and signature before running it.
+2. Make it executable in the file manager, or run `chmod +x Stashi-Wallet-linux-x86_64.AppImage`.
+3. Run `./Stashi-Wallet-linux-x86_64.AppImage` in a terminal to see any error.
+4. If the distribution blocks FUSE, run `./Stashi-Wallet-linux-x86_64.AppImage --appimage-extract-and-run`.
 5. Use the DEB or Flatpak package if either format is more suitable for the distribution.
-
-Verify the checksum and signature before changing permissions or running the file.
 
 ## Interface looks too large on a laptop
 
@@ -114,6 +105,12 @@ Do not reduce an accessibility text setting only to make Stashi Wallet match a s
 6. If the broadcast status is uncertain, check Activity and the transaction ID before sending again.
 
 Do not create a duplicate payment until you know whether the first transaction was broadcast.
+
+## Swap or balance unavailable
+
+- If **Swap** is disabled, check **Settings > Privacy and Network > External connections**. Enable **Allow external services** and **Komodo Swaps** to open it. Swap supports a Direct or Tor wallet connection.
+- If the market or funding balance is unavailable, give the engine time to connect and use the retry or refresh control. A failed balance check cannot tell you how much is available. Recent deposits and settlement can also need more confirmations.
+- If your order already matched or shows **Needs attention**, reopen the original order and follow [Check an interrupted swap](swaps.md#check-an-interrupted-swap) before placing another order or transferring funds again.
 
 ## Information for a support report
 

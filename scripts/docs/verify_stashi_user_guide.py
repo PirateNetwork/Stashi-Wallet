@@ -18,6 +18,7 @@ REQUIRED_SECTIONS = (
     "Install and set up Stashi Wallet",
     "Wallet basics",
     "Receive and send ARRR",
+    "Swap and Trade",
     "Seed accounts, keys, and addresses",
     "Move from Treasure Chest or Pirate Wallet Lite",
     "Network privacy and synchronisation",

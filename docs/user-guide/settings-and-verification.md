@@ -6,11 +6,10 @@
 
 | Section | What it controls |
 |---|---|
-| Security | Biometrics, local passphrase, and duress passphrase |
+| Security | Biometrics, local passphrase, duress passphrase, and screen capture on supported devices |
 | Privacy and Network | Light-server node, Direct, Tor, SOCKS5, I2P, and non-lightserver API access |
 | Backups | Seed phrase display and confirmation |
 | Wallet | Keys, seed accounts, addresses, and auto consolidation |
-| Trading | Swap interface preference when swaps are enabled |
 | Appearance | Theme, fiat currency, application language, and seed phrase language |
 | Advanced | Birthday height, blockchain rescan, debug logging, and diagnostics |
 | About | Version, Verify build, terms, privacy information, and open source licences |
@@ -19,16 +18,16 @@
 |---|---|
 | ![Settings on a mobile device](images/settings-phone.png) | ![Settings on a desktop computer](images/settings-desktop.png) |
 
-## Outbound API Calls
+## External connections
 
-The light-server connection is required for wallet synchronisation. Other internet features can be controlled separately under **Settings > Privacy and Network > Outbound API Calls**.
+The light-server connection is required for wallet synchronisation. Control other internet features under **Settings > Privacy and Network > External connections**.
 
-- **Live Price Feeds** controls ARRR price and fiat conversion requests. Stashi Wallet uses CoinGecko first, with CoinPaprika and CoinMarketCap as alternatives.
+- **Live Price Feeds** controls ARRR prices and fiat estimates. Stashi uses CoinGecko first, with CoinPaprika and CoinMarketCap as alternatives. Trade chart history uses CoinGecko with Gate as a fallback.
 - **Verify Build GitHub Checks** allows Stashi Wallet to download signed release metadata from GitHub.
-- **Komodo Swaps** allows order book, quote, and funding balance requests when swaps are supported.
+- **Komodo Swaps** is enabled by default and allows market, balance, and settlement requests through the local swap engine. Turn it off to disable Swap and Trade. See [Swap connections and privacy](swaps.md#connections-and-privacy).
 - **Desktop Update Checks** allows desktop versions to check GitHub for new releases.
 
-Turning off **Allow non-lightserver API calls** disables all of these non-lightserver requests. Turning off **Live Price Feeds** can leave the fiat estimate blank without affecting ARRR funds.
+Turning off **Allow external services** disables all of these requests. Wallet synchronisation can continue. Turning off **Live Price Feeds** can leave the fiat estimate blank without affecting ARRR funds.
 
 | Mobile | Desktop |
 |---|---|

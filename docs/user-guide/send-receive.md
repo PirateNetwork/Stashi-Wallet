@@ -1,6 +1,6 @@
 # Receive and send ARRR
 
-[Previous: Wallet basics](wallet-basics.md) | [Guide contents](README.md) | [Next: Keys and accounts](keys-and-accounts.md)
+[Previous: Wallet basics](wallet-basics.md) | [Guide contents](README.md) | [Next: Swap and Trade](swaps.md)
 
 ## Receive ARRR
 
@@ -13,11 +13,11 @@
 7. Give the sender only the payment address or payment QR code.
 8. Wait for the transaction to appear in Activity and receive confirmations.
 
+When the selected key supports both pools, Receive opens on **Ironwood** by default on Pirate Chain mainnet, including during a rescan. If the sending wallet only supports Sapling, select **Sapling** before copying the address. Existing addresses for either pool can still receive funds.
+
 | Mobile | Desktop |
 |---|---|
 | ![Receive page on a mobile device with a shielded payment QR code](images/receive-phone.png) | ![Receive page on a desktop computer with a shielded payment QR code](images/receive-desktop.png) |
-
-The operating system may hide sensitive text in screenshots or screen sharing. Use the copy button in Stashi Wallet when you need the full address.
 
 ### Address rotation
 
@@ -34,9 +34,9 @@ Address labels and colour tags are local organisation tools. They are not writte
 3. Confirm that the address is a Pirate Chain address from the intended recipient.
 4. Enter the amount.
 5. Add a memo only if the recipient expects you to include a message. A memo may be visible to the recipient and to anyone who later obtains the relevant viewing authority.
-6. Review the source selector. **Auto (all keys)** allows Stashi Wallet to choose spendable notes across eligible keys. Select a specific key only when you need to control the source.
+6. To change the source, open **Additional options > Spend from**. **Auto (all keys)** allows Stashi Wallet to choose spendable notes across eligible keys.
 7. Review the network fee and total.
-8. Continue to the confirmation screen.
+8. Select **Review transaction**.
 9. Check the address, amount, memo, fee, and source again.
 10. Approve the transaction with the requested passphrase or biometric check.
 11. Keep the transaction ID until the recipient confirms receipt.

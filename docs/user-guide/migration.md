@@ -20,12 +20,12 @@ Moving a wallet means importing its seed phrase and any separate keys into Stash
 3. Select the seed phrase language if required.
 4. Enter the 24 words of the seed phrase in order.
 5. Set a local passphrase and optional biometrics.
-6. Enter a birthday height from before the oldest expected transaction.
+6. Choose a date or height from before the oldest expected transaction. Choose **I do not know** to scan the full history if the wallet's age is uncertain.
 7. Finish the setup.
 8. Keep the application open until the historical scan is complete.
 9. Compare the balance and Activity page with the previous wallet.
 
-The standard seed account is account 0. During recovery, Stashi Wallet also checks the five legacy Sapling lookahead accounts, accounts 1 through 5. Unused lookahead accounts are not retained after the discovery scan. This keeps later synchronisation efficient.
+The standard seed account is account 0. During recovery, Stashi also checks the five legacy Sapling lookahead accounts, accounts 1 through 5. It shows accounts where it finds payment history. An explicit rescan rechecks those five accounts if they appeared unused earlier. For higher account numbers, use the controls below.
 
 ## Find funds in higher seed accounts
 

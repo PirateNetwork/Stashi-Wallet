@@ -20,6 +20,8 @@ Tor routes the light-server connection through the Tor network. It improves netw
 
 Changing a Tor exit path does not change wallet keys or addresses.
 
+When you open Swap with Tor selected, wallet synchronisation continues over Tor and the swap engine uses a direct connection. See [Swap connections and privacy](swaps.md#connections-and-privacy).
+
 ### SOCKS5
 
 SOCKS5 sends the connection through a proxy that you provide. Enter a host and port that you control or trust. A proxy can observe connection metadata and is not automatically private because it uses SOCKS5.
@@ -49,13 +51,15 @@ Use Manual mode for testing or when you operate a trusted server. Return to Auto
 - **Downloading** means that Stashi Wallet is obtaining compact blockchain data that is not already cached.
 - **Scanning** means that Stashi Wallet is testing compact outputs against the wallet's Sapling and Ironwood keys and updating wallet information.
 - **Finalising** means that Stashi Wallet is saving the latest results and refreshing balances and Activity.
-- **Synced** means that Stashi Wallet has processed the chain height reported by the light server.
+- **Synced** means that Stashi Wallet has scanned to the reported chain height and finished validating the wallet's scan results.
 
 The blockchain height should continue to move when the chain advances. A connected status without block progress does not confirm that a server is healthy.
 
 ## Cached blocks and rescans
 
 Stashi Wallet keeps validated compact blocks locally so that a rescan does not need to download the same range again. Stashi Wallet checks cached data before reuse. Adding a seed account or imported key starts the historical replay required to test the new key against the relevant blocks.
+
+Each wallet keeps its own scan progress. Stashi can reuse verified block data across wallets, but a wallet still needs to scan those blocks against its own keys if it has never processed them.
 
 ## If Preparing sync does not finish
 

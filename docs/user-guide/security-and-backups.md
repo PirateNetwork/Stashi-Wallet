@@ -49,6 +49,10 @@ Biometric unlock uses the device security system. Its security depends on the de
 - Remove biometric access before giving the unlocked device to another person.
 - If secure storage fails, use the local passphrase and review the device's Keychain, Keystore, or credential settings.
 
+## Screenshots and recordings
+
+Stashi protects sensitive screens from capture where the operating system supports it. **Settings > Security > Allow screenshots and recordings** temporarily lets you turn off that protection on this device after you confirm. Use a test wallet for screenshots or recordings, and turn the setting off when you finish. The device keeps your preference until you change it.
+
 ## Duress passphrase
 
 The optional duress passphrase opens a separate empty decoy wallet when it is entered during unlock. It does not erase the primary wallet or move funds.
