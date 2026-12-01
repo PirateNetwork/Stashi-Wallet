@@ -21,10 +21,9 @@ const distinctPackagePaths = Array.from(
 
 it('expands ordinary patterns in every installed brace-expansion copy', () => {
   for (const packagePath of packagePaths) {
-    expect(require(packagePath)('file.{js,ts}')).toEqual([
-      'file.js',
-      'file.ts',
-    ]);
+    const braceExpansion = require(packagePath);
+    const expand = braceExpansion.expand ?? braceExpansion;
+    expect(expand('file.{js,ts}')).toEqual(['file.js', 'file.ts']);
   }
 });
 
@@ -40,7 +39,8 @@ it('bounds deeply nested, comma-heavy, and rewrite-heavy brace patterns', () => 
     ];
 
     for (const packagePath of ${JSON.stringify(distinctPackagePaths)}) {
-      const expand = require(packagePath);
+      const braceExpansion = require(packagePath);
+      const expand = braceExpansion.expand ?? braceExpansion;
       for (const pattern of payloads) {
         expand(pattern);
       }
