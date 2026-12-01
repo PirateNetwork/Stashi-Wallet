@@ -13,10 +13,14 @@ pub const MAX_LABEL_LENGTH: usize = 100;
 /// Maximum notes length
 pub const MAX_NOTES_LENGTH: usize = 500;
 
+// Migration 46 records this destination. Keep it fixed for upgrades from older builds.
+pub(crate) const GENERAL_FUND_IRONWOOD_ADDRESS: &str =
+    "pirate1gnakevaf7kv2rpcjssahj9uql2juf7kacqra0ynf6j47wsk67evme0f6y0t2r2fl55dqxpktjch";
+
 /// Default donation contacts, in display order (general fund first).
 pub const DONATION_CONTACTS: [(&str, &str, &str); 2] = [
     (
-        "zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2",
+        GENERAL_FUND_IRONWOOD_ADDRESS,
         "Pirate Chain's General Donation Fund",
         "The official address for the Pirate Chain general fund",
     ),
@@ -715,6 +719,7 @@ mod tests {
         entries.sort_by(compare_contacts);
         assert_eq!(entries.len(), 2);
         for (entry, (address, label, notes)) in entries.iter().zip(DONATION_CONTACTS) {
+            IronwoodPaymentAddress::decode_for_network(NetworkType::Mainnet, address).unwrap();
             assert_eq!(entry.address, address);
             assert_eq!(entry.label, label);
             assert_eq!(entry.notes.as_deref(), Some(notes));

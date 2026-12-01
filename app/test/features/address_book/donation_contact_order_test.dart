@@ -21,7 +21,7 @@ void main() {
     );
     final general = contact(
       1,
-      'zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2',
+      'pirate1gnakevaf7kv2rpcjssahj9uql2juf7kacqra0ynf6j47wsk67evme0f6y0t2r2fl55dqxpktjch',
       "Pirate Chain's General Donation Fund",
       pinned: true,
     );

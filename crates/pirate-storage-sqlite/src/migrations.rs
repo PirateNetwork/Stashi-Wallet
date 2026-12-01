@@ -1,10 +1,12 @@
 //! Database schema migrations
 
-use crate::{Error, Result};
+use crate::{address_book::GENERAL_FUND_IRONWOOD_ADDRESS, Error, Result};
 use rusqlite::Connection;
 use std::sync::Mutex;
 
-const SCHEMA_VERSION: i32 = 45;
+const SCHEMA_VERSION: i32 = 46;
+const LEGACY_GENERAL_FUND_ADDRESS: &str =
+    "zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2";
 
 // Wallet activation and UI reads can open separate connections concurrently.
 // Serialize the whole upgrade, including its initial schema-version read:
@@ -182,6 +184,16 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         set_schema_version(&tx, 45)?;
         tx.commit()?;
     }
+    if current_version < 46 {
+        let tx = conn.unchecked_transaction()?;
+        rotate_donation_contact(
+            &tx,
+            LEGACY_GENERAL_FUND_ADDRESS,
+            GENERAL_FUND_IRONWOOD_ADDRESS,
+        )?;
+        set_schema_version(&tx, 46)?;
+        tx.commit()?;
+    }
 
     // Only set schema version if it changed (to avoid UNIQUE constraint errors)
     let final_version = get_schema_version(conn)?;
@@ -219,6 +231,16 @@ fn migrate_v43(conn: &Connection) -> Result<()> {
     const IRONWOOD_DEV_FUND: &str =
         "pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf";
     let tx = conn.unchecked_transaction()?;
+    rotate_donation_contact(&tx, OLD_DEV_FUND, IRONWOOD_DEV_FUND)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn rotate_donation_contact(
+    tx: &rusqlite::Transaction<'_>,
+    old: &str,
+    replacement: &str,
+) -> Result<()> {
     // If the replacement is already saved, retain that contact's metadata and
     // remove only the obsolete duplicate rather than failing the wallet upgrade.
     tx.execute(
@@ -228,19 +250,14 @@ fn migrate_v43(conn: &Connection) -> Result<()> {
              WHERE replacement.wallet_id = address_book.wallet_id
                AND replacement.address = ?2
          )",
-        rusqlite::params![OLD_DEV_FUND, IRONWOOD_DEV_FUND],
+        rusqlite::params![old, replacement],
     )?;
     // Match the old address, not its editable label or pin/color preferences.
     // This includes legacy contacts; deleted defaults are never reinserted.
     tx.execute(
         "UPDATE address_book SET address = ?2, updated_at = ?3 WHERE address = ?1",
-        rusqlite::params![
-            OLD_DEV_FUND,
-            IRONWOOD_DEV_FUND,
-            chrono::Utc::now().to_rfc3339()
-        ],
+        rusqlite::params![old, replacement, chrono::Utc::now().to_rfc3339()],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -2542,13 +2559,12 @@ mod concurrent_open_tests {
 mod donation_contact_upgrade_tests {
     use super::*;
     use crate::address_book::{AddressBookEntry, AddressBookStorage, ColorTag};
+    use crate::{Database, EncryptionAlgorithm, EncryptionKey, MasterKey};
 
     const OLD_DEV_FUND: &str =
         "zs15v92wrnvuwlrdvsm88prkhazhthkeu3p4ts09jw73mnedlrxm7xydxwc2um4l28qan7n5ln95jk";
     const IRONWOOD_DEV_FUND: &str =
         "pirate198r8udsqm0dw6wh8skxzwj6qa0n98cyl7x96s3ql4ap8aawrcvxrghh5a0mfr7na9022svflelf";
-    const GENERAL_FUND: &str =
-        "zs1ymgqg9dnt20q3y6lk8za2a7cq53evmqwy4lvnfruq5z4z9g3tj8znejw28e39r64yakgvcgurv2";
 
     fn v42_address_book() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -2587,7 +2603,7 @@ mod donation_contact_upgrade_tests {
             conn,
             AddressBookEntry::new(
                 wallet_id.into(),
-                GENERAL_FUND.into(),
+                LEGACY_GENERAL_FUND_ADDRESS.into(),
                 "Pirate Chain's General Donation Fund".into(),
             )
             .with_notes("The official address for the Pirate Chain general fund".into())
@@ -2622,6 +2638,89 @@ mod donation_contact_upgrade_tests {
     }
 
     #[test]
+    fn v46_rotates_the_saved_general_fund_when_reopening_an_encrypted_book() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("address-book.db");
+        let key = EncryptionKey::from_passphrase("test-passphrase", &[0; 16]).unwrap();
+        let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let db = Database::open(&path, &key, master_key.clone()).unwrap();
+        db.conn()
+            .execute("DELETE FROM schema_version WHERE version > 45", [])
+            .unwrap();
+        assert_eq!(get_schema_version(db.conn()).unwrap(), 45);
+
+        let mut original = saved_contact(
+            db.conn(),
+            AddressBookEntry::new(
+                "shared".into(),
+                LEGACY_GENERAL_FUND_ADDRESS.into(),
+                "My General Fund contact".into(),
+            )
+            .with_notes("Keep my notes".into())
+            .with_color_tag(ColorTag::Blue),
+        );
+        // An already saved replacement in a legacy wallet keeps its details.
+        let replacement = saved_contact(
+            db.conn(),
+            AddressBookEntry::new(
+                "legacy".into(),
+                GENERAL_FUND_IRONWOOD_ADDRESS.into(),
+                "Saved Ironwood address".into(),
+            ),
+        );
+        saved_contact(
+            db.conn(),
+            AddressBookEntry::new(
+                "legacy".into(),
+                LEGACY_GENERAL_FUND_ADDRESS.into(),
+                "Old General Fund contact".into(),
+            ),
+        );
+        let development = saved_contact(
+            db.conn(),
+            AddressBookEntry::new(
+                "legacy".into(),
+                IRONWOOD_DEV_FUND.into(),
+                "Development Fund contact".into(),
+            ),
+        );
+        drop(db);
+
+        let db = Database::open(&path, &key, master_key.clone()).unwrap();
+        let migrated = AddressBookStorage::get_by_id(db.conn(), "shared", original.id)
+            .unwrap()
+            .unwrap();
+        original.address = GENERAL_FUND_IRONWOOD_ADDRESS.into();
+        original.updated_at.clone_from(&migrated.updated_at);
+        assert_same_contact(&migrated, &original);
+        assert!(
+            !AddressBookStorage::exists(db.conn(), "legacy", LEGACY_GENERAL_FUND_ADDRESS).unwrap()
+        );
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(db.conn(), "legacy", replacement.id)
+                .unwrap()
+                .unwrap(),
+            &replacement,
+        );
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(db.conn(), "legacy", development.id)
+                .unwrap()
+                .unwrap(),
+            &development,
+        );
+        assert_eq!(get_schema_version(db.conn()).unwrap(), SCHEMA_VERSION);
+        drop(db);
+
+        let db = Database::open(&path, &key, master_key).unwrap();
+        assert_same_contact(
+            &AddressBookStorage::get_by_id(db.conn(), "shared", original.id)
+                .unwrap()
+                .unwrap(),
+            &migrated,
+        );
+    }
+
+    #[test]
     fn v43_rotates_existing_dev_fund_without_losing_contact_metadata() {
         let conn = v42_address_book();
         let mut dev = seed_v42_defaults(&conn, "wallet-a");
@@ -2638,10 +2737,6 @@ mod donation_contact_upgrade_tests {
         dev = AddressBookStorage::get_by_id(&conn, "wallet-a", dev.id)
             .unwrap()
             .unwrap();
-        let general = AddressBookStorage::get_by_address(&conn, "wallet-a", GENERAL_FUND)
-            .unwrap()
-            .unwrap();
-
         run_migrations(&conn).unwrap();
 
         let migrated = AddressBookStorage::get_by_id(&conn, "wallet-a", dev.id)
@@ -2654,11 +2749,8 @@ mod donation_contact_upgrade_tests {
         assert_same_contact(&migrated, &dev);
         assert!(!AddressBookStorage::exists(&conn, "wallet-a", OLD_DEV_FUND).unwrap());
         assert_eq!(AddressBookStorage::count(&conn, "wallet-a").unwrap(), 2);
-        assert_same_contact(
-            &AddressBookStorage::get_by_address(&conn, "wallet-a", GENERAL_FUND)
-                .unwrap()
-                .unwrap(),
-            &general,
+        assert!(
+            AddressBookStorage::exists(&conn, "wallet-a", GENERAL_FUND_IRONWOOD_ADDRESS).unwrap()
         );
         assert_eq!(get_schema_version(&conn).unwrap(), SCHEMA_VERSION);
     }

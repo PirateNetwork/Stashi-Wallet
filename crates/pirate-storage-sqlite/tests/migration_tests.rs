@@ -6,7 +6,7 @@ use pirate_storage_sqlite::migrations;
 use rusqlite::Connection;
 use tempfile::NamedTempFile;
 
-const EXPECTED_SCHEMA_VERSION: i32 = 45;
+const EXPECTED_SCHEMA_VERSION: i32 = 46;
 
 // Focused legacy snapshots still include the existing wallet address-book table.
 // Later migrations update its contacts even when the test targets another table.
