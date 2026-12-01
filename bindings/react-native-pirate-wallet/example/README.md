@@ -45,6 +45,15 @@ yarn android
 
 ### For iOS
 
+Use Ruby 3.2 or newer with Bundler. From the example directory, prepare CocoaPods
+and install the pods before launching the app.
+
+```bash
+ruby prepare_cocoapods.rb
+bundle install
+(cd ios && bundle exec pod install)
+```
+
 ```bash
 # using npm
 npm run ios

@@ -1421,17 +1421,17 @@ jobs:
           cd bindings/react-native-pirate-wallet/example
           npm ci
 
-      - name: Install CocoaPods
-        run: gem install cocoapods -v ${{ env.COCOAPODS_VERSION }}
-
-      - name: Verify CocoaPods
+      - name: Install React Native example CocoaPods bundle
+        working-directory: bindings/react-native-pirate-wallet/example
         run: |
-          pod --version
+          ruby prepare_cocoapods.rb
+          bundle install
+          bundle exec pod --version
 
       - name: Install iOS example app pods
         run: |
           cd bindings/react-native-pirate-wallet/example/ios
-          pod install
+          bundle exec pod install
           node ../../scripts/verify-package.js
 
       - name: Build iOS example app for React Native plugin
