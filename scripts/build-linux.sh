@@ -258,6 +258,13 @@ mkdir -p "$OUTPUT_DIR"
 
 runtime_executable="$BUNDLE_DIR/stashi-wallet"
 [ -f "$runtime_executable" ] || error "Installed Linux executable not found: $runtime_executable"
+if ! LC_ALL=C readelf --dynamic --wide "$runtime_executable" | awk '
+    $2 == "(NEEDED)" && $NF == "[libgcc_s.so.1]" { gcc = NR }
+    $2 == "(NEEDED)" && $NF == "[libflutter_linux_gtk.so]" { flutter = NR }
+    END { exit !(gcc && flutter && gcc < flutter) }
+'; then
+    error "The Linux executable must load libgcc_s.so.1 before libflutter_linux_gtk.so."
+fi
 runtime_hash="$(sha256sum "$runtime_executable" | awk '{print $1}')"
 payload_name="installed-payload-linux.txt"
 if [[ "$DEB_ARCH" == arm64 ]]; then
@@ -470,12 +477,11 @@ EOF
 build_deb() {
     log "Creating Debian package..."
 
-    # The launcher and secure-storage plugin dynamically link to libsecret.
-    # Declare the runtime library so APT installs it on either architecture.
-    local deb_depends="libgtk-3-0, libglib2.0-0, libsqlite3-0, libsecret-1-0"
+    # The runner links to libgcc_s and to libsecret on both architectures.
+    local deb_depends="libgtk-3-0, libglib2.0-0, libsqlite3-0, libsecret-1-0, libgcc-s1"
     if [[ "$DEB_ARCH" == arm64 ]]; then
-        # KDF needs libudev/libgcc; the Linux build baseline is glibc 2.35.
-        deb_depends+=", libudev1, libgcc-s1, libc6 (>= 2.35)"
+        # ARM64 KDF also needs libudev and glibc 2.35 or newer.
+        deb_depends+=", libudev1, libc6 (>= 2.35)"
     fi
     
     DEB_DIR="$OUTPUT_DIR/deb"

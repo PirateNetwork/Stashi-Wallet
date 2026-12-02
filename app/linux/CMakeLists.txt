@@ -75,6 +75,11 @@ set_target_properties(${BINARY_NAME} PROPERTIES OUTPUT_NAME "stashi-wallet")
 apply_standard_settings(${BINARY_NAME})
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# Flutter 3.50.1 exports only part of its unwinder. Load libgcc_s first so
+# Rust stack walking and frame access use the same runtime. Remove this when
+# the pinned engine includes flutter/flutter#196451.
+target_link_options(${BINARY_NAME} PRIVATE
+  "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::EPOXY)

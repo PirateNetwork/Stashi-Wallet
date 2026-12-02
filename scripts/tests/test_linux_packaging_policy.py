@@ -116,7 +116,7 @@ class LinuxPackagingPolicyTest(unittest.TestCase):
     "Debian package inspection requires Linux and dpkg-deb",
 )
 class DebianRuntimeDependenciesTest(unittest.TestCase):
-    def test_emitted_packages_require_libsecret_on_both_architectures(self) -> None:
+    def test_emitted_packages_declare_the_runner_runtime_dependencies(self) -> None:
         # Exercise the production packaging function with a small fixture bundle,
         # avoiding a Flutter rebuild while inspecting real .deb control metadata.
         match = re.search(
@@ -160,8 +160,11 @@ class DebianRuntimeDependenciesTest(unittest.TestCase):
                 dependencies = subprocess.check_output(
                     ["dpkg-deb", "--field", str(package), "Depends"], text=True
                 )
-                self.assertIn(
-                    "libsecret-1-0", {item.strip() for item in dependencies.split(",")}
+                self.assertTrue(
+                    {"libsecret-1-0", "libgcc-s1"}.issubset(
+                        {item.strip() for item in dependencies.split(",")}
+                    ),
+                    dependencies,
                 )
                 self.assertEqual(
                     subprocess.check_output(
