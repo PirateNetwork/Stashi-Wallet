@@ -1,8 +1,51 @@
 import 'dart:math' show max, min;
 
+import 'package:komodo_defi_types/komodo_defi_type_utils.dart'
+    show tryParseJson;
+
 import '../ffi/generated/models.dart' show WalletMeta;
 
 const _saplingActivationHeight = 152855;
+
+// Wire identifiers from KDF Reloaded's InitStandaloneCoinError. Keep server-supplied
+// error messages and data out of the exported debug log.
+const _arrrActivationErrorCodes = {
+  'CoinCreationError',
+  'CoinIsAlreadyActivated',
+  'TaskTimedOut',
+  'NoSuchTask',
+  'CoinConfigIsNotFound',
+  'CoinProtocolParseError',
+  'UnexpectedCoinProtocol',
+  'SwapEvidenceNodeNotInList',
+  'Transport',
+  'Internal',
+};
+
+/// Returns a fixed diagnostic code from KDF's structured activation error.
+String kdfArrrActivationErrorCode(Object? details, {String? sdkError}) {
+  // The pinned SDK stringifies GeneralErrorResponse as prefixed JSON when
+  // it emits a failed activation. Accept only that exact error envelope.
+  const sdkErrorPrefix = 'GeneralErrorResponse: ';
+  final failure = switch (details) {
+    {'error_type': String()} => details,
+    {'error': final Map<Object?, Object?> error} => error,
+    _ when sdkError != null && sdkError.startsWith(sdkErrorPrefix) =>
+      tryParseJson(sdkError.substring(sdkErrorPrefix.length)),
+    _ => null,
+  };
+  return switch (failure) {
+    {
+      'error_type': 'CoinCreationError',
+      'error_data': {'error': 'ZCashParamsNotFound'},
+    } =>
+      'ZCashParamsNotFound',
+    {'error_type': final String code}
+        when _arrrActivationErrorCodes.contains(code) =>
+      code,
+    _ => 'unknown',
+  };
+}
 
 /// A mainnet Sapling scan for a specific wallet. Keep this anchor across
 /// retries: Reloaded re-creates the scan state when the requested height changes.

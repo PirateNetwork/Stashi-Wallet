@@ -20,6 +20,8 @@ import '../ffi/generated/models.dart'
         TunnelMode_Socks5,
         TunnelMode_Tor;
 import '../i18n/arb_text_localizer.dart';
+import '../logging/debug_event_log.dart';
+import '../logging/debug_log_controller.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_fee_rpc.dart';
@@ -457,29 +459,76 @@ class KdfSwapEngine {
     KomodoDefiSdk? sdk,
     int generation,
   ) async {
-    _assertActivationEpoch(sdk, generation);
-    if (sdk != null && ticker == supportedBase) {
-      await _configureArrrActivation(sdk);
-      _assertActivationEpoch(sdk, generation);
-    }
-    final progress =
-        _assetActivationForTesting?.call(ticker) ??
-        sdk!.assets.activateAsset(
-          _swapServers!.forActivation(_findAsset(sdk, ticker)),
-        );
-    final updates = StreamIterator(
-      progress.map((step) {
-        _assertActivationEpoch(sdk, generation);
-        return step;
-      }),
-    );
-    _activationUpdates.add(updates);
+    final activationClock =
+        ticker == supportedBase && DebugLogController.isEnabled
+        ? (Stopwatch()..start())
+        : null;
+    kdf_types.ActivationStep? lastStep;
+    var errorCode = 'unknown';
+    var activated = false;
     try {
-      await _awaitAssetActivation(updates, ticker);
+      _assertActivationEpoch(sdk, generation);
+      if (sdk != null && ticker == supportedBase) {
+        await _configureArrrActivation(sdk);
+        _assertActivationEpoch(sdk, generation);
+      }
+      final progress =
+          _assetActivationForTesting?.call(ticker) ??
+          sdk!.assets.activateAsset(
+            _swapServers!.forActivation(_findAsset(sdk, ticker)),
+          );
+      final updates = StreamIterator(
+        progress.map((step) {
+          _assertActivationEpoch(sdk, generation);
+          if (activationClock == null) return step;
+
+          final details = step.progressDetails;
+          final currentStep = details?.currentStep;
+          if (step.isError) {
+            errorCode = kdfArrrActivationErrorCode(
+              details?.additionalInfo['rawDetails'],
+              sdkError: step.errorMessage,
+            );
+          } else if (currentStep != null && currentStep != lastStep) {
+            lastStep = currentStep;
+            unawaited(
+              appendDebugEvent(
+                id: 'log_arrr_activation_phase',
+                message: 'ARRR activation phase observed',
+                fields: {
+                  'phase': currentStep.name,
+                  'elapsed_ms': activationClock.elapsedMilliseconds,
+                },
+              ),
+            );
+          }
+          return step;
+        }),
+      );
+      _activationUpdates.add(updates);
+      try {
+        await _awaitAssetActivation(updates, ticker);
+      } finally {
+        _activationUpdates.remove(updates);
+      }
+      _assertActivationEpoch(sdk, generation);
+      activated = true;
     } finally {
-      _activationUpdates.remove(updates);
+      if (activationClock != null) {
+        unawaited(
+          appendDebugEvent(
+            id: 'log_arrr_activation_finished',
+            message: 'ARRR activation ended',
+            fields: {
+              'activated': activated,
+              'elapsed_ms': activationClock.elapsedMilliseconds,
+              if (!activated) 'error_code': errorCode,
+              if (!activated && lastStep != null) 'last_phase': lastStep!.name,
+            },
+          ),
+        );
+      }
     }
-    _assertActivationEpoch(sdk, generation);
   }
 
   void _assertActivationEpoch(KomodoDefiSdk? sdk, int generation) {

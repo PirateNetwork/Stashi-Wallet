@@ -8,6 +8,55 @@ import 'package:pirate_wallet/core/swaps/kdf_reloaded_rpc.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 
 void main() {
+  test('ARRR activation diagnostics only report known KDF error codes', () {
+    for (final details in <Object?>[
+      null,
+      'Transport: https://private.example',
+      {'error_type': 'C:/private/wallet.db'},
+      {
+        'error': {'error_type': 'new_code'},
+      },
+    ]) {
+      expect(kdfArrrActivationErrorCode(details), 'unknown');
+    }
+    expect(
+      kdfArrrActivationErrorCode({
+        'error': 'Could not connect to https://private.example',
+        'error_type': 'Transport',
+      }),
+      'Transport',
+    );
+    expect(
+      kdfArrrActivationErrorCode({
+        'error': {'error_type': 'Internal'},
+      }),
+      'Internal',
+    );
+    expect(
+      kdfArrrActivationErrorCode({
+        'error_type': 'CoinCreationError',
+        'error_data': {'error': 'ZCashParamsNotFound'},
+      }),
+      'ZCashParamsNotFound',
+    );
+    expect(
+      kdfArrrActivationErrorCode(
+        null,
+        sdkError:
+            'GeneralErrorResponse: '
+            '{"error_type":"TaskTimedOut","error_data":{"path":"/tmp/private"}}',
+      ),
+      'TaskTimedOut',
+    );
+    expect(
+      kdfArrrActivationErrorCode(
+        null,
+        sdkError: 'GeneralErrorResponse: {"error_type":"secret"}',
+      ),
+      'unknown',
+    );
+  });
+
   test('sends an explicit birthday or the earliest Sapling block', () {
     final servers = [
       Uri.parse('https://lightd.example:443'),
