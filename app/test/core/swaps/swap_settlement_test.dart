@@ -784,6 +784,8 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<void> activatePair(SwapPair pair) async {}
   @override
+  Future<void> activateAsset(SwapAsset asset) async {}
+  @override
   Future<void> validateAddress(SwapAsset asset, String address) async {}
   @override
   Future<Decimal> coinBalance(SwapAsset asset) async => balance;

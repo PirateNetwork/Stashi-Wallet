@@ -1540,8 +1540,15 @@ class AtomicSwapService {
     Map<String, dynamic> record,
   ) => _engine.withdrawalStatus(PreparedKdfWithdrawal.fromJson(record));
 
-  Future<void> activateIntent(SwapIntent intent) =>
-      _engine.activatePair(intent.pair);
+  Future<void> activateIntent(SwapIntent intent) {
+    if (intent.journal case {
+      'recoveryWithdrawal': true,
+      'asset': final String ticker,
+    }) {
+      return _engine.activateAsset(SwapAsset.parse(ticker));
+    }
+    return _engine.activatePair(intent.pair);
+  }
 
   Future<void> prepareDelivery(
     SwapIntent intent, {
@@ -1775,7 +1782,7 @@ class AtomicSwapService {
     String walletId, {
     required SwapAsset asset,
   }) => withWallet(walletId, () async {
-    await _activate(asset);
+    await _engine.activateAsset(asset);
     return _engine.getDepositAddress(asset);
   });
   Future<String> getArrrDepositAddress(String walletId) =>
@@ -1810,7 +1817,7 @@ class AtomicSwapService {
       walletId,
       id,
       () => withWallet(walletId, () async {
-        await _activate(asset);
+        await _engine.activateAsset(asset);
         final pending = (await loadIntentHistory(walletId))
             .where(
               (entry) =>
@@ -1931,13 +1938,13 @@ class AtomicSwapService {
         .tr;
     if (intent.executionVersion != 2 ||
         intent.status != SwapIntentStatus.recoveryRequired ||
-        _hasSignedSettlement(intent)) {
+        _hasSignedSettlement(intent) ||
+        (intent.plan.executionLegs.isNotEmpty &&
+            intent.journal['executionCancelled'] != true)) {
       throw StateError(message);
     }
+    await _engine.activatePair(intent.pair);
     if (intent.plan.executionLegs.isNotEmpty) {
-      if (intent.journal['executionCancelled'] != true) {
-        throw StateError(message);
-      }
       final observation = await observeExecutionLegs(intent);
       if (!observation.closed) throw StateError(message);
       for (final child in observation.children) {
@@ -1977,9 +1984,6 @@ class AtomicSwapService {
     }
   }
 
-  Future<void> _activate(SwapAsset asset) => _engine.activatePair(
-    asset == SwapAsset.varrr ? SwapPair.arrrVarrr : SwapPair.arrrLtc,
-  );
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
   loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) =>
       withWallet(walletId, () async {

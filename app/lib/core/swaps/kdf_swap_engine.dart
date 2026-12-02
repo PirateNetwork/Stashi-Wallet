@@ -355,6 +355,9 @@ class KdfSwapEngine {
   Future<void> activatePair(SwapPair pair) =>
       _activateAssets([pair.relTicker, pair.baseTicker]);
 
+  Future<void> activateAsset(SwapAsset asset) =>
+      _activateAssets([asset.ticker]);
+
   Future<void> _activateAssets(List<String> tickers) async {
     _currentNetworkPolicy().assertSupported();
     final sdk = _assetActivationForTesting == null ? _requireSdk() : null;
@@ -1508,7 +1511,7 @@ class KdfSwapEngine {
   Future<Decimal> coinBalance(SwapAsset asset) async {
     final generation = _lifecycleGeneration;
     final sdk = _sdk;
-    await _activateAssets([asset.ticker]);
+    await activateAsset(asset);
     _assertActivationEpoch(sdk, generation);
     return spendableTradingBalance(asset);
   }

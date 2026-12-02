@@ -599,7 +599,7 @@ void main() {
     );
   });
 
-  test('vARRR recovery keeps its activation pair across restart', () async {
+  test('vARRR withdrawal activates its own coin across restart', () async {
     await service.withdrawFundingAsset(
       walletId: 'wallet',
       asset: SwapAsset.varrr,
@@ -611,10 +611,12 @@ void main() {
     expect(saved.plan.pair, SwapPair.arrrVarrr);
     expect(saved.journal['withdrawalAmount'], '1');
     expect(saved.journal['withdrawalMax'], isFalse);
+    expect(engine.activatedAssets, [SwapAsset.varrr]);
 
-    engine.activated.clear();
+    engine.activatedAssets.clear();
     await service.activateIntent(saved);
-    expect(engine.activated, [SwapPair.arrrVarrr]);
+    expect(engine.activatedAssets, [SwapAsset.varrr]);
+    expect(engine.activated, isEmpty);
   });
 
   test('same pending exact withdrawal resumes its original bytes', () async {
@@ -808,6 +810,7 @@ class _Engine extends KdfSwapEngine {
   KdfSwapExecution? execution;
   final List<String> cancellations = [];
   final List<SwapPair> activated = [];
+  final List<SwapAsset> activatedAssets = [];
   final List<PreparedKdfWithdrawal> broadcasts = [];
   final List<({SwapAsset asset, String address})> validated = [];
   String? invalidAddress;
@@ -855,6 +858,11 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<void> activatePair(SwapPair pair) async {
     activated.add(pair);
+  }
+
+  @override
+  Future<void> activateAsset(SwapAsset asset) async {
+    activatedAssets.add(asset);
   }
 
   @override

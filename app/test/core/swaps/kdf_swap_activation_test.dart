@@ -1,9 +1,23 @@
 import 'dart:async';
 
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
+import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:test/test.dart';
+
+class _DepositEngine extends KdfSwapEngine {
+  _DepositEngine({required super.assetActivationForTesting})
+    : super(rpcForTesting: _reloadedVersion);
+
+  @override
+  Future<void> ensureStarted(String walletId) async {}
+
+  @override
+  Future<String> getDepositAddress(SwapAsset asset) async =>
+      'deposit-${asset.ticker}';
+}
 
 Future<void> _flushActivation() => Future<void>.delayed(Duration.zero);
 
@@ -24,6 +38,41 @@ Future<Map<String, dynamic>> _reloadedVersion(
 }
 
 void main() {
+  test(
+    'deposit addresses only require activation of their own asset',
+    () async {
+      final activations = <String>[];
+      final engine = _DepositEngine(
+        assetActivationForTesting: (ticker) {
+          activations.add(ticker);
+          return Stream.value(
+            ticker == 'ARRR'
+                ? kdf_types.ActivationProgress.error(message: 'Scan failed')
+                : kdf_types.ActivationProgress.success(),
+          );
+        },
+      );
+      addTearDown(engine.dispose);
+      final service = AtomicSwapService(
+        engine: engine,
+        intentStore: InMemorySwapIntentStore(),
+      );
+
+      for (final asset in [SwapAsset.ltc, SwapAsset.varrr]) {
+        expect(
+          await service.getFundingDepositAddress('wallet', asset: asset),
+          'deposit-${asset.ticker}',
+        );
+      }
+      expect(activations, ['LTC', 'vARRR']);
+      await expectLater(
+        service.getFundingDepositAddress('wallet', asset: SwapAsset.arrr),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+      expect(activations, ['LTC', 'vARRR', 'ARRR']);
+    },
+  );
+
   test('overlapping pairs share each pending coin activation', () async {
     final calls = <String>[];
     final progress = <String, StreamController<kdf_types.ActivationProgress>>{};
