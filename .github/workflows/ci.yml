@@ -2560,6 +2560,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Prepare the pinned OpenSSL source
+        if: steps.signing.outputs.enabled == 'true'
         run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter
@@ -2758,6 +2759,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Prepare the pinned OpenSSL source
+        if: steps.signing.outputs.enabled == 'true'
         run: python3 scripts/prepare-openssl-source.py
 
       - name: Setup Flutter

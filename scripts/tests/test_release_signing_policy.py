@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -115,6 +116,19 @@ class ReleaseSigningPolicyTest(unittest.TestCase):
             '"release/signatures-${GITHUB_REF_NAME}.zip"',
             self.workflow,
         )
+
+    def test_apple_signing_prepares_openssl_only_when_enabled(self) -> None:
+        for job_name in ("sign-macos", "sign-ios"):
+            with self.subTest(job=job_name):
+                _, found, remaining = self.workflow.partition(f"\n  {job_name}:\n")
+                self.assertTrue(found)
+                job = re.split(r"(?m)^  [\w-]+:\s*$", remaining, maxsplit=1)[0]
+                self.assertIn(
+                    "      - name: Prepare the pinned OpenSSL source\n"
+                    "        if: steps.signing.outputs.enabled == 'true'\n"
+                    "        run: python3 scripts/prepare-openssl-source.py\n",
+                    job,
+                )
 
     def test_macos_refresh_regenerates_verification_material(self) -> None:
         self.assertIn(
