@@ -1310,8 +1310,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
-        with:
-          gradle-version: "8.13"
 
       - name: Smoke test React Native JS wrapper
         run: |
@@ -1323,16 +1321,26 @@ jobs:
           npm test -- --runInBand
 
       - name: Build Android example app for React Native plugin
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-rn-example-android
+        shell: bash
         run: |
           cd bindings/react-native-pirate-wallet/example/android
           chmod +x ./gradlew
+          log="$(mktemp "$RUNNER_TEMP/gradle-rn-example.XXXXXX")"
+          trap 'rm -f "$log"' EXIT
+          if ./gradlew --no-daemon assembleDebug 2>&1 | tee "$log"; then
+            exit 0
+          else
+            status=$?
+          fi
+          if ! grep -Fq 'Received status code 429 from server' "$log"; then
+            exit "$status"
+          fi
+
+          echo 'Gradle dependency downloads were rate-limited. Retrying once in 60 seconds.'
+          sleep 60
           ./gradlew --no-daemon assembleDebug
 
       - name: Build Android example with external Sapling parameters
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-rn-example-android
         run: |
           # Gradle resolves the staged sibling package without another npm install.
           cd bindings/react-native-pirate-wallet/example/android
