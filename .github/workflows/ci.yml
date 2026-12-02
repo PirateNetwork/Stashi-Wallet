@@ -1334,9 +1334,8 @@ jobs:
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/gradle-rn-example-android
         run: |
-          cd bindings/react-native-pirate-wallet/example
-          npm install --no-save --package-lock=false --ignore-scripts --legacy-peer-deps --no-audit --no-fund ../../react-native-pirate-wallet-android-external
-          cd android
+          # Gradle resolves the staged sibling package without another npm install.
+          cd bindings/react-native-pirate-wallet/example/android
           ./gradlew --no-daemon -PpirateWalletAndroidBinaryPackage=react-native-pirate-wallet-android-external assembleDebug
 
       - name: Package React Native plugin
