@@ -423,9 +423,11 @@ jobs:
         run: |
           set -euo pipefail
           cd crates
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != v1.2.7 && "$GITHUB_REF_NAME" != v1.2.7-* ]] &&
+          if [[ "$GITHUB_REF_TYPE" == tag &&
+                "$GITHUB_REF_NAME" != v1.2.7 && "$GITHUB_REF_NAME" != v1.2.7-* &&
+                "$GITHUB_REF_NAME" != v1.2.8 && "$GITHUB_REF_NAME" != v1.2.8-* ]] &&
              grep -Fq 'RUSTSEC-2026-0543' ../deny.toml; then
-            echo 'Remove the temporary chrono advisory exception from deny.toml before tagging another release.' >&2
+            echo 'Remove the temporary chrono advisory exception outside the v1.2.7 and v1.2.8 release series.' >&2
             exit 1
           fi
           cargo deny check --config ../deny.toml

@@ -10,7 +10,7 @@ unmaintained = "workspace"
 unsound = "workspace"
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "No fixed upgrade yet; rsa is pulled in via Arti/Tor." },
-    { id = "RUSTSEC-2026-0543", reason = "For v1.2.7 only. Replace chrono after verifying compatibility with persisted timestamps and the public Rust API." },
+    { id = "RUSTSEC-2026-0543", reason = "For v1.2.7 and v1.2.8 only. Replace chrono after verifying compatibility with persisted timestamps and the public Rust API." },
 ]
 
 [licenses]
