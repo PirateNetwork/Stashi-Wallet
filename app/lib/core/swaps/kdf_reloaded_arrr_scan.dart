@@ -9,7 +9,7 @@ const _saplingActivationHeight = 152855;
 
 // Wire identifiers from KDF Reloaded's InitStandaloneCoinError. Keep server-supplied
 // error messages and data out of the exported debug log.
-const _arrrActivationErrorCodes = {
+const _arrrActivationRpcCodes = {
   'CoinCreationError',
   'CoinIsAlreadyActivated',
   'TaskTimedOut',
@@ -26,12 +26,12 @@ const _arrrActivationErrorCodes = {
 String kdfArrrActivationErrorCode(Object? details, {String? sdkError}) {
   // The pinned SDK stringifies GeneralErrorResponse as prefixed JSON when
   // it emits a failed activation. Accept only that exact error envelope.
-  const sdkErrorPrefix = 'GeneralErrorResponse: ';
+  const sdkExceptionPrefix = 'GeneralErrorResponse: ';
   final failure = switch (details) {
     {'error_type': String()} => details,
     {'error': final Map<Object?, Object?> error} => error,
-    _ when sdkError != null && sdkError.startsWith(sdkErrorPrefix) =>
-      tryParseJson(sdkError.substring(sdkErrorPrefix.length)),
+    _ when sdkError != null && sdkError.startsWith(sdkExceptionPrefix) =>
+      tryParseJson(sdkError.substring(sdkExceptionPrefix.length)),
     _ => null,
   };
   return switch (failure) {
@@ -41,7 +41,7 @@ String kdfArrrActivationErrorCode(Object? details, {String? sdkError}) {
     } =>
       'ZCashParamsNotFound',
     {'error_type': final String code}
-        when _arrrActivationErrorCodes.contains(code) =>
+        when _arrrActivationRpcCodes.contains(code) =>
       code,
     _ => 'unknown',
   };

@@ -467,7 +467,7 @@ class KdfSwapEngine {
         ? (Stopwatch()..start())
         : null;
     kdf_types.ActivationStep? lastStep;
-    var errorCode = 'unknown';
+    var failureCode = 'unknown';
     var activated = false;
     try {
       _assertActivationEpoch(sdk, generation);
@@ -488,7 +488,7 @@ class KdfSwapEngine {
           final details = step.progressDetails;
           final currentStep = details?.currentStep;
           if (step.isError) {
-            errorCode = kdfArrrActivationErrorCode(
+            failureCode = kdfArrrActivationErrorCode(
               details?.additionalInfo['rawDetails'],
               sdkError: step.errorMessage,
             );
@@ -525,7 +525,7 @@ class KdfSwapEngine {
             fields: {
               'activated': activated,
               'elapsed_ms': activationClock.elapsedMilliseconds,
-              if (!activated) 'error_code': errorCode,
+              if (!activated) 'error_code': failureCode,
               if (!activated && lastStep != null) 'last_phase': lastStep!.name,
             },
           ),
