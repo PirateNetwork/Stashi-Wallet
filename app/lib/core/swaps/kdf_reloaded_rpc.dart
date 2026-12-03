@@ -106,35 +106,30 @@ class KdfReloadedRpc {
       wallet,
       previousStartHeight: previousStartHeight,
     );
-    final init = await _authenticated(
-      'task::enable_z_coin::init',
-      scan.activationParams(
-        lightwalletdServers: lightwalletdServers,
-        provingParamsDirectory: provingParamsDirectory,
+    final parameters = scan.activationParams(
+      lightwalletdServers: lightwalletdServers,
+      provingParamsDirectory: provingParamsDirectory,
+    );
+    final updates = StreamIterator(
+      scan.activate(
+        (request) => _request({...request, 'userpass': _password}),
+        parameters['activation_params']! as Map<String, dynamic>,
       ),
     );
-    final taskId = init is Map ? init['task_id'] : null;
-    if (taskId is! int || taskId < 0) {
-      throw const KdfReloadedException('KDF did not start the ARRR scan.');
-    }
     final clock = Stopwatch()..start();
-    while (clock.elapsed < timeout) {
-      final progress = await _authenticated('task::enable_z_coin::status', {
-        'task_id': taskId,
-        'forget_if_finished': true,
-      });
-      if (progress case {'status': 'Ok', 'details': final details}) {
-        return scan.verifyResult(details);
+    try {
+      while (await updates.moveNext().timeout(timeout - clock.elapsed)) {
+        final progress = updates.current;
+        if (progress.isSuccess) return scan.firstBlockHeight;
+        if (progress.isError) break;
       }
-      if (progress is! Map || progress['status'] != 'InProgress') {
-        throw const KdfReloadedException(
-          'KDF could not complete the ARRR scan.',
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      throw const KdfReloadedException('KDF could not complete the ARRR scan.');
+    } on TimeoutException {
+      throw const KdfReloadedException('The ARRR scan did not finish in time.');
+    } finally {
+      // The test owns the whole process and closes it in its teardown.
+      await updates.cancel();
     }
-    // The test owns the whole process and closes it in its teardown.
-    throw const KdfReloadedException('The ARRR scan did not finish in time.');
   }
 
   Future<Object?> _authenticated(
@@ -150,7 +145,7 @@ class KdfReloadedRpc {
     return response['result'];
   }
 
-  Future<Map<String, dynamic>> _request(Map<String, Object> payload) async {
+  Future<Map<String, dynamic>> _request(Map<String, dynamic> payload) async {
     if (_closed) {
       throw const KdfReloadedException('The KDF session has ended.');
     }
@@ -175,7 +170,7 @@ class KdfReloadedRpc {
 
   Future<Map<String, dynamic>> _post(
     HttpClient client,
-    Map<String, Object> payload,
+    Map<String, dynamic> payload,
   ) async {
     final request = await client.postUrl(_endpoint);
     request.followRedirects = false;

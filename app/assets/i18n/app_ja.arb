@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "ARRRのブロックをダウンロード中",
   "Scanning ARRR blocks": "ARRRのブロックをスキャン中",
   "Checking ARRR swap balance": "ARRRのスワップ残高を確認中",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "ARRR の同期を再試行中"
 }

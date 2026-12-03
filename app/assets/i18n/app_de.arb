@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "ARRR-Blöcke werden geladen",
   "Scanning ARRR blocks": "ARRR-Blöcke werden gescannt",
   "Checking ARRR swap balance": "ARRR-Tauschguthaben wird geprüft",
-  "{percent}%": "{percent} %"
+  "{percent}%": "{percent} %",
+  "Retrying ARRR sync": "ARRR-Synchronisierung wird erneut versucht"
 }

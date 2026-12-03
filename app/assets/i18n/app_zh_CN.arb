@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "正在下载 ARRR 区块",
   "Scanning ARRR blocks": "正在扫描 ARRR 区块",
   "Checking ARRR swap balance": "正在检查 ARRR 兑换余额",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "正在重试同步 ARRR"
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart' show WalletMeta;
+import 'package:pirate_wallet/core/swaps/kdf_arrr_activation_progress.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_arrr_scan.dart';
 import 'package:pirate_wallet/core/swaps/kdf_reloaded_rpc.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -39,23 +41,36 @@ void main() {
       }),
       'ZCashParamsNotFound',
     );
-    expect(
-      kdfArrrActivationErrorCode(
-        null,
-        sdkError:
-            'GeneralErrorResponse: '
-            '{"error_type":"TaskTimedOut","error_data":{"path":"/tmp/private"}}',
-      ),
-      'TaskTimedOut',
-    );
-    expect(
-      kdfArrrActivationErrorCode(
-        null,
-        sdkError: 'GeneralErrorResponse: {"error_type":"secret"}',
-      ),
-      'unknown',
-    );
   });
+
+  test(
+    'reports a terminal native activation failure without its payload',
+    () async {
+      final scan = KdfReloadedArrrScan(birthdayHeight: null);
+      final updates = await scan.activate((request) {
+        if (request['method'] == 'task::enable_z_coin::init') {
+          return {
+            'result': {'task_id': 25},
+          };
+        }
+        return {
+          'result': {
+            'status': 'Error',
+            'details': {
+              'error_type': 'TaskTimedOut',
+              'error_data': {'path': '/tmp/private'},
+            },
+          },
+        };
+      }, const {}).toList();
+      expect(updates.single.isError, isTrue);
+      expect(updates.single.progressDetails?.errorCode, 'TaskTimedOut');
+      expect(
+        updates.single.toJson().toString(),
+        isNot(contains('/tmp/private')),
+      );
+    },
+  );
 
   test('sends an explicit birthday or the earliest Sapling block', () {
     final servers = [
@@ -130,6 +145,91 @@ void main() {
         },
       }),
       152855,
+    );
+  });
+
+  test('tracks the same native ARRR activation through an outage', () async {
+    final scan = KdfReloadedArrrScan(birthdayHeight: null);
+    final tracker = KdfArrrActivationProgressTracker(
+      firstBlockHeight: scan.firstBlockHeight,
+    );
+    final statusReplies = <Object>[
+      {
+        'UpdatingBlocksCache': {
+          'current_scanned_block': 595854,
+          'latest_block': 4000000,
+        },
+      },
+      {'TemporaryError': 'private network details'},
+      TimeoutException('local status reply was lost'),
+      {
+        'UpdatingBlocksCache': {
+          'current_scanned_block': 1554354,
+          'latest_block': 4000000,
+        },
+      },
+      {
+        'BuildingWalletDb': {
+          'current_scanned_block': 2076428,
+          'latest_block': 4000000,
+        },
+      },
+      'RequestingWalletBalance',
+    ].iterator;
+    var starts = 0;
+    final updates = await scan
+        .activate(
+          (request) async {
+            if (request['method'] == 'task::enable_z_coin::init') {
+              starts++;
+              return {
+                'result': {'task_id': 25},
+              };
+            }
+            expect(request['method'], 'task::enable_z_coin::status');
+            expect(request['params'], {
+              'task_id': 25,
+              'forget_if_finished': false,
+            });
+            if (statusReplies.moveNext()) {
+              final details = statusReplies.current;
+              if (details is TimeoutException) throw details;
+              return {
+                'result': {'status': 'InProgress', 'details': details},
+              };
+            }
+            return {
+              'result': {
+                'status': 'Ok',
+                'details': {
+                  'ticker': 'ARRR',
+                  'current_block': 4000000,
+                  'first_sync_block': {
+                    'requested': 152855,
+                    'actual': 152855,
+                    'is_pre_sapling': false,
+                  },
+                },
+              },
+            };
+          },
+          const {},
+          pollingInterval: Duration.zero,
+        )
+        .toList();
+    expect(starts, 1);
+    expect(updates.where((update) => update.isSuccess), [updates.last]);
+    expect(updates.take(updates.length - 1).map(tracker.update), [
+      (phase: KdfArrrActivationPhase.downloading, percent: 11),
+      (phase: KdfArrrActivationPhase.retrying, percent: null),
+      (phase: KdfArrrActivationPhase.retrying, percent: null),
+      (phase: KdfArrrActivationPhase.downloading, percent: 36),
+      (phase: KdfArrrActivationPhase.scanning, percent: 50),
+      (phase: KdfArrrActivationPhase.finishing, percent: null),
+    ]);
+    expect(
+      updates.map((update) => update.toJson()).toString(),
+      isNot(contains('private network details')),
     );
   });
 

@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "A descarregar blocos de ARRR",
   "Scanning ARRR blocks": "A verificar blocos de ARRR",
   "Checking ARRR swap balance": "A verificar o saldo de troca de ARRR",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "Tentando sincronizar ARRR novamente"
 }

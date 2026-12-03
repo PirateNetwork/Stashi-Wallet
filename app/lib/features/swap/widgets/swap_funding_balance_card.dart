@@ -30,6 +30,7 @@ class _ArrrActivation extends StatelessWidget {
       KdfArrrActivationPhase.preparing => 'Preparing ARRR swap balance'.tr,
       KdfArrrActivationPhase.downloading => 'Downloading ARRR blocks'.tr,
       KdfArrrActivationPhase.scanning => 'Scanning ARRR blocks'.tr,
+      KdfArrrActivationPhase.retrying => 'Retrying ARRR sync'.tr,
       KdfArrrActivationPhase.finishing => 'Checking ARRR swap balance'.tr,
     };
     final percent = progress.percent;
@@ -141,7 +142,8 @@ class SwapFundingBalanceCard extends StatelessWidget {
         currentActivation != null &&
         (arrrBalance == null ||
             currentActivation.phase == KdfArrrActivationPhase.downloading ||
-            currentActivation.phase == KdfArrrActivationPhase.scanning);
+            currentActivation.phase == KdfArrrActivationPhase.scanning ||
+            currentActivation.phase == KdfArrrActivationPhase.retrying);
     final showRefreshSpinner = isLoading && !showActivation;
     final description = Text(
       'Add funds, withdraw, or recover an interrupted swap.'.tr,

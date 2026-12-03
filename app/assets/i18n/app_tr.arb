@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "ARRR blokları indiriliyor",
   "Scanning ARRR blocks": "ARRR blokları taranıyor",
   "Checking ARRR swap balance": "ARRR takas bakiyesi kontrol ediliyor",
-  "{percent}%": "%{percent}"
+  "{percent}%": "%{percent}",
+  "Retrying ARRR sync": "ARRR eşitlemesi yeniden deneniyor"
 }

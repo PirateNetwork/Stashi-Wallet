@@ -1624,6 +1624,18 @@ void main() {
       }
       await _capture(tester, 'arrr-activation-$label');
 
+      activation.value = (
+        phase: KdfArrrActivationPhase.retrying,
+        percent: null,
+      );
+      await tester.pump();
+      expect(find.text('Retrying ARRR sync'), findsOneWidget);
+      expect(find.text('42%'), findsNothing);
+      expect(deposit.hitTestable(), findsOneWidget);
+      expect(withdraw.hitTestable(), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      await _capture(tester, 'arrr-retrying-$label');
+
       activation.value = (phase: KdfArrrActivationPhase.scanning, percent: 68);
       await tester.pumpAndSettle();
       expect(find.text('Scanning ARRR blocks'), findsOneWidget);

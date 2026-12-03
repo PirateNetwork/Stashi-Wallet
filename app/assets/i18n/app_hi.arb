@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "ARRR ब्लॉक डाउनलोड हो रहे हैं",
   "Scanning ARRR blocks": "ARRR ब्लॉक स्कैन हो रहे हैं",
   "Checking ARRR swap balance": "ARRR स्वैप बैलेंस जाँचा जा रहा है",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "ARRR सिंक की दोबारा कोशिश"
 }

@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "Downloading ARRR blocks",
   "Scanning ARRR blocks": "Scanning ARRR blocks",
   "Checking ARRR swap balance": "Checking ARRR swap balance",
+  "Retrying ARRR sync": "Retrying ARRR sync",
   "{percent}%": "{percent}%"
 }

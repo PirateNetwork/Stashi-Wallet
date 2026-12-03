@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "جارٍ تنزيل كتل ARRR",
   "Scanning ARRR blocks": "جارٍ فحص كتل ARRR",
   "Checking ARRR swap balance": "جارٍ التحقق من رصيد مبادلة ARRR",
-  "{percent}%": "{percent}٪"
+  "{percent}%": "{percent}٪",
+  "Retrying ARRR sync": "إعادة محاولة مزامنة ARRR"
 }

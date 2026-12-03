@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "ARRR-blokken downloaden",
   "Scanning ARRR blocks": "ARRR-blokken scannen",
   "Checking ARRR swap balance": "ARRR-swaptegoed controleren",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "ARRR-synchronisatie opnieuw proberen"
 }

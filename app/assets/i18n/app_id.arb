@@ -1804,5 +1804,6 @@
   "Downloading ARRR blocks": "Mengunduh blok ARRR",
   "Scanning ARRR blocks": "Memindai blok ARRR",
   "Checking ARRR swap balance": "Memeriksa saldo swap ARRR",
-  "{percent}%": "{percent}%"
+  "{percent}%": "{percent}%",
+  "Retrying ARRR sync": "Mencoba ulang sinkronisasi ARRR"
 }

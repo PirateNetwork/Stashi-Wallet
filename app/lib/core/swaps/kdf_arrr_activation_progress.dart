@@ -1,29 +1,40 @@
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 
-enum KdfArrrActivationPhase { preparing, downloading, scanning, finishing }
+enum KdfArrrActivationPhase {
+  preparing,
+  downloading,
+  scanning,
+  retrying,
+  finishing,
+}
 
 typedef KdfArrrActivationProgress = ({
   KdfArrrActivationPhase phase,
   int? percent,
 });
 
-/// Tracks one activation attempt. KDF reports progress against a target height
-/// and emits an initial height for each pass. The first observed height can
-/// already include work done before the first poll.
+/// Tracks one activation attempt against the requested scan range. A cache
+/// hit or reconnect can make the first poll start partway through that range.
 class KdfArrrActivationProgressTracker {
+  KdfArrrActivationProgressTracker({this.firstBlockHeight});
+
+  final int? firstBlockHeight;
   KdfArrrActivationPhase? _pass;
   int? _startHeight;
 
   KdfArrrActivationProgress update(ActivationProgress update) {
     final details = update.progressDetails;
-    final phase = switch (details?.currentStep) {
-      ActivationStep.blockchainSync => KdfArrrActivationPhase.downloading,
-      ActivationStep.database => KdfArrrActivationPhase.scanning,
-      ActivationStep.processing
-          when details?.additionalInfo['phase'] == 'requestingWalletBalance' ||
-              details?.additionalInfo['phase'] == 'finishing' =>
+    final phase = switch (details) {
+      ActivationProgressDetails(currentStep: ActivationStep.connection) =>
+        KdfArrrActivationPhase.retrying,
+      ActivationProgressDetails(currentStep: ActivationStep.blockchainSync) =>
+        KdfArrrActivationPhase.downloading,
+      ActivationProgressDetails(currentStep: ActivationStep.database) =>
+        KdfArrrActivationPhase.scanning,
+      ActivationProgressDetails(
+        currentStep: ActivationStep.complete || ActivationStep.processing,
+      ) =>
         KdfArrrActivationPhase.finishing,
-      ActivationStep.complete => KdfArrrActivationPhase.finishing,
       _ => KdfArrrActivationPhase.preparing,
     };
     int? percent;
@@ -39,7 +50,9 @@ class KdfArrrActivationProgressTracker {
             'latestBlock': final int target,
           }
           when current >= 0 && current <= target && target <= 0xffffffff) {
-        final start = _startHeight ?? current;
+        final start =
+            _startHeight ??
+            (firstBlockHeight == null ? current : firstBlockHeight! - 1);
         if (current < start) {
           _startHeight = current;
           percent = 0;

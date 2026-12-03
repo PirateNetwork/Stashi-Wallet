@@ -14,6 +14,28 @@ Future<Map<String, dynamic>> readKdfFeePreimage(
   if (payload['method'] != 'trade_preimage') {
     throw ArgumentError('Only a read-only fee preview is allowed.');
   }
+  return _readWithTimeout(payload, port, timeout);
+}
+
+/// Status reads can be repeated safely because they never forget the task.
+Future<Map<String, dynamic>> readKdfArrrActivationStatus(
+  Map<String, dynamic> payload, {
+  required int port,
+}) {
+  if (payload['method'] != 'task::enable_z_coin::status' ||
+      (payload['params'] as Map?)?['forget_if_finished'] != false) {
+    throw ArgumentError(
+      'Only a read-only activation status request is allowed.',
+    );
+  }
+  return _readWithTimeout(payload, port, const Duration(seconds: 8));
+}
+
+Future<Map<String, dynamic>> _readWithTimeout(
+  Map<String, dynamic> payload,
+  int port,
+  Duration timeout,
+) async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 2)
     ..findProxy = (_) => 'DIRECT';
@@ -36,14 +58,12 @@ Future<Map<String, dynamic>> _read(
   final response = await request.close();
   final status = response.statusCode;
   if (status != HttpStatus.ok && (status < 400 || status >= 600)) {
-    throw const FormatException('Unexpected local fee preview response.');
+    throw const FormatException('Unexpected local KDF response.');
   }
   final bytes = BytesBuilder(copy: false);
   await for (final chunk in response) {
     if (bytes.length + chunk.length > 128 * 1024) {
-      throw const FormatException(
-        'The local fee preview response is too large.',
-      );
+      throw const FormatException('The local KDF response is too large.');
     }
     bytes.add(chunk);
   }
@@ -51,14 +71,14 @@ Future<Map<String, dynamic>> _read(
   try {
     result = jsonDecode(utf8.decode(bytes.takeBytes()));
   } on FormatException {
-    throw const FormatException('The local fee preview did not return JSON.');
+    throw const FormatException('The local KDF response was not JSON.');
   }
   if (result is! Map<String, dynamic> ||
       status != HttpStatus.ok &&
           result['error_type'] == null &&
           result['error'] == null &&
           result['error_data'] == null) {
-    throw const FormatException('Invalid local fee preview response.');
+    throw const FormatException('Invalid local KDF response.');
   }
   return result;
 }

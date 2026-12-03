@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:pirate_wallet/core/swaps/kdf_fee_rpc.dart';
+import 'package:pirate_wallet/core/swaps/kdf_local_read_rpc.dart';
 import 'package:test/test.dart';
 
 const _preview = {'method': 'trade_preimage', 'userpass': 'test-only'};

@@ -10,6 +10,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
     as kdf_framework;
+import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart'
+    show ActivationMode, ActivationRpcData, ZhtlcActivationParams;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 
 import '../ffi/ffi_bridge.dart';
@@ -26,7 +28,7 @@ import '../logging/debug_log_controller.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_arrr_activation_progress.dart';
-import 'kdf_fee_rpc.dart';
+import 'kdf_local_read_rpc.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
 import 'kdf_reloaded_arrr_scan.dart';
@@ -488,7 +490,9 @@ class KdfSwapEngine {
     int generation,
   ) async {
     final tracker = ticker == supportedBase
-        ? KdfArrrActivationProgressTracker()
+        ? KdfArrrActivationProgressTracker(
+            firstBlockHeight: _arrrScan?.firstBlockHeight,
+          )
         : null;
     final activationClock =
         ticker == supportedBase && DebugLogController.isEnabled
@@ -505,15 +509,13 @@ class KdfSwapEngine {
           percent: null,
         );
       }
-      if (sdk != null && ticker == supportedBase) {
-        await _configureArrrActivation(sdk);
-        _assertActivationEpoch(sdk, generation);
-      }
       final progress =
           _assetActivationForTesting?.call(ticker) ??
-          sdk!.assets.activateAsset(
-            _swapServers!.forActivation(_findAsset(sdk, ticker)),
-          );
+          (ticker == supportedBase
+              ? _activateArrr(sdk!, generation)
+              : sdk!.assets.activateAsset(
+                  _swapServers!.forActivation(_findAsset(sdk, ticker)),
+                ));
       final updates = StreamIterator(
         progress.map((step) {
           _assertActivationEpoch(sdk, generation);
@@ -525,10 +527,7 @@ class KdfSwapEngine {
           final details = step.progressDetails;
           final currentStep = details?.currentStep;
           if (step.isError) {
-            failureCode = kdfArrrActivationErrorCode(
-              details?.additionalInfo['rawDetails'],
-              sdkError: step.errorMessage,
-            );
+            failureCode = details?.errorCode ?? 'unknown';
           } else if (currentStep != null && currentStep != lastStep) {
             lastStep = currentStep;
             unawaited(
@@ -2281,15 +2280,16 @@ class KdfSwapEngine {
     return _KdfSeedMatch.mismatch;
   }
 
-  Future<void> _configureArrrActivation(KomodoDefiSdk sdk) async {
-    final arrr = _findAsset(sdk, supportedBase);
-    final birthday = _arrrScan?.requestedHeight;
-    await sdk.activationConfigService.setOneShotSyncParams(
-      arrr.id,
-      birthday == null
-          ? ZhtlcSyncParams.earliest()
-          : ZhtlcSyncParams.height(birthday),
-    );
+  Stream<kdf_types.ActivationProgress> _activateArrr(
+    KomodoDefiSdk sdk,
+    int generation,
+  ) async* {
+    final enabled = await sdk.client.rpc.generalActivation.getEnabledCoins();
+    _assertActivationEpoch(sdk, generation);
+    if (enabled.result.any((coin) => coin.ticker == supportedBase)) {
+      yield kdf_types.ActivationProgress.success();
+      return;
+    }
     final paramsPath =
         await ZcashParamsDownloaderFactory.getDefaultParamsPath();
     if (paramsPath == null || paramsPath.trim().isEmpty) {
@@ -2297,10 +2297,43 @@ class KdfSwapEngine {
         'Sapling proving parameters must be available before activating swaps.',
       );
     }
-    await sdk.activationConfigService.saveZhtlcConfig(
-      arrr.id,
-      ZhtlcUserConfig(zcashParamsPath: paramsPath),
+    final user = await sdk.auth.currentUser;
+    _assertActivationEpoch(sdk, generation);
+    if (user == null) {
+      throw const KdfSwapEngineException(
+        'The swap wallet is no longer available.',
+      );
+    }
+    final scan = _arrrScan!;
+    final asset = _swapServers!.forActivation(_findAsset(sdk, supportedBase));
+    final params = ZhtlcActivationParams.fromConfigJson(asset.protocol.config);
+    final mode = params.mode!;
+    final rpcData = mode.rpcData!;
+    final birthday = scan.requestedHeight;
+    final activationParams = params.copyWith(
+      zcashParamsPath: paramsPath,
+      privKeyPolicy: user.walletId.authOptions.privKeyPolicy,
+      mode: ActivationMode(
+        rpc: mode.rpc,
+        rpcData: ActivationRpcData(
+          lightWalletDServers: rpcData.lightWalletDServers,
+          electrum: rpcData.electrum,
+          syncParams: birthday == null
+              ? ZhtlcSyncParams.earliest()
+              : ZhtlcSyncParams.height(birthday),
+        ),
+      ),
     );
+    yield* scan.activate((payload) {
+      _assertActivationEpoch(sdk, generation);
+      if (payload['method'] == 'task::enable_z_coin::status') {
+        return readKdfArrrActivationStatus({
+          ...payload,
+          'userpass': _requireRpcPass(),
+        }, port: _rpcPort);
+      }
+      return sdk.client.executeRpc(payload);
+    }, activationParams.toRpcParams());
   }
 
   Future<Map<String, dynamic>> _rpc(Map<String, dynamic> payload) async {
