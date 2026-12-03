@@ -319,13 +319,11 @@ fi
 
 GRADLE_CMD="$(find_gradle || true)"
 if [[ -n "$GRADLE_CMD" ]]; then
-  export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$PROJECT_ROOT/.gradle-android-sdk}"
-  mkdir -p "$GRADLE_USER_HOME"
   if JAVA_HOME_RESOLVED="$(resolve_java_home || true)"; then
     export JAVA_HOME="$JAVA_HOME_RESOLVED"
   fi
-  (cd "$SDK_DIR" && "$GRADLE_CMD" --no-daemon \
-    "-PpirateWalletJniLibsDir=$JNI_DIR" test assembleRelease)
+  (cd "$SDK_DIR" && bash "$SCRIPT_DIR/gradle-with-rate-limit-retry.sh" \
+    "$GRADLE_CMD" --no-daemon "-PpirateWalletJniLibsDir=$JNI_DIR" test assembleRelease)
 else
   echo "Gradle wrapper not present and gradle is not installed. Rust JNI libraries have been staged in $JNI_DIR" >&2
 fi
