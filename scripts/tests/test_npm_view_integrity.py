@@ -69,20 +69,19 @@ class NpmViewIntegrityTest(unittest.TestCase):
             workflow[verification:],
         )
 
-    def test_release_can_retry_an_unchanged_unpublished_version(self) -> None:
+    def test_npm_publication_requires_a_react_native_version_change(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
         publication = workflow.split("  publish-react-native-npm:\n", 1)[1]
         gate = publication.split("    if: >-\n", 1)[1].split(
             "    environment:", 1
         )[0]
 
-        # Registry state must decide whether to publish, even when the previous
-        # release tag declared the same version but its npm publication failed.
         self.assertEqual(
             " ".join(gate.split()),
             "github.event_name == 'push' && "
             "startsWith(github.ref, 'refs/tags/v') && "
-            "vars.NPM_PUBLISH_ENABLED == 'true'",
+            "vars.NPM_PUBLISH_ENABLED == 'true' && "
+            "needs.backend-release-plan.outputs.react_native_plugin_changed == 'true'",
         )
         dependencies = publication.split("    needs:\n", 1)[1].split(
             "    steps:", 1
