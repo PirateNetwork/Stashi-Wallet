@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:decimal/decimal.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
@@ -24,6 +25,7 @@ import '../logging/debug_event_log.dart';
 import '../logging/debug_log_controller.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
+import 'kdf_arrr_activation_progress.dart';
 import 'kdf_fee_rpc.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
@@ -247,6 +249,9 @@ class KdfSwapEngine {
   final KdfSwapAssetActivationForTesting? _assetActivationForTesting;
   final KdfSwapStopForTesting? _stopForTesting;
   final _assetActivations = <String, Future<void>>{};
+  final _arrrActivationProgress = ValueNotifier<KdfArrrActivationProgress?>(
+    null,
+  );
   final _activationUpdates = <StreamIterator<kdf_types.ActivationProgress>>{};
   final _subscribedOrderbooks = <SwapPair>{};
   Future<void>? _runtimeVerification;
@@ -271,6 +276,9 @@ class KdfSwapEngine {
   bool _unverifiedShutdown = false;
 
   bool get isRunning => _sdk != null && _walletId != null;
+
+  ValueListenable<KdfArrrActivationProgress?> get arrrActivationProgress =>
+      _arrrActivationProgress;
 
   bool isRunningForWallet(String walletId) =>
       _sdk != null && _walletId == walletId;
@@ -468,6 +476,9 @@ class KdfSwapEngine {
       _assetActivations.removeWhere(
         (asset, pending) => asset == ticker && identical(pending, activation),
       );
+      if (ticker == supportedBase && generation == _lifecycleGeneration) {
+        _arrrActivationProgress.value = null;
+      }
     }
   }
 
@@ -476,6 +487,9 @@ class KdfSwapEngine {
     KomodoDefiSdk? sdk,
     int generation,
   ) async {
+    final tracker = ticker == supportedBase
+        ? KdfArrrActivationProgressTracker()
+        : null;
     final activationClock =
         ticker == supportedBase && DebugLogController.isEnabled
         ? (Stopwatch()..start())
@@ -485,6 +499,12 @@ class KdfSwapEngine {
     var activated = false;
     try {
       _assertActivationEpoch(sdk, generation);
+      if (tracker != null) {
+        _arrrActivationProgress.value = (
+          phase: KdfArrrActivationPhase.preparing,
+          percent: null,
+        );
+      }
       if (sdk != null && ticker == supportedBase) {
         await _configureArrrActivation(sdk);
         _assertActivationEpoch(sdk, generation);
@@ -497,6 +517,9 @@ class KdfSwapEngine {
       final updates = StreamIterator(
         progress.map((step) {
           _assertActivationEpoch(sdk, generation);
+          if (tracker != null && !step.isError) {
+            _arrrActivationProgress.value = tracker.update(step);
+          }
           if (activationClock == null) return step;
 
           final details = step.progressDetails;
@@ -1756,6 +1779,7 @@ class KdfSwapEngine {
     final sdk = _sdk;
     _sdk = null;
     _walletId = null;
+    _arrrActivationProgress.value = null;
     _rpcPassword = null;
     _arrrScan = null;
     _swapServers = null;

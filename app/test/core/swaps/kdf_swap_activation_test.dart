@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
+import 'package:pirate_wallet/core/swaps/kdf_arrr_activation_progress.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -38,6 +39,71 @@ Future<Map<String, dynamic>> _reloadedVersion(
 }
 
 void main() {
+  test(
+    'ARRR activation reports progress from each pass and clears on failure',
+    () async {
+      final updates = StreamController<kdf_types.ActivationProgress>();
+      final engine = KdfSwapEngine(
+        rpcForTesting: _reloadedVersion,
+        assetActivationForTesting: (_) => updates.stream,
+      );
+      addTearDown(engine.dispose);
+      final activation = expectLater(
+        engine.activateAsset(SwapAsset.arrr),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+      await _flushActivation();
+      final progress = engine.arrrActivationProgress;
+      expect(progress.value, (
+        phase: KdfArrrActivationPhase.preparing,
+        percent: null,
+      ));
+
+      Future<void> report(
+        kdf_types.ActivationStep step,
+        int current,
+        int target,
+      ) async {
+        updates.add(
+          kdf_types.ActivationProgress(
+            status: 'fixture',
+            progressDetails: kdf_types.ActivationProgressDetails(
+              currentStep: step,
+              stepCount: 4,
+              additionalInfo: {
+                'currentScannedBlock': current,
+                'latestBlock': target,
+              },
+            ),
+          ),
+        );
+        await _flushActivation();
+      }
+
+      await report(kdf_types.ActivationStep.blockchainSync, 300, 500);
+      expect(progress.value, (
+        phase: KdfArrrActivationPhase.downloading,
+        percent: 0,
+      ));
+      await report(kdf_types.ActivationStep.blockchainSync, 400, 500);
+      expect(progress.value?.percent, 50);
+      await report(kdf_types.ActivationStep.blockchainSync, 501, 500);
+      expect(progress.value?.percent, isNull);
+      await report(kdf_types.ActivationStep.database, 400, 500);
+      expect(progress.value, (
+        phase: KdfArrrActivationPhase.scanning,
+        percent: 0,
+      ));
+      await report(kdf_types.ActivationStep.database, 500, 500);
+      expect(progress.value?.percent, 99);
+
+      updates.add(kdf_types.ActivationProgress.error(message: 'Scan failed'));
+      await updates.close();
+      await activation;
+      expect(progress.value, isNull);
+    },
+  );
+
   test(
     'deposit addresses only require activation of their own asset',
     () async {
@@ -175,6 +241,7 @@ void main() {
       throwsA(isA<KdfSwapEngineException>()),
     );
     await _flushActivation();
+    expect(engine.arrrActivationProgress.value, isNotNull);
     var stopped = false;
     final stopping = engine.stopForTransportChange().then(
       (_) => stopped = true,
@@ -185,6 +252,7 @@ void main() {
     expect(cancelled, isTrue);
     expect(stopped, isFalse);
     expect(disposed, isFalse);
+    expect(engine.arrrActivationProgress.value, isNull);
     cleanup.complete();
     await Future.wait([stopping, disposing]);
     final current = engine.activatePair(SwapPair.arrrLtc);
@@ -198,6 +266,7 @@ void main() {
     progress.last.add(kdf_types.ActivationProgress.success());
     await progress.last.close();
     await current;
+    expect(engine.arrrActivationProgress.value, isNull);
   });
 
   for (final version in ['fbdf870', 'R0.5.0-beta.1-ab9bb16', 'c1b2834']) {
