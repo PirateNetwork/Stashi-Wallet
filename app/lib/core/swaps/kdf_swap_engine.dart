@@ -2145,27 +2145,13 @@ class KdfSwapEngine {
       observe(_KdfStartupPhase.authenticatingWallet);
       var useCanonicalWallet = false;
       try {
-        if (recoveredPasswordKey != null) {
-          final wallets = await sdk.auth.getUsers();
-          if (!wallets.any((user) => user.walletId.name == walletName)) {
-            throw const KdfSwapEngineException(
-              'The original swap wallet could not be found.',
-            );
-          }
-          await sdk.auth.signIn(
-            walletName: walletName,
-            password: walletPassword,
-            options: options,
-          );
-        } else {
-          await _registerOrSignIn(
-            sdk: sdk,
-            walletName: walletName,
-            walletPassword: walletPassword,
-            options: options,
-            seed: seed,
-          );
-        }
+        await _openSwapWallet(
+          sdk: sdk,
+          walletName: walletName,
+          walletPassword: walletPassword,
+          options: options,
+          seedForRegistration: recoveredPasswordKey == null ? seed : null,
+        );
       } catch (error) {
         if (!_looksLikeInvalidBip39Seed(error)) rethrow;
         useCanonicalWallet = true;
@@ -2197,12 +2183,12 @@ class KdfSwapEngine {
         // English-only BIP39 validation rejected it. Preserve that record and
         // use a stable corrected wallet name for the canonical English seed.
         observe(_KdfStartupPhase.authenticatingWallet);
-        await _registerOrSignIn(
+        await _openSwapWallet(
           sdk: sdk,
           walletName: _canonicalKdfWalletName(walletId),
           walletPassword: walletPassword,
           options: options,
-          seed: seed,
+          seedForRegistration: seed,
         );
         observe(_KdfStartupPhase.verifyingWalletIdentity);
         await _assertKdfSeedMatches(sdk, seed, walletPassword);
@@ -2265,26 +2251,31 @@ class KdfSwapEngine {
     );
   }
 
-  Future<void> _registerOrSignIn({
+  Future<void> _openSwapWallet({
     required KomodoDefiSdk sdk,
     required String walletName,
     required String walletPassword,
     required kdf_types.AuthOptions options,
-    required String seed,
+    required String? seedForRegistration,
   }) async {
     try {
-      await sdk.auth.register(
-        walletName: walletName,
-        password: walletPassword,
-        options: options,
-        mnemonic: kdf_types.Mnemonic.plaintext(seed),
-      );
-    } catch (error) {
-      if (!_looksLikeExistingWallet(error)) rethrow;
       await sdk.auth.signIn(
         walletName: walletName,
         password: walletPassword,
         options: options,
+      );
+    } on kdf_types.AuthException catch (error) {
+      if (error.type != kdf_types.AuthExceptionType.walletNotFound) rethrow;
+      if (seedForRegistration == null) {
+        throw const KdfSwapEngineException(
+          'The original swap wallet could not be found.',
+        );
+      }
+      await sdk.auth.register(
+        walletName: walletName,
+        password: walletPassword,
+        options: options,
+        mnemonic: kdf_types.Mnemonic.plaintext(seedForRegistration),
       );
     }
   }
@@ -2546,13 +2537,6 @@ class KdfSwapEngine {
       );
     }
     return uuid;
-  }
-
-  bool _looksLikeExistingWallet(Object error) {
-    final message = error.toString().toLowerCase();
-    return message.contains('already') ||
-        message.contains('exist') ||
-        message.contains('duplicate');
   }
 
   bool _looksLikeInvalidBip39Seed(Object error) {
