@@ -1799,5 +1799,10 @@
   "Transfer from Stashi": "从 Stashi 转账",
   "Use a Sapling receiving address for ARRR.": "请使用 Sapling 收款地址接收 ARRR。",
   "Waiting for orders…": "正在等待订单…",
-  "{count} orders outside this view": "当前视图外有 {count} 个订单"
+  "{count} orders outside this view": "当前视图外有 {count} 个订单",
+  "Preparing ARRR swap balance": "正在准备 ARRR 兑换余额",
+  "Downloading ARRR blocks": "正在下载 ARRR 区块",
+  "Scanning ARRR blocks": "正在扫描 ARRR 区块",
+  "Checking ARRR swap balance": "正在检查 ARRR 兑换余额",
+  "{percent}%": "{percent}%"
 }

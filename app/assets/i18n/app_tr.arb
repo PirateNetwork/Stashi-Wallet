@@ -1799,5 +1799,10 @@
   "Transfer from Stashi": "Stashi’den aktar",
   "Use a Sapling receiving address for ARRR.": "ARRR için bir Sapling alıcı adresi kullanın.",
   "Waiting for orders…": "Emirler bekleniyor…",
-  "{count} orders outside this view": "Bu görünümün dışında {count} emir"
+  "{count} orders outside this view": "Bu görünümün dışında {count} emir",
+  "Preparing ARRR swap balance": "ARRR takas bakiyesi hazırlanıyor",
+  "Downloading ARRR blocks": "ARRR blokları indiriliyor",
+  "Scanning ARRR blocks": "ARRR blokları taranıyor",
+  "Checking ARRR swap balance": "ARRR takas bakiyesi kontrol ediliyor",
+  "{percent}%": "%{percent}"
 }

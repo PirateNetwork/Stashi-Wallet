@@ -13,6 +13,7 @@ import '../../core/swaps/swap_execution_journal.dart';
 import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_order_progress.dart';
 import '../../core/swaps/swap_candle_providers.dart';
+import '../../core/swaps/swap_providers.dart';
 import '../../design/tokens/spacing.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_icon.dart';
@@ -375,21 +376,38 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               : null,
         );
       case SwapUiStep.compose:
-        final fundingBalanceCard = SwapFundingBalanceCard(
-          ltcBalance: state.fundingLtcBalance,
-          arrrBalance: state.fundingArrrBalance,
-          varrrBalance: state.fundingVarrrBalance,
-          isLoading: state.isLoadingFundingBalance,
-          isActionPending: state.isFundingActionPending,
-          error:
-              state.fundingBalanceError ??
-              (state.unavailableFundingAssets.isNotEmpty
-                  ? 'Balance unavailable'.tr
-                  : null),
-          message: state.fundingActionMessage,
-          onRefresh: () => unawaited(vm.refreshFundingBalances()),
-          onGetDepositAddress: vm.getFundingDepositAddress,
-          onWithdrawAsset: vm.withdrawFundingAsset,
+        final fundingBalanceCard = Consumer(
+          builder: (context, ref, child) {
+            final walletId = ref.watch(activeWalletProvider);
+            final engine = ref.watch(kdfSwapEngineProvider);
+            return ValueListenableBuilder(
+              valueListenable: engine.arrrActivationProgress,
+              builder: (context, progress, child) {
+                final activation =
+                    walletId != null && engine.isRunningForWallet(walletId)
+                    ? progress
+                    : null;
+                final unavailable = state.unavailableFundingAssets.any(
+                  (asset) => asset != SwapAsset.arrr || activation == null,
+                );
+                return SwapFundingBalanceCard(
+                  ltcBalance: state.fundingLtcBalance,
+                  arrrBalance: state.fundingArrrBalance,
+                  varrrBalance: state.fundingVarrrBalance,
+                  arrrActivation: activation,
+                  isLoading: state.isLoadingFundingBalance,
+                  isActionPending: state.isFundingActionPending,
+                  error:
+                      state.fundingBalanceError ??
+                      (unavailable ? 'Balance unavailable'.tr : null),
+                  message: state.fundingActionMessage,
+                  onRefresh: () => unawaited(vm.refreshFundingBalances()),
+                  onGetDepositAddress: vm.getFundingDepositAddress,
+                  onWithdrawAsset: vm.withdrawFundingAsset,
+                );
+              },
+            );
+          },
         );
         if (isAdvanced) {
           return Column(

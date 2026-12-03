@@ -1799,5 +1799,10 @@
   "Transfer from Stashi": "Перевести из Stashi",
   "Use a Sapling receiving address for ARRR.": "Используйте адрес получения Sapling для ARRR.",
   "Waiting for orders…": "Ожидание ордеров…",
-  "{count} orders outside this view": "Ордеров вне области просмотра: {count}"
+  "{count} orders outside this view": "Ордеров вне области просмотра: {count}",
+  "Preparing ARRR swap balance": "Подготовка баланса обмена ARRR",
+  "Downloading ARRR blocks": "Загрузка блоков ARRR",
+  "Scanning ARRR blocks": "Сканирование блоков ARRR",
+  "Checking ARRR swap balance": "Проверка баланса обмена ARRR",
+  "{percent}%": "{percent} %"
 }

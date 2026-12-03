@@ -1799,5 +1799,10 @@
   "Transfer from Stashi": "Stashi에서 이체",
   "Use a Sapling receiving address for ARRR.": "ARRR에는 Sapling 수신 주소를 사용하세요.",
   "Waiting for orders…": "주문 대기 중…",
-  "{count} orders outside this view": "표시 범위 밖 주문 {count}개"
+  "{count} orders outside this view": "표시 범위 밖 주문 {count}개",
+  "Preparing ARRR swap balance": "ARRR 스왑 잔액 준비 중",
+  "Downloading ARRR blocks": "ARRR 블록 다운로드 중",
+  "Scanning ARRR blocks": "ARRR 블록 스캔 중",
+  "Checking ARRR swap balance": "ARRR 스왑 잔액 확인 중",
+  "{percent}%": "{percent}%"
 }

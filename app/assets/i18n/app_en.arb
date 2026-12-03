@@ -1799,5 +1799,10 @@
   "The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.": "The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.",
   "The swap preview is unavailable in this session.": "The swap preview is unavailable in this session.",
   "The updated total exceeds your swap balance. Go back to adjust the amount.": "The updated total exceeds your swap balance. Go back to adjust the amount.",
-  "This account still has funds. Move them before archiving it.": "This account still has funds. Move them before archiving it."
+  "This account still has funds. Move them before archiving it.": "This account still has funds. Move them before archiving it.",
+  "Preparing ARRR swap balance": "Preparing ARRR swap balance",
+  "Downloading ARRR blocks": "Downloading ARRR blocks",
+  "Scanning ARRR blocks": "Scanning ARRR blocks",
+  "Checking ARRR swap balance": "Checking ARRR swap balance",
+  "{percent}%": "{percent}%"
 }

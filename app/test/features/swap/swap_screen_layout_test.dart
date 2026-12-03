@@ -13,7 +13,9 @@ import 'package:pirate_wallet/core/ffi/generated/models.dart'
 import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/swaps/kdf_arrr_activation_progress.dart';
 import 'package:pirate_wallet/core/swaps/kdf_orderbook_parser.dart';
+import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_history.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_gate_candles.dart';
@@ -24,6 +26,7 @@ import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
+import 'package:pirate_wallet/core/swaps/swap_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
@@ -201,6 +204,16 @@ class _PreviewWallet extends ActiveWalletNotifier {
   String build() => 'layout-test-wallet';
 }
 
+class _PreviewActivationEngine extends KdfSwapEngine {
+  _PreviewActivationEngine(this.arrrActivationProgress);
+
+  @override
+  final ValueNotifier<KdfArrrActivationProgress?> arrrActivationProgress;
+
+  @override
+  bool isRunningForWallet(String walletId) => walletId == _previewWallet.id;
+}
+
 class _PreviewTunnelMode extends TunnelModeNotifier {
   _PreviewTunnelMode(this.mode);
 
@@ -219,8 +232,10 @@ Widget _app(
   bool usePreviewWallet = false,
   bool disableAnimations = false,
   TunnelMode tunnelMode = const TunnelMode.direct(),
+  KdfSwapEngine? swapEngine,
 }) => ProviderScope(
   overrides: [
+    if (swapEngine != null) kdfSwapEngineProvider.overrideWithValue(swapEngine),
     tunnelModeProvider.overrideWith(() => _PreviewTunnelMode(tunnelMode)),
     if (usePreviewWallet) ...[
       activeWalletProvider.overrideWith(_PreviewWallet.new),
@@ -1545,6 +1560,82 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final (label, size, scale) in [
+    ('desktop', const Size(1440, 1000), 1.0),
+    ('tablet', const Size(820, 1180), 1.0),
+    ('trade-desktop', const Size(1440, 1000), 1.0),
+    ('phone', const Size(390, 844), 1.0),
+    ('phone-large-text', const Size(360, 800), 1.6),
+  ]) {
+    testWidgets('ARRR activation fits the funding card on $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final activation = ValueNotifier<KdfArrrActivationProgress?>((
+        phase: KdfArrrActivationPhase.downloading,
+        percent: 42,
+      ));
+      addTearDown(activation.dispose);
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(
+            isLoadingFundingBalance: true,
+            unavailableFundingAssets: const {SwapAsset.arrr},
+            fundingLtcBalance: Decimal.zero,
+            fundingVarrrBalance: Decimal.zero,
+          ),
+          advanced: label == 'trade-desktop',
+          usePreviewWallet: true,
+          swapEngine: _PreviewActivationEngine(activation),
+          scale: scale,
+        ),
+      );
+      final manage = find.text('Manage swap funds');
+      await tester.ensureVisible(manage);
+      await tester.tap(manage);
+      await tester.pumpAndSettle();
+
+      final download = find.text('Downloading ARRR blocks');
+      final deposit = find.widgetWithText(PButton, 'Deposit');
+      final withdraw = find.widgetWithText(PButton, 'Withdraw');
+      await tester.ensureVisible(withdraw);
+      await tester.pumpAndSettle();
+      expect(find.text('42%'), findsOneWidget);
+      expect(find.text('Balance unavailable'), findsNothing);
+      expect(deposit.hitTestable(), findsOneWidget);
+      expect(withdraw.hitTestable(), findsOneWidget);
+      if (!label.startsWith('phone')) {
+        expect(
+          tester.getRect(download).right,
+          lessThan(tester.getRect(deposit).left),
+        );
+        expect(
+          tester.getRect(download).bottom,
+          greaterThan(tester.getRect(deposit).top),
+        );
+      } else {
+        expect(
+          tester.getRect(download).bottom,
+          lessThan(tester.getRect(deposit).top),
+        );
+      }
+      await _capture(tester, 'arrr-activation-$label');
+
+      activation.value = (phase: KdfArrrActivationPhase.scanning, percent: 68);
+      await tester.pumpAndSettle();
+      expect(find.text('Scanning ARRR blocks'), findsOneWidget);
+      expect(find.text('68%'), findsOneWidget);
+      activation.value = null;
+      await tester.pump();
+      expect(find.text('Scanning ARRR blocks'), findsNothing);
+      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets(
     'desktop Trade shows the capped Max and the rounded limit suggestion',

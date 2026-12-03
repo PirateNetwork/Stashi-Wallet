@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
+import '../../../core/swaps/kdf_arrr_activation_progress.dart';
 import '../../../core/swaps/ltc_address.dart';
 import '../../../core/swaps/swap_amount_utils.dart';
 import '../../../core/swaps/swap_models.dart';
@@ -17,6 +18,66 @@ import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/p_card.dart';
 import 'swap_asset_icon.dart';
 
+class _ArrrActivation extends StatelessWidget {
+  const _ArrrActivation({required this.progress});
+
+  final KdfArrrActivationProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final label = switch (progress.phase) {
+      KdfArrrActivationPhase.preparing => 'Preparing ARRR swap balance'.tr,
+      KdfArrrActivationPhase.downloading => 'Downloading ARRR blocks'.tr,
+      KdfArrrActivationPhase.scanning => 'Scanning ARRR blocks'.tr,
+      KdfArrrActivationPhase.finishing => 'Checking ARRR swap balance'.tr,
+    };
+    final percent = progress.percent;
+    final number = percent == null
+        ? null
+        : MaterialLocalizations.of(context).formatDecimal(percent);
+    final value = number == null
+        ? null
+        : '{percent}%'.trArgs({'percent': number});
+    return Semantics(
+      label: label,
+      value: value,
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                ),
+              ),
+              if (value != null) ...[
+                const SizedBox(width: PSpacing.xs),
+                Text(
+                  value,
+                  style: PTypography.bodySmall(color: colors.textPrimary),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: PSpacing.xs),
+          LinearProgressIndicator(
+            value: percent == null ? null : percent / 100,
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(PSpacing.radiusFull),
+            color: colors.gradientAStart,
+            backgroundColor: colors.backgroundPanel,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class SwapFundingBalanceCard extends StatelessWidget {
   const SwapFundingBalanceCard({
     required this.ltcBalance,
@@ -27,6 +88,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required this.onRefresh,
     required this.onGetDepositAddress,
     required this.onWithdrawAsset,
+    this.arrrActivation,
     this.error,
     this.message,
     super.key,
@@ -37,6 +99,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
   final Decimal? ltcBalance;
   final Decimal? arrrBalance;
   final Decimal? varrrBalance;
+  final KdfArrrActivationProgress? arrrActivation;
   final bool isLoading;
   final bool isActionPending;
   final VoidCallback onRefresh;
@@ -73,9 +136,38 @@ class SwapFundingBalanceCard extends StatelessWidget {
         ? WrapAlignment.center
         : WrapAlignment.end;
     final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final currentActivation = arrrActivation;
+    final showActivation =
+        currentActivation != null &&
+        (arrrBalance == null ||
+            currentActivation.phase == KdfArrrActivationPhase.downloading ||
+            currentActivation.phase == KdfArrrActivationPhase.scanning);
+    final showRefreshSpinner = isLoading && !showActivation;
     final description = Text(
       'Add funds, withdraw, or recover an interrupted swap.'.tr,
       style: PTypography.bodySmall(color: AppColors.of(context).textSecondary),
+    );
+    final actions = Wrap(
+      alignment: actionsAlignment,
+      runAlignment: actionsAlignment,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: PSpacing.sm,
+      runSpacing: PSpacing.sm,
+      children: [
+        PButton(
+          text: 'Deposit'.tr,
+          size: PButtonSize.small,
+          variant: PButtonVariant.outline,
+          onPressed: isActionPending ? null : () => _startDeposit(context),
+        ),
+        PButton(
+          text: 'Withdraw'.tr,
+          size: PButtonSize.small,
+          variant: PButtonVariant.outline,
+          loading: isActionPending,
+          onPressed: isActionPending ? null : () => _startWithdraw(context),
+        ),
+      ],
     );
 
     return ExpansionTile(
@@ -140,7 +232,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
                           side: BorderSide(color: colors.borderSubtle),
                         ),
                       ),
-                      icon: isLoading
+                      icon: showRefreshSpinner
                           ? SizedBox.square(
                               dimension: 18,
                               child: CircularProgressIndicator(
@@ -191,32 +283,48 @@ class SwapFundingBalanceCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: PSpacing.md),
-              Wrap(
-                alignment: actionsAlignment,
-                runAlignment: actionsAlignment,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: PSpacing.sm,
-                runSpacing: PSpacing.sm,
-                children: [
-                  PButton(
-                    text: 'Deposit'.tr,
-                    size: PButtonSize.small,
-                    variant: PButtonVariant.outline,
-                    onPressed: isActionPending
-                        ? null
-                        : () => _startDeposit(context),
-                  ),
-                  PButton(
-                    text: 'Withdraw'.tr,
-                    size: PButtonSize.small,
-                    variant: PButtonVariant.outline,
-                    loading: isActionPending,
-                    onPressed: isActionPending
-                        ? null
-                        : () => _startWithdraw(context),
-                  ),
-                ],
-              ),
+              if (showActivation)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final progress = _ArrrActivation(
+                      progress: currentActivation,
+                    );
+                    if (isMobile ||
+                        spaciousText ||
+                        constraints.maxWidth < 410) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          progress,
+                          const SizedBox(height: PSpacing.md),
+                          actions,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 320),
+                              child: progress,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: PSpacing.lg),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.5,
+                          ),
+                          child: actions,
+                        ),
+                      ],
+                    );
+                  },
+                )
+              else
+                actions,
             ],
           ),
         ),

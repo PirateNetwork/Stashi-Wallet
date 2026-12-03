@@ -1799,5 +1799,10 @@
   "Transfer from Stashi": "Transfer dari Stashi",
   "Use a Sapling receiving address for ARRR.": "Gunakan alamat penerimaan Sapling untuk ARRR.",
   "Waiting for orders…": "Menunggu order…",
-  "{count} orders outside this view": "{count} order di luar tampilan ini"
+  "{count} orders outside this view": "{count} order di luar tampilan ini",
+  "Preparing ARRR swap balance": "Menyiapkan saldo swap ARRR",
+  "Downloading ARRR blocks": "Mengunduh blok ARRR",
+  "Scanning ARRR blocks": "Memindai blok ARRR",
+  "Checking ARRR swap balance": "Memeriksa saldo swap ARRR",
+  "{percent}%": "{percent}%"
 }
