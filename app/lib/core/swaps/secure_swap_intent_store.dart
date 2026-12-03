@@ -1,22 +1,51 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../security/app_secure_storage.dart';
 import 'swap_intent_store.dart';
 import 'swap_models.dart';
+import 'windows_legacy_swap_storage.dart';
 
 class SecureStorageSwapIntentStore extends SwapIntentStore {
-  SecureStorageSwapIntentStore({FlutterSecureStorage? storage})
-    : _storage = storage ?? appSecureStorage;
+  SecureStorageSwapIntentStore({
+    FlutterSecureStorage? storage,
+    Future<String?> Function(String key)? legacyRead,
+  }) : _storage = storage ?? appSecureStorage,
+       _legacyRead =
+           legacyRead ??
+           (storage == null && Platform.isWindows
+               ? readLegacyWindowsSwapEntry
+               : null);
 
   static const _keyPrefix = 'pirate_swap_intents_v1';
+  static const _migrationKeyPrefix = 'pirate_swap_intents_windows_migrated_v1';
 
   final FlutterSecureStorage _storage;
+  final Future<String?> Function(String key)? _legacyRead;
+  final _migrations = <String, Future<void>>{};
 
   @override
   Future<List<SwapIntent>> load(String walletId) async {
-    final raw = await _storage.read(key: _key(walletId));
+    final legacyRead = _legacyRead;
+    if (legacyRead != null) {
+      final migration = _migrations.putIfAbsent(
+        walletId,
+        () => _migrateWindowsRecords(walletId, legacyRead),
+      );
+      try {
+        await migration;
+      } finally {
+        _migrations.removeWhere(
+          (id, pending) => id == walletId && identical(pending, migration),
+        );
+      }
+    }
+    return _decode(walletId, await _storage.read(key: _key(walletId)));
+  }
+
+  List<SwapIntent> _decode(String walletId, String? raw) {
     if (raw == null) return <SwapIntent>[];
 
     try {
@@ -38,11 +67,46 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
     }
   }
 
+  Future<void> _migrateWindowsRecords(
+    String walletId,
+    Future<String?> Function(String key) readLegacy,
+  ) async {
+    final marker = '$_migrationKeyPrefix.$walletId';
+    if (await _storage.read(key: marker) != null) return;
+
+    final key = _key(walletId);
+    final oldValue = await readLegacy(key);
+    if (oldValue != null) {
+      final existing = _decode(walletId, await _storage.read(key: key));
+      final currentById = {for (final intent in existing) intent.id: intent};
+      for (final intent in _decode(walletId, oldValue)) {
+        final current = currentById[intent.id];
+        if (current == null) {
+          existing.add(intent);
+        } else if (jsonEncode(current.toJson()) !=
+            jsonEncode(intent.toJson())) {
+          // Choosing between conflicting receipts could replay a transaction.
+          throw StateError(
+            'Previous and current swap recovery records disagree. Both were preserved.',
+          );
+        }
+      }
+      await _write(walletId, existing);
+    }
+    // Write the records first. An interruption before the marker is safe:
+    // the next attempt recognizes records already copied with the same ID.
+    await _storage.write(key: marker, value: '1');
+  }
+
   @override
   Future<void> save(String walletId, List<SwapIntent> intents) async {
     _validateWalletRecords(walletId, intents);
     // Even an explicit save must not erase an unreadable signed receipt.
     await load(walletId);
+    await _write(walletId, intents);
+  }
+
+  Future<void> _write(String walletId, List<SwapIntent> intents) async {
     final encoded = jsonEncode(
       intents.map((intent) => intent.toJson()).toList(),
     );

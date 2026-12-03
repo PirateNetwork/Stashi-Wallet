@@ -103,6 +103,58 @@ void main() {
     expect(await storage.read(key: key), original);
   });
 
+  test('Windows migration preserves signed receipts across retries', () async {
+    const key = 'pirate_swap_intents_v1.wallet-a';
+    final legacy = _intent('wallet-a').toJson();
+    final existing = {...legacy, 'id': 'newer'};
+    final older = {...legacy, 'id': 'legacy-only'};
+    FlutterSecureStorage.setMockInitialValues({
+      key: jsonEncode([existing, legacy]),
+    });
+    final store = SecureStorageSwapIntentStore(
+      storage: storage,
+      legacyRead: (requested) async =>
+          requested == key ? jsonEncode([legacy, older]) : null,
+    );
+    final results = await Future.wait([
+      store.load('wallet-a'),
+      store.load('wallet-a'),
+    ]);
+    for (final intents in results) {
+      expect(intents.map((intent) => intent.id), [
+        'newer',
+        'stored',
+        'legacy-only',
+      ]);
+      expect(intents.last.journal, _intent('wallet-a').journal);
+    }
+    await store.remove('wallet-a', 'legacy-only');
+    expect((await store.load('wallet-a')).map((intent) => intent.id), [
+      'newer',
+      'stored',
+    ]);
+  });
+
+  test('Windows migration rejects conflicting signed receipts', () async {
+    const key = 'pirate_swap_intents_v1.wallet-a';
+    final legacy = _intent('wallet-a').toJson();
+    final original = jsonEncode([
+      {
+        ...legacy,
+        'journal': {
+          'payout': {'txHash': 'different-tx'},
+        },
+      },
+    ]);
+    FlutterSecureStorage.setMockInitialValues({key: original});
+    final store = SecureStorageSwapIntentStore(
+      storage: storage,
+      legacyRead: (_) async => jsonEncode([legacy]),
+    );
+    await expectLater(store.load('wallet-a'), throwsStateError);
+    expect(await storage.read(key: key), original);
+  });
+
   test(
     'saving a different wallet does not overwrite the stored recovery data',
     () async {
