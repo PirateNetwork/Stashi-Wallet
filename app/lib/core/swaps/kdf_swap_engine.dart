@@ -34,6 +34,7 @@ import 'kdf_swap_servers.dart';
 import 'kdf_trade_numbers.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
+import 'windows_legacy_swap_storage.dart';
 
 export 'swap_execution_status.dart';
 
@@ -1924,9 +1925,110 @@ class KdfSwapEngine {
     observe(_KdfStartupPhase.loadingWalletIdentity);
     var seed = await FfiBridge.exportSeedForKdf(walletId);
     var originalSeed = await FfiBridge.exportSeedRaw(walletId);
-    final arrrScan = await _loadArrrScan(walletId);
-    final walletPassword = await _getOrCreateKdfWalletPassword(walletId);
-    if (generation != _lifecycleGeneration) return;
+    final passwordKey = '$_walletPasswordKeyPrefix.$walletId';
+    try {
+      final savedPassword = await _storage.read(key: passwordKey);
+      final wallets = await FfiBridge.listWallets();
+      final wallet = wallets.where((meta) => meta.id == walletId).firstOrNull;
+      if (wallet == null) {
+        throw const KdfSwapEngineException(
+          'The swap wallet is no longer available.',
+        );
+      }
+      final scanKey = '$_walletScanStartKeyPrefix.$walletId';
+      final storedStart = await _storage.read(key: scanKey);
+      Future<void> startWith(String password, {String? recoveredPasswordKey}) {
+        if (generation != _lifecycleGeneration) return Future.value();
+        final int? previousHeight;
+        if (recoveredPasswordKey != null) {
+          // Windows builds before the rename scanned from Sapling activation.
+          previousHeight = 0;
+        } else if (storedStart != null) {
+          previousHeight = int.tryParse(storedStart) ?? 0;
+        } else {
+          previousHeight = savedPassword == null ? null : 0;
+        }
+        final scan = KdfReloadedArrrScan.forWallet(
+          wallet,
+          previousStartHeight: previousHeight,
+        );
+        return _startSdkSession(
+          walletId: walletId,
+          generation: generation,
+          policy: policy,
+          desktopProcess: desktopProcess,
+          observe: observe,
+          swapServers: swapServers,
+          seed: seed,
+          originalSeed: originalSeed,
+          walletPassword: password,
+          recoveredPasswordKey: recoveredPasswordKey,
+          arrrScan: scan,
+          saveScanStart: () async {
+            final start = (scan.requestedHeight ?? 0).toString();
+            if (start != storedStart) {
+              await _storage.write(key: scanKey, value: start);
+            }
+          },
+        );
+      }
+
+      if (savedPassword != null && savedPassword.isNotEmpty) {
+        try {
+          await startWith(savedPassword);
+          return;
+        } on KdfSwapEngineException catch (error) {
+          final cause = error.cause;
+          if (!Platform.isWindows ||
+              generation != _lifecycleGeneration ||
+              _unverifiedShutdown ||
+              cause is! kdf_types.AuthException ||
+              cause.type != kdf_types.AuthExceptionType.walletStartFailed) {
+            rethrow;
+          }
+          final previousPassword = await readLegacyWindowsSwapEntry(
+            passwordKey,
+          );
+          if (previousPassword == null || previousPassword == savedPassword) {
+            rethrow;
+          }
+          // The failed SDK session has already been stopped. A Windows
+          // rebrand could leave a newer credential alongside the original.
+          await startWith(previousPassword, recoveredPasswordKey: passwordKey);
+          return;
+        }
+      }
+      final previousPassword = await readLegacyWindowsSwapEntry(passwordKey);
+      if (previousPassword != null) {
+        await startWith(previousPassword, recoveredPasswordKey: passwordKey);
+      } else {
+        final generated = _randomSecret(48);
+        if (generation != _lifecycleGeneration) return;
+        // Persist before registration so an interruption cannot orphan the
+        // encrypted KDF record.
+        await _storage.write(key: passwordKey, value: generated);
+        await startWith(generated);
+      }
+    } finally {
+      seed = '';
+      originalSeed = '';
+    }
+  }
+
+  Future<void> _startSdkSession({
+    required String walletId,
+    required int generation,
+    required KdfSwapNetworkPolicy policy,
+    required _DesktopKdfProcessStatus? desktopProcess,
+    required void Function(_KdfStartupPhase) observe,
+    required KdfSwapServers swapServers,
+    required String seed,
+    required String originalSeed,
+    required String walletPassword,
+    required String? recoveredPasswordKey,
+    required KdfReloadedArrrScan arrrScan,
+    required Future<void> Function() saveScanStart,
+  }) async {
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
     observe(_KdfStartupPhase.initializingSdk);
@@ -1981,13 +2083,27 @@ class KdfSwapEngine {
       observe(_KdfStartupPhase.authenticatingWallet);
       var useCanonicalWallet = false;
       try {
-        await _registerOrSignIn(
-          sdk: sdk,
-          walletName: walletName,
-          walletPassword: walletPassword,
-          options: options,
-          seed: seed,
-        );
+        if (recoveredPasswordKey != null) {
+          final wallets = await sdk.auth.getUsers();
+          if (!wallets.any((user) => user.walletId.name == walletName)) {
+            throw const KdfSwapEngineException(
+              'The original swap wallet could not be found.',
+            );
+          }
+          await sdk.auth.signIn(
+            walletName: walletName,
+            password: walletPassword,
+            options: options,
+          );
+        } else {
+          await _registerOrSignIn(
+            sdk: sdk,
+            walletName: walletName,
+            walletPassword: walletPassword,
+            options: options,
+            seed: seed,
+          );
+        }
       } catch (error) {
         if (!_looksLikeInvalidBip39Seed(error)) rethrow;
         useCanonicalWallet = true;
@@ -2043,6 +2159,16 @@ class KdfSwapEngine {
         await _signOutAndDispose(sdk);
         return;
       }
+      await saveScanStart();
+      if (recoveredPasswordKey != null && generation == _lifecycleGeneration) {
+        // Both the stored mnemonic and the engine's network have been
+        // verified. Repair only this wallet's secure storage entry.
+        await _storage.write(key: recoveredPasswordKey, value: walletPassword);
+      }
+      if (generation != _lifecycleGeneration) {
+        await _signOutAndDispose(sdk);
+        return;
+      }
       _sdk = sdk;
       _walletId = walletId;
       _rpcPassword = rpcPassword;
@@ -2054,9 +2180,6 @@ class KdfSwapEngine {
       await _signOutAndDispose(sdk);
       if (error is KdfSwapEngineException) rethrow;
       throw KdfSwapEngineException('Failed to start KDF swap engine', error);
-    } finally {
-      seed = '';
-      originalSeed = '';
     }
   }
 
@@ -2153,46 +2276,6 @@ class KdfSwapEngine {
       arrr.id,
       ZhtlcUserConfig(zcashParamsPath: paramsPath),
     );
-  }
-
-  Future<KdfReloadedArrrScan> _loadArrrScan(String walletId) async {
-    final wallets = await FfiBridge.listWallets();
-    final wallet = wallets.where((meta) => meta.id == walletId).firstOrNull;
-    if (wallet == null) {
-      throw const KdfSwapEngineException(
-        'The swap wallet is no longer available.',
-      );
-    }
-
-    final key = '$_walletScanStartKeyPrefix.$walletId';
-    final storedStart = await _storage.read(key: key);
-    // Existing KDF wallets used the earliest Sapling block. Keep that history
-    // even when Stashi's own birthday was set later.
-    var previousStart = storedStart == null
-        ? null
-        : int.tryParse(storedStart) ?? 0;
-    if (storedStart == null &&
-        await _storage.read(key: '$_walletPasswordKeyPrefix.$walletId') !=
-            null) {
-      previousStart = 0;
-    }
-    final scan = KdfReloadedArrrScan.forWallet(
-      wallet,
-      previousStartHeight: previousStart,
-    );
-    final start = (scan.requestedHeight ?? 0).toString();
-    if (start != storedStart) await _storage.write(key: key, value: start);
-    return scan;
-  }
-
-  Future<String> _getOrCreateKdfWalletPassword(String walletId) async {
-    final key = '$_walletPasswordKeyPrefix.$walletId';
-    final existing = await _storage.read(key: key);
-    if (existing != null && existing.isNotEmpty) return existing;
-
-    final generated = _randomSecret(48);
-    await _storage.write(key: key, value: generated);
-    return generated;
   }
 
   Future<Map<String, dynamic>> _rpc(Map<String, dynamic> payload) async {
