@@ -29,6 +29,7 @@ PIN_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 SDK_PATCHES = (
     "komodo-coin-loading.patch",
     "kdf-desktop-launch.patch",
+    "kdf-stored-wallet-startup.patch",
 )
 
 

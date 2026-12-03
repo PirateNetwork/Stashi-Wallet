@@ -1,0 +1,136 @@
+diff --git a/packages/komodo_defi_local_auth/lib/src/auth/auth_service.dart b/packages/komodo_defi_local_auth/lib/src/auth/auth_service.dart
+--- a/packages/komodo_defi_local_auth/lib/src/auth/auth_service.dart
++++ b/packages/komodo_defi_local_auth/lib/src/auth/auth_service.dart
+@@ -141,6 +141,73 @@
+
+   ApiClient get _client => _kdfFramework.client;
+   late final methods = KomodoDefiRpcMethods(_client);
++
++  static final _localWalletName = RegExp(r'^[a-zA-Z0-9_-]{1,64}$');
++
++  /// Opens a known, signed-out local wallet using its stored auth options.
++  /// Returns null when the normal discovery or sign-in flow is required.
++  Future<KdfUser?> tryOpenStoredWallet({
++    required String walletName,
++    required String password,
++    required AuthOptions options,
++  }) async {
++    if (kIsWeb ||
++        _hostConfig is! LocalConfig ||
++        !_localWalletName.hasMatch(walletName)) {
++      return null;
++    }
++
++    return _lockWriteOperation(() async {
++      final storedUser = await _secureStorage.getUser(walletName);
++      if (storedUser == null ||
++          storedUser.walletId.name != walletName ||
++          storedUser.authOptions != options ||
++          (storedUser.isHd && !storedUser.isBip39Seed) ||
++          _lastEmittedUser != null ||
++          await _kdfFramework.isRunning()) {
++        return null;
++      }
++
++      final config = await _generateStartupConfig(
++        walletName: walletName,
++        walletPassword: password,
++        allowRegistrations: false,
++        hdEnabled: options.derivationMethod == DerivationMethod.hdWallet,
++        allowWeakPassword: options.allowWeakPassword,
++      );
++      // Reloaded can generate a seed at startup if the named wallet is
++      // missing on disk, even when the SDK disables registrations.
++      final dbDir = config.dbDir;
++      if (dbDir == null || !await _hasReloadedWalletRecord(dbDir, walletName)) {
++        throw AuthException(
++          'The stored KDF wallet record is missing.',
++          type: AuthExceptionType.generalAuthError,
++        );
++      }
++
++      final result = await _kdfFramework.startKdf(config);
++      // A different start could have raced with the running check. An
++      // already-running instance has not authenticated this password.
++      if (!result.isOk) {
++        throw KdfExtensions._mapStartupErrorToAuthException(result);
++      }
++
++      await _waitUntilKdfRpcIsUp();
++      final user = await _readAuthenticatedUser(config);
++      _emitAuthStateChange(user);
++      return user;
++    });
++  }
++
++  Future<bool> _hasReloadedWalletRecord(String dbDir, String name) async {
++    final sep = Platform.pathSeparator;
++    // Read the canonical record location first, with Reloaded's legacy
++    // wallet directory as a fallback.
++    return await FileSystemEntity.type('$dbDir$sep$name.json') ==
++            FileSystemEntityType.file ||
++        await FileSystemEntity.type('${dbDir}${sep}wallets$sep$name.wallet') ==
++            FileSystemEntityType.file;
++  }
+
+   @override
+   Future<KdfUser> signIn({
+diff --git a/packages/komodo_defi_local_auth/lib/src/auth/auth_service_auth_extension.dart b/packages/komodo_defi_local_auth/lib/src/auth/auth_service_auth_extension.dart
+--- a/packages/komodo_defi_local_auth/lib/src/auth/auth_service_auth_extension.dart
++++ b/packages/komodo_defi_local_auth/lib/src/auth/auth_service_auth_extension.dart
+@@ -3,6 +3,10 @@
+ extension KdfAuthServiceAuthExtension on KdfAuthService {
+   Future<KdfUser> _authenticateUser(KdfStartupConfig config) async {
+     await _restartKdf(config);
++    return _readAuthenticatedUser(config);
++  }
++
++  Future<KdfUser> _readAuthenticatedUser(KdfStartupConfig config) async {
+     final status = await _kdfFramework.kdfMainStatus();
+     if (status != MainStatus.rpcIsUp) {
+       throw AuthException(
+@@ -14,7 +18,7 @@
+     // use the internal function here, which isn't read-protected, to avoid
+     // deadlocks if used within a write-lock
+     var currentUser = await _getActiveUser();
+-    if (currentUser == null) {
++    if (currentUser == null || currentUser.walletId.name != config.walletName) {
+       throw AuthException(
+-        'No user signed in',
++        'The requested wallet is not active',
+         type: AuthExceptionType.unauthorized,
+diff --git a/packages/komodo_defi_local_auth/lib/src/komodo_defi_local_auth.dart b/packages/komodo_defi_local_auth/lib/src/komodo_defi_local_auth.dart
+--- a/packages/komodo_defi_local_auth/lib/src/komodo_defi_local_auth.dart
++++ b/packages/komodo_defi_local_auth/lib/src/komodo_defi_local_auth.dart
+@@ -259,7 +259,7 @@
+
+   final SecureLocalStorage _secureStorage = SecureLocalStorage();
+   final bool _allowRegistrations;
+-  late final IAuthService _authService;
++  final KdfAuthService _authService;
+   late final TrezorAuthService _trezorAuthService;
+   bool _initialized = false;
+
+@@ -280,7 +280,6 @@
+     ),
+   }) async {
+     await ensureInitialized();
+-    await _assertAuthState(false);
+
+     // Trezor is not supported in non-stream functions
+     if (options.privKeyPolicy == const PrivateKeyPolicy.trezor()) {
+@@ -291,6 +290,14 @@
+       );
+     }
+
++    final opened = await _authService.tryOpenStoredWallet(
++      walletName: walletName,
++      password: password,
++      options: options,
++    );
++    if (opened != null) return opened;
++
++    await _assertAuthState(false);
+     final user = await _findUser(walletName);
+     final updatedUser = user.copyWith(
+       walletId: user.walletId.copyWith(authOptions: options),

@@ -74,16 +74,21 @@ void main() {
       );
       FlutterSecureStorage.setMockInitialValues({});
 
+      const walletName = 'disposable-smoke';
+      const authOptions = kdf_types.AuthOptions(
+        derivationMethod: kdf_types.DerivationMethod.hdWallet,
+        allowWeakPassword: true,
+      );
       var phase = 'initialization';
-      var launched = false;
-      var exited = false;
-      final sdk = KomodoDefiSdk(
+      var launches = 0;
+      var exits = 0;
+      KomodoDefiSdk newSdk() => KomodoDefiSdk(
         host: LocalConfig(https: false, rpcPassword: rpcPassword),
         onLog: (message) {
-          if (message.startsWith('Launched executable: ')) launched = true;
+          if (message.startsWith('Launched executable: ')) launches++;
           if (RegExp(r'^KDF process exited with code: -?\d+$')
               .hasMatch(message)) {
-            exited = true;
+            exits++;
           }
         },
         config: const KomodoDefiSdkConfig(
@@ -93,6 +98,24 @@ void main() {
           preActivateCustomTokenAssets: false,
         ),
       );
+      var sdk = newSdk();
+
+      Future<void> closeSdk() async {
+        final framework = sdk.client as kdf_framework.KomodoDefiFramework;
+        await sdk.dispose();
+        final status = await framework.kdfStop().timeout(
+          const Duration(seconds: 20),
+        );
+        if (status.isError ||
+            launches == 0 ||
+            exits != launches ||
+            await framework.kdfMainStatus() !=
+                kdf_framework.MainStatus.notRunning) {
+          throw StateError('SDK engine exit was not verified.');
+        }
+        await framework.dispose();
+      }
+
       // SDK failures can include RPC bodies or the generated mnemonic. Suppress
       // its debug output and report only the phase and a fixed classification.
       Future<void> runSmoke() async {
@@ -105,12 +128,61 @@ void main() {
               phase = 'HD registration';
               Zone.root.print('SDK smoke: HD registration');
               await sdk.auth.register(
-                walletName: 'disposable-smoke',
+                walletName: walletName,
                 password: walletPassword,
-                options: const kdf_types.AuthOptions(
-                  derivationMethod: kdf_types.DerivationMethod.hdWallet,
-                  allowWeakPassword: true,
-                ),
+                options: authOptions,
+              );
+              final registeredSeed = (await sdk.auth.getMnemonicPlainText(
+                walletPassword,
+              )).plaintextMnemonic;
+
+              phase = 'reopening stored wallet';
+              await closeSdk();
+              final launchesBeforeReopen = launches;
+              sdk = newSdk();
+              await sdk.initialize().timeout(const Duration(seconds: 45));
+
+              phase = 'sign-in with a missing wallet record';
+              final record = File('${workspace.path}/.kdf/$walletName.json');
+              final heldRecord = await record.rename('${record.path}.held');
+              try {
+                var refused = false;
+                try {
+                  await sdk.auth.signIn(
+                    walletName: walletName,
+                    password: walletPassword,
+                    options: authOptions,
+                  );
+                } on kdf_types.AuthException catch (error) {
+                  refused =
+                      error.type != kdf_types.AuthExceptionType.walletNotFound;
+                }
+                if (!refused ||
+                    launches != launchesBeforeReopen ||
+                    record.existsSync()) {
+                  throw StateError('Sign-in attempted to replace a wallet.');
+                }
+              } finally {
+                await heldRecord.rename(record.path);
+              }
+
+              phase = 'reopening stored wallet';
+              await sdk.auth.signIn(
+                walletName: walletName,
+                password: walletPassword,
+                options: authOptions,
+              );
+              final reopenedSeed = (await sdk.auth.getMnemonicPlainText(
+                walletPassword,
+              )).plaintextMnemonic;
+              if (registeredSeed == null || reopenedSeed != registeredSeed) {
+                throw StateError('Reopening loaded a different wallet.');
+              }
+              if (launches - launchesBeforeReopen != 1) {
+                throw StateError('Reopening did not use exactly one launch.');
+              }
+              Zone.root.print(
+                'SDK smoke: saved wallet reopened with one launch',
               );
             });
             phase = 'runtime verification';
@@ -212,21 +284,8 @@ void main() {
           // widget binding's fake HTTP client would otherwise reject stop.
           await HttpOverrides.runWithHttpOverrides(() async {
             try {
-              final framework = sdk.client as kdf_framework.KomodoDefiFramework;
-              await sdk.dispose();
-              final status = await framework.kdfStop().timeout(
-                const Duration(seconds: 20),
-              );
-              if (status.isError ||
-                  !launched ||
-                  !exited ||
-                  await framework.kdfMainStatus() !=
-                      kdf_framework.MainStatus.notRunning) {
-                failure ??= StateError('SDK engine exit was not verified.');
-              } else {
-                await framework.dispose();
-                Zone.root.print('SDK smoke: engine stop verified');
-              }
+              await closeSdk();
+              Zone.root.print('SDK smoke: engine stop verified');
             } catch (_) {
               failure ??= StateError('SDK engine exit was not verified.');
             }
