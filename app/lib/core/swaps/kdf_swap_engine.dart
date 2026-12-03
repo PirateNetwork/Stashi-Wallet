@@ -68,16 +68,29 @@ typedef KdfSwapStopForTesting = Future<kdf_framework.StopStatus> Function();
 /// the successful RPC result. Confirm the SDK's own process-exit event as well.
 /// Its child output is attached with an INFO/ERROR prefix, never as this event.
 class _DesktopKdfProcessStatus {
+  _DesktopKdfProcessStatus(this._clock);
+
   static final _exitEvent = RegExp(r'^KDF process exited with code: (-?\d+)$');
+  final Stopwatch? _clock;
+  final launchTimesMs = <int>[];
+  final exitTimesMs = <int>[];
   int _launched = 0;
   int _exited = 0;
   int? lastExitCode;
 
   void observe(String message) {
-    if (message.startsWith('Launched executable: ')) _launched++;
+    if (message.startsWith('Launched executable: ')) {
+      _launched++;
+      if (_clock case final clock? when clock.isRunning) {
+        launchTimesMs.add(clock.elapsedMilliseconds);
+      }
+    }
     if (_exitEvent.firstMatch(message) case final match?) {
       _exited++;
       lastExitCode = int.tryParse(match[1]!);
+      if (_clock case final clock? when clock.isRunning) {
+        exitTimesMs.add(clock.elapsedMilliseconds);
+      }
     }
   }
 
@@ -138,6 +151,7 @@ enum _KdfSeedMatch { canonical, legacyLocalized, mismatch }
 enum _KdfStartupPhase {
   stoppingPreviousSession,
   checkingNetwork,
+  loadingServers,
   loadingWalletIdentity,
   initializingSdk,
   authenticatingWallet,
@@ -1862,14 +1876,30 @@ class KdfSwapEngine {
     final clock = DebugLogController.isEnabled ? (Stopwatch()..start()) : null;
     final desktopProcess =
         Platform.isWindows || Platform.isMacOS || Platform.isLinux
-        ? _DesktopKdfProcessStatus()
+        ? _DesktopKdfProcessStatus(clock)
         : null;
     var phase = _KdfStartupPhase.stoppingPreviousSession;
+    final phaseTimes = <String, int>{};
+    var phaseStartedMs = 0;
     String? failureCode;
+    void observe(_KdfStartupPhase next) {
+      if (clock != null) {
+        final elapsedMs = clock.elapsedMilliseconds;
+        final durationMs = elapsedMs - phaseStartedMs;
+        phaseTimes[phase.name] = (phaseTimes[phase.name] ?? 0) + durationMs;
+        phaseStartedMs = elapsedMs;
+      }
+      phase = next;
+    }
+
     try {
-      await _startSession(walletId, policy, generation, desktopProcess, (next) {
-        phase = next;
-      });
+      await _startSession(
+        walletId,
+        policy,
+        generation,
+        desktopProcess,
+        observe,
+      );
     } catch (failure) {
       if (clock != null) {
         final cause = failure is KdfSwapEngineException
@@ -1886,6 +1916,8 @@ class KdfSwapEngine {
       rethrow;
     } finally {
       if (clock != null) {
+        observe(phase);
+        clock.stop();
         final exitCode = desktopProcess?.lastExitCode;
         unawaited(
           appendDebugEvent(
@@ -1893,7 +1925,12 @@ class KdfSwapEngine {
             message: 'Swap engine startup ended',
             fields: {
               'phase': phase.name,
-              'elapsed_ms': clock.elapsedMilliseconds,
+              'elapsed_ms': phaseStartedMs,
+              'phase_ms': phaseTimes,
+              if (desktopProcess != null) ...{
+                'native_launch_at_ms': desktopProcess.launchTimesMs,
+                'native_exit_at_ms': desktopProcess.exitTimesMs,
+              },
               'outcome': failureCode != null
                   ? 'failed'
                   : generation == _lifecycleGeneration
@@ -1938,6 +1975,7 @@ class KdfSwapEngine {
     _currentNetworkPolicy().assertSupported();
     // The server-list refresh uses a separate direct HTTP client. Keep that
     // request out of Tor wallet sessions and use the local list for KDF.
+    observe(_KdfStartupPhase.loadingServers);
     final swapServers = walletTransport is TunnelMode_Tor
         ? await loadKdfSwapServers(download: null)
         : await loadKdfSwapServers();
