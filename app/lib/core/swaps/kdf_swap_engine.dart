@@ -63,13 +63,16 @@ typedef KdfSwapStopForTesting = Future<kdf_framework.StopStatus> Function();
 /// the successful RPC result. Confirm the SDK's own process-exit event as well.
 /// Its child output is attached with an INFO/ERROR prefix, never as this event.
 class _DesktopKdfProcessStatus {
+  static final _exitEvent = RegExp(r'^KDF process exited with code: (-?\d+)$');
   int _launched = 0;
   int _exited = 0;
+  int? lastExitCode;
 
   void observe(String message) {
     if (message.startsWith('Launched executable: ')) _launched++;
-    if (RegExp(r'^KDF process exited with code: -?\d+$').hasMatch(message)) {
+    if (_exitEvent.firstMatch(message) case final match?) {
       _exited++;
+      lastExitCode = int.tryParse(match[1]!);
     }
   }
 
@@ -126,6 +129,16 @@ Future<void> _awaitAssetActivation(
 }
 
 enum _KdfSeedMatch { canonical, legacyLocalized, mismatch }
+
+enum _KdfStartupPhase {
+  stoppingPreviousSession,
+  checkingNetwork,
+  loadingWalletIdentity,
+  initializingSdk,
+  authenticatingWallet,
+  verifyingWalletIdentity,
+  verifyingRuntime,
+}
 
 class KdfSwapNetworkPolicy {
   const KdfSwapNetworkPolicy._({
@@ -1822,9 +1835,67 @@ class KdfSwapEngine {
     KdfSwapNetworkPolicy policy,
     int generation,
   ) async {
+    final clock = DebugLogController.isEnabled ? (Stopwatch()..start()) : null;
+    final desktopProcess =
+        Platform.isWindows || Platform.isMacOS || Platform.isLinux
+        ? _DesktopKdfProcessStatus()
+        : null;
+    var phase = _KdfStartupPhase.stoppingPreviousSession;
+    String? failureCode;
+    try {
+      await _startSession(walletId, policy, generation, desktopProcess, (next) {
+        phase = next;
+      });
+    } catch (failure) {
+      if (clock != null) {
+        final cause = failure is KdfSwapEngineException
+            ? failure.cause
+            : failure;
+        failureCode = switch (cause) {
+          kdf_types.AuthException(:final type) => type.name,
+          TimeoutException() => 'timeout',
+          SocketException() => 'socket',
+          FileSystemException() => 'filesystem',
+          _ => 'unknown',
+        };
+      }
+      rethrow;
+    } finally {
+      if (clock != null) {
+        final exitCode = desktopProcess?.lastExitCode;
+        unawaited(
+          appendDebugEvent(
+            id: 'log_kdf_startup_finished',
+            message: 'Swap engine startup ended',
+            fields: {
+              'phase': phase.name,
+              'elapsed_ms': clock.elapsedMilliseconds,
+              'outcome': failureCode != null
+                  ? 'failed'
+                  : generation == _lifecycleGeneration
+                  ? 'ready'
+                  : 'superseded',
+              'error_code': ?failureCode,
+              'last_process_exit_code': ?exitCode,
+              if (_unverifiedShutdown) 'shutdown_unverified': true,
+            },
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _startSession(
+    String walletId,
+    KdfSwapNetworkPolicy policy,
+    int generation,
+    _DesktopKdfProcessStatus? desktopProcess,
+    void Function(_KdfStartupPhase) observe,
+  ) async {
     await _disposeSdk();
     if (generation != _lifecycleGeneration) return;
 
+    observe(_KdfStartupPhase.checkingNetwork);
     policy.assertSupported();
     // A Direct-mode background warmup must not launch KDF if the wallet has
     // already switched to Tor but the UI still has the old transport value.
@@ -1850,6 +1921,7 @@ class KdfSwapEngine {
     // KDF is registered with the same seed as the active Stashi Wallet. If a
     // swap gets interrupted, the KDF balances remain recoverable in Komodo
     // Wallet by restoring that same seed.
+    observe(_KdfStartupPhase.loadingWalletIdentity);
     var seed = await FfiBridge.exportSeedForKdf(walletId);
     var originalSeed = await FfiBridge.exportSeedRaw(walletId);
     final arrrScan = await _loadArrrScan(walletId);
@@ -1857,10 +1929,7 @@ class KdfSwapEngine {
     if (generation != _lifecycleGeneration) return;
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
-    final desktopProcess =
-        Platform.isWindows || Platform.isMacOS || Platform.isLinux
-        ? _DesktopKdfProcessStatus()
-        : null;
+    observe(_KdfStartupPhase.initializingSdk);
     final sdk = KomodoDefiSdk(
       host: LocalConfig(https: false, rpcPassword: rpcPassword),
       onLog: desktopProcess?.observe,
@@ -1909,6 +1978,7 @@ class KdfSwapEngine {
         derivationMethod: kdf_types.DerivationMethod.hdWallet,
         allowWeakPassword: true,
       );
+      observe(_KdfStartupPhase.authenticatingWallet);
       var useCanonicalWallet = false;
       try {
         await _registerOrSignIn(
@@ -1924,6 +1994,7 @@ class KdfSwapEngine {
       }
 
       if (!useCanonicalWallet) {
+        observe(_KdfStartupPhase.verifyingWalletIdentity);
         switch (await _kdfSeedMatch(
           sdk,
           canonicalSeed: seed,
@@ -1947,6 +2018,7 @@ class KdfSwapEngine {
         // Older builds could register a localized mnemonic before the SDK's
         // English-only BIP39 validation rejected it. Preserve that record and
         // use a stable corrected wallet name for the canonical English seed.
+        observe(_KdfStartupPhase.authenticatingWallet);
         await _registerOrSignIn(
           sdk: sdk,
           walletName: _canonicalKdfWalletName(walletId),
@@ -1954,12 +2026,14 @@ class KdfSwapEngine {
           options: options,
           seed: seed,
         );
+        observe(_KdfStartupPhase.verifyingWalletIdentity);
         await _assertKdfSeedMatches(sdk, seed, walletPassword);
       }
       if (generation != _lifecycleGeneration) {
         await _signOutAndDispose(sdk);
         return;
       }
+      observe(_KdfStartupPhase.verifyingRuntime);
       final verification = _verifySupportedRuntime(
         sdk.client.executeRpc,
         rpcPassword,
