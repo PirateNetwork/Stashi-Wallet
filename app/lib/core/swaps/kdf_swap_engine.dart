@@ -1964,13 +1964,14 @@ class KdfSwapEngine {
       Future<void> startWith(String password, {String? recoveredPasswordKey}) {
         if (generation != _lifecycleGeneration) return Future.value();
         final int? previousHeight;
-        if (recoveredPasswordKey != null) {
-          // Windows builds before the rename scanned from Sapling activation.
-          previousHeight = 0;
-        } else if (storedStart != null) {
+        if (storedStart != null) {
           previousHeight = int.tryParse(storedStart) ?? 0;
+        } else if (savedPassword != null || recoveredPasswordKey != null) {
+          // An existing KDF wallet with no recorded start may have received
+          // funds before the birthday configured in Stashi.
+          previousHeight = 0;
         } else {
-          previousHeight = savedPassword == null ? null : 0;
+          previousHeight = null;
         }
         final scan = KdfReloadedArrrScan.forWallet(
           wallet,
