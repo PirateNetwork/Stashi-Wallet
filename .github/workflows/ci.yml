@@ -196,10 +196,36 @@ jobs:
             crates/target
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}
 
+      - name: Compile workspace tests
+        working-directory: crates
+        run: cargo test --all-features --locked --no-run
+
       - name: Run unit tests
         run: |
           cd crates
           cargo test --all-features --locked
+
+  rust-config-tests:
+    name: Rust - SDK and Transport Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Prepare the pinned OpenSSL source
+        run: python3 scripts/prepare-openssl-source.py
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: ${{ runner.os }}-cargo-config-test-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Verify Direct SDK and embedded Stashi configurations
         run: |
@@ -3282,6 +3308,7 @@ jobs:
       - frb-codegen
       - rust-lint
       - rust-test
+      - rust-config-tests
       - rust-qortal-tests
       - rust-property-tests
       - rust-migration-tests
