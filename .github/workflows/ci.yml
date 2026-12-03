@@ -917,11 +917,12 @@ jobs:
           python3 scripts/detect-release-artifacts.py --github-output "$GITHUB_OUTPUT"
           python3 scripts/detect-release-artifacts.py
 
+  # Unsigned packages can build while Rust tests run. Signing and release
+  # publication wait for the test results.
   package-cli:
     name: Package - CLI (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     needs:
-      - rust-test
       - backend-release-plan
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     strategy:
@@ -1055,7 +1056,6 @@ jobs:
     name: Package - Native FFI
     runs-on: ubuntu-22.04
     needs:
-      - rust-test
       - backend-release-plan
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
@@ -1101,7 +1101,6 @@ jobs:
     name: Package - iOS SDK
     runs-on: macos-15
     needs:
-      - rust-test
       - backend-release-plan
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
@@ -1175,7 +1174,6 @@ jobs:
       JAVA_VERSION: "21"
       GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=500"
     needs:
-      - rust-test
       - backend-release-plan
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
@@ -1470,7 +1468,6 @@ jobs:
       GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false"
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
     steps:
@@ -1620,7 +1617,6 @@ jobs:
       REPRODUCIBLE: "1"
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
     steps:
@@ -1752,7 +1748,6 @@ jobs:
       REPRODUCIBLE: "1"
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
     steps:
@@ -1883,7 +1878,6 @@ jobs:
       REPRODUCIBLE: "1"
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
     steps:
@@ -2002,7 +1996,6 @@ jobs:
       REPRODUCIBLE: "1"
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
       - linux-renderer-test
@@ -2168,7 +2161,6 @@ jobs:
       TOR_PT_SOURCE: only
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
     needs:
-      - rust-test
       - flutter-test
       - security-audit
       - linux-renderer-test
@@ -2308,6 +2300,8 @@ jobs:
     env:
       GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false"
     needs:
+      - rust-test
+      - rust-config-tests
       - package-android
     steps:
       - name: Check signing secrets
@@ -2431,6 +2425,8 @@ jobs:
     runs-on: windows-2025-vs2026
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs:
+      - rust-test
+      - rust-config-tests
       - package-windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -2537,6 +2533,8 @@ jobs:
     runs-on: macos-15
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs:
+      - rust-test
+      - rust-config-tests
       - package-macos
     steps:
       - name: Check macOS signing configuration
@@ -2725,6 +2723,8 @@ jobs:
     runs-on: macos-15
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs:
+      - rust-test
+      - rust-config-tests
       - package-ios
     steps:
       - name: Check iOS signing configuration
