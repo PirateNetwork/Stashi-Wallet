@@ -575,6 +575,7 @@ class AtomicSwapService {
 
   bool _canReprepare(SwapIntent intent) =>
       intent.executionVersion == 2 &&
+      !intent.isRecoveryWithdrawal &&
       {
         SwapIntentStatus.prepared,
         SwapIntentStatus.waitingForDeposit,
@@ -1370,6 +1371,7 @@ class AtomicSwapService {
     var protocol = Decimal.zero;
     var receivingCosts = Decimal.zero;
     final seen = <String>{};
+    final seenReceipts = <String>{};
     for (final fill in fills) {
       final fillMaker = fill.role == 'maker';
       if (!fill.isSuccessful ||
@@ -1448,6 +1450,14 @@ class AtomicSwapService {
               fill.netReceivedAmount!.truncate(scale: receive.decimals)) {
         throw StateError(
           'The received amount has not been reconciled with the chain. No service fee was collected.',
+        );
+      }
+      // KDF supplies the credit for an entire wallet transaction. Two fills
+      // cannot each account for that same credit without output-level evidence.
+      final receipt = fill.receiveTxHash;
+      if (receipt != null && !seenReceipts.add(receipt.toLowerCase())) {
+        throw StateError(
+          'Multiple fills claim the same wallet-history credit.',
         );
       }
       principal += fill.myAmount!;

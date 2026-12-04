@@ -699,6 +699,24 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  test('two fills cannot claim the same wallet-history credit', () async {
+    final intent = await started();
+    final receipt = 'ab' * 32;
+    engine.children = ['half-1', 'half-2'];
+    engine.fills = {
+      'half-1': engine
+          .fill('half-1', principal: '0.5', gross: '50', net: '49.99995')
+          .withSettlement(receiveTxHash: receipt),
+      'half-2': engine
+          .fill('half-2', principal: '0.5', gross: '50', net: '49.99995')
+          .withSettlement(receiveTxHash: receipt.toUpperCase()),
+    };
+    final result = await orchestrator.reconcile(intent);
+    expect(result.status, SwapIntentStatus.recoveryRequired);
+    expect(engine.preparations, 0);
+    expect(engine.broadcasts, isEmpty);
+  });
+
   test(
     'delivery and fee await confirmation; restart never repeats either payment',
     () async {

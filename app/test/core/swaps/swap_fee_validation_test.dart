@@ -519,6 +519,33 @@ void main() {
     expect(updated.journal['funding-original'], {'txHash': 'saved'});
   });
 
+  test('a signed withdrawal cannot be repurposed as a swap', () async {
+    engine.loseBroadcastAcknowledgement = true;
+    await expectLater(
+      service.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'withdrawal-recipient',
+        amount: Decimal.one,
+      ),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+    final saved = (await store.load('wallet')).single;
+    final proposed = _intent(side: SwapSide.sellArrr);
+    await expectLater(
+      service.prepareAcceptedQuote(
+        quote: proposed.acceptedQuote!,
+        destination: 'swap-recipient',
+        existing: saved,
+      ),
+      throwsStateError,
+    );
+    final current = (await store.load('wallet')).single;
+    expect(current.status, SwapIntentStatus.recoveryRequired);
+    expect(current.destinationRelAddress, 'withdrawal-recipient');
+    expect(current.journal, saved.journal);
+  });
+
   test(
     'invalid vARRR recipient is rejected before saving or dispatching a trade',
     () async {
