@@ -592,6 +592,105 @@ void main() {
     });
   }
 
+  test(
+    'a reported refund reserves funds until wallet history confirms it',
+    () async {
+      final intent = await started();
+      const refund = KdfSwapExecution(
+        uuid: 'fill',
+        role: 'taker',
+        phase: KdfSwapPhase.refunded,
+      );
+      engine.fills['fill'] = refund;
+      final pending = await orchestrator.reconcile(intent);
+      expect(pending.status, SwapIntentStatus.refundPending);
+      expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
+      await expectLater(
+        service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
+        throwsA(isA<StateError>()),
+      );
+      expect(engine.preparations, 0);
+      expect(engine.broadcasts, isEmpty);
+
+      engine.fills['fill'] = refund.withSettlement(refundConfirmed: true);
+      final confirmed = await orchestrator.reconcile(pending);
+      expect(confirmed.status, SwapIntentStatus.refunded);
+      expect(await service.resumeIncompleteIntents('wallet'), isEmpty);
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  test('a failed fill needs evidence that principal was never sent', () async {
+    final intent = await started();
+    engine.fills['fill'] = const KdfSwapExecution(
+      uuid: 'fill',
+      role: 'taker',
+      phase: KdfSwapPhase.failed,
+      events: ['TakerPaymentTransactionFailed', 'Finished'],
+    );
+    final unresolved = await orchestrator.reconcile(intent);
+    expect(unresolved.status, SwapIntentStatus.recoveryRequired);
+    expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
+
+    engine.fills['fill'] = const KdfSwapExecution(
+      uuid: 'fill',
+      role: 'taker',
+      phase: KdfSwapPhase.failed,
+      events: ['StartFailed', 'Finished'],
+    );
+    final failed = await orchestrator.reconcile(unresolved);
+    expect(failed.status, SwapIntentStatus.failed);
+    expect(await service.resumeIncompleteIntents('wallet'), isEmpty);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test(
+    'a filled maker order with no known fills still holds its reservation',
+    () async {
+      final intent = await started(maker: true);
+      engine.children = [];
+      engine.orderPhase = KdfOrderPhase.filled;
+      final result = await orchestrator.reconcile(intent);
+      expect(result.status, SwapIntentStatus.recoveryRequired);
+      expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  test('order and fill identities must match before settlement', () async {
+    final intent = await started();
+    engine.orderUuid = 'different-order';
+    var result = await orchestrator.reconcile(intent);
+    expect(result.status, SwapIntentStatus.recoveryRequired);
+    expect(result.childSwapUuids, isEmpty);
+    expect(engine.preparations, 0);
+
+    engine.orderUuid = null;
+    engine.fills['fill'] = engine.fill('fill', orderUuid: 'different-order');
+    result = await orchestrator.reconcile(result);
+    expect(result.status, SwapIntentStatus.recoveryRequired);
+    expect(result.childSwapUuids, isEmpty);
+    expect(engine.preparations, 0);
+  });
+
+  test(
+    'a late timeout or cancellation cannot reopen a completed order',
+    () async {
+      final intent = await started();
+      engine.confirmed = true;
+      final finished = await orchestrator.reconcile(intent);
+      expect(finished.status, SwapIntentStatus.completed);
+
+      final timedOut = await service.markIntentFailed(
+        intent,
+        'Monitoring paused',
+      );
+      expect(timedOut.status, SwapIntentStatus.completed);
+      final cancelled = await service.cancelIntent(intent);
+      expect(cancelled.status, SwapIntentStatus.completed);
+    },
+  );
+
   test('unknown protocol receipt stops all automatic transfers', () async {
     final intent = await started();
     engine.protocol = null;
@@ -767,6 +866,7 @@ class _Engine extends KdfSwapEngine {
   String arrWithdrawalEstimate = '0.0001';
   KdfSwapPhase phase = KdfSwapPhase.succeeded;
   KdfOrderPhase orderPhase = KdfOrderPhase.filled;
+  String? orderUuid;
   SwapAsset? expensiveAsset;
   Decimal? ltcWithdrawalFee;
   ({Decimal payment, Decimal protocol})? takerDebits;
@@ -856,8 +956,11 @@ class _Engine extends KdfSwapEngine {
   Future<String> getDepositAddress(SwapAsset asset) async =>
       'funding-${asset.ticker}';
   @override
-  Future<KdfOrderSnapshot> inspectOrder(String uuid) async =>
-      KdfOrderSnapshot(uuid: uuid, phase: orderPhase, startedSwaps: children);
+  Future<KdfOrderSnapshot> inspectOrder(String uuid) async => KdfOrderSnapshot(
+    uuid: orderUuid ?? uuid,
+    phase: orderPhase,
+    startedSwaps: children,
+  );
   @override
   Future<KdfSwapExecution> inspectSwap(String uuid) async =>
       fills[uuid] ?? fill(uuid);
@@ -875,6 +978,7 @@ class _Engine extends KdfSwapEngine {
     String net = '99.9999',
     String? protocolAmount,
     bool receiveConfirmed = true,
+    String? orderUuid,
   }) => KdfSwapExecution(
     uuid: uuid,
     phase: phase,
@@ -890,6 +994,7 @@ class _Engine extends KdfSwapEngine {
         : d(protocolAmount),
     netReceivedAmount: d(net),
     receiveConfirmed: receiveConfirmed,
+    orderUuid: orderUuid,
   );
 
   @override

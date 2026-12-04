@@ -74,6 +74,16 @@ class KdfSwapExecution {
       phase == KdfSwapPhase.refunded ||
       phase == KdfSwapPhase.failed;
 
+  /// Failure at Start proves that neither principal payment was submitted.
+  /// A later failure can follow a lost broadcast response.
+  bool get failedBeforeFunding =>
+      phase == KdfSwapPhase.failed &&
+      !recoverable &&
+      events.contains('StartFailed') &&
+      events.every(
+        (event) => const {'StartFailed', 'Finished'}.contains(event),
+      );
+
   KdfSwapExecution withSettlement({
     Decimal? netReceivedAmount,
     Decimal? protocolFee,

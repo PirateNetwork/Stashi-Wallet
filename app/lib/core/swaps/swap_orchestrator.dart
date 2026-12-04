@@ -712,6 +712,8 @@ class SwapOrchestrator {
         late final bool closed;
         KdfOrderSnapshot? standaloneOrder;
         var makerOpen = intent.limitOrderUuid != null;
+        final unresolvedMessage = 'Delivery or matching is still being confirmed. This swap remains recoverable.'
+            .tr;
         if (intent.plan.executionLegs.isNotEmpty) {
           final execution = await _service.observeExecutionLegs(intent);
           children = execution.children;
@@ -722,8 +724,21 @@ class SwapOrchestrator {
           final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
           if (uuid == null) return;
           final order = await _service.inspectOrder(intent.walletId, uuid);
+          if (order.uuid != uuid ||
+              order.role != null &&
+                  order.role != (makerOpen ? 'maker' : 'taker')) {
+            await _service.markIntentFailed(intent, unresolvedMessage);
+            return;
+          }
           standaloneOrder = order;
           children = {...intent.childSwapUuids, ...order.startedSwaps};
+          // A legacy taker swap can share the order's UUID even when the
+          // fulfilled order response omits its list of started swaps.
+          if (!makerOpen &&
+              order.phase == KdfOrderPhase.filled &&
+              children.isEmpty) {
+            children.add(uuid);
+          }
           if (intent.journal['cancellationPending'] == true) {
             final verifiedClosed = {
               KdfOrderPhase.cancelled,
@@ -754,42 +769,64 @@ class SwapOrchestrator {
           if (intent.marketSwapUuid != null && children.isEmpty && !closed) {
             children.add(uuid);
           }
+          if (order.phase == KdfOrderPhase.filled && children.isEmpty) {
+            await _service.markIntentFailed(intent, unresolvedMessage);
+            return;
+          }
         }
-        intent = await _service.update(
-          intent,
-          (latest) => latest.copyWith(childSwapUuids: children.toList()),
-        );
         final successful = <KdfSwapExecution>[];
         var pending = false;
         var refunded = false;
         var failed = false;
+        var unresolvedFailure = false;
         var refundPending = false;
         DateTime? refundAvailableAt;
         KdfSwapExecution? standaloneFill;
         for (final child in children) {
           final fill = await _service.inspectSwap(intent.walletId, child);
-          if (standaloneOrder != null && children.length == 1) {
-            standaloneFill = fill;
+          if (standaloneOrder != null) {
+            if (fill.uuid != child ||
+                fill.orderUuid != null &&
+                    fill.orderUuid != standaloneOrder.uuid ||
+                (fill.role != null || fill.isTerminal) &&
+                    fill.role != (makerOpen ? 'maker' : 'taker')) {
+              await _service.markIntentFailed(intent, unresolvedMessage);
+              return;
+            }
+            if (children.length == 1) standaloneFill = fill;
           }
-          if (fill.phase == KdfSwapPhase.refundPending) {
+          if (fill.phase == KdfSwapPhase.refundPending ||
+              fill.phase == KdfSwapPhase.refunded && !fill.refundConfirmed) {
             refundPending = pending = true;
             refundAvailableAt = fill.refundAvailableAt ?? refundAvailableAt;
           } else if (fill.phase == KdfSwapPhase.refunded) {
             refunded = true;
           } else if (fill.phase == KdfSwapPhase.failed) {
-            failed = true;
+            if (fill.failedBeforeFunding) {
+              failed = true;
+            } else {
+              unresolvedFailure = true;
+            }
           } else if (fill.isSuccessful && fill.receiveConfirmed) {
             successful.add(fill);
           } else {
             pending = true;
           }
         }
+        intent = await _service.update(
+          intent,
+          (latest) => latest.copyWith(childSwapUuids: children.toList()),
+        );
         if (standaloneOrder != null) {
           intent = await _service.recordStandaloneFillProgress(
             intent,
             order: standaloneOrder,
             fill: standaloneFill,
           );
+        }
+        if (unresolvedFailure) {
+          await _service.markIntentFailed(intent, unresolvedMessage);
+          return;
         }
         // Settle an order once, after its remainder closes and all child swaps
         // terminate. This avoids multiplying fixed delivery costs per fill.

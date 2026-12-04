@@ -1002,7 +1002,7 @@ class AtomicSwapService {
           paid += fill.myAmount!;
         } else if (!(fill.phase == KdfSwapPhase.refunded &&
                 fill.refundConfirmed ||
-            _preFundingFailure(fill))) {
+            fill.failedBeforeFunding)) {
           terminal = false;
           if (!planned.isMaker &&
               order.phase == KdfOrderPhase.filled &&
@@ -1032,9 +1032,7 @@ class AtomicSwapService {
               fill: observedTaker,
               receiptVerified: terminal && paid > Decimal.zero,
               preFundingFailure:
-                  terminal &&
-                  observedTaker != null &&
-                  _preFundingFailure(observedTaker),
+                  terminal && (observedTaker?.failedBeforeFunding ?? false),
               matchWindow: KdfSwapPayloads.targetedMatchWindow,
             );
       final progressData = progress?.toJournal();
@@ -1279,17 +1277,6 @@ class AtomicSwapService {
     );
   }
 
-  // KDF's Start command cannot submit either principal payment. A later
-  // SendPaymentFailed/Aborted event can follow a lost broadcast response and
-  // must never be treated as proof that the principal remains available.
-  static bool _preFundingFailure(KdfSwapExecution fill) =>
-      fill.phase == KdfSwapPhase.failed &&
-      !fill.recoverable &&
-      fill.events.contains('StartFailed') &&
-      fill.events.every(
-        (event) => const {'StartFailed', 'Finished'}.contains(event),
-      );
-
   Future<KdfSwapExecution> inspectSwap(String walletId, String uuid) =>
       withWallet(walletId, () => _engine.inspectSwap(uuid));
   Future<KdfOrderSnapshot> inspectOrder(String walletId, String uuid) =>
@@ -1325,7 +1312,7 @@ class AtomicSwapService {
           fill.receiveConfirmed &&
           fill.myAmount != null &&
           fill.otherAmount != null,
-      preFundingFailure: fill != null && _preFundingFailure(fill),
+      preFundingFailure: fill?.failedBeforeFunding ?? false,
     );
     const key = SwapOrderProgress.standaloneFillKey;
     final data = progress.toJournal();
@@ -1629,6 +1616,7 @@ class AtomicSwapService {
     SwapIntent supplied,
   ) => withWallet(supplied.walletId, () async {
     var intent = await reload(supplied);
+    if (intent.status.isTerminal) return intent;
     if (intent.plan.executionLegs.isNotEmpty) {
       if (SwapUnfilledCancellation.forIntent(intent) ==
           SwapUnfilledCancellation.noneRemaining) {
@@ -1636,26 +1624,31 @@ class AtomicSwapService {
       }
       intent = await update(
         intent,
-        (latest) => latest.copyWith(
-          journal: {...latest.journal, 'executionCancelled': true},
-        ),
+        (latest) => latest.status.isTerminal
+            ? latest
+            : latest.copyWith(
+                journal: {...latest.journal, 'executionCancelled': true},
+              ),
       );
+      if (intent.status.isTerminal) return intent;
       final observation = await observeExecutionLegs(intent);
       return update(
         intent,
-        (latest) => latest.copyWith(
-          status: observation.closed && observation.children.isEmpty
-              ? SwapIntentStatus.cancelled
-              : SwapIntentStatus.settling,
-          childSwapUuids: {
-            ...latest.childSwapUuids,
-            ...observation.children,
-          }.toList(),
-          journal: {...latest.journal, 'remainderCancelled': true},
-          lastError: observation.closed && observation.children.isEmpty
-              ? 'Unfilled order cancelled. Remaining swap funds can be withdrawn.'
-              : 'Unfilled remainder cancelled. Started swaps still need to settle.',
-        ),
+        (latest) => latest.status.isTerminal
+            ? latest
+            : latest.copyWith(
+                status: observation.closed && observation.children.isEmpty
+                    ? SwapIntentStatus.cancelled
+                    : SwapIntentStatus.settling,
+                childSwapUuids: {
+                  ...latest.childSwapUuids,
+                  ...observation.children,
+                }.toList(),
+                journal: {...latest.journal, 'remainderCancelled': true},
+                lastError: observation.closed && observation.children.isEmpty
+                    ? 'Unfilled order cancelled. Remaining swap funds can be withdrawn.'
+                    : 'Unfilled remainder cancelled. Started swaps still need to settle.',
+              ),
       );
     }
     final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
@@ -1681,37 +1674,51 @@ class AtomicSwapService {
       // its children; the earlier empty list does not prove nothing started.
       intent = await update(
         intent,
-        (latest) => latest.copyWith(
-          status: SwapIntentStatus.settling,
-          childSwapUuids: {...latest.childSwapUuids, ...children}.toList(),
-          journal: {
-            ...latest.journal,
-            'remainderCancelled': true,
-            'cancellationPending': true,
-          },
-        ),
+        (latest) => latest.status.isTerminal
+            ? latest
+            : latest.copyWith(
+                status: SwapIntentStatus.settling,
+                childSwapUuids: {
+                  ...latest.childSwapUuids,
+                  ...children,
+                }.toList(),
+                journal: {
+                  ...latest.journal,
+                  'remainderCancelled': true,
+                  'cancellationPending': true,
+                },
+              ),
       );
+      if (intent.status.isTerminal) return intent;
       try {
         final closed = await _engine.inspectOrder(uuid);
-        children.addAll(closed.startedSwaps);
         if (closed.uuid != uuid ||
             !{
               KdfOrderPhase.cancelled,
               KdfOrderPhase.expired,
               KdfOrderPhase.filled,
-            }.contains(closed.phase) ||
-            closed.phase == KdfOrderPhase.filled && children.isEmpty) {
+            }.contains(closed.phase)) {
+          throw StateError('The cancelled remainder has not been reconciled.');
+        }
+        children.addAll(closed.startedSwaps);
+        if (closed.phase == KdfOrderPhase.filled && children.isEmpty) {
           throw StateError('The cancelled remainder has not been reconciled.');
         }
       } catch (_) {
-        await update(
+        final latest = await update(
           intent,
-          (latest) => latest.copyWith(
-            status: SwapIntentStatus.recoveryRequired,
-            childSwapUuids: {...latest.childSwapUuids, ...children}.toList(),
-            lastError: 'Cancellation was acknowledged, but its started swaps still need reconciliation. Keep this existing record; do not start a replacement order.',
-          ),
+          (latest) => latest.status.isTerminal
+              ? latest
+              : latest.copyWith(
+                  status: SwapIntentStatus.recoveryRequired,
+                  childSwapUuids: {
+                    ...latest.childSwapUuids,
+                    ...children,
+                  }.toList(),
+                  lastError: 'Cancellation was acknowledged, but its started swaps still need reconciliation. Keep this existing record; do not start a replacement order.',
+                ),
         );
+        if (latest.status.isTerminal) return latest;
         throw StateError(
           'Cancellation needs reconciliation before its remaining funds can be released.',
         );
@@ -1722,6 +1729,7 @@ class AtomicSwapService {
       );
     }
     return update(intent, (latest) {
+      if (latest.status.isTerminal) return latest;
       // Dispatch and cancellation can both wait on the same storage read.
       // Recheck under the store's serialized update before declaring success.
       if (uuid == null &&
@@ -1760,10 +1768,12 @@ class AtomicSwapService {
   Future<SwapIntent> markIntentFailed(SwapIntent intent, String error) =>
       update(
         intent,
-        (latest) => latest.copyWith(
-          status: SwapIntentStatus.recoveryRequired,
-          lastError: error,
-        ),
+        (latest) => latest.status.isTerminal
+            ? latest
+            : latest.copyWith(
+                status: SwapIntentStatus.recoveryRequired,
+                lastError: error,
+              ),
       );
 
   Future<Decimal> currentFundingBalance(
@@ -1974,7 +1984,7 @@ class AtomicSwapService {
         if (fill.uuid != child ||
             !(fill.isSuccessful && fill.receiveConfirmed ||
                 fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||
-                _preFundingFailure(fill))) {
+                fill.failedBeforeFunding)) {
           throw StateError(message);
         }
       }
@@ -2000,7 +2010,7 @@ class AtomicSwapService {
       if (fill.uuid != child ||
           !(fill.isSuccessful && fill.receiveConfirmed ||
               fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||
-              _preFundingFailure(fill))) {
+              fill.failedBeforeFunding)) {
         throw StateError(message);
       }
     }
