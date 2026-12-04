@@ -1169,7 +1169,7 @@ class _Engine extends KdfSwapEngine {
           : (leg.payAmount(side) * d('0.001')).floor(scale: 8),
       netReceivedAmount: buy ? leg.arrrAmount : leg.relAmount,
       startedAt: DateTime.now().toUtc(),
-      receiveTxHash: List.filled(64, 'a').join(),
+      receiveTxHash: index.toRadixString(16).padLeft(64, '0'),
       receiveConfirmed: confirmed,
     );
   }
