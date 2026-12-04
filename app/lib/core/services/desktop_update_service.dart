@@ -47,7 +47,10 @@ enum DesktopUpdateAssetKind {
   linuxAppImage,
   linuxDeb,
   linuxFlatpak,
+  macDmgManual,
 }
+
+enum DesktopUpdateStage { downloading, verifying, openingInstaller }
 
 class DesktopUpdateCandidate {
   const DesktopUpdateCandidate({
@@ -61,6 +64,13 @@ class DesktopUpdateCandidate {
   final DesktopReleaseInfo release;
   final DesktopReleaseAsset asset;
   final DesktopUpdateAssetKind assetKind;
+
+  bool get canInstallAutomatically => switch (assetKind) {
+    DesktopUpdateAssetKind.macDmgManual ||
+    DesktopUpdateAssetKind.windowsPortableZip ||
+    DesktopUpdateAssetKind.linuxFlatpak => false,
+    _ => true,
+  };
 }
 
 class DesktopUpdateLaunchResult {
@@ -84,11 +94,21 @@ class DesktopUpdateService {
   selectLinuxAssetForTesting(
     List<DesktopReleaseAsset> assets, {
     required Abi abi,
+    DesktopUpdateAssetKind installedKind = DesktopUpdateAssetKind.linuxDeb,
   }) => _assetSelection.selectLinuxAsset(
     assets,
     abi: abi,
-    installMode: _LinuxInstallMode.systemPackage,
+    installMode: switch (installedKind) {
+      DesktopUpdateAssetKind.linuxAppImage => _LinuxInstallMode.appImage,
+      DesktopUpdateAssetKind.linuxFlatpak => _LinuxInstallMode.flatpak,
+      _ => _LinuxInstallMode.systemPackage,
+    },
   );
+
+  @visibleForTesting
+  static DesktopUpdateAssetKind? selectMacAssetKindForTesting(
+    List<DesktopReleaseAsset> assets,
+  ) => _assetSelection.selectMacAsset(assets)?.kind;
 
   static const String _releaseApiUrl =
       'https://api.github.com/repos/PirateNetwork/Stashi-Wallet/releases';
@@ -139,8 +159,12 @@ class DesktopUpdateService {
   }
 
   Future<DesktopUpdateLaunchResult> launchUpdate(
-    DesktopUpdateCandidate candidate,
-  ) async {
+    DesktopUpdateCandidate candidate, {
+    ValueChanged<DesktopUpdateStage>? onStage,
+  }) async {
+    if (!candidate.canInstallAutomatically) {
+      throw StateError('This desktop package requires manual installation');
+    }
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
         .hasMatch(candidate.asset.name)) {
       throw const FormatException('Invalid release asset filename');
@@ -160,9 +184,28 @@ class DesktopUpdateService {
     final downloadFile = File(
       '${tempDir.path}${Platform.pathSeparator}${candidate.asset.name}',
     );
-    await _downloadToFile(candidate.asset.downloadUrl, downloadFile);
-    await _verifyDownloadedAsset(candidate, downloadFile);
+    try {
+      onStage?.call(DesktopUpdateStage.downloading);
+      await _downloadToFile(candidate.asset.downloadUrl, downloadFile);
+      onStage?.call(DesktopUpdateStage.verifying);
+      await _verifyDownloadedAsset(candidate, downloadFile);
+      onStage?.call(DesktopUpdateStage.openingInstaller);
+      return await _launchVerifiedUpdate(candidate, downloadFile);
+    } catch (_) {
+      // No installer has taken ownership of the staging directory on failure.
+      try {
+        await tempDir.delete(recursive: true);
+      } on FileSystemException {
+        // Preserve the original error.
+      }
+      rethrow;
+    }
+  }
 
+  Future<DesktopUpdateLaunchResult> _launchVerifiedUpdate(
+    DesktopUpdateCandidate candidate,
+    File downloadFile,
+  ) async {
     switch (candidate.assetKind) {
       case DesktopUpdateAssetKind.windowsInstaller:
         await Process.start(
@@ -171,36 +214,19 @@ class DesktopUpdateService {
           mode: ProcessStartMode.detached,
         );
         return const DesktopUpdateLaunchResult(shouldCloseApp: false);
-      case DesktopUpdateAssetKind.windowsPortableZip:
-        await _launchWindowsZipUpdater(
-          downloadFile.path,
-          candidate.release.releaseUrl,
-        );
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
       case DesktopUpdateAssetKind.linuxAppImage:
-        await _launchLinuxAppImageUpdater(
-          downloadFile.path,
-          candidate.release.releaseUrl,
-        );
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
+        await _launchLinuxAppImageUpdater(downloadFile.path);
+        return const DesktopUpdateLaunchResult(shouldCloseApp: true);
       case DesktopUpdateAssetKind.linuxDeb:
-        await _launchLinuxDebUpdater(
-          downloadFile.path,
-          candidate.release.releaseUrl,
-        );
+        await _launchLinuxDebUpdater(downloadFile.path);
         return const DesktopUpdateLaunchResult(shouldCloseApp: false);
       case DesktopUpdateAssetKind.linuxFlatpak:
-        await _launchLinuxFlatpakUpdater(
-          downloadFile.path,
-          candidate.release.releaseUrl,
-        );
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
+      case DesktopUpdateAssetKind.macDmgManual:
+      case DesktopUpdateAssetKind.windowsPortableZip:
+        throw StateError('This desktop package requires manual installation');
       case DesktopUpdateAssetKind.macDmg:
-        await _launchMacDmgUpdater(
-          downloadFile.path,
-          candidate.release.releaseUrl,
-        );
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
+        await _launchMacDmgUpdater(downloadFile.path);
+        return const DesktopUpdateLaunchResult(shouldCloseApp: true);
     }
   }
 
@@ -334,7 +360,7 @@ class DesktopUpdateService {
       url: url,
       destinationPath: destination.path,
       userAgent: 'StashiWallet-DesktopUpdater',
-    ).timeout(const Duration(minutes: 15));
+    );
   }
 
   Future<String> _hashFile(File file) async {
@@ -346,50 +372,7 @@ class DesktopUpdateService {
     return "'${value.replaceAll("'", "'\"'\"'")}'";
   }
 
-  Future<void> _launchWindowsZipUpdater(
-    String zipPath,
-    String releaseUrl,
-  ) async {
-    final currentExe = Platform.resolvedExecutable;
-    final appDir = File(currentExe).parent.path;
-    final exeName = currentExe.split(Platform.pathSeparator).last;
-    final script = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}pirate_wallet_update.cmd',
-    );
-    await script.writeAsString('''
-@echo off
-setlocal
-set "ZIP_PATH=$zipPath"
-set "APP_DIR=$appDir"
-set "EXE_NAME=$exeName"
-set "RELEASE_URL=$releaseUrl"
-set "STAGE_DIR=%TEMP%\\pirate_wallet_update_%RANDOM%%RANDOM%"
-timeout /t 2 /nobreak >nul
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath '%ZIP_PATH%' -DestinationPath '%STAGE_DIR%' -Force"
-if errorlevel 1 goto fail
-robocopy "%STAGE_DIR%" "%APP_DIR%" /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul
-set "ROBOCOPY_EXIT=%ERRORLEVEL%"
-if %ROBOCOPY_EXIT% GEQ 8 goto fail
-if not exist "%APP_DIR%\\%EXE_NAME%" goto fail
-start "" "%APP_DIR%\\%EXE_NAME%"
-rmdir /S /Q "%STAGE_DIR%" >nul 2>&1
-del "%ZIP_PATH%" >nul 2>&1
-del "%~f0" >nul 2>&1
-exit /b 0
-:fail
-start "" "%RELEASE_URL%"
-exit /b 0
-''', flush: true);
-    await Process.start('cmd.exe', <String>[
-      '/c',
-      script.path,
-    ], mode: ProcessStartMode.detached);
-  }
-
-  Future<void> _launchLinuxAppImageUpdater(
-    String appImagePath,
-    String releaseUrl,
-  ) async {
+  Future<void> _launchLinuxAppImageUpdater(String appImagePath) async {
     final currentAppImage = _assetSelection.resolveLinuxAppImagePath();
     if (currentAppImage == null) {
       throw Exception(
@@ -397,55 +380,58 @@ exit /b 0
       );
     }
 
-    final script = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}pirate_wallet_update_linux_appimage.sh',
-    );
+    final script = File('${File(appImagePath).parent.path}/update.sh');
     final scriptContents =
         r'''
 #!/usr/bin/env bash
 set -euo pipefail
 NEW_APP=__NEW_APP__
 CURRENT_APP=__CURRENT_APP__
-RELEASE_URL=__RELEASE_URL__
-BACKUP_APP=__BACKUP_APP__
+WALLET_PID=__WALLET_PID__
 notify_fail() {
-  if [ -f "$BACKUP_APP" ] && [ ! -f "$CURRENT_APP" ]; then
-    mv -f "$BACKUP_APP" "$CURRENT_APP" >/dev/null 2>&1 || true
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send 'Stashi Wallet' 'Automatic update failed. Install the update from the official release page.' || true
   fi
-  if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$RELEASE_URL" >/dev/null 2>&1 || true
-  fi
-  exit 0
+  exit 1
 }
-sleep 2
-cp "$CURRENT_APP" "$BACKUP_APP" || notify_fail
-cp "$NEW_APP" "$CURRENT_APP.new" || notify_fail
-chmod +x "$CURRENT_APP.new" || notify_fail
-mv -f "$CURRENT_APP.new" "$CURRENT_APP" || notify_fail
+for ((i = 0; i < 60; i++)); do
+  if ! kill -0 "$WALLET_PID" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+if kill -0 "$WALLET_PID" 2>/dev/null; then
+  notify_fail
+fi
+STAGED_APP=$(mktemp "${CURRENT_APP}.update.XXXXXX") || notify_fail
+trap 'rm -f "$STAGED_APP"' EXIT
+cp "$NEW_APP" "$STAGED_APP" || notify_fail
+chmod +x "$STAGED_APP" || notify_fail
+mv -f "$STAGED_APP" "$CURRENT_APP" || notify_fail
+unset APPIMAGE APPDIR ARGV0
 "$CURRENT_APP" >/dev/null 2>&1 &
-rm -f "$BACKUP_APP" "$NEW_APP" "$0" >/dev/null 2>&1 || true
+rm -f "$NEW_APP" "$0" >/dev/null 2>&1 || true
+rmdir "${NEW_APP%/*}" 2>/dev/null || true
 '''
             .replaceAll('__NEW_APP__', _shQuote(appImagePath))
             .replaceAll('__CURRENT_APP__', _shQuote(currentAppImage))
-            .replaceAll('__RELEASE_URL__', _shQuote(releaseUrl))
-            .replaceAll('__BACKUP_APP__', _shQuote('$currentAppImage.backup'));
+            .replaceAll('__WALLET_PID__', pid.toString());
     await script.writeAsString(scriptContents, flush: true);
-    await Process.run('chmod', <String>['+x', script.path]);
-    await Process.start('bash', <String>[
-      script.path,
-    ], mode: ProcessStartMode.detached);
+    await Process.start(
+      'bash',
+      <String>[script.path],
+      workingDirectory: File(currentAppImage).parent.path,
+      mode: ProcessStartMode.detached,
+    );
   }
 
-  Future<void> _launchLinuxDebUpdater(String debPath, String releaseUrl) async {
-    final script = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}pirate_wallet_update_linux_deb.sh',
-    );
+  Future<void> _launchLinuxDebUpdater(String debPath) async {
+    final script = File('${File(debPath).parent.path}/update.sh');
     final scriptContents =
         r'''
 #!/usr/bin/env bash
 set -euo pipefail
 DEB_PATH=__DEB_PATH__
-RELEASE_URL=__RELEASE_URL__
 sleep 2
 if command -v pkcon >/dev/null 2>&1; then
   pkcon install-local -y "$DEB_PATH" && exit 0
@@ -455,70 +441,32 @@ if command -v pkexec >/dev/null 2>&1 && command -v apt >/dev/null 2>&1; then
 fi
 if command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$DEB_PATH" >/dev/null 2>&1 && exit 0
-  xdg-open "$RELEASE_URL" >/dev/null 2>&1 || true
 fi
-exit 0
+if command -v notify-send >/dev/null 2>&1; then
+  notify-send 'Stashi Wallet' 'Automatic update failed. Install the update from the official release page.' || true
+fi
+exit 1
 '''
-            .replaceAll('__DEB_PATH__', _shQuote(debPath))
-            .replaceAll('__RELEASE_URL__', _shQuote(releaseUrl));
+            .replaceAll('__DEB_PATH__', _shQuote(debPath));
     await script.writeAsString(scriptContents, flush: true);
-    await Process.run('chmod', <String>['+x', script.path]);
     await Process.start('bash', <String>[
       script.path,
     ], mode: ProcessStartMode.detached);
   }
 
-  Future<void> _launchLinuxFlatpakUpdater(
-    String flatpakPath,
-    String releaseUrl,
-  ) async {
-    final script = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}pirate_wallet_update_linux_flatpak.sh',
-    );
-    final scriptContents =
-        r'''
-#!/usr/bin/env bash
-set -euo pipefail
-FLATPAK_PATH=__FLATPAK_PATH__
-RELEASE_URL=__RELEASE_URL__
-sleep 2
-if [ -n "${FLATPAK_ID:-}" ] && command -v flatpak-spawn >/dev/null 2>&1; then
-  flatpak-spawn --host flatpak install --user -y "$FLATPAK_PATH" && exit 0
-fi
-if command -v flatpak >/dev/null 2>&1; then
-  flatpak install --user -y "$FLATPAK_PATH" && exit 0
-fi
-if command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "$FLATPAK_PATH" >/dev/null 2>&1 && exit 0
-  xdg-open "$RELEASE_URL" >/dev/null 2>&1 || true
-fi
-exit 0
-'''
-            .replaceAll('__FLATPAK_PATH__', _shQuote(flatpakPath))
-            .replaceAll('__RELEASE_URL__', _shQuote(releaseUrl));
-    await script.writeAsString(scriptContents, flush: true);
-    await Process.run('chmod', <String>['+x', script.path]);
-    await Process.start('bash', <String>[
-      script.path,
-    ], mode: ProcessStartMode.detached);
-  }
-
-  Future<void> _launchMacDmgUpdater(String dmgPath, String releaseUrl) async {
+  Future<void> _launchMacDmgUpdater(String dmgPath) async {
     final currentExe = File(Platform.resolvedExecutable);
     final appBundle = _resolveMacAppBundlePath(currentExe.path);
-    final script = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}pirate_wallet_update_macos.sh',
-    );
+    final script = File('${File(dmgPath).parent.path}/update.sh');
     final scriptContents =
         r'''
 #!/usr/bin/env bash
 set -euo pipefail
 DMG_PATH=__DMG_PATH__
 CURRENT_APP=__CURRENT_APP__
-RELEASE_URL=__RELEASE_URL__
+WALLET_PID=__WALLET_PID__
 show_manual() {
   /usr/bin/osascript -e 'display dialog "Automatic update failed. Open the release page to download and install manually." buttons {"OK"} default button "OK"' >/dev/null 2>&1 || true
-  open "$RELEASE_URL" >/dev/null 2>&1 || true
 }
 verify_bundle() {
   codesign --verify --deep --strict --verbose=2 "$1" >/dev/null 2>&1 && spctl --assess --type execute -v "$1" >/dev/null 2>&1
@@ -526,83 +474,67 @@ verify_bundle() {
 do_install() {
   local source_app="$1"
   local target_app="$2"
-  local backup_app="${2}.backup"
-  rm -rf "$backup_app"
-  if [ -e "$target_app" ]; then
-    mv "$target_app" "$backup_app" || return 1
+  local staging
+  staging=$(mktemp -d "${target_app%/*}/.stashi-update.XXXXXX") || return 1
+  if ! cp -R "$source_app" "$staging/new.app" ||
+     ! verify_bundle "$staging/new.app" ||
+     ! mv "$target_app" "$staging/previous.app"; then
+    rm -rf "$staging"
+    return 1
   fi
-  if ! cp -R "$source_app" "$target_app"; then
-    rm -rf "$target_app"
-    if [ -e "$backup_app" ]; then
-      mv "$backup_app" "$target_app" >/dev/null 2>&1 || true
+  if ! mv "$staging/new.app" "$target_app"; then
+    if mv "$staging/previous.app" "$target_app"; then
+      rm -rf "$staging"
     fi
     return 1
   fi
-  if ! verify_bundle "$target_app"; then
-    rm -rf "$target_app"
-    if [ -e "$backup_app" ]; then
-      mv "$backup_app" "$target_app" >/dev/null 2>&1 || true
-    fi
-    return 1
-  fi
-  rm -rf "$backup_app"
+  rm -rf "$staging"
   open "$target_app" >/dev/null 2>&1 || true
-  if [ "$CURRENT_APP" != "$target_app" ] && [ -e "$CURRENT_APP" ]; then
-    rm -rf "$CURRENT_APP" >/dev/null 2>&1 || true
-  fi
   return 0
 }
-if [ "${1:-}" = "--install" ]; then
-  do_install "$2" "$3"
-  exit $?
+for ((i = 0; i < 60; i++)); do
+  if ! kill -0 "$WALLET_PID" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+if kill -0 "$WALLET_PID" 2>/dev/null; then
+  show_manual
+  exit 1
 fi
-sleep 2
-MOUNT_POINT=$(hdiutil attach "$DMG_PATH" -nobrowse -readonly | awk '/\/Volumes\// {print $3; exit}')
-if [ -z "$MOUNT_POINT" ]; then
+MOUNT_POINT=$(mktemp -d "${DMG_PATH%/*}/volume.XXXXXX")
+if ! hdiutil attach "$DMG_PATH" -nobrowse -readonly -mountpoint "$MOUNT_POINT" >/dev/null; then
   open "$DMG_PATH" >/dev/null 2>&1 || true
   show_manual
   exit 0
 fi
-SOURCE_APP=$(find "$MOUNT_POINT" -maxdepth 1 -name "*.app" -print -quit)
+trap 'hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true; rmdir "$MOUNT_POINT" 2>/dev/null || true' EXIT
+SOURCE_APP=""
+for bundle in "$MOUNT_POINT"/*.app; do
+  if [ -d "$bundle" ]; then
+    SOURCE_APP="$bundle"
+    break
+  fi
+done
 if [ -z "$SOURCE_APP" ]; then
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
   open "$DMG_PATH" >/dev/null 2>&1 || true
   show_manual
   exit 0
-fi
-SOURCE_NAME=$(basename "$SOURCE_APP")
-TARGET_APP="$(dirname "$CURRENT_APP")/$SOURCE_NAME"
-if [ ! -w "$(dirname "$TARGET_APP")" ]; then
-  TARGET_APP="/Applications/$SOURCE_NAME"
 fi
 if ! verify_bundle "$SOURCE_APP"; then
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
   show_manual
+  exit 1
+fi
+if [ -w "$(dirname "$CURRENT_APP")" ] && do_install "$SOURCE_APP" "$CURRENT_APP"; then
   exit 0
 fi
-if [ -w "$(dirname "$TARGET_APP")" ]; then
-  if ! "$0" --install "$SOURCE_APP" "$TARGET_APP"; then
-    hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
-    show_manual
-    exit 0
-  fi
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
-  exit 0
-fi
-INSTALL_CMD=$(printf '%s' "bash \"$0\" --install \"$SOURCE_APP\" \"$TARGET_APP\"" | sed 's/\\/\\\\/g; s/"/\\"/g')
-if /usr/bin/osascript -e "do shell script \"$INSTALL_CMD\" with administrator privileges" >/dev/null 2>&1; then
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
-  exit 0
-fi
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true
 open "$DMG_PATH" >/dev/null 2>&1 || true
 show_manual
 '''
             .replaceAll('__DMG_PATH__', _shQuote(dmgPath))
             .replaceAll('__CURRENT_APP__', _shQuote(appBundle))
-            .replaceAll('__RELEASE_URL__', _shQuote(releaseUrl));
+            .replaceAll('__WALLET_PID__', pid.toString());
     await script.writeAsString(scriptContents, flush: true);
-    await Process.run('chmod', <String>['+x', script.path]);
     await Process.start('bash', <String>[
       script.path,
     ], mode: ProcessStartMode.detached);
@@ -613,7 +545,7 @@ show_manual
     const marker = '.app/Contents/MacOS/';
     final index = normalized.indexOf(marker);
     if (index == -1) {
-      return File(executablePath).parent.parent.parent.path;
+      throw const FormatException('Could not locate the current app bundle');
     }
     return normalized.substring(0, index + '.app'.length);
   }

@@ -10,10 +10,12 @@ class DesktopUpdateDialog extends StatelessWidget {
   const DesktopUpdateDialog({
     required this.currentVersion,
     required this.newVersion,
+    this.canInstallAutomatically = true,
     super.key,
   });
   final String currentVersion;
   final String newVersion;
+  final bool canInstallAutomatically;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -42,21 +44,25 @@ class DesktopUpdateDialog extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'Download the official release. Its signed checksum will be verified before the installer opens.'
-                .tr,
+            canInstallAutomatically
+                ? 'Download the official release. Its signed checksum will be verified before the installer opens.'
+                      .tr
+                : 'Open the release page to install this update manually.'.tr,
           ),
-          const SizedBox(height: 12),
-          Text(
-            'Your wallet stays open while the download is prepared.'.tr,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: () =>
-                Navigator.pop(context, DesktopUpdateAction.changelog),
-            icon: const PIcon(Icons.open_in_new, size: 18),
-            label: Text('Release notes'.tr),
-          ),
+          if (canInstallAutomatically) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Your wallet stays open while the download is prepared.'.tr,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: () =>
+                  Navigator.pop(context, DesktopUpdateAction.changelog),
+              icon: const PIcon(Icons.open_in_new, size: 18),
+              label: Text('Release notes'.tr),
+            ),
+          ],
         ],
       ),
     ),
@@ -70,8 +76,18 @@ class DesktopUpdateDialog extends StatelessWidget {
         child: Text('Later'.tr),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, DesktopUpdateAction.update),
-        child: Text('Download update'.tr, textAlign: TextAlign.center),
+        onPressed: () => Navigator.pop(
+          context,
+          canInstallAutomatically
+              ? DesktopUpdateAction.update
+              : DesktopUpdateAction.changelog,
+        ),
+        child: Text(
+          canInstallAutomatically
+              ? 'Download update'.tr
+              : 'Open Official Releases'.tr,
+          textAlign: TextAlign.center,
+        ),
       ),
     ],
   );

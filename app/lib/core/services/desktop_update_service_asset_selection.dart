@@ -37,9 +37,7 @@ class _DesktopUpdateAssetSelectionHelper {
     if (Platform.isWindows) {
       final installer =
           prefer(_isWindowsInstallerAsset, signedOnly: true) ??
-          prefer(_isWindowsInstallerAsset) ??
-          prefer(_isWindowsExecutableAsset, signedOnly: true) ??
-          prefer(_isWindowsExecutableAsset);
+          prefer(_isWindowsInstallerAsset);
       if (installer != null) {
         return (
           asset: installer,
@@ -65,15 +63,26 @@ class _DesktopUpdateAssetSelectionHelper {
     }
 
     if (Platform.isMacOS) {
-      final dmg =
-          prefer(_isMacDmgAsset, signedOnly: true) ?? prefer(_isMacDmgAsset);
-      if (dmg != null) {
-        return (asset: dmg, kind: DesktopUpdateAssetKind.macDmg);
-      }
-      return null;
+      return selectMacAsset(assets);
     }
 
     return null;
+  }
+
+  ({DesktopReleaseAsset asset, DesktopUpdateAssetKind kind})? selectMacAsset(
+    List<DesktopReleaseAsset> assets,
+  ) {
+    DesktopReleaseAsset? manual;
+    for (final asset in assets.where(_isMacDmgAsset)) {
+      // Only the accepted notarization job publishes this filename.
+      if (asset.name == 'Stashi-Wallet-macos.dmg') {
+        return (asset: asset, kind: DesktopUpdateAssetKind.macDmg);
+      }
+      manual ??= asset;
+    }
+    return manual == null
+        ? null
+        : (asset: manual, kind: DesktopUpdateAssetKind.macDmgManual);
   }
 
   ({DesktopReleaseAsset asset, DesktopUpdateAssetKind kind})? selectLinuxAsset(
@@ -108,49 +117,18 @@ class _DesktopUpdateAssetSelectionHelper {
     final flatpak = preferLinux(_isLinuxFlatpakAsset);
     switch (installMode) {
       case _LinuxInstallMode.appImage:
-        if (appImage != null) {
-          return (asset: appImage, kind: DesktopUpdateAssetKind.linuxAppImage);
-        }
-        if (deb != null) {
-          return (asset: deb, kind: DesktopUpdateAssetKind.linuxDeb);
-        }
-        if (flatpak != null) {
-          return (asset: flatpak, kind: DesktopUpdateAssetKind.linuxFlatpak);
-        }
-        return null;
+        return appImage == null
+            ? null
+            : (asset: appImage, kind: DesktopUpdateAssetKind.linuxAppImage);
       case _LinuxInstallMode.flatpak:
-        if (flatpak != null) {
-          return (asset: flatpak, kind: DesktopUpdateAssetKind.linuxFlatpak);
-        }
-        if (deb != null) {
-          return (asset: deb, kind: DesktopUpdateAssetKind.linuxDeb);
-        }
-        if (appImage != null) {
-          return (asset: appImage, kind: DesktopUpdateAssetKind.linuxAppImage);
-        }
-        return null;
+        return flatpak == null
+            ? null
+            : (asset: flatpak, kind: DesktopUpdateAssetKind.linuxFlatpak);
       case _LinuxInstallMode.systemPackage:
-        if (deb != null) {
-          return (asset: deb, kind: DesktopUpdateAssetKind.linuxDeb);
-        }
-        if (flatpak != null) {
-          return (asset: flatpak, kind: DesktopUpdateAssetKind.linuxFlatpak);
-        }
-        if (appImage != null) {
-          return (asset: appImage, kind: DesktopUpdateAssetKind.linuxAppImage);
-        }
-        return null;
       case _LinuxInstallMode.unknown:
-        if (deb != null) {
-          return (asset: deb, kind: DesktopUpdateAssetKind.linuxDeb);
-        }
-        if (appImage != null) {
-          return (asset: appImage, kind: DesktopUpdateAssetKind.linuxAppImage);
-        }
-        if (flatpak != null) {
-          return (asset: flatpak, kind: DesktopUpdateAssetKind.linuxFlatpak);
-        }
-        return null;
+        return deb == null
+            ? null
+            : (asset: deb, kind: DesktopUpdateAssetKind.linuxDeb);
     }
   }
 
@@ -181,11 +159,6 @@ class _DesktopUpdateAssetSelectionHelper {
   bool _isWindowsPortableAsset(DesktopReleaseAsset asset) {
     final lower = asset.name.toLowerCase();
     return lower.endsWith('.zip') && lower.contains('portable');
-  }
-
-  bool _isWindowsExecutableAsset(DesktopReleaseAsset asset) {
-    final lower = asset.name.toLowerCase();
-    return lower.endsWith('.exe') && !lower.contains('portable');
   }
 
   bool _isLinuxAppImageAsset(DesktopReleaseAsset asset) {

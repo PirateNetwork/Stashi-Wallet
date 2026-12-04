@@ -89,11 +89,29 @@ void main() {
         ),
       ];
       for (final (name, abi, kind) in cases) {
-        final selected = DesktopUpdateService.selectLinuxAssetForTesting([
-          asset(name),
-        ], abi: abi);
+        final selected = DesktopUpdateService.selectLinuxAssetForTesting(
+          [asset(name)],
+          abi: abi,
+          installedKind: kind,
+        );
         expect(selected?.asset.name, name);
         expect(selected?.kind, kind);
+      }
+    });
+
+    test('does not replace an installed AppImage or Flatpak with a deb', () {
+      for (final kind in [
+        DesktopUpdateAssetKind.linuxAppImage,
+        DesktopUpdateAssetKind.linuxFlatpak,
+      ]) {
+        expect(
+          DesktopUpdateService.selectLinuxAssetForTesting(
+            [asset('Stashi-Wallet-amd64.deb')],
+            abi: Abi.linuxX64,
+            installedKind: kind,
+          ),
+          isNull,
+        );
       }
     });
 
@@ -126,6 +144,27 @@ void main() {
       );
       expect(selected?.tagName, 'v1.2.5');
     });
+  });
+
+  test('only the notarized Mac release offers automatic installation', () {
+    DesktopReleaseAsset asset(String name) => DesktopReleaseAsset(
+      name: name,
+      downloadUrl: 'https://example.invalid/$name',
+    );
+    final unsigned = asset('Stashi-Wallet-macos-unsigned.dmg');
+    final pending = asset('Stashi-Wallet-macos-pending-notarization.dmg');
+    expect(
+      DesktopUpdateService.selectMacAssetKindForTesting([unsigned, pending]),
+      DesktopUpdateAssetKind.macDmgManual,
+    );
+    expect(
+      DesktopUpdateService.selectMacAssetKindForTesting([
+        unsigned,
+        pending,
+        asset('Stashi-Wallet-macos.dmg'),
+      ]),
+      DesktopUpdateAssetKind.macDmg,
+    );
   });
 
   group('official release asset URLs', () {

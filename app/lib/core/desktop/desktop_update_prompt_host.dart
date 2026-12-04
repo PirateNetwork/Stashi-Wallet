@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../ui/molecules/p_snack.dart';
 import '../i18n/arb_text_localizer.dart';
+import '../logging/debug_event_log.dart';
 import '../security/app_preference_storage.dart';
 import '../services/desktop_update_service.dart';
 import 'desktop_update_dialog.dart';
@@ -20,12 +21,18 @@ class DesktopUpdatePromptHost extends ConsumerStatefulWidget {
     required this.child,
     required this.navigatorKey,
     this.checkForUpdate,
+    this.launchUpdate,
     super.key,
   });
 
   final Widget child;
   final GlobalKey<NavigatorState> navigatorKey;
   final Future<DesktopUpdateCandidate?> Function()? checkForUpdate;
+  final Future<DesktopUpdateLaunchResult> Function(
+    DesktopUpdateCandidate, {
+    ValueChanged<DesktopUpdateStage>? onStage,
+  })?
+  launchUpdate;
 
   @override
   ConsumerState<DesktopUpdatePromptHost> createState() =>
@@ -109,6 +116,7 @@ class _DesktopUpdatePromptHostState
         builder: (_) => DesktopUpdateDialog(
           currentVersion: candidate.currentVersion,
           newVersion: candidate.release.tagName,
+          canInstallAutomatically: candidate.canInstallAutomatically,
         ),
       );
       if (!mounted) return;
@@ -135,71 +143,141 @@ class _DesktopUpdatePromptHostState
   }
 
   Future<void> _downloadAndInstall(DesktopUpdateCandidate candidate) async {
+    while (await _tryUpdate(candidate) == DesktopUpdateAction.update) {}
+  }
+
+  Future<DesktopUpdateAction?> _tryUpdate(
+    DesktopUpdateCandidate candidate,
+  ) async {
     final context = _navigatorContext;
     if (!mounted || context == null || !context.mounted) {
-      return;
+      return null;
     }
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          return const AlertDialog(
-            content: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final stage = ValueNotifier(DesktopUpdateStage.downloading);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          scrollable: true,
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ValueListenableBuilder(
+                  valueListenable: stage,
+                  builder: (_, value, _) => Semantics(
+                    liveRegion: true,
+                    child: Text(_updateStageLabel(value)),
+                  ),
                 ),
-                SizedBox(width: 12),
-                Expanded(child: _PreparingUpdateLabel()),
-              ],
-            ),
-          );
-        },
+              ),
+            ],
+          ),
+        ),
       ),
     );
+    unawaited(navigator.push(route));
 
+    DesktopUpdateLaunchResult? result;
+    DesktopUpdateStage? failedStage;
     try {
-      final result = await DesktopUpdateService.instance.launchUpdate(
-        candidate,
+      result =
+          await (widget.launchUpdate ??
+              DesktopUpdateService.instance.launchUpdate)(
+            candidate,
+            onStage: (value) => stage.value = value,
+          );
+    } catch (error) {
+      failedStage = stage.value;
+      final detail = error.toString().toLowerCase();
+      unawaited(
+        appendDebugEvent(
+          id: 'log_desktop_update_failed',
+          message: 'Desktop update failed',
+          fields: {
+            'stage': failedStage.name,
+            'timed_out':
+                detail.contains('timed out') ||
+                detail.contains('stopped receiving data'),
+          },
+        ),
       );
-      if (mounted && context.mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-      }
-      if (!mounted || !context.mounted) {
-        return;
-      }
-      final message = result.shouldCloseApp
-          ? 'Installer launched. Closing app to finish update...'.tr
-          : 'Installer launched. Follow the installer prompts. Only close the app if the installer asks.'
-                .tr;
-      PSnack.show(
-        context: context,
-        message: message,
-        variant: PSnackVariant.success,
-      );
-      if (!result.shouldCloseApp) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      await _closeAppForUpdate();
-    } catch (e) {
-      if (mounted && context.mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-      }
-      if (mounted && context.mounted) {
-        PSnack.show(
-          context: context,
-          message: 'Automatic update failed: {error}. Use Changelog to download manually.'
-              .trArgs({'error': e}),
-          variant: PSnackVariant.error,
-          duration: const Duration(seconds: 6),
+    } finally {
+      if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+      stage.dispose();
+    }
+    if (!mounted || !context.mounted) return null;
+    if (result == null) {
+      final action = await _showUpdateFailure(context, failedStage!);
+      if (action == DesktopUpdateAction.changelog) {
+        await launchUrl(
+          Uri.parse(candidate.release.releaseUrl),
+          mode: LaunchMode.externalApplication,
         );
       }
+      return action;
     }
+    PSnack.show(
+      context: context,
+      message: result.shouldCloseApp
+          ? 'Installer launched. Closing app to finish update...'.tr
+          : 'Installer launched. Follow the installer prompts. Only close the app if the installer asks.'
+                .tr,
+      variant: PSnackVariant.success,
+    );
+    if (result.shouldCloseApp) {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await _closeAppForUpdate();
+    }
+    return null;
   }
+
+  String _updateStageLabel(DesktopUpdateStage stage) => switch (stage) {
+    DesktopUpdateStage.downloading => 'Downloading update...'.tr,
+    DesktopUpdateStage.verifying => 'Verifying update signature...'.tr,
+    DesktopUpdateStage.openingInstaller => 'Preparing update installer...'.tr,
+  };
+
+  Future<DesktopUpdateAction?> _showUpdateFailure(
+    BuildContext context,
+    DesktopUpdateStage stage,
+  ) => showDialog<DesktopUpdateAction>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text('Automatic update failed'.tr),
+      content: Text(switch (stage) {
+        DesktopUpdateStage.downloading => 'Could not download the update.'.tr,
+        DesktopUpdateStage.verifying =>
+          'Could not verify the update signature or checksum.'.tr,
+        DesktopUpdateStage.openingInstaller =>
+          'Could not open the update installer.'.tr,
+      }),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Close'.tr),
+        ),
+        TextButton(
+          onPressed: () =>
+              Navigator.pop(context, DesktopUpdateAction.changelog),
+          child: Text('Open Official Releases'.tr),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, DesktopUpdateAction.update),
+          child: Text('Retry'.tr),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _closeAppForUpdate() async {
     if (!_isDesktop) {
@@ -217,14 +295,5 @@ class _DesktopUpdatePromptHostState
   @override
   Widget build(BuildContext context) {
     return widget.child;
-  }
-}
-
-class _PreparingUpdateLabel extends StatelessWidget {
-  const _PreparingUpdateLabel();
-
-  @override
-  Widget build(BuildContext context) {
-    return Text('Preparing update installer...'.tr);
   }
 }
