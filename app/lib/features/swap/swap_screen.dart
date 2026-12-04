@@ -919,7 +919,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             ),
           ),
           const SizedBox(width: PSpacing.xs),
-          const Icon(Icons.navigate_next, size: 18),
+          const PIcon(Icons.chevron_right, size: 18),
         ],
       ),
     );
