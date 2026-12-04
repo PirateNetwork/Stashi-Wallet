@@ -2559,6 +2559,14 @@ class RustLibWire implements BaseWire {
     String mnemonic,
   ) => wasmModule.wire__crate__api__inspect_mnemonic(port_, mnemonic);
 
+  void wire__crate__api__install_swap_sapling_parameters(
+    NativePortType port_,
+    String directory,
+  ) => wasmModule.wire__crate__api__install_swap_sapling_parameters(
+    port_,
+    directory,
+  );
+
   void wire__crate__api__is_background_sync_needed(
     NativePortType port_,
     String wallet_id,
@@ -3546,6 +3554,11 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external void wire__crate__api__inspect_mnemonic(
     NativePortType port_,
     String mnemonic,
+  );
+
+  external void wire__crate__api__install_swap_sapling_parameters(
+    NativePortType port_,
+    String directory,
   );
 
   external void wire__crate__api__is_background_sync_needed(

@@ -13,8 +13,11 @@ import 'package:komodo_defi_framework/komodo_defi_framework.dart'
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart'
     show ActivationMode, ActivationRpcData, ZhtlcActivationParams;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 import '../ffi/ffi_bridge.dart';
+import '../ffi/generated/api.dart' show installSwapSaplingParameters;
 import '../ffi/generated/models.dart'
     show
         TunnelMode,
@@ -2319,13 +2322,18 @@ class KdfSwapEngine {
       yield kdf_types.ActivationProgress.success();
       return;
     }
-    final paramsPath =
-        await ZcashParamsDownloaderFactory.getDefaultParamsPath();
-    if (paramsPath == null || paramsPath.trim().isEmpty) {
-      throw const KdfSwapEngineException(
-        'Sapling proving parameters must be available before activating swaps.',
-      );
+    final String paramsPath;
+    try {
+      final support = await getApplicationSupportDirectory();
+      paramsPath = path.join(support.path, 'kdf-sapling-params');
+      await installSwapSaplingParameters(directory: paramsPath);
+    } catch (_) {
+      // File errors can carry paths. Retain only a fixed code in diagnostics.
+      const code = 'SaplingParamsUnavailable';
+      yield kdf_types.ActivationProgress.error(message: code, errorCode: code);
+      return;
     }
+    _assertActivationEpoch(sdk, generation);
     final user = await sdk.auth.currentUser;
     _assertActivationEpoch(sdk, generation);
     if (user == null) {

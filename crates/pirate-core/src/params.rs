@@ -116,6 +116,54 @@ const OUTPUT_BYTES: u64 = 3_592_860;
 const SPEND_SHA256: &str = "8e48ffd23abb3a5fd9c5589204f32d9c31285a04b78096ba40a79b75677efc13";
 const OUTPUT_SHA256: &str = "2f0ebbcbb9bb0bcffe95a397e7eba89c29eb4dde6191c339db88570e3f3fb0e4";
 
+/// Install the canonical embedded files in an application-owned directory
+/// for a consumer that needs file paths, such as the swap engine.
+///
+/// Each file is verified before reuse and replaced atomically if missing or
+/// invalid. A retry after an interrupted install can reuse either valid file.
+#[cfg(feature = "embedded-sapling-params")]
+pub fn install_embedded_sapling_parameters(directory: &Path) -> Result<()> {
+    use std::io::Write;
+
+    let spend_path = directory.join("sapling-spend.params");
+    let output_path = directory.join("sapling-output.params");
+    let spend_valid = read_parameters(&spend_path, "spend", SPEND_BYTES, SPEND_SHA256).is_ok();
+    let output_valid = read_parameters(&output_path, "output", OUTPUT_BYTES, OUTPUT_SHA256).is_ok();
+    if spend_valid && output_valid {
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(directory)?;
+    let (spend, output) = wagyu_zcash_parameters::load_sapling_parameters();
+    for (path, valid, bytes, name, size, hash) in [
+        (
+            spend_path,
+            spend_valid,
+            spend,
+            "spend",
+            SPEND_BYTES,
+            SPEND_SHA256,
+        ),
+        (
+            output_path,
+            output_valid,
+            output,
+            "output",
+            OUTPUT_BYTES,
+            OUTPUT_SHA256,
+        ),
+    ] {
+        if !valid {
+            validate_parameters(&bytes, name, size, hash)?;
+            let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+            staged.write_all(&bytes)?;
+            staged.as_file().sync_all()?;
+            staged.persist(path).map_err(|error| error.error)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct SaplingProverCache {
     prover: OnceCell<LocalTxProver>,
@@ -259,6 +307,32 @@ mod tests {
         let mut corrupted = output.clone();
         corrupted[0] ^= 1;
         assert!(validate_parameters(&corrupted, "output", OUTPUT_BYTES, OUTPUT_SHA256).is_err());
+    }
+
+    #[test]
+    #[cfg(feature = "embedded-sapling-params")]
+    fn installs_missing_parameters_and_repairs_an_invalid_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let parameters = directory.path().join("parameters");
+        let spend_path = parameters.join("sapling-spend.params");
+        let output_path = parameters.join("sapling-output.params");
+
+        assert!(!parameters.exists());
+        install_embedded_sapling_parameters(&parameters).unwrap();
+        assert!(read_parameters(&spend_path, "spend", SPEND_BYTES, SPEND_SHA256).is_ok());
+        let spend_modified = spend_path.metadata().unwrap().modified().unwrap();
+        assert!(read_parameters(&output_path, "output", OUTPUT_BYTES, OUTPUT_SHA256).is_ok());
+
+        let mut output = canonical_bytes().1.clone();
+        output[0] ^= 1;
+        std::fs::write(&output_path, output).unwrap();
+        install_embedded_sapling_parameters(&parameters).unwrap();
+        assert!(read_parameters(&output_path, "output", OUTPUT_BYTES, OUTPUT_SHA256).is_ok());
+        assert_eq!(
+            spend_path.metadata().unwrap().modified().unwrap(),
+            spend_modified
+        );
+        assert_eq!(std::fs::read_dir(parameters).unwrap().count(), 2);
     }
 
     #[test]

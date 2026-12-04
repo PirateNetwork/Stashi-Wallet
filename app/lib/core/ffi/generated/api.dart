@@ -500,6 +500,12 @@ Future<String> exportSeedRaw({
 Future<String> exportSeedForKdf({required String walletId}) =>
     RustLib.instance.api.crateApiExportSeedForKdf(walletId: walletId);
 
+/// Make the embedded public Sapling parameters available to the swap engine.
+Future<void> installSwapSaplingParameters({required String directory}) =>
+    RustLib.instance.api.crateApiInstallSwapSaplingParameters(
+      directory: directory,
+    );
+
 /// Build transaction with note selection, fee calculation, and change.
 Future<PendingTx> buildTx({
   required String walletId,

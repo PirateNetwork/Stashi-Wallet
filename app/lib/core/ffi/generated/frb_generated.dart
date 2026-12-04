@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1883719306;
+  int get rustContentHash => 1900797667;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -419,6 +419,10 @@ abstract class RustLibApi extends BaseApi {
 
   Future<MnemonicInspection> crateApiInspectMnemonic({
     required String mnemonic,
+  });
+
+  Future<void> crateApiInstallSwapSaplingParameters({
+    required String directory,
   });
 
   Future<bool> crateApiIsBackgroundSyncNeeded({required String walletId});
@@ -3224,6 +3228,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "inspect_mnemonic",
     argNames: ["mnemonic"],
   );
+
+  @override
+  Future<void> crateApiInstallSwapSaplingParameters({
+    required String directory,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(directory);
+          return wire.wire__crate__api__install_swap_sapling_parameters(
+            port_,
+            arg0,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiInstallSwapSaplingParametersConstMeta,
+        argValues: [directory],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiInstallSwapSaplingParametersConstMeta =>
+      const TaskConstMeta(
+        debugName: "install_swap_sapling_parameters",
+        argNames: ["directory"],
+      );
 
   @override
   Future<bool> crateApiIsBackgroundSyncNeeded({required String walletId}) {

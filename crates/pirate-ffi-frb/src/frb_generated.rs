@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1883719306;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1900797667;
 
 // Section: executor
 
@@ -2247,6 +2247,29 @@ fn wire__crate__api__inspect_mnemonic_impl(
                 transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::inspect_mnemonic(api_mnemonic)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__install_swap_sapling_parameters_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    directory: impl CstDecode<String>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "install_swap_sapling_parameters",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_directory = directory.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::install_swap_sapling_parameters(api_directory)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -9364,6 +9387,14 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__install_swap_sapling_parameters(
+        port_: i64,
+        directory: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__api__install_swap_sapling_parameters_impl(port_, directory)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__is_background_sync_needed(
         port_: i64,
         wallet_id: *mut wire_cst_list_prim_u_8_strict,
@@ -12778,6 +12809,14 @@ mod web {
         mnemonic: String,
     ) {
         wire__crate__api__inspect_mnemonic_impl(port_, mnemonic)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__install_swap_sapling_parameters(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        directory: String,
+    ) {
+        wire__crate__api__install_swap_sapling_parameters_impl(port_, directory)
     }
 
     #[wasm_bindgen]

@@ -4833,6 +4833,30 @@ class RustLibWire implements BaseWire {
             void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
           >();
 
+  void wire__crate__api__install_swap_sapling_parameters(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> directory,
+  ) {
+    return _wire__crate__api__install_swap_sapling_parameters(port_, directory);
+  }
+
+  late final _wire__crate__api__install_swap_sapling_parametersPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >(
+        'frbgen_pirate_wallet_wire__crate__api__install_swap_sapling_parameters',
+      );
+  late final _wire__crate__api__install_swap_sapling_parameters =
+      _wire__crate__api__install_swap_sapling_parametersPtr
+          .asFunction<
+            void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+          >();
+
   void wire__crate__api__is_background_sync_needed(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> wallet_id,

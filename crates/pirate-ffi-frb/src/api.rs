@@ -791,6 +791,20 @@ pub fn export_seed_for_kdf(wallet_id: WalletId) -> Result<String> {
     service::export_seed_for_kdf(wallet_id)
 }
 
+/// Make the embedded public Sapling parameters available to the swap engine.
+pub fn install_swap_sapling_parameters(directory: String) -> Result<()> {
+    #[cfg(feature = "embedded-sapling-params")]
+    {
+        pirate_core::params::install_embedded_sapling_parameters(Path::new(&directory))?;
+        Ok(())
+    }
+    #[cfg(not(feature = "embedded-sapling-params"))]
+    {
+        let _ = directory;
+        anyhow::bail!("This build does not embed Sapling proving parameters")
+    }
+}
+
 // ============================================================================
 // Send (Send-to-Many with per-output memos)
 // ============================================================================
