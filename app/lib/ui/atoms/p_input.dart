@@ -20,6 +20,7 @@ class PInput extends StatefulWidget {
     this.sensitive = false,
     this.enabled = true,
     this.readOnly = false,
+    this.minLines,
     this.maxLines = 1,
     this.maxLength,
     this.autocorrect = true,
@@ -55,7 +56,8 @@ class PInput extends StatefulWidget {
   final bool sensitive;
   final bool enabled;
   final bool readOnly;
-  final int maxLines;
+  final int? minLines;
+  final int? maxLines;
   final int? maxLength;
   final bool autocorrect;
   final bool enableSuggestions;
@@ -165,6 +167,7 @@ class _PInputState extends State<PInput> {
         obscureText: widget.obscureText,
         enabled: widget.enabled,
         readOnly: widget.readOnly,
+        minLines: widget.minLines,
         maxLines: widget.maxLines,
         maxLength: widget.maxLength,
         autocorrect: autocorrect,

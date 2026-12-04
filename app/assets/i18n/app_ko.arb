@@ -379,7 +379,6 @@
   "Endpoint copied": "엔드포인트가 복사되었습니다.",
   "Endpoint is required": "엔드포인트는 필수 항목입니다.",
   "Endpoint must use a .i2p hostname.": "엔드포인트는 .i2p 호스트 이름을 사용해야 합니다.",
-  "Enter": "입력",
   "Enter Passphrase": "암호를 입력하세요",
   "Enter a": "다음을 입력하세요.",
   "Enter a Sapling or Ironwood viewing key": "Sapling 또는 Ironwood 조회 키를 입력하세요.",

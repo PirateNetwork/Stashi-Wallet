@@ -228,7 +228,8 @@ void main() {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        const address = 'fixture-sapling-address-not-for-payments';
+        const address =
+            'pirate1abcdefghijklmnoprstuvwxyz23456789abcdefghijklmnoprstuvwxyz23456789abcdefg';
         final sent = <({SwapAsset asset, String address, Decimal? amount})>[];
         await tester.pumpWidget(
           _app(
@@ -254,12 +255,18 @@ void main() {
         );
         await tester.tap(find.text('Manage swap funds'));
         await tester.pumpAndSettle();
-        final dialog = find.byType(AlertDialog);
+        final dialog = find.byKey(const ValueKey('swap-withdrawal-dialog'));
         final withdraw = find.text('Withdraw');
-        final arrr = find.descendant(of: dialog, matching: find.text('ARRR'));
+        final arrr = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('ARRR'),
+        );
         const notice =
             'The network fee is deducted from the available balance.';
-        final send = find.text('Send');
+        final send = find.descendant(
+          of: dialog,
+          matching: find.widgetWithText(PButton, 'Withdraw'),
+        );
 
         Future<void> openWithdrawal() async {
           await tester.ensureVisible(withdraw);
@@ -274,14 +281,26 @@ void main() {
           of: dialog,
           matching: find.byType(TextField),
         );
+        final emptyAddressHeight = tester.getSize(fields.first).height;
         await tester.enterText(fields.first, address);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(fields.first).height,
+          greaterThan(emptyAddressHeight),
+        );
         await tester.tap(find.text('Max'));
         await tester.pumpAndSettle();
         expect(find.text(notice), findsOneWidget);
         expect(tester.widget<TextField>(fields.last).controller!.text, '1');
-        await _capture(tester, 'swap-withdrawal-max-$mode-$layout');
+        if (handset) {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+          await tester.pumpAndSettle();
+        }
         await tester.ensureVisible(send);
+        expect(send.hitTestable(), findsOneWidget);
         await tester.tap(send);
+        await tester.pumpAndSettle();
+        tester.view.resetViewInsets();
         await tester.pumpAndSettle();
         expect(sent.single, (
           asset: SwapAsset.arrr,

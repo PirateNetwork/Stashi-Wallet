@@ -1752,6 +1752,97 @@ void main() {
     },
   );
 
+  for (final (label, size, brightness, palette, scale) in [
+    ('desktop-dark', const Size(1440, 930), Brightness.dark, null, 1.0),
+    ('tablet-light', const Size(820, 1050), Brightness.light, null, 1.0),
+    (
+      'phone-pirate-gold',
+      const Size(390, 844),
+      Brightness.dark,
+      pirateGoldDarkPalette,
+      1.0,
+    ),
+    ('phone-large-text', const Size(320, 844), Brightness.light, null, 1.6),
+  ]) {
+    testWidgets('withdrawal dialog fits the Swap screen on $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(
+            side: SwapSide.sellArrr,
+            fundingArrrBalance: Decimal.parse('25.94590409'),
+            fundingLtcBalance: Decimal.parse('0.06817338'),
+            fundingVarrrBalance: Decimal.zero,
+          ),
+          advanced: false,
+          usePreviewWallet: true,
+          brightness: brightness,
+          palette: palette,
+          scale: scale,
+        ),
+      );
+      final manage = find.text('Manage swap funds');
+      await tester.ensureVisible(manage);
+      await tester.tap(manage);
+      await tester.pumpAndSettle();
+      final withdraw = find.widgetWithText(PButton, 'Withdraw');
+      await tester.ensureVisible(withdraw);
+      await tester.pumpAndSettle();
+      if (scale > 1) {
+        expect(find.text('25.94590409'), findsOneWidget);
+        await _capture(tester, 'withdrawal-funding-large-text');
+      }
+      await tester.tap(withdraw);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('ARRR'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const ValueKey('swap-withdrawal-dialog'));
+      final address = find
+          .descendant(of: dialog, matching: find.byType(TextField))
+          .first;
+      await tester.enterText(address, _previewReceiveAddress);
+      await tester.tap(find.descendant(of: dialog, matching: find.text('Max')));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final editable = tester
+          .state<EditableTextState>(
+            find.descendant(of: address, matching: find.byType(EditableText)),
+          )
+          .renderEditable;
+      final addressStart = editable.getLocalRectForCaret(
+        const TextPosition(offset: 0),
+      );
+      final addressEnd = editable.getLocalRectForCaret(
+        TextPosition(offset: _previewReceiveAddress.length),
+      );
+      // The caret can extend a fraction of a pixel beyond the text line.
+      expect(addressStart.top, greaterThanOrEqualTo(-1));
+      expect(addressEnd.bottom, lessThanOrEqualTo(editable.size.height + 1));
+      await tester.ensureVisible(address);
+      await tester.pumpAndSettle();
+      expect(
+        find
+            .descendant(
+              of: dialog,
+              matching: find.widgetWithText(PButton, 'Withdraw'),
+            )
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'withdrawal-$label');
+    });
+  }
+
   for (final (label, size, scale) in [
     ('desktop', const Size(1440, 1000), 1.0),
     ('tablet', const Size(820, 1180), 1.0),

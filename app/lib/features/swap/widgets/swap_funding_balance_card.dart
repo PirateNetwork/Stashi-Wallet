@@ -454,6 +454,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
   Future<void> _showWithdrawForm(BuildContext context, SwapAsset asset) async {
     final request = await showDialog<_WithdrawRequest>(
       context: context,
+      barrierColor: AppColors.of(context).backgroundOverlay,
       builder: (_) =>
           _SwapWithdrawalDialog(asset: asset, balance: _balanceFor(asset)),
     );
@@ -540,85 +541,128 @@ class _SwapWithdrawalDialogState extends State<_SwapWithdrawalDialog> {
     final available = balance == null ? '--' : formatSwapAmount(balance);
     final colors = AppColors.of(context);
     return AlertDialog(
-      title: Text('${'Withdraw'.tr} ${asset.ticker}'),
+      key: const ValueKey('swap-withdrawal-dialog'),
+      constraints: const BoxConstraints(maxWidth: 460),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      title: Row(
         children: [
-          Text(
-            '${'Available'.tr}: $available ${asset.ticker}',
-            style: PTypography.bodySmall(color: colors.textSecondary),
-          ),
-          const SizedBox(height: PSpacing.md),
-          PInput(
-            controller: _address,
-            label: '${asset.ticker} ${'address'.tr}',
-            hint: asset == SwapAsset.ltc
-                ? 'ltc1... or L...'
-                : '${'Enter'.tr} ${asset.ticker} ${'address'.tr}',
-            helperText: asset == SwapAsset.arrr
-                ? 'Use a Sapling or Ironwood address.'.tr
-                : null,
-            errorText: _addressError,
-            monospace: true,
-            autofocus: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (_) {
-              if (_addressError != null) setState(() => _addressError = null);
-            },
-          ),
-          const SizedBox(height: PSpacing.md),
-          PInput(
-            controller: _amount,
-            label: _useMax
-                ? 'Budget including fees'.tr
-                : '${'Amount'.tr} ${asset.ticker}',
-            hint: '0.00',
-            helperText: _useMax
-                ? 'The network fee is deducted from the available balance.'.tr
-                : null,
-            errorText: _amountError,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) {
-              if (!_useMax && _amountError == null) return;
-              setState(() {
-                _useMax = false;
-                _amountError = null;
-              });
-            },
-            suffixIcon: balance == null || balance <= Decimal.zero
-                ? null
-                : Semantics(
-                    selected: _useMax,
-                    child: TextButton(
-                      style: _useMax
-                          ? TextButton.styleFrom(
-                              backgroundColor: colors.backgroundPanel,
-                              foregroundColor: colors.textPrimary,
-                            )
-                          : null,
-                      onPressed: () {
-                        _amount.text = available;
-                        setState(() {
-                          _useMax = true;
-                          _amountError = null;
-                        });
-                      },
-                      child: Text('Max'.tr),
-                    ),
-                  ),
+          SwapAssetIcon(asset: asset, size: 32),
+          const SizedBox(width: PSpacing.sm),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${'Withdraw'.tr} ${asset.ticker}',
+                  style: PTypography.heading5(color: colors.textPrimary),
+                ),
+                const SizedBox(height: PSpacing.xxs),
+                Text(
+                  '${'Available'.tr}: $available ${asset.ticker}',
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                ),
+              ],
+            ),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text('Cancel'.tr),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PInput(
+              controller: _address,
+              label: 'Recipient address'.tr,
+              hint: 'Paste address'.tr,
+              helperText: asset == SwapAsset.arrr && _address.text.isEmpty
+                  ? 'Use a Sapling or Ironwood address.'.tr
+                  : null,
+              errorText: _addressError,
+              monospace: true,
+              minLines: 1,
+              maxLines: null,
+              textInputAction: TextInputAction.next,
+              inputFormatters: [
+                FilteringTextInputFormatter.singleLineFormatter,
+              ],
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) {
+                if (asset == SwapAsset.arrr || _addressError != null) {
+                  setState(() => _addressError = null);
+                }
+              },
+            ),
+            const SizedBox(height: PSpacing.md),
+            PInput(
+              controller: _amount,
+              label: _useMax
+                  ? 'Budget including fees'.tr
+                  : '${'Amount'.tr} ${asset.ticker}',
+              hint: '0.00',
+              helperText: _useMax
+                  ? 'The network fee is deducted from the available balance.'.tr
+                  : null,
+              errorText: _amountError,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) {
+                if (!_useMax && _amountError == null) return;
+                setState(() {
+                  _useMax = false;
+                  _amountError = null;
+                });
+              },
+              suffixIcon: balance == null || balance <= Decimal.zero
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        top: 2,
+                        end: 2,
+                        bottom: 2,
+                      ),
+                      child: Semantics(
+                        selected: _useMax,
+                        child: PButton(
+                          size: PButtonSize.small,
+                          variant: _useMax
+                              ? PButtonVariant.soft
+                              : PButtonVariant.ghost,
+                          onPressed: () {
+                            _amount.text = available;
+                            setState(() {
+                              _useMax = true;
+                              _amountError = null;
+                            });
+                          },
+                          text: 'Max'.tr,
+                        ),
+                      ),
+                    ),
+            ),
+          ],
         ),
-        TextButton(onPressed: _submit, child: Text('Send'.tr)),
+      ),
+      actions: [
+        PButton(
+          size: PButtonSize.small,
+          variant: PButtonVariant.outline,
+          onPressed: () => Navigator.of(context).pop(),
+          text: 'Cancel'.tr,
+        ),
+        PButton(
+          size: PButtonSize.small,
+          onPressed: _submit,
+          text: 'Withdraw'.tr,
+        ),
       ],
     );
   }
@@ -665,17 +709,24 @@ class _BalancePill extends StatelessWidget {
         children: [
           SwapAssetIcon(asset: asset, size: 20),
           const SizedBox(width: PSpacing.sm),
-          Text(
-            amount,
-            style: PTypography.labelMedium(
-              color: AppColors.of(context).textPrimary,
-            ),
-          ),
-          const SizedBox(width: PSpacing.xs),
-          Text(
-            asset.ticker,
-            style: PTypography.labelSmall(
-              color: AppColors.of(context).textSecondary,
+          Flexible(
+            child: Wrap(
+              spacing: PSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  amount,
+                  style: PTypography.labelMedium(
+                    color: AppColors.of(context).textPrimary,
+                  ),
+                ),
+                Text(
+                  asset.ticker,
+                  style: PTypography.labelSmall(
+                    color: AppColors.of(context).textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
