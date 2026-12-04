@@ -1805,6 +1805,7 @@
   "Scanning ARRR blocks": "جارٍ فحص كتل ARRR",
   "Checking ARRR swap balance": "جارٍ التحقق من رصيد مبادلة ARRR",
   "{percent}%": "{percent}٪",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "تعذّر إعداد رصيد مبادلة ARRR. حدّث الرصيد للمحاولة مجددًا.",
+  "Could not prepare ARRR swap balance.": "تعذّر إعداد رصيد مبادلة ARRR.",
+  "Could not read {ticker} swap balance.": "تعذّرت قراءة رصيد مبادلة {ticker}.",
   "Retrying ARRR sync": "إعادة محاولة مزامنة ARRR"
 }

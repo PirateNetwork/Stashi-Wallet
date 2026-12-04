@@ -1805,6 +1805,7 @@
   "Scanning ARRR blocks": "Memindai blok ARRR",
   "Checking ARRR swap balance": "Memeriksa saldo swap ARRR",
   "{percent}%": "{percent}%",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "Saldo swap ARRR tidak dapat disiapkan. Segarkan saldo untuk mencoba lagi.",
+  "Could not prepare ARRR swap balance.": "Saldo swap ARRR tidak dapat disiapkan.",
+  "Could not read {ticker} swap balance.": "Saldo swap {ticker} tidak dapat dibaca.",
   "Retrying ARRR sync": "Mencoba ulang sinkronisasi ARRR"
 }

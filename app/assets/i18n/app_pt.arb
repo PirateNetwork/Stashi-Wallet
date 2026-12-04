@@ -1805,6 +1805,7 @@
   "Scanning ARRR blocks": "A verificar blocos de ARRR",
   "Checking ARRR swap balance": "A verificar o saldo de troca de ARRR",
   "{percent}%": "{percent}%",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "Não foi possível preparar o saldo de troca de ARRR. Atualize o saldo para tentar novamente.",
+  "Could not prepare ARRR swap balance.": "Não foi possível preparar o saldo de troca de ARRR.",
+  "Could not read {ticker} swap balance.": "Não foi possível consultar o saldo de troca de {ticker}.",
   "Retrying ARRR sync": "Tentando sincronizar ARRR novamente"
 }

@@ -37,6 +37,7 @@ import 'package:pirate_wallet/features/swap/widgets/swap_candlestick_chart.dart'
 import 'package:pirate_wallet/features/swap/widgets/swap_market_chart.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_market_colors.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_fill_timeline.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_funding_balance_card.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_review_sheet.dart';
 import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/organisms/primary_action_dock.dart';
@@ -1518,7 +1519,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('0 vARRR available'), findsNothing);
-      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(find.text('Could not read vARRR swap balance.'), findsOneWidget);
       expect(tester.widget<TextButton>(max).onPressed, isNull);
       final retry = find.byKey(const ValueKey('swap-funding-retry'));
       final beforeRetry = refreshes;
@@ -1583,6 +1584,9 @@ void main() {
       await tester.pumpWidget(
         _app(
           SwapViewModelState(
+            side: label == 'phone-large-text'
+                ? SwapSide.sellArrr
+                : SwapSide.buyArrr,
             isLoadingFundingBalance: true,
             unavailableFundingAssets: const {SwapAsset.arrr},
             fundingLtcBalance: Decimal.zero,
@@ -1593,20 +1597,35 @@ void main() {
           usePreviewWallet: true,
           swapEngine: _PreviewActivationEngine(activation),
           onFundingRefresh: () => refreshes++,
+          disableAnimations: label == 'phone-large-text',
           scale: scale,
         ),
       );
-      final manage = find.text('Manage swap funds');
-      await tester.ensureVisible(manage);
-      await tester.tap(manage);
+      final statusLink = find.byKey(const ValueKey('arrr-swap-funding-status'));
+      expect(
+        find.descendant(
+          of: statusLink,
+          matching: find.text('Downloading ARRR blocks'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('42%'), findsNothing);
+      await tester.ensureVisible(statusLink);
       await tester.pumpAndSettle();
+      await _capture(tester, 'arrr-status-link-$label');
+      final beforeDetails = refreshes;
+      await tester.tap(statusLink);
+      await tester.pumpAndSettle();
+      expect(refreshes, beforeDetails);
 
-      final download = find.text('Downloading ARRR blocks');
+      final details = find.byType(SwapFundingBalanceCard);
+      final download = find.descendant(
+        of: details,
+        matching: find.text('Downloading ARRR blocks'),
+      );
       final deposit = find.widgetWithText(PButton, 'Deposit');
       final withdraw = find.widgetWithText(PButton, 'Withdraw');
-      await tester.ensureVisible(withdraw);
-      await tester.pumpAndSettle();
-      expect(find.text('42%'), findsOneWidget);
+      expect(find.text('42%').hitTestable(), findsOneWidget);
       expect(find.text('Balance unavailable'), findsNothing);
       expect(deposit.hitTestable(), findsOneWidget);
       expect(withdraw.hitTestable(), findsOneWidget);
@@ -1632,7 +1651,7 @@ void main() {
         percent: null,
       );
       await tester.pump();
-      expect(find.text('Retrying ARRR sync'), findsOneWidget);
+      expect(find.text('Retrying ARRR sync'), findsNWidgets(2));
       expect(find.text('42%'), findsNothing);
       expect(deposit.hitTestable(), findsOneWidget);
       expect(withdraw.hitTestable(), findsOneWidget);
@@ -1641,11 +1660,23 @@ void main() {
 
       activation.value = (phase: KdfArrrActivationPhase.scanning, percent: 68);
       await tester.pumpAndSettle();
-      expect(find.text('Scanning ARRR blocks'), findsOneWidget);
+      expect(find.text('Scanning ARRR blocks'), findsNWidgets(2));
       expect(find.text('68%'), findsOneWidget);
       activation.value = (phase: KdfArrrActivationPhase.failed, percent: null);
       await tester.pumpAndSettle();
-      final refresh = find.byTooltip('Refresh swap balances');
+      final refresh = find.byKey(const ValueKey('swap-funding-details-retry'));
+      if (label == 'phone') {
+        final manage = find.text('Manage swap funds');
+        await tester.ensureVisible(manage);
+        await tester.tap(manage);
+        await tester.pumpAndSettle();
+        expect(refresh, findsNothing);
+        await tester.ensureVisible(statusLink);
+        await tester.tap(statusLink);
+        await tester.pumpAndSettle();
+        expect(refresh.hitTestable(), findsOneWidget);
+        expect(refreshes, beforeDetails);
+      }
       await tester.ensureVisible(refresh);
       await tester.pumpAndSettle();
       final previousRefreshes = refreshes;
@@ -1662,15 +1693,16 @@ void main() {
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('Balance unavailable'), findsNothing);
       expect(
-        find.text('Could not prepare ARRR swap balance. Refresh to retry.'),
-        findsOneWidget,
+        find.text('Could not prepare ARRR swap balance.'),
+        findsNWidgets(2),
       );
       await _capture(tester, 'arrr-setup-failed-$label');
 
       activation.value = null;
       await tester.pump();
       expect(find.text('Scanning ARRR blocks'), findsNothing);
-      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(find.text('Could not read ARRR swap balance.'), findsNWidgets(2));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -1860,7 +1892,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Available for swaps: 0 ARRR'), findsNothing);
       expect(find.text('Available for swaps: 100.625 ARRR'), findsNothing);
-      expect(find.text('Balance unavailable'), findsOneWidget);
+      expect(find.text('Could not read ARRR swap balance.'), findsOneWidget);
       expect(tester.widget<PButton>(action).onPressed, isNull);
       await _capture(tester, 'trade-unavailable-swap-balance');
       expect(tester.takeException(), isNull);

@@ -1805,6 +1805,7 @@
   "Scanning ARRR blocks": "ARRRのブロックをスキャン中",
   "Checking ARRR swap balance": "ARRRのスワップ残高を確認中",
   "{percent}%": "{percent}%",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "ARRRのスワップ残高を準備できませんでした。更新してもう一度お試しください。",
+  "Could not prepare ARRR swap balance.": "ARRRのスワップ残高を準備できませんでした。",
+  "Could not read {ticker} swap balance.": "{ticker}のスワップ残高を取得できませんでした。",
   "Retrying ARRR sync": "ARRR の同期を再試行中"
 }

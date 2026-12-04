@@ -18,6 +18,18 @@ import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/p_card.dart';
 import 'swap_asset_icon.dart';
 
+String arrrSwapActivationLabel(KdfArrrActivationPhase phase) => switch (phase) {
+  KdfArrrActivationPhase.preparing => 'Preparing ARRR swap balance'.tr,
+  KdfArrrActivationPhase.downloading => 'Downloading ARRR blocks'.tr,
+  KdfArrrActivationPhase.scanning => 'Scanning ARRR blocks'.tr,
+  KdfArrrActivationPhase.retrying => 'Retrying ARRR sync'.tr,
+  KdfArrrActivationPhase.finishing => 'Checking ARRR swap balance'.tr,
+  KdfArrrActivationPhase.failed => 'Could not prepare ARRR swap balance.'.tr,
+};
+
+String swapBalanceReadError(SwapAsset asset) =>
+    'Could not read {ticker} swap balance.'.trArgs({'ticker': asset.ticker});
+
 class _ArrrActivation extends StatelessWidget {
   const _ArrrActivation({required this.progress});
 
@@ -26,15 +38,7 @@ class _ArrrActivation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final label = switch (progress.phase) {
-      KdfArrrActivationPhase.preparing => 'Preparing ARRR swap balance'.tr,
-      KdfArrrActivationPhase.downloading => 'Downloading ARRR blocks'.tr,
-      KdfArrrActivationPhase.scanning => 'Scanning ARRR blocks'.tr,
-      KdfArrrActivationPhase.retrying => 'Retrying ARRR sync'.tr,
-      KdfArrrActivationPhase.finishing => 'Checking ARRR swap balance'.tr,
-      KdfArrrActivationPhase.failed =>
-        'Could not prepare ARRR swap balance. Refresh to retry.'.tr,
-    };
+    final label = arrrSwapActivationLabel(progress.phase);
     if (progress.phase == KdfArrrActivationPhase.failed) {
       return Semantics(
         liveRegion: true,
@@ -101,6 +105,8 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required this.onRefresh,
     required this.onGetDepositAddress,
     required this.onWithdrawAsset,
+    this.controller,
+    this.unavailableAssets = const {},
     this.arrrActivation,
     this.error,
     this.message,
@@ -112,6 +118,8 @@ class SwapFundingBalanceCard extends StatelessWidget {
   final Decimal? ltcBalance;
   final Decimal? arrrBalance;
   final Decimal? varrrBalance;
+  final ExpansibleController? controller;
+  final Set<SwapAsset> unavailableAssets;
   final KdfArrrActivationProgress? arrrActivation;
   final bool isLoading;
   final bool isActionPending;
@@ -152,15 +160,16 @@ class SwapFundingBalanceCard extends StatelessWidget {
     final currentActivation = arrrActivation;
     final activationFailed =
         currentActivation?.phase == KdfArrrActivationPhase.failed;
-    final showActivation =
-        currentActivation != null &&
-        !activationFailed &&
-        (arrrBalance == null ||
-            currentActivation.phase == KdfArrrActivationPhase.downloading ||
-            currentActivation.phase == KdfArrrActivationPhase.scanning ||
-            currentActivation.phase == KdfArrrActivationPhase.retrying);
+    final showActivation = currentActivation != null && !activationFailed;
     final canRefresh = !isLoading || activationFailed;
     final showRefreshSpinner = !canRefresh && !showActivation;
+    final unreadBalances = _assets.where(
+      (asset) =>
+          unavailableAssets.contains(asset) &&
+          (asset != SwapAsset.arrr || currentActivation == null),
+    );
+    final showRetry =
+        activationFailed || (!isLoading && unreadBalances.isNotEmpty);
     final description = Text(
       'Add funds, withdraw, or recover an interrupted swap.'.tr,
       style: PTypography.bodySmall(color: AppColors.of(context).textSecondary),
@@ -189,6 +198,9 @@ class SwapFundingBalanceCard extends StatelessWidget {
     );
 
     return ExpansionTile(
+      controller: controller,
+      // Reveal the full panel before scrolling to it from the swap form.
+      expansionAnimationStyle: AnimationStyle.noAnimation,
       tilePadding: const EdgeInsets.symmetric(horizontal: PSpacing.md),
       childrenPadding: const EdgeInsets.only(top: PSpacing.sm),
       shape: RoundedRectangleBorder(
@@ -220,53 +232,57 @@ class SwapFundingBalanceCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: spaciousText
-                        ? const SizedBox.shrink()
-                        : Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                              end: PSpacing.md,
-                            ),
-                            child: description,
-                          ),
-                  ),
-                  SizedBox.square(
-                    dimension: 48,
-                    child: IconButton(
-                      tooltip: canRefresh ? 'Refresh swap balances'.tr : null,
-                      onPressed: canRefresh ? onRefresh : null,
-                      style: IconButton.styleFrom(
-                        foregroundColor: colors.textSecondary,
-                        backgroundColor: colors.backgroundPanel,
-                        disabledBackgroundColor: colors.backgroundPanel,
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            PSpacing.radiusMD,
-                          ),
-                          side: BorderSide(color: colors.borderSubtle),
-                        ),
-                      ),
-                      icon: showRefreshSpinner
-                          ? SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: colors.gradientAStart,
-                                semanticsLabel: 'Refreshing swap balances'.tr,
+              if (showRetry)
+                description
+              else ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: spaciousText
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                end: PSpacing.md,
                               ),
-                            )
-                          : const PIcon(Icons.refresh, size: 20),
+                              child: description,
+                            ),
                     ),
-                  ),
+                    SizedBox.square(
+                      dimension: 48,
+                      child: IconButton(
+                        tooltip: canRefresh ? 'Refresh swap balances'.tr : null,
+                        onPressed: canRefresh ? onRefresh : null,
+                        style: IconButton.styleFrom(
+                          foregroundColor: colors.textSecondary,
+                          backgroundColor: colors.backgroundPanel,
+                          disabledBackgroundColor: colors.backgroundPanel,
+                          padding: EdgeInsets.zero,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              PSpacing.radiusMD,
+                            ),
+                            side: BorderSide(color: colors.borderSubtle),
+                          ),
+                        ),
+                        icon: showRefreshSpinner
+                            ? SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.gradientAStart,
+                                  semanticsLabel: 'Refreshing swap balances'.tr,
+                                ),
+                              )
+                            : const PIcon(Icons.refresh, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+                if (spaciousText) ...[
+                  const SizedBox(height: PSpacing.sm),
+                  description,
                 ],
-              ),
-              if (spaciousText) ...[
-                const SizedBox(height: PSpacing.sm),
-                description,
               ],
               const SizedBox(height: PSpacing.md),
               Wrap(
@@ -285,9 +301,34 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
-              if (currentActivation != null && activationFailed) ...[
+              if (activationFailed || unreadBalances.isNotEmpty) ...[
                 const SizedBox(height: PSpacing.md),
-                _ArrrActivation(progress: currentActivation),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: PSpacing.sm,
+                        children: [
+                          if (currentActivation != null && activationFailed)
+                            _ArrrActivation(progress: currentActivation),
+                          for (final asset in unreadBalances)
+                            _Notice(
+                              icon: Icons.warning_amber_outlined,
+                              text: swapBalanceReadError(asset),
+                              color: colors.error,
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (showRetry)
+                      TextButton(
+                        key: const ValueKey('swap-funding-details-retry'),
+                        onPressed: onRefresh,
+                        child: Text('Retry'.tr),
+                      ),
+                  ],
+                ),
               ],
               if (error != null) ...[
                 const SizedBox(height: PSpacing.md),

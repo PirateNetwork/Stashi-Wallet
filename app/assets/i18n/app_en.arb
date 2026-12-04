@@ -1804,7 +1804,8 @@
   "Downloading ARRR blocks": "Downloading ARRR blocks",
   "Scanning ARRR blocks": "Scanning ARRR blocks",
   "Checking ARRR swap balance": "Checking ARRR swap balance",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "Could not prepare ARRR swap balance. Refresh to retry.",
+  "Could not prepare ARRR swap balance.": "Could not prepare ARRR swap balance.",
+  "Could not read {ticker} swap balance.": "Could not read {ticker} swap balance.",
   "Retrying ARRR sync": "Retrying ARRR sync",
   "{percent}%": "{percent}%"
 }

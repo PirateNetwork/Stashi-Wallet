@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n/arb_text_localizer.dart';
 import '../../core/providers/wallet_providers.dart';
+import '../../core/swaps/kdf_arrr_activation_progress.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_execution_journal.dart';
@@ -50,6 +51,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Timer? _orderbookRefreshTimer;
   Timer? _fundingBalanceRefreshTimer;
   Timer? _orderProgressRefreshTimer;
+  final _fundingCardKey = GlobalKey();
+  final _fundingExpansion = ExpansibleController();
+  final _fundingFocus = FocusNode(skipTraversal: true);
 
   @override
   void initState() {
@@ -88,7 +92,54 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     _orderbookRefreshTimer?.cancel();
     _fundingBalanceRefreshTimer?.cancel();
     _orderProgressRefreshTimer?.cancel();
+    _fundingExpansion.dispose();
+    _fundingFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _showFundingDetails() async {
+    _fundingExpansion.expand();
+    await WidgetsBinding.instance.endOfFrame;
+    final target = _fundingCardKey.currentContext;
+    if (target == null || !target.mounted || !_fundingExpansion.isExpanded) {
+      return;
+    }
+    _fundingFocus.requestFocus();
+    await Scrollable.ensureVisible(
+      target,
+      duration: MediaQuery.disableAnimationsOf(target)
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget _withArrrActivation(
+    SwapViewModelState state,
+    Widget Function(KdfArrrActivationProgress? activation) build,
+  ) {
+    if (state.step != SwapUiStep.compose) return build(null);
+    return Consumer(
+      builder: (context, ref, child) {
+        final walletId = ref.watch(activeWalletProvider);
+        final engine = ref.watch(kdfSwapEngineProvider);
+        return ValueListenableBuilder(
+          valueListenable: engine.arrrActivationProgress,
+          builder: (context, progress, child) {
+            if (walletId == null || !engine.isRunningForWallet(walletId)) {
+              return build(null);
+            }
+            // A routine check of a known balance should not replace its display.
+            if (state.fundingArrrBalance != null &&
+                (progress?.phase == KdfArrrActivationPhase.preparing ||
+                    progress?.phase == KdfArrrActivationPhase.finishing)) {
+              return build(null);
+            }
+            return build(progress);
+          },
+        );
+      },
+    );
   }
 
   void _refreshOrderbookIfAdvanced() {
@@ -187,15 +238,19 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                         top: PSpacing.md,
                         bottom: PSpacing.xl,
                       ),
-                      child: _buildBody(
-                        state: state,
-                        vm: vm,
-                        isAdvanced: isAdvanced,
-                        orderProgress: orderProgress,
-                        walletBalance: walletBalance,
-                        balancePortionsEnabled: balancePortionsEnabled,
-                        rateLabel: rateLabel,
-                        feeLabel: feeLabel,
+                      child: _withArrrActivation(
+                        state,
+                        (activation) => _buildBody(
+                          state: state,
+                          vm: vm,
+                          isAdvanced: isAdvanced,
+                          orderProgress: orderProgress,
+                          walletBalance: walletBalance,
+                          balancePortionsEnabled: balancePortionsEnabled,
+                          rateLabel: rateLabel,
+                          feeLabel: feeLabel,
+                          arrrActivation: activation,
+                        ),
                       ),
                     ),
                   ),
@@ -274,6 +329,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     required bool balancePortionsEnabled,
     required String? rateLabel,
     required String? feeLabel,
+    required KdfArrrActivationProgress? arrrActivation,
   }) {
     switch (state.step) {
       case SwapUiStep.deposit:
@@ -376,38 +432,29 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               : null,
         );
       case SwapUiStep.compose:
-        final fundingBalanceCard = Consumer(
-          builder: (context, ref, child) {
-            final walletId = ref.watch(activeWalletProvider);
-            final engine = ref.watch(kdfSwapEngineProvider);
-            return ValueListenableBuilder(
-              valueListenable: engine.arrrActivationProgress,
-              builder: (context, progress, child) {
-                final activation =
-                    walletId != null && engine.isRunningForWallet(walletId)
-                    ? progress
-                    : null;
-                final unavailable = state.unavailableFundingAssets.any(
-                  (asset) => asset != SwapAsset.arrr || activation == null,
-                );
-                return SwapFundingBalanceCard(
-                  ltcBalance: state.fundingLtcBalance,
-                  arrrBalance: state.fundingArrrBalance,
-                  varrrBalance: state.fundingVarrrBalance,
-                  arrrActivation: activation,
-                  isLoading: state.isLoadingFundingBalance,
-                  isActionPending: state.isFundingActionPending,
-                  error:
-                      state.fundingBalanceError ??
-                      (unavailable ? 'Balance unavailable'.tr : null),
-                  message: state.fundingActionMessage,
-                  onRefresh: () => unawaited(vm.refreshFundingBalances()),
-                  onGetDepositAddress: vm.getFundingDepositAddress,
-                  onWithdrawAsset: vm.withdrawFundingAsset,
-                );
-              },
-            );
-          },
+        final arrrStatus = _arrrFundingLink(state, arrrActivation);
+        final arrrStatusInPayRow =
+            !isAdvanced &&
+            state.fundingSource == SwapFundingSource.swapBalance &&
+            state.payAsset == SwapAsset.arrr;
+        final fundingBalanceCard = Focus(
+          key: _fundingCardKey,
+          focusNode: _fundingFocus,
+          child: SwapFundingBalanceCard(
+            controller: _fundingExpansion,
+            ltcBalance: state.fundingLtcBalance,
+            arrrBalance: state.fundingArrrBalance,
+            varrrBalance: state.fundingVarrrBalance,
+            unavailableAssets: state.unavailableFundingAssets,
+            arrrActivation: arrrActivation,
+            isLoading: state.isLoadingFundingBalance,
+            isActionPending: state.isFundingActionPending,
+            error: state.fundingBalanceError,
+            message: state.fundingActionMessage,
+            onRefresh: () => unawaited(vm.refreshFundingBalances()),
+            onGetDepositAddress: vm.getFundingDepositAddress,
+            onWithdrawAsset: vm.withdrawFundingAsset,
+          ),
         );
         if (isAdvanced) {
           return Column(
@@ -466,7 +513,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                 feeLabel: feeLabel,
                 tradeAction: _composeAction(state, vm, true),
                 fundingControl: _fundingSource(state, vm),
-                fundingStatus: _fundingStatus(state, vm),
+                fundingStatus: _fundingStatus(
+                  state,
+                  vm,
+                  arrrStatus: arrrStatus,
+                ),
                 totalDebitLabel: _totalDebitLabel(state),
                 paymentTotalTitle: _paymentTotalTitle(state),
               ),
@@ -529,12 +580,18 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               paymentTotalTitle: _paymentTotalTitle(state),
               fundingControl: SizedBox(
                 width: double.infinity,
-                child: _fundingSource(state, vm, showSpendableBalance: true),
+                child: _fundingSource(
+                  state,
+                  vm,
+                  showSpendableBalance: true,
+                  arrrStatus: arrrStatusInPayRow ? arrrStatus : null,
+                ),
               ),
             ),
             ?_fundingStatus(
               state,
               vm,
+              arrrStatus: arrrStatusInPayRow ? null : arrrStatus,
               includeUnavailableBalance:
                   state.fundingSource != SwapFundingSource.swapBalance,
             ),
@@ -791,28 +848,78 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     SwapViewModelState state,
     SwapViewModel vm, {
     bool includeUnavailableBalance = true,
+    Widget? arrrStatus,
   }) {
     final error =
         state.fundingBalanceError ??
         (includeUnavailableBalance &&
+                state.payAsset != SwapAsset.arrr &&
                 state.unavailableFundingAssets.contains(state.payAsset)
-            ? 'Balance unavailable'.tr
+            ? swapBalanceReadError(state.payAsset)
             : null);
-    if (error == null) return null;
+    if (error == null && arrrStatus == null) return null;
     return Padding(
       padding: const EdgeInsets.only(top: PSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
+          if (arrrStatus != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: arrrStatus,
+            ),
+          if (error != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    error,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+                const SizedBox(width: PSpacing.sm),
+                _fundingRetry(state, vm),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _arrrFundingLink(
+    SwapViewModelState state,
+    KdfArrrActivationProgress? activation,
+  ) {
+    if (activation == null &&
+        !state.unavailableFundingAssets.contains(SwapAsset.arrr)) {
+      return null;
+    }
+    final phase = activation?.phase;
+    final colors = Theme.of(context).colorScheme;
+    final failed = phase == null || phase == KdfArrrActivationPhase.failed;
+    return TextButton(
+      key: const ValueKey('arrr-swap-funding-status'),
+      onPressed: _showFundingDetails,
+      style: TextButton.styleFrom(
+        foregroundColor: failed ? colors.error : colors.primary,
+        padding: const EdgeInsets.symmetric(horizontal: PSpacing.xs),
+        minimumSize: const Size(0, 44),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
             child: Text(
-              error,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+              phase == null
+                  ? swapBalanceReadError(SwapAsset.arrr)
+                  : arrrSwapActivationLabel(phase),
+              textAlign: TextAlign.start,
             ),
           ),
-          const SizedBox(width: PSpacing.sm),
-          _fundingRetry(state, vm),
+          const SizedBox(width: PSpacing.xs),
+          const Icon(Icons.navigate_next, size: 18),
         ],
       ),
     );
@@ -880,6 +987,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     SwapViewModelState state,
     SwapViewModel vm, {
     bool showSpendableBalance = false,
+    Widget? arrrStatus,
   }) {
     final showBalance =
         showSpendableBalance &&
@@ -896,7 +1004,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           'ticker': state.payAsset.ticker,
         }),
       SwapFundingSource.swapBalance when balanceUnavailable =>
-        'Balance unavailable'.tr,
+        swapBalanceReadError(state.payAsset),
       SwapFundingSource.swapBalance when showBalance => 'Loading balance...'.tr,
       SwapFundingSource.swapBalance => 'Swap balance'.tr,
     };
@@ -907,27 +1015,30 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       spacing: 12,
       runSpacing: 4,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const PIcon(Icons.account_balance_wallet_outlined, size: 16),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: balanceUnavailable
-                      ? theme.colorScheme.error
-                      : balance != null
-                      ? theme.colorScheme.onSurface
-                      : null,
-                  fontWeight: balance == null ? null : FontWeight.w500,
+        arrrStatus ??
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const PIcon(Icons.account_balance_wallet_outlined, size: 16),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: balanceUnavailable
+                          ? theme.colorScheme.error
+                          : balance != null
+                          ? theme.colorScheme.onSurface
+                          : null,
+                      fontWeight: balance == null ? null : FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-        if (balanceUnavailable && state.fundingBalanceError == null)
+        if (arrrStatus == null &&
+            balanceUnavailable &&
+            state.fundingBalanceError == null)
           _fundingRetry(state, vm),
         TextButton(
           onPressed: state.isExecuting

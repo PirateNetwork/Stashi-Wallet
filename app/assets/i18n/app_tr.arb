@@ -1805,6 +1805,7 @@
   "Scanning ARRR blocks": "ARRR blokları taranıyor",
   "Checking ARRR swap balance": "ARRR takas bakiyesi kontrol ediliyor",
   "{percent}%": "%{percent}",
-  "Could not prepare ARRR swap balance. Refresh to retry.": "ARRR takas bakiyesi hazırlanamadı. Tekrar denemek için bakiyeyi yenileyin.",
+  "Could not prepare ARRR swap balance.": "ARRR takas bakiyesi hazırlanamadı.",
+  "Could not read {ticker} swap balance.": "{ticker} takas bakiyesi okunamadı.",
   "Retrying ARRR sync": "ARRR eşitlemesi yeniden deneniyor"
 }
