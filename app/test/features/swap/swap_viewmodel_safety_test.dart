@@ -781,6 +781,126 @@ void main() {
     expect(harness.state.quote!.id, 'delivery-refresh');
   });
 
+  for (final trade in [false, true]) {
+    test(
+      '${trade ? 'Trade' : 'Swap'} Max supersedes an unaffordable sell quote',
+      () async {
+        final engine = _ControlledOrchestrator()
+          ..balanceOverride = Decimal.one
+          ..deferQuotes = true;
+        final harness = _Harness(engine);
+        addTearDown(harness.dispose);
+        await harness.ready();
+        harness.vm.setTradeMode(trade);
+        harness.vm.setSide(SwapSide.sellArrr);
+        harness.vm.updatePayAmount('1');
+
+        expect(harness.state.payAmountText, '1');
+        expect(harness.state.swapBalanceShortfall, SwapBalanceShortfall.fees);
+        expect(harness.state.isMaxApplied, isFalse);
+        await _until(() => engine.quotes.isNotEmpty);
+        engine.deferQuotes = false;
+        await harness.vm.usePayBalancePortion(100);
+        engine.quotes.single.complete(
+          _quote(Decimal.one, side: SwapSide.sellArrr),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(harness.state.step, SwapUiStep.compose);
+        expect(harness.state.swapBalanceShortfall, isNull);
+        expect(harness.state.isMaxApplied, isTrue);
+        expect(
+          Decimal.parse(harness.state.payAmountText),
+          lessThan(Decimal.one),
+        );
+        expect(
+          await engine.fundingRequirement(harness.state.quote!),
+          lessThanOrEqualTo(Decimal.one),
+        );
+        expect(engine.executeCalls, 0);
+
+        engine.balanceOverride = Decimal.fromInt(2);
+        await harness.vm.refreshFundingBalances();
+        expect(harness.state.isMaxApplied, isFalse);
+        harness.vm.updatePayAmount('3');
+        expect(harness.state.swapBalanceShortfall, SwapBalanceShortfall.amount);
+      },
+    );
+  }
+
+  test(
+    'Trade keeps the typed amount when the balance changes during Max',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..balanceOverride = Decimal.one
+        ..deferQuotes = true;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setTradeMode(true);
+      harness.vm.setSide(SwapSide.sellArrr);
+      harness.vm.updatePayAmount('1');
+
+      final applyingMax = harness.vm.usePayBalancePortion(100);
+      await _until(() => engine.quotes.isNotEmpty);
+      engine.balanceOverride = Decimal.parse('0.9');
+      await harness.vm.refreshFundingBalances();
+      engine.deferQuotes = false;
+      engine.quotes.single.complete(
+        _quote(Decimal.one, side: SwapSide.sellArrr),
+      );
+      await applyingMax;
+
+      expect(harness.state.payAmountText, '1');
+      expect(harness.state.quote, isNull);
+      expect(harness.state.isMaxApplied, isFalse);
+      expect(harness.state.quoteError, contains('Swap conditions changed'));
+      expect(engine.executeCalls, 0);
+    },
+  );
+
+  test(
+    'only a market pay amount with an available swap balance suggests Max',
+    () {
+      final quote = _quote(Decimal.parse('0.999'), side: SwapSide.sellArrr);
+      final state = SwapViewModelState(
+        side: SwapSide.sellArrr,
+        payAmountText: '0.999',
+        fundingArrrBalance: Decimal.one,
+        quote: quote,
+      );
+      expect(state.swapBalanceShortfall, SwapBalanceShortfall.fees);
+      expect(state.copyWith(clearQuote: true).swapBalanceShortfall, isNull);
+      expect(
+        state
+            .copyWith(amountInputMode: SwapAmountInputMode.receive)
+            .swapBalanceShortfall,
+        isNull,
+      );
+      expect(
+        state
+            .copyWith(fundingSource: SwapFundingSource.wallet)
+            .swapBalanceShortfall,
+        isNull,
+      );
+      expect(
+        state
+            .copyWith(
+              isAdvanced: true,
+              advancedOrderType: SwapAdvancedOrderType.limit,
+            )
+            .swapBalanceShortfall,
+        isNull,
+      );
+      expect(
+        state
+            .copyWith(unavailableFundingAssets: {SwapAsset.arrr})
+            .swapBalanceShortfall,
+        isNull,
+      );
+    },
+  );
+
   test('Max treats funded swap balance as an all-in budget including service and miner fees', () async {
     final engine = _ControlledOrchestrator();
     final harness = _Harness(engine);

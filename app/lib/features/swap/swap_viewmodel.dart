@@ -27,6 +27,8 @@ enum SwapAmountInputMode { pay, receive }
 
 enum SwapFundingSource { wallet, swapBalance, externalDeposit }
 
+enum SwapBalanceShortfall { amount, fees }
+
 enum SwapReviewField { pay, receive, rate, minimum, fees }
 
 typedef SwapQuickAmountPreview = ({
@@ -113,6 +115,7 @@ class SwapViewModelState {
     this.receiveAmountText = '',
     this.amountInputMode = SwapAmountInputMode.pay,
     this.pendingQuickAmount,
+    this.appliedMaxBalance,
     this.ltcPayoutAddress = '',
     this.slippagePercent = 1.0,
     this.fundingSource = SwapFundingSource.swapBalance,
@@ -164,6 +167,7 @@ class SwapViewModelState {
   final String receiveAmountText;
   final SwapAmountInputMode amountInputMode;
   final SwapQuickAmountPreview? pendingQuickAmount;
+  final Decimal? appliedMaxBalance;
   final String ltcPayoutAddress;
   final bool useSwapReceivingAddress;
   final double slippagePercent;
@@ -228,6 +232,39 @@ class SwapViewModelState {
   bool get isLimit =>
       isAdvanced && advancedOrderType == SwapAdvancedOrderType.limit;
 
+  SwapBalanceShortfall? get swapBalanceShortfall {
+    final balance = paySwapBalance;
+    if (step != SwapUiStep.compose ||
+        isLimit ||
+        isExecuting ||
+        fundingSource != SwapFundingSource.swapBalance ||
+        amountInputMode != SwapAmountInputMode.pay ||
+        pendingQuickAmount != null ||
+        quoteError != null ||
+        capNotice != null ||
+        balance == null ||
+        balance <= Decimal.zero) {
+      return null;
+    }
+    final amount = Decimal.tryParse(payAmountText.trim());
+    if (amount == null || amount <= Decimal.zero) return null;
+    if (amount > balance) return SwapBalanceShortfall.amount;
+
+    // A valid market order has a positive taker service fee even if KDF
+    // rejects the fee estimate for an order that would spend the full balance.
+    final required = quote?.plan.feeAssessment?.requiredPayAmount;
+    if (required == null ? amount == balance : required > balance) {
+      return SwapBalanceShortfall.fees;
+    }
+    return null;
+  }
+
+  bool get isMaxApplied =>
+      quote != null &&
+      appliedMaxBalance != null &&
+      appliedMaxBalance == paySwapBalance &&
+      swapBalanceShortfall == null;
+
   SwapViewModelState copyWith({
     SwapUiStep? step,
     SwapPair? pair,
@@ -236,6 +273,7 @@ class SwapViewModelState {
     String? receiveAmountText,
     SwapAmountInputMode? amountInputMode,
     SwapQuickAmountPreview? pendingQuickAmount,
+    Decimal? appliedMaxBalance,
     String? ltcPayoutAddress,
     bool? useSwapReceivingAddress,
     double? slippagePercent,
@@ -302,6 +340,10 @@ class SwapViewModelState {
       pendingQuickAmount:
           pendingQuickAmount ??
           (clearQuote || isQuoting == false ? null : this.pendingQuickAmount),
+      appliedMaxBalance:
+          clearQuote || (quote != null && quote.id != this.quote?.id)
+          ? appliedMaxBalance
+          : appliedMaxBalance ?? this.appliedMaxBalance,
       ltcPayoutAddress: ltcPayoutAddress ?? this.ltcPayoutAddress,
       useSwapReceivingAddress:
           useSwapReceivingAddress ?? this.useSwapReceivingAddress,
@@ -2187,12 +2229,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
 
   /// A percentage selects an all-in budget including service and network fees.
   Future<void> usePayBalancePortion(int percent) async {
+    final replacesUnaffordableAmount = state.swapBalanceShortfall != null;
     if (percent <= 0 ||
         percent > 100 ||
         state.step != SwapUiStep.compose ||
         state.isExecuting ||
         _confirming ||
-        (state.isQuoting && state.pendingQuickAmount == null) ||
+        (state.isQuoting &&
+            state.pendingQuickAmount == null &&
+            !replacesUnaffordableAmount) ||
         state.fundingSource == SwapFundingSource.externalDeposit) {
       return;
     }
@@ -2239,10 +2284,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         state.step == SwapUiStep.compose;
     state = state.copyWith(
       isQuoting: true,
-      pendingQuickAmount: !_advanced && cached == null
+      pendingQuickAmount:
+          (!_advanced || replacesUnaffordableAmount) && cached == null
           ? _quickAmountPreview(percent, budget, batch)
           : null,
-      receiveAmountText: !_advanced ? '' : null,
+      receiveAmountText: !_advanced || replacesUnaffordableAmount ? '' : null,
       clearQuote: true,
       clearErrors: true,
       clearCapNotice: true,
@@ -2275,6 +2321,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (batch != null) {
         _requireCurrentPortion(() => _quickQuotesAreCurrent(batch));
       }
+      if (snapshot.fundingSource == SwapFundingSource.swapBalance &&
+          state.paySwapBalance != available) {
+        throw SwapQuoteUnavailableException(
+          'Swap conditions changed. Select an amount again.'.tr,
+        );
+      }
       final quote = result.quote;
       if (quote.isExpired(DateTime.now().toUtc())) {
         state = state.copyWith(
@@ -2291,6 +2343,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         ),
         receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
         quote: quote,
+        appliedMaxBalance:
+            percent == 100 &&
+                !limit &&
+                snapshot.fundingSource == SwapFundingSource.swapBalance
+            ? available
+            : null,
         quoteExpiresAt: quote.expiresAt,
         minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
         fundingNetworkFee: result.fundingFee,
