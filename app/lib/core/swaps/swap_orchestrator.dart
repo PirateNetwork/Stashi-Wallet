@@ -66,9 +66,10 @@ class SwapOrchestrator {
 
   bool _needsMonitoring(SwapIntent intent) =>
       !intent.status.isTerminal &&
+      !intent.hasUnpreparedRecoveryWithdrawal &&
       (intent.marketSwapUuid != null ||
           intent.limitOrderUuid != null ||
-          intent.journal['recoveryWithdrawal'] == true ||
+          intent.isRecoveryWithdrawal ||
           intent.journal['orderDispatch'] != null);
 
   Future<void> _retain(SwapIntent intent) async {
@@ -297,7 +298,7 @@ class SwapOrchestrator {
       // Reconcile without issuing a new order or repeating a funding action.
       if (intent.marketSwapUuid != null ||
           intent.limitOrderUuid != null ||
-          intent.journal['recoveryWithdrawal'] == true) {
+          intent.isRecoveryWithdrawal) {
         try {
           await reconcile(intent);
         } catch (_) {
@@ -663,10 +664,20 @@ class SwapOrchestrator {
       _release(initial.id);
       return initial;
     }
+    final jobId = 'reconcile-${supplied.id}';
+    if (initial.hasUnpreparedRecoveryWithdrawal) {
+      if (!initial.status.isTerminal) {
+        await _service.jobs.run(supplied.walletId, jobId, () async {
+          await _service.cancelUnpreparedWithdrawal(initial);
+        });
+      }
+      _release(initial.id);
+      return _service.reload(initial);
+    }
     if (_needsMonitoring(initial)) await _retain(initial);
     await _service.jobs.run(
       supplied.walletId,
-      'reconcile-${supplied.id}',
+      jobId,
       () => _service.withWallet(supplied.walletId, () async {
         var intent = await _service.reload(supplied);
         if (intent.journal['automaticSettlementAbandoned'] == true) return;
@@ -675,17 +686,25 @@ class SwapOrchestrator {
           return;
         }
         await _service.activateIntent(intent);
-        if (intent.journal['recoveryWithdrawal'] == true) {
-          final delivery = intent.journal['recoveryDelivery'];
-          if (delivery is Map &&
-              await _service.deliveryStatus(
-                    Map<String, dynamic>.from(delivery),
-                  ) ==
-                  KdfWithdrawalObservation.confirmed) {
-            await _service.update(
-              intent,
-              (latest) => latest.copyWith(status: SwapIntentStatus.completed),
-            );
+        if (intent.isRecoveryWithdrawal) {
+          final delivery = intent.journal[SwapIntent.recoveryDeliveryKey];
+          if (delivery is! Map) return;
+          final observation = await _service.deliveryStatus(
+            Map<String, dynamic>.from(delivery),
+          );
+          final status = switch (observation) {
+            KdfWithdrawalObservation.confirmed => SwapIntentStatus.completed,
+            KdfWithdrawalObservation.broadcast
+                when intent.status == SwapIntentStatus.recoveryRequired =>
+              SwapIntentStatus.settling,
+            KdfWithdrawalObservation.broadcast ||
+            KdfWithdrawalObservation.unknown => intent.status,
+          };
+          if (status != intent.status) {
+            await _service.update(intent, (latest) {
+              if (latest.status != intent.status) return latest;
+              return latest.copyWith(status: status);
+            });
           }
           return;
         }

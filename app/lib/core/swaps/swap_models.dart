@@ -1100,6 +1100,7 @@ class SwapQuote {
 }
 
 class SwapIntent {
+  static const recoveryDeliveryKey = 'recoveryDelivery';
   const SwapIntent({
     required this.id,
     required this.walletId,
@@ -1178,6 +1179,21 @@ class SwapIntent {
   final List<String> childSwapUuids;
   final Decimal? actualPayAmount;
   final Decimal? actualReceiveAmount;
+
+  bool get isRecoveryWithdrawal => journal['recoveryWithdrawal'] == true;
+
+  /// Version 2 never broadcasts a recovery withdrawal until the signed
+  /// delivery is stored. A missing key in a saved draft means there was no send.
+  bool get hasUnpreparedRecoveryWithdrawal =>
+      executionVersion == 2 &&
+      (status == SwapIntentStatus.recoveryRequired ||
+          status == SwapIntentStatus.cancelled) &&
+      isRecoveryWithdrawal &&
+      !journal.containsKey(recoveryDeliveryKey) &&
+      !journal.containsKey('orderDispatch') &&
+      marketSwapUuid == null &&
+      limitOrderUuid == null &&
+      childSwapUuids.isEmpty;
 
   DateTime? get depositExpiresAt {
     if (status != SwapIntentStatus.waitingForDeposit) return null;

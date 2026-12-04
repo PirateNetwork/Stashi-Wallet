@@ -78,7 +78,7 @@ class SwapExecutionJournal {
   Future<Map<String, dynamic>> send({
     required SwapIntent intent,
     required String action,
-    required Future<Map<String, dynamic>> Function() prepare,
+    Future<Map<String, dynamic>> Function()? prepare,
     required Future<bool> Function(Map<String, dynamic>) alreadyBroadcast,
     required Future<String> Function(Map<String, dynamic>) broadcast,
   }) async {
@@ -89,6 +89,9 @@ class SwapExecutionJournal {
     );
     if (record['broadcast'] == true) return record;
     if (record.isEmpty) {
+      if (prepare == null) {
+        throw StateError('The saved signed transaction is missing.');
+      }
       record = {...await prepare(), 'broadcast': false};
       if (record['txHash'] is! String || (record['txHash'] as String).isEmpty) {
         throw StateError(

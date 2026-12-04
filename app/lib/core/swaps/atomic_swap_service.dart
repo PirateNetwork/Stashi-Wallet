@@ -1818,18 +1818,25 @@ class AtomicSwapService {
       id,
       () => withWallet(walletId, () async {
         await _engine.activateAsset(asset);
-        final pending = (await loadIntentHistory(walletId))
-            .where(
-              (entry) =>
-                  entry.journal['recoveryWithdrawal'] == true &&
-                  entry.status != SwapIntentStatus.completed &&
-                  entry.journal['asset'] == asset.ticker,
-            )
-            .firstOrNull;
+        final previous = (await loadIntentHistory(walletId)).where(
+          (entry) =>
+              entry.isRecoveryWithdrawal &&
+              entry.status != SwapIntentStatus.completed &&
+              entry.journal['asset'] == asset.ticker,
+        );
+        SwapIntent? pending;
+        for (final entry in previous) {
+          final latest =
+              entry.status == SwapIntentStatus.recoveryRequired &&
+                  entry.hasUnpreparedRecoveryWithdrawal
+              ? await cancelUnpreparedWithdrawal(entry)
+              : entry;
+          if (!latest.hasUnpreparedRecoveryWithdrawal) pending ??= latest;
+        }
         final reserved = (await resumeIncompleteIntents(walletId))
             .where(
               (entry) =>
-                  entry.journal['recoveryWithdrawal'] != true &&
+                  !entry.isRecoveryWithdrawal &&
                   (entry.marketSwapUuid != null ||
                       entry.limitOrderUuid != null ||
                       entry.journal['orderDispatch'] != null),
@@ -1849,6 +1856,55 @@ class AtomicSwapService {
           throw StateError(
             'A different withdrawal of this asset is still pending. Reconcile that saved withdrawal before creating another.',
           );
+        }
+        var intent = pending;
+        if (intent == null) {
+          // KDF prepares without broadcasting. Only persist a new withdrawal
+          // after there are signed bytes to reconcile or retry after restart.
+          final prepared = await _engine.prepareWithdrawal(
+            asset: asset,
+            address: address,
+            amount: amount,
+            max: amount == null,
+          );
+          final zero = Decimal.zero;
+          final pair = asset == SwapAsset.varrr
+              ? SwapPair.arrrVarrr
+              : SwapPair.arrrLtc;
+          intent = SwapIntent(
+            id: id,
+            walletId: walletId,
+            pair: pair,
+            side: SwapSide.sellArrr,
+            status: SwapIntentStatus.recoveryRequired,
+            createdAt: DateTime.now().toUtc(),
+            updatedAt: DateTime.now().toUtc(),
+            destinationLtcAddress: address,
+            plan: SwapPlan(
+              side: SwapSide.sellArrr,
+              pair: pair,
+              referencePriceLtcPerArrr: zero,
+              marketArrrAmount: zero,
+              marketLtcAmount: zero,
+              remainderLtcAmount: zero,
+              remainderArrrAmount: zero,
+              slippageCap: zero,
+              realizedSlippage: zero,
+              fills: const [],
+              appFeeArrrAmount: zero,
+            ),
+            journal: {
+              'recoveryWithdrawal': true,
+              'asset': asset.ticker,
+              'withdrawalMax': amount == null,
+              if (amount != null) 'withdrawalAmount': amount.toString(),
+              SwapIntent.recoveryDeliveryKey: {
+                ...prepared.toJson(),
+                'broadcast': false,
+              },
+            },
+          );
+          await _store.upsert(intent);
         }
         for (final entry in reserved) {
           await update(entry, (latest) {
@@ -1870,51 +1926,9 @@ class AtomicSwapService {
             );
           });
         }
-        final zero = Decimal.zero;
-        final pair = asset == SwapAsset.varrr
-            ? SwapPair.arrrVarrr
-            : SwapPair.arrrLtc;
-        final intent =
-            pending ??
-            SwapIntent(
-              id: id,
-              walletId: walletId,
-              pair: pair,
-              side: SwapSide.sellArrr,
-              status: SwapIntentStatus.recoveryRequired,
-              createdAt: DateTime.now().toUtc(),
-              updatedAt: DateTime.now().toUtc(),
-              destinationLtcAddress: address,
-              plan: SwapPlan(
-                side: SwapSide.sellArrr,
-                pair: pair,
-                referencePriceLtcPerArrr: zero,
-                marketArrrAmount: zero,
-                marketLtcAmount: zero,
-                remainderLtcAmount: zero,
-                remainderArrrAmount: zero,
-                slippageCap: zero,
-                realizedSlippage: zero,
-                fills: const [],
-                appFeeArrrAmount: zero,
-              ),
-              journal: {
-                'recoveryWithdrawal': true,
-                'asset': asset.ticker,
-                'withdrawalMax': amount == null,
-                if (amount != null) 'withdrawalAmount': amount.toString(),
-              },
-            );
-        if (pending == null) await _store.upsert(intent);
         await journal.send(
           intent: intent,
-          action: 'recoveryDelivery',
-          prepare: () async => (await _engine.prepareWithdrawal(
-            asset: asset,
-            address: address,
-            amount: amount,
-            max: amount == null,
-          )).toJson(),
+          action: SwapIntent.recoveryDeliveryKey,
           alreadyBroadcast: (record) async =>
               await deliveryStatus(record) != KdfWithdrawalObservation.unknown,
           broadcast: (record) => _engine.broadcastWithdrawal(
@@ -1932,6 +1946,14 @@ class AtomicSwapService {
       }),
     );
   }
+
+  Future<SwapIntent> cancelUnpreparedWithdrawal(SwapIntent intent) =>
+      update(intent, (latest) {
+        return latest.status == SwapIntentStatus.recoveryRequired &&
+                latest.hasUnpreparedRecoveryWithdrawal
+            ? latest.copyWith(status: SwapIntentStatus.cancelled)
+            : latest;
+      });
 
   Future<void> _verifyManualRecovery(SwapIntent intent) async {
     final message = 'Finish or cancel the existing order before withdrawing its reserved funds. Pending swaps and signed deliveries must be reconciled first.'

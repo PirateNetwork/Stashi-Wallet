@@ -5,6 +5,7 @@ import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
+import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
 
 Decimal _d(String value) => Decimal.parse(value);
 
@@ -619,6 +620,71 @@ void main() {
     expect(engine.activated, isEmpty);
   });
 
+  test('failed withdrawal preparation leaves no pending withdrawal', () async {
+    engine.failPreparation = true;
+    await expectLater(
+      service.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'recipient',
+        amount: Decimal.one,
+      ),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+    expect(await store.load('wallet'), isEmpty);
+    expect(engine.broadcasts, isEmpty);
+
+    engine.failPreparation = false;
+    final restarted = AtomicSwapService(engine: engine, intentStore: store);
+    await restarted.withdrawFundingAsset(
+      walletId: 'wallet',
+      asset: SwapAsset.ltc,
+      address: 'recipient',
+      amount: _d('0.5'),
+    );
+    expect(engine.broadcasts.single.amount, _d('0.5'));
+  });
+
+  for (final checkRecovery in [true, false]) {
+    test(
+      'legacy unsigned withdrawal is cleared by '
+      '${checkRecovery ? 'checking recovery' : 'withdrawing a different amount'}',
+      () async {
+        final draft = _intent(side: SwapSide.sellArrr).copyWith(
+          destinationLtcAddress: 'recipient',
+          status: SwapIntentStatus.recoveryRequired,
+          journal: {
+            'recoveryWithdrawal': true,
+            'asset': SwapAsset.ltc.ticker,
+            'withdrawalMax': false,
+            'withdrawalAmount': '1',
+          },
+        );
+        await store.upsert(SwapIntent.fromJson(draft.toJson()));
+        if (checkRecovery) {
+          final orchestrator = SwapOrchestrator(service: service);
+          addTearDown(orchestrator.dispose);
+          final recovered = await orchestrator.reconcile(draft);
+          expect(recovered.status, SwapIntentStatus.cancelled);
+          expect(engine.activatedAssets, isEmpty);
+          expect(engine.broadcasts, isEmpty);
+        }
+
+        await service.withdrawFundingAsset(
+          walletId: 'wallet',
+          asset: SwapAsset.ltc,
+          address: 'recipient',
+          amount: _d('0.5'),
+        );
+        expect(
+          (await service.reload(draft)).status,
+          SwapIntentStatus.cancelled,
+        );
+        expect(engine.broadcasts.single.amount, _d('0.5'));
+      },
+    );
+  }
+
   test('same pending exact withdrawal resumes its original bytes', () async {
     await service.withdrawFundingAsset(
       walletId: 'wallet',
@@ -645,41 +711,61 @@ void main() {
     );
   });
 
-  test(
-    'different amount, max mode or recipient never reuses a pending withdrawal',
-    () async {
-      await service.withdrawFundingAsset(
+  test('a missing broadcast acknowledgement cannot authorize a different withdrawal', () async {
+    engine.loseBroadcastAcknowledgement = true;
+    await expectLater(
+      service.withdrawFundingAsset(
         walletId: 'wallet',
         asset: SwapAsset.ltc,
         address: 'recipient',
         amount: Decimal.one,
-      );
-      await expectLater(
-        service.withdrawFundingAsset(
-          walletId: 'wallet',
-          asset: SwapAsset.ltc,
-          address: 'recipient',
-          amount: _d('2'),
-        ),
-        throwsStateError,
-      );
-      await expectLater(
-        service.withdrawAllLtc(walletId: 'wallet', address: 'recipient'),
-        throwsStateError,
-      );
-      await expectLater(
-        service.withdrawFundingAsset(
-          walletId: 'wallet',
-          asset: SwapAsset.ltc,
-          address: 'different',
-          amount: Decimal.one,
-        ),
-        throwsStateError,
-      );
-      expect(engine.preparations, 1);
-      expect(engine.broadcasts, hasLength(1));
-    },
-  );
+      ),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+    final record = (await store.load('wallet')).single;
+    final restarted = AtomicSwapService(engine: engine, intentStore: store);
+    final orchestrator = SwapOrchestrator(service: restarted);
+    addTearDown(orchestrator.dispose);
+    engine.withdrawalIndexed = false;
+    expect(
+      (await orchestrator.reconcile(record)).status,
+      SwapIntentStatus.recoveryRequired,
+    );
+    await expectLater(
+      restarted.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'recipient',
+        amount: _d('2'),
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      restarted.withdrawAllLtc(walletId: 'wallet', address: 'recipient'),
+      throwsStateError,
+    );
+    await expectLater(
+      restarted.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'different',
+        amount: Decimal.one,
+      ),
+      throwsStateError,
+    );
+    expect(
+      (await restarted.reload(record)).journal[SwapIntent.recoveryDeliveryKey],
+      record.journal[SwapIntent.recoveryDeliveryKey],
+    );
+    expect(engine.preparations, 1);
+    expect(engine.broadcasts, hasLength(1));
+    engine.withdrawalIndexed = true;
+    expect(
+      (await orchestrator.reconcile(record)).status,
+      SwapIntentStatus.settling,
+    );
+    expect(engine.broadcasts, hasLength(1));
+  });
 
   test(
     'max withdrawal identity survives restart without becoming an exact amount',
@@ -806,6 +892,9 @@ KdfSwapExecution _fill({
 class _Engine extends KdfSwapEngine {
   int dispatches = 0;
   int preparations = 0;
+  bool failPreparation = false;
+  bool loseBroadcastAcknowledgement = false;
+  bool withdrawalIndexed = true;
   KdfOrderSnapshot? order;
   KdfSwapExecution? execution;
   final List<String> cancellations = [];
@@ -828,6 +917,8 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<T> withWallet<T>(String walletId, Future<T> Function() action) =>
       action();
+  @override
+  Future<void Function()> retainWallet(String walletId) async => () {};
   @override
   Future<String> startMarketBuyPair(
     SwapPlan plan, {
@@ -880,6 +971,7 @@ class _Engine extends KdfSwapEngine {
     bool max = false,
   }) async {
     preparations++;
+    if (failPreparation) throw const KdfSwapEngineException('withdraw failed');
     return PreparedKdfWithdrawal(
       coin: asset.ticker,
       address: address,
@@ -893,13 +985,18 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<String> broadcastWithdrawal(PreparedKdfWithdrawal prepared) async {
     broadcasts.add(prepared);
+    if (loseBroadcastAcknowledgement) {
+      throw const KdfSwapEngineException('Broadcast timed out.');
+    }
     return prepared.txHash;
   }
 
   @override
   Future<KdfWithdrawalObservation> withdrawalStatus(
     PreparedKdfWithdrawal prepared,
-  ) async => broadcasts.any((entry) => entry.txHash == prepared.txHash)
+  ) async =>
+      withdrawalIndexed &&
+          broadcasts.any((entry) => entry.txHash == prepared.txHash)
       ? KdfWithdrawalObservation.broadcast
       : KdfWithdrawalObservation.unknown;
 }
