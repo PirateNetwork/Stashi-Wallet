@@ -1,5 +1,8 @@
 {
   "@@locale": "ko",
+  "Use Max": "최대 금액 사용",
+  "This amount exceeds your swap balance.": "이 금액은 스왑 잔액을 초과합니다.",
+  "Fees put this amount over your balance.": "수수료를 포함하면 이 금액은 잔액을 초과합니다.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "이 출금은 전송되지 않았습니다. 스왑 자금 관리에서 새 출금을 시작하세요.",
   "Recovery check complete. The status is unchanged.": "복구 확인이 완료되었습니다. 상태는 변경되지 않았습니다.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi에서 이 출금이 전송되었는지 확인할 수 없습니다.",

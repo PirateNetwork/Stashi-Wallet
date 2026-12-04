@@ -28,6 +28,8 @@ import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/design/themes/pirate_gold_palette.dart';
+import 'package:pirate_wallet/design/themes/wallet_palette.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/swap/swap_screen.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
@@ -229,6 +231,7 @@ Widget _app(
   required bool advanced,
   double scale = 1,
   Brightness brightness = Brightness.dark,
+  WalletPalette? palette,
   VoidCallback? onFundingRefresh,
   bool usePreviewWallet = false,
   bool disableAnimations = false,
@@ -293,7 +296,9 @@ Widget _app(
     ),
   ],
   child: MaterialApp(
-    theme: brightness == Brightness.light ? PTheme.light() : PTheme.dark(),
+    theme: brightness == Brightness.light
+        ? PTheme.light(palette: palette)
+        : PTheme.dark(palette: palette),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(scale),
@@ -1599,6 +1604,123 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final (label, size, brightness, advanced, palette) in [
+    ('swap-desktop-dark', const Size(1440, 900), Brightness.dark, false, null),
+    ('swap-phone-light', const Size(390, 844), Brightness.light, false, null),
+    (
+      'trade-phone-gold',
+      const Size(390, 844),
+      Brightness.dark,
+      true,
+      pirateGoldDarkPalette,
+    ),
+  ]) {
+    testWidgets('market balance shortfall suggests Max on $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(
+            side: SwapSide.sellArrr,
+            payAmountText: '1',
+            fundingArrrBalance: Decimal.one,
+            useSwapReceivingAddress: true,
+          ),
+          advanced: advanced,
+          brightness: brightness,
+          palette: palette,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final model = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      final max = find.widgetWithText(TextButton, 'Max');
+      final action = find.widgetWithText(PButton, 'Use Max');
+      final warning = find.text('Fees put this amount over your balance.');
+      final colors = AppColors.of(tester.element(max));
+      final style = tester.widget<TextButton>(max).style!;
+      expect(style.foregroundColor!.resolve({}), colors.warning);
+      expect(style.backgroundColor!.resolve({}), colors.warningBackground);
+      expect(style.side!.resolve({})!.color, colors.warning);
+      expect(warning, findsOneWidget);
+      expect(action, findsOneWidget);
+      await _capture(tester, 'use-max-suggested-$label');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.ensureVisible(max);
+      await tester.tap(max);
+      expect(model.balancePortions, [100, 100]);
+
+      final quote = _fundedQuote(
+        SwapPair.arrrLtc,
+        Decimal.parse('0.00288'),
+        side: SwapSide.sellArrr,
+        arrrAmount: Decimal.parse('0.9938'),
+        networkFees: [
+          SwapFeeAmount(
+            asset: SwapAsset.arrr,
+            amount: Decimal.parse('0.001231'),
+          ),
+          SwapFeeAmount(
+            asset: SwapAsset.ltc,
+            amount: Decimal.parse('0.00003'),
+            paidFromTradingVolume: true,
+          ),
+        ],
+      );
+      model.displayFundingState(
+        (state) => state.copyWith(
+          quote: quote,
+          appliedMaxBalance: Decimal.one,
+          payAmountText: formatSwapAmount(quote.plan.marketPayAmount),
+          receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
+          ltcPayoutAddress: _fundedState(quote).ltcPayoutAddress,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scheme = Theme.of(tester.element(max)).colorScheme;
+      expect(
+        tester.widget<TextButton>(max).style!.backgroundColor!.resolve({}),
+        scheme.primary,
+      );
+      expect(warning, findsNothing);
+      expect(action, findsNothing);
+      expect(find.text('Total you pay'), findsOneWidget);
+      final review = find.widgetWithText(
+        PButton,
+        advanced ? 'Sell ARRR' : 'Review swap',
+      );
+      expect(review, findsOneWidget);
+      expect(tester.widget<PButton>(review).onPressed, isNotNull);
+      if (!advanced) {
+        final receiveAmount = formatSwapAmount(
+          quote.plan.expectedReceiveAmount,
+        );
+        final field = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField && widget.controller?.text == receiveAmount,
+        );
+        final context = tester.element(field);
+        final width = TextPainter.computeWidth(
+          text: TextSpan(
+            text: receiveAmount,
+            style: tester.widget<TextField>(field).style,
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        expect(width, lessThanOrEqualTo(tester.getSize(field).width));
+      }
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'use-max-applied-$label');
+    });
+  }
 
   testWidgets(
     'funding shows available balances and retains explicit withdrawal',

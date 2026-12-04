@@ -163,7 +163,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final balancePortionsEnabled =
         !isAdvanced &&
         state.step == SwapUiStep.compose &&
-        (!state.isQuoting || state.pendingQuickAmount != null) &&
+        (!state.isQuoting ||
+            state.pendingQuickAmount != null ||
+            state.swapBalanceShortfall != null) &&
         !state.isExecuting &&
         (state.fundingSource == SwapFundingSource.wallet
             ? (ref.watch(balanceStreamProvider).asData?.value?.spendable ??
@@ -178,7 +180,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final orderProgress = _trackedOrderProgress(state);
     final maxWidth = isAdvanced || orderProgress != null ? 1440.0 : 520.0;
 
-    final quote = state.quote;
+    final quote = state.swapBalanceShortfall == null ? state.quote : null;
     final rateLabel = quote == null ? null : _tradeRateLabel(quote);
     final feeLabel = quote == null ? null : _feeLabel(quote, state);
 
@@ -549,6 +551,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               receiveAmount: state.receiveAmountText,
               isQuoting: state.isQuoting,
               pendingQuickAmount: state.pendingQuickAmount,
+              balanceShortfall: state.swapBalanceShortfall,
+              isMaxApplied: state.isMaxApplied,
               quoteError: state.quoteError,
               capNotice: state.capNotice,
               walletBalance: walletBalance,
@@ -570,7 +574,9 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               onAssetSelected: vm.selectSimpleAsset,
               rateLabel: rateLabel,
               feeLabel: feeLabel,
-              minimumReceiveLabel: state.minReceiveAmountText == null
+              minimumReceiveLabel:
+                  state.swapBalanceShortfall != null ||
+                      state.minReceiveAmountText == null
                   ? null
                   : '${state.minReceiveAmountText} ${state.receiveAsset.ticker}',
               onUseAvailableLiquidity:
@@ -615,6 +621,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   }
 
   String? _totalDebitLabel(SwapViewModelState state) {
+    if (state.swapBalanceShortfall != null) return null;
     final assessment = state.quote?.plan.feeAssessment;
     return assessment == null
         ? null
@@ -800,6 +807,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     SwapViewModel vm,
     bool advanced,
   ) {
+    if (state.swapBalanceShortfall != null) {
+      return PButton(
+        text: 'Use Max'.tr,
+        fullWidth: true,
+        onPressed: () => unawaited(vm.usePayBalancePortion(100)),
+      );
+    }
     final isLimit =
         advanced && state.advancedOrderType == SwapAdvancedOrderType.limit;
     final assessment = state.quote?.plan.feeAssessment;

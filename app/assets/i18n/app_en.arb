@@ -1,5 +1,8 @@
 {
   "@@locale": "en",
+  "Use Max": "Use Max",
+  "This amount exceeds your swap balance.": "This amount exceeds your swap balance.",
+  "Fees put this amount over your balance.": "Fees put this amount over your balance.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.",
   "Recovery check complete. The status is unchanged.": "Recovery check complete. The status is unchanged.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi could not confirm whether this withdrawal was sent.",

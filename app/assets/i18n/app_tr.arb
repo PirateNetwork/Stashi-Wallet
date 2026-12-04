@@ -1,5 +1,8 @@
 {
   "@@locale": "tr",
+  "Use Max": "Maksimumu kullan",
+  "This amount exceeds your swap balance.": "Bu tutar takas bakiyenizi aşıyor.",
+  "Fees put this amount over your balance.": "Ücretler eklendiğinde bu tutar bakiyenizi aşıyor.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Bu çekim gönderilmedi. Takas fonlarını yönet bölümünden yeni bir çekim başlatın.",
   "Recovery check complete. The status is unchanged.": "Kurtarma kontrolü tamamlandı. Durum değişmedi.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi bu çekimin gönderilip gönderilmediğini doğrulayamadı.",

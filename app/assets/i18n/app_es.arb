@@ -1,5 +1,8 @@
 {
   "@@locale": "es",
+  "Use Max": "Usar el máximo",
+  "This amount exceeds your swap balance.": "Este importe supera tu saldo de intercambio.",
+  "Fees put this amount over your balance.": "Con las comisiones, este importe supera tu saldo.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Este retiro no se envió. Inicia un nuevo retiro desde Administrar fondos de intercambio.",
   "Recovery check complete. The status is unchanged.": "Se completó la comprobación de recuperación. El estado no ha cambiado.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi no pudo confirmar si se envió este retiro.",

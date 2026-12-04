@@ -1,5 +1,8 @@
 {
   "@@locale": "id",
+  "Use Max": "Gunakan maksimum",
+  "This amount exceeds your swap balance.": "Jumlah ini melebihi saldo swap Anda.",
+  "Fees put this amount over your balance.": "Dengan biaya, jumlah ini melebihi saldo Anda.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Penarikan ini belum dikirim. Mulai penarikan baru dari Kelola dana swap.",
   "Recovery check complete. The status is unchanged.": "Pemeriksaan pemulihan selesai. Status tidak berubah.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi tidak dapat mengonfirmasi apakah penarikan ini telah dikirim.",

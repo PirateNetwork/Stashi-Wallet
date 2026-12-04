@@ -17,6 +17,7 @@ import '../swap_viewmodel.dart';
 import 'swap_orderbook_depth.dart';
 import 'swap_orderbook_panel.dart';
 import 'swap_asset_icon.dart';
+import 'swap_balance_portion.dart';
 import 'swap_dropdown.dart';
 import 'swap_market_chart.dart';
 import 'swap_market_colors.dart';
@@ -377,11 +378,12 @@ class _TradeForm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
+    final shortfall = state.swapBalanceShortfall;
     final marketColors = SwapMarketColors.of(context);
     final actionColor = state.isBuy ? marketColors.buy : marketColors.sell;
     final theme = Theme.of(context);
-    final tradeAction = widget.tradeAction == null
-        ? null
+    final tradeAction = widget.tradeAction == null || shortfall != null
+        ? widget.tradeAction
         : Theme(
             data: theme.copyWith(
               extensions: [
@@ -416,9 +418,36 @@ class _TradeForm extends StatelessWidget {
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final feeAssessment = state.quote?.plan.feeAssessment;
     final showFees =
-        widget.feeLabel != null ||
-        state.isQuoting ||
-        state.payAmountText.trim().isNotEmpty;
+        shortfall == null &&
+        (widget.feeLabel != null ||
+            state.isQuoting ||
+            state.payAmountText.trim().isNotEmpty);
+    final receiveAmount = shortfall != null || state.receiveAmountText.isEmpty
+        ? '—'
+        : state.receiveAmountText;
+    final warningBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: AppColors.of(context).warning),
+    );
+    final amountInput = PInput(
+      label: 'Amount'.tr,
+      suffixIcon: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Text(
+          payAsset,
+          style: PTypography.labelSmall(
+            color: AppColors.of(context).textSecondary,
+          ),
+        ),
+      ),
+      hint: '0',
+      value: state.payAmountText,
+      onChanged: widget.onPayAmountChanged,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
+      ],
+    );
     final sideTabs = _TerminalTabs(
       labels: ['Buy'.tr, 'Sell'.tr],
       selected: state.isBuy ? 0 : 1,
@@ -511,26 +540,22 @@ class _TradeForm extends StatelessWidget {
               ),
               const SizedBox(height: PSpacing.md),
             ],
-            PInput(
-              label: 'Amount'.tr,
-              suffixIcon: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Text(
-                  payAsset,
-                  style: PTypography.labelSmall(
-                    color: AppColors.of(context).textSecondary,
-                  ),
-                ),
-              ),
-              hint: '0',
-              value: state.payAmountText,
-              onChanged: widget.onPayAmountChanged,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,8}')),
-              ],
+            Builder(
+              builder: (context) {
+                final inputTheme = Theme.of(context);
+                return Theme(
+                  data: shortfall == null
+                      ? inputTheme
+                      : inputTheme.copyWith(
+                          inputDecorationTheme: inputTheme.inputDecorationTheme
+                              .copyWith(
+                                enabledBorder: warningBorder,
+                                focusedBorder: warningBorder,
+                              ),
+                        ),
+                  child: amountInput,
+                );
+              },
             ),
             const SizedBox(height: 8),
             if (isLimit && state.quote != null) ...[
@@ -551,25 +576,30 @@ class _TradeForm extends StatelessWidget {
                       for (final portion in [25, 50, 75, 100])
                         SizedBox(
                           width: width,
-                          child: TextButton(
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size(44, 44),
-                            ),
-                            onPressed: state.isQuoting || state.isExecuting
+                          child: SwapBalancePortionButton(
+                            percent: portion,
+                            pending:
+                                state.pendingQuickAmount?.percent == portion,
+                            suggested: shortfall != null && portion == 100,
+                            selected: state.isMaxApplied && portion == 100,
+                            onPressed:
+                                (state.isQuoting && shortfall == null) ||
+                                    state.isExecuting
                                 ? null
                                 : widget.onBalancePortion == null
                                 ? (portion == 100 ? widget.onMax : null)
                                 : () => widget.onBalancePortion!(portion),
-                            child: Text(
-                              portion == 100 ? 'Max'.tr : '$portion%',
-                            ),
                           ),
                         ),
                     ],
                   );
                 },
               ),
+            if (shortfall != null) ...[
+              const SizedBox(height: PSpacing.xs),
+              SwapBalanceShortfallNotice(shortfall: shortfall),
+              const SizedBox(height: PSpacing.xs),
+            ],
             if (availableLabel != null)
               Text(
                 availableLabel,
@@ -601,15 +631,13 @@ class _TradeForm extends StatelessWidget {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Text(
-                  state.receiveAmountText.isEmpty
-                      ? '—'
-                      : state.receiveAmountText,
+                  receiveAmount,
                   softWrap: false,
                   style:
                       PTypography.heading4(
                         color: AppColors.of(context).textPrimary,
                       ).copyWith(
-                        fontSize: state.receiveAmountText.length > 10 ? 20 : 30,
+                        fontSize: receiveAmount.length > 10 ? 20 : 30,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                 ),
@@ -623,7 +651,7 @@ class _TradeForm extends StatelessWidget {
               ),
             ] else
               Text(
-                '${state.receiveAmountText.isEmpty ? '—' : state.receiveAmountText} $receiveAsset',
+                '$receiveAmount $receiveAsset',
                 style: PTypography.heading4(
                   color: AppColors.of(context).textPrimary,
                 ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),

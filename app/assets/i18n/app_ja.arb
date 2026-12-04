@@ -1,5 +1,8 @@
 {
   "@@locale": "ja",
+  "Use Max": "上限を使う",
+  "This amount exceeds your swap balance.": "この金額はスワップ残高を超えています。",
+  "Fees put this amount over your balance.": "手数料を含めると、この金額は残高を超えます。",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "この出金は送信されませんでした。「スワップ資金の管理」から新しい出金を開始してください。",
   "Recovery check complete. The status is unchanged.": "復旧の確認が完了しました。ステータスに変更はありません。",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi はこの出金が送信されたか確認できませんでした。",

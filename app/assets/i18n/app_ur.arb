@@ -1,5 +1,8 @@
 {
   "@@locale": "ur",
+  "Use Max": "زیادہ سے زیادہ رقم استعمال کریں",
+  "This amount exceeds your swap balance.": "یہ رقم آپ کے سویپ بیلنس سے زیادہ ہے۔",
+  "Fees put this amount over your balance.": "فیس شامل ہونے پر یہ رقم آپ کے بیلنس سے زیادہ ہو جاتی ہے۔",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "یہ رقم نکلوانے کی درخواست نہیں بھیجی گئی۔ سویپ فنڈز کے انتظام سے نئی درخواست شروع کریں۔",
   "Recovery check complete. The status is unchanged.": "بحالی کی جانچ مکمل ہو گئی۔ حیثیت میں کوئی تبدیلی نہیں آئی۔",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi تصدیق نہیں کر سکا کہ یہ رقم نکلوانے کی درخواست بھیجی گئی تھی یا نہیں۔",

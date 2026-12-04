@@ -8,9 +8,11 @@ import '../../../core/swaps/swap_models.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
-import '../swap_viewmodel.dart' show SwapQuickAmountPreview;
+import '../swap_viewmodel.dart'
+    show SwapBalanceShortfall, SwapQuickAmountPreview;
 import 'swap_advanced_panel.dart';
 import 'swap_asset_icon.dart';
+import 'swap_balance_portion.dart';
 import 'swap_receiving_address.dart';
 
 typedef SwapAssetSelectionCallback = void Function({
@@ -37,6 +39,8 @@ class SwapComposeCard extends StatelessWidget {
     this.onBalancePortion,
     this.balancePortionsEnabled = false,
     this.pendingQuickAmount,
+    this.balanceShortfall,
+    this.isMaxApplied = false,
     this.onAssetSelected,
     this.capNotice,
     this.feeLabel,
@@ -69,6 +73,8 @@ class SwapComposeCard extends StatelessWidget {
   final ValueChanged<int>? onBalancePortion;
   final bool balancePortionsEnabled;
   final SwapQuickAmountPreview? pendingQuickAmount;
+  final SwapBalanceShortfall? balanceShortfall;
+  final bool isMaxApplied;
   final SwapAssetSelectionCallback? onAssetSelected;
   final String? feeLabel;
   final String? rateLabel;
@@ -152,6 +158,7 @@ class SwapComposeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pending = pendingQuickAmount;
     final grossReceive = pending?.grossReceive;
+    final shortfall = balanceShortfall;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -185,6 +192,7 @@ class SwapComposeCard extends StatelessWidget {
                         currentAsset: isBuy ? pair.relAsset : SwapAsset.arrr,
                       ),
                 isTop: true,
+                balanceShortfall: shortfall,
                 fundingControl: fundingControl,
                 balancePortions: onBalancePortion == null
                     ? null
@@ -193,6 +201,8 @@ class SwapComposeCard extends StatelessWidget {
                             ? onBalancePortion
                             : null,
                         pendingPercent: pending?.percent,
+                        suggestMax: shortfall != null,
+                        isMaxApplied: isMaxApplied,
                       ),
               ),
               SizedBox(
@@ -238,10 +248,12 @@ class SwapComposeCard extends StatelessWidget {
                     ? 'You receive'.tr
                     : 'Estimated receive before fees'.tr,
                 asset: isBuy ? SwapAsset.arrr : pair.relAsset,
-                amount: grossReceive == null
+                amount: shortfall != null
+                    ? ''
+                    : grossReceive == null
                     ? receiveAmount
                     : formatSwapAmount(grossReceive),
-                hint: isQuoting ? '...' : '0',
+                hint: shortfall != null ? '—' : (isQuoting ? '...' : '0'),
                 readOnly: pending != null,
                 balanceLabel: isBuy
                     ? 'To Stashi Wallet'.tr
@@ -436,10 +448,17 @@ class _SwapDetailRow extends StatelessWidget {
 }
 
 class _BalancePortions extends StatelessWidget {
-  const _BalancePortions({required this.onSelected, this.pendingPercent});
+  const _BalancePortions({
+    required this.onSelected,
+    required this.pendingPercent,
+    required this.suggestMax,
+    required this.isMaxApplied,
+  });
 
   final ValueChanged<int>? onSelected;
   final int? pendingPercent;
+  final bool suggestMax;
+  final bool isMaxApplied;
 
   @override
   Widget build(BuildContext context) {
@@ -469,26 +488,14 @@ class _BalancePortions extends StatelessWidget {
                 for (final portion in [25, 50, 75, 100])
                   SizedBox(
                     width: width,
-                    child: Semantics(
-                      selected: pendingPercent == portion,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          padding: EdgeInsets.zero,
-                          backgroundColor: pendingPercent == portion
-                              ? colors.backgroundElevated
-                              : null,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              PSpacing.radiusSM,
-                            ),
-                          ),
-                        ),
-                        onPressed: onSelected == null
-                            ? null
-                            : () => onSelected!(portion),
-                        child: Text(portion == 100 ? 'Max'.tr : '$portion%'),
-                      ),
+                    child: SwapBalancePortionButton(
+                      percent: portion,
+                      pending: pendingPercent == portion,
+                      suggested: suggestMax && portion == 100,
+                      selected: isMaxApplied && portion == 100,
+                      onPressed: onSelected == null
+                          ? null
+                          : () => onSelected!(portion),
                     ),
                   ),
               ],
@@ -512,6 +519,7 @@ class _PremiumAssetInput extends StatefulWidget {
     this.onAssetTap,
     this.fundingControl,
     this.balancePortions,
+    this.balanceShortfall,
     this.readOnly = false,
   });
 
@@ -525,6 +533,7 @@ class _PremiumAssetInput extends StatefulWidget {
   final VoidCallback? onAssetTap;
   final Widget? fundingControl;
   final Widget? balancePortions;
+  final SwapBalanceShortfall? balanceShortfall;
   final bool readOnly;
 
   @override
@@ -564,6 +573,11 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
 
   @override
   Widget build(BuildContext context) {
+    final shortfall = widget.balanceShortfall;
+    final colors = AppColors.of(context);
+    final warningBorder = UnderlineInputBorder(
+      borderSide: BorderSide(color: colors.warning),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       decoration: BoxDecoration(
@@ -601,47 +615,80 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
                 child: Semantics(
                   label: widget.label,
                   textField: true,
-                  child: TextField(
-                    controller: _controller,
-                    readOnly: widget.readOnly,
-                    onChanged: widget.onChanged,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d{0,8}'),
-                      ),
-                    ],
-                    style: TextStyle(
-                      fontSize: widget.amount.length > 10 ? 24 : 34,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.of(context).textPrimary,
-                      letterSpacing: -1,
-                      height: 1.2,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: widget.hint,
-                      hintStyle: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.of(context).textSecondary
-                            .withValues(alpha: 0.3),
-                        letterSpacing: -1,
-                        height: 1.2,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      focusedBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(
-                          color: AppColors.of(context).focusRing,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final amountStyle = DefaultTextStyle.of(context).style
+                          .merge(
+                            TextStyle(
+                              fontSize: widget.amount.length > 10 ? 24 : 34,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary,
+                              letterSpacing: -1,
+                              height: 1.2,
+                            ),
+                          );
+                      final width =
+                          widget.amount.isEmpty || !constraints.hasBoundedWidth
+                          ? 0.0
+                          : TextPainter.computeWidth(
+                              text: TextSpan(
+                                text: widget.amount,
+                                style: amountStyle,
+                              ),
+                              textDirection: Directionality.of(context),
+                              textScaler: MediaQuery.textScalerOf(context),
+                              maxLines: 1,
+                            );
+                      final fontSize = amountStyle.fontSize!;
+                      // Leave room for the editable field's caret.
+                      final availableWidth = constraints.maxWidth - 4;
+                      final fittedStyle = width > 0 && width > availableWidth
+                          ? amountStyle.copyWith(
+                              fontSize: (fontSize * availableWidth / width)
+                                  .clamp(16.0, fontSize),
+                            )
+                          : amountStyle;
+                      return TextField(
+                        controller: _controller,
+                        readOnly: widget.readOnly,
+                        onChanged: widget.onChanged,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
                         ),
-                      ),
-                      filled: false,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d*\.?\d{0,8}'),
+                          ),
+                        ],
+                        style: fittedStyle,
+                        decoration: InputDecoration(
+                          hintText: widget.hint,
+                          hintStyle: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.of(context).textSecondary
+                                .withValues(alpha: 0.3),
+                            letterSpacing: -1,
+                            height: 1.2,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: shortfall == null
+                              ? InputBorder.none
+                              : warningBorder,
+                          disabledBorder: InputBorder.none,
+                          focusedBorder: shortfall == null
+                              ? UnderlineInputBorder(
+                                  borderSide: BorderSide(
+                                    color: colors.focusRing,
+                                  ),
+                                )
+                              : warningBorder,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -728,6 +775,10 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
           if (widget.balancePortions case final portions?) ...[
             const SizedBox(height: PSpacing.xxs),
             portions,
+          ],
+          if (shortfall != null) ...[
+            const SizedBox(height: PSpacing.sm),
+            SwapBalanceShortfallNotice(shortfall: shortfall),
           ],
         ],
       ),

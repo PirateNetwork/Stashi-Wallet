@@ -1,5 +1,8 @@
 {
   "@@locale": "ru",
+  "Use Max": "Использовать максимум",
+  "This amount exceeds your swap balance.": "Эта сумма превышает ваш баланс для обмена.",
+  "Fees put this amount over your balance.": "С учётом комиссий эта сумма превышает ваш баланс.",
   "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Этот вывод не был отправлен. Создайте новый вывод в разделе «Управление средствами обмена».",
   "Recovery check complete. The status is unchanged.": "Проверка восстановления завершена. Статус не изменился.",
   "Stashi could not confirm whether this withdrawal was sent.": "Stashi не удалось подтвердить, была ли отправлена эта транзакция вывода.",
