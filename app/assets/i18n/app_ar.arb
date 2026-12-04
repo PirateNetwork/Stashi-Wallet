@@ -1,5 +1,8 @@
 {
   "@@locale": "ar",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "لم يُرسل هذا السحب. ابدأ عملية سحب جديدة من قسم إدارة أموال المبادلة.",
+  "Recovery check complete. The status is unchanged.": "اكتمل التحقق من الاسترداد. لم تتغير الحالة.",
+  "Stashi could not confirm whether this withdrawal was sent.": "تعذر على Stashi تأكيد ما إذا كان هذا السحب قد أُرسل.",
   "Budget including fees": "الميزانية شاملة الرسوم",
   "Checking fees…": "جارٍ التحقق من الرسوم…",
   "Estimated receive before fees": "المبلغ المتوقع استلامه قبل الرسوم",

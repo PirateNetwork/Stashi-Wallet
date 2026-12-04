@@ -1,5 +1,8 @@
 {
   "@@locale": "it",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Questo prelievo non è mai stato inviato. Avvia un nuovo prelievo da Gestisci fondi di scambio.",
+  "Recovery check complete. The status is unchanged.": "Verifica del recupero completata. Lo stato è invariato.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi non ha potuto confermare se questo prelievo è stato inviato.",
   "Budget including fees": "Budget incluse le commissioni",
   "Checking fees…": "Verifica delle commissioni…",
   "Estimated receive before fees": "Importo stimato prima delle commissioni",

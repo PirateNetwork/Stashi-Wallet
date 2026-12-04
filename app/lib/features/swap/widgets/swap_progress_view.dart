@@ -31,6 +31,7 @@ class SwapProgressView extends StatelessWidget {
     this.noUnfilledOrders = false,
     this.isCancelling = false,
     this.isCheckingRecovery = false,
+    this.isRecoveryWithdrawal = false,
     this.keepsReceivedBalance = false,
     this.orderProgress,
     this.backLabel,
@@ -55,6 +56,7 @@ class SwapProgressView extends StatelessWidget {
   final bool noUnfilledOrders;
   final bool isCancelling;
   final bool isCheckingRecovery;
+  final bool isRecoveryWithdrawal;
   final bool keepsReceivedBalance;
   final SwapOrderProgress? orderProgress;
   final String? backLabel;
@@ -187,6 +189,7 @@ class SwapProgressView extends StatelessWidget {
             ),
           ],
           if (details == null &&
+              !isRecoveryWithdrawal &&
               !isOpenOrder &&
               !isCancelled &&
               !isRefunded &&
@@ -358,7 +361,8 @@ class SwapProgressView extends StatelessWidget {
           ],
           if (intentStatus == SwapIntentStatus.refundPending ||
               intentStatus == SwapIntentStatus.refunded ||
-              (intentStatus == SwapIntentStatus.recoveryRequired &&
+              (!isRecoveryWithdrawal &&
+                  intentStatus == SwapIntentStatus.recoveryRequired &&
                   !fillsSettled)) ...[
             const SizedBox(height: PSpacing.lg),
             Text(

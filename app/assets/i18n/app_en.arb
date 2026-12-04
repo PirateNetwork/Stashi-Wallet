@@ -1,5 +1,8 @@
 {
   "@@locale": "en",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.",
+  "Recovery check complete. The status is unchanged.": "Recovery check complete. The status is unchanged.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi could not confirm whether this withdrawal was sent.",
   "Budget including fees": "Budget including fees",
   "Checking fees…": "Checking fees…",
   "Estimated receive before fees": "Estimated receive before fees",

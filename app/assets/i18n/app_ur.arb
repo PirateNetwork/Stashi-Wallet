@@ -1,5 +1,8 @@
 {
   "@@locale": "ur",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "یہ رقم نکلوانے کی درخواست نہیں بھیجی گئی۔ سویپ فنڈز کے انتظام سے نئی درخواست شروع کریں۔",
+  "Recovery check complete. The status is unchanged.": "بحالی کی جانچ مکمل ہو گئی۔ حیثیت میں کوئی تبدیلی نہیں آئی۔",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi تصدیق نہیں کر سکا کہ یہ رقم نکلوانے کی درخواست بھیجی گئی تھی یا نہیں۔",
   "Budget including fees": "فیس سمیت بجٹ",
   "Checking fees…": "فیس کی جانچ ہو رہی ہے…",
   "Estimated receive before fees": "فیس سے پہلے متوقع وصولی",

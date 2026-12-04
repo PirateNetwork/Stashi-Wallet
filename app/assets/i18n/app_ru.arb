@@ -1,5 +1,8 @@
 {
   "@@locale": "ru",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Этот вывод не был отправлен. Создайте новый вывод в разделе «Управление средствами обмена».",
+  "Recovery check complete. The status is unchanged.": "Проверка восстановления завершена. Статус не изменился.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi не удалось подтвердить, была ли отправлена эта транзакция вывода.",
   "Budget including fees": "Бюджет с учётом комиссий",
   "Checking fees…": "Проверяем комиссии…",
   "Estimated receive before fees": "Ожидаемая сумма до вычета комиссий",

@@ -1,5 +1,8 @@
 {
   "@@locale": "nl",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Deze opname is niet verzonden. Start een nieuwe opname via Swaptegoeden beheren.",
+  "Recovery check complete. The status is unchanged.": "Herstelcontrole voltooid. De status is ongewijzigd.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi kon niet bevestigen of deze opname is verzonden.",
   "Budget including fees": "Budget inclusief kosten",
   "Checking fees…": "Kosten controleren…",
   "Estimated receive before fees": "Geschat te ontvangen bedrag vóór kosten",

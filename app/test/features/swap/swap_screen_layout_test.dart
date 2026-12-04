@@ -740,6 +740,74 @@ void main() {
     await _capture(tester, 'single-market-swap-fill-timeline');
   });
 
+  for (final (label, size) in [
+    ('desktop', const Size(1440, 900)),
+    ('phone', const Size(390, 844)),
+  ]) {
+    testWidgets('withdrawal recovery outcomes on $label', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+      final now = DateTime.utc(2026, 12, 4);
+      final withdrawal = SwapIntent(
+        id: 'saved-withdrawal',
+        walletId: quote.walletId,
+        side: SwapSide.sellArrr,
+        status: SwapIntentStatus.recoveryRequired,
+        createdAt: now,
+        updatedAt: now,
+        plan: quote.plan,
+        journal: const {'recoveryWithdrawal': true, 'asset': 'LTC'},
+      );
+      const unchanged = 'Recovery check complete. The status is unchanged.';
+      final state = _fundedState(quote).copyWith(
+        step: SwapUiStep.error,
+        progress: SwapProgressStage.failed,
+        activeIntent: withdrawal.copyWith(
+          journal: {
+            ...withdrawal.journal,
+            SwapIntent.recoveryDeliveryKey: {
+              'txHash': 'a' * 64,
+              'broadcast': false,
+            },
+          },
+        ),
+        progressMessage:
+            'Stashi could not confirm whether this withdrawal was sent.\n\n$unchanged',
+      );
+      await tester.pumpWidget(_app(state, advanced: false));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(unchanged), findsOneWidget);
+      expect(find.textContaining('Funds may still be locked'), findsNothing);
+      expect(find.text('Check recovery'), findsOneWidget);
+      await _capture(tester, 'withdrawal-recovery-unchanged-$label');
+
+      const unsent =
+          'This withdrawal was never sent. Start a new withdrawal from Manage swap funds.';
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _app(
+          state.copyWith(
+            step: SwapUiStep.complete,
+            activeIntent: withdrawal.copyWith(
+              status: SwapIntentStatus.cancelled,
+            ),
+            progressMessage: unsent,
+          ),
+          advanced: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(unsent), findsOneWidget);
+      expect(find.textContaining('Funds may still be locked'), findsNothing);
+      expect(find.text('Check recovery'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'withdrawal-never-sent-$label');
+    });
+  }
+
   testWidgets('recovery checks delivery after a confirmed fill', (
     tester,
   ) async {

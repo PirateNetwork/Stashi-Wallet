@@ -1732,7 +1732,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         _ => false,
       };
 
-  void _presentIntent(SwapIntent intent) {
+  void _presentIntent(
+    SwapIntent intent, {
+    bool recoveryStatusUnchanged = false,
+  }) {
     if (_disposed || ref.read(activeWalletProvider) != intent.walletId) return;
     final complete = intent.status == SwapIntentStatus.completed;
     final cancelled = intent.status == SwapIntentStatus.cancelled;
@@ -1748,15 +1751,25 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         intent.plan.keepRelInSwapBalance
             ? 'Received funds stay in your swap balance.'.tr
             : 'Settlement and delivery confirmed.'.tr,
-      SwapIntentStatus.cancelled => 'Swap cancelled.'.tr,
+      SwapIntentStatus.cancelled =>
+        intent.hasUnpreparedRecoveryWithdrawal
+            ? 'This withdrawal was never sent. Start a new withdrawal from Manage swap funds.'
+                  .tr
+            : 'Swap cancelled.'.tr,
       SwapIntentStatus.limitOrderPlaced =>
         intent.childSwapUuids.isEmpty
             ? 'No fills recorded yet. Your limit order is on the order book.'.tr
             : 'Limit order open. Matched fills settle separately.'.tr,
+      SwapIntentStatus.settling when intent.isRecoveryWithdrawal =>
+        'Withdrawal broadcast. Delivery is awaiting blockchain confirmation.'
+            .tr,
       _ =>
         intent.lastError ??
-            'Delivery or matching is still being confirmed. This swap remains recoverable.'
-                .tr,
+            (intent.isRecoveryWithdrawal
+                ? 'Stashi could not confirm whether this withdrawal was sent.'
+                      .tr
+                : 'Delivery or matching is still being confirmed. This swap remains recoverable.'
+                      .tr),
     };
     state = state.copyWith(
       activeIntent: intent,
@@ -1774,7 +1787,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           : intent.journal['fill-settlement'] != null
           ? SwapProgressStage.withdrawing
           : SwapProgressStage.matchingMarketOrder,
-      progressMessage: message,
+      progressMessage: recoveryStatusUnchanged && needsRecovery
+          ? '$message\n\n${'Recovery check complete. The status is unchanged.'.tr}'
+          : message,
       clearErrors: true,
     );
   }
@@ -2011,7 +2026,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         onProgress: (progress) => _onProgress(intent, generation, progress),
       );
       if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
-        _presentIntent(current);
+        _presentIntent(
+          current,
+          recoveryStatusUnchanged:
+              checkRecovery &&
+              current.status == intent.status &&
+              current.lastError == intent.lastError,
+        );
       }
     } catch (error) {
       if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {

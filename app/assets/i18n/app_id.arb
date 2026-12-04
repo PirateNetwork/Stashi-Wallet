@@ -1,5 +1,8 @@
 {
   "@@locale": "id",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Penarikan ini belum dikirim. Mulai penarikan baru dari Kelola dana swap.",
+  "Recovery check complete. The status is unchanged.": "Pemeriksaan pemulihan selesai. Status tidak berubah.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi tidak dapat mengonfirmasi apakah penarikan ini telah dikirim.",
   "Budget including fees": "Anggaran termasuk biaya",
   "Checking fees…": "Memeriksa biaya…",
   "Estimated receive before fees": "Perkiraan jumlah diterima sebelum biaya",

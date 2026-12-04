@@ -1,5 +1,8 @@
 {
   "@@locale": "ja",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "この出金は送信されませんでした。「スワップ資金の管理」から新しい出金を開始してください。",
+  "Recovery check complete. The status is unchanged.": "復旧の確認が完了しました。ステータスに変更はありません。",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi はこの出金が送信されたか確認できませんでした。",
   "Budget including fees": "手数料込みの予算",
   "Checking fees…": "手数料を確認中…",
   "Estimated receive before fees": "手数料差し引き前の受取予定額",

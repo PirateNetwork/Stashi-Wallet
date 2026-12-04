@@ -360,6 +360,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
           isError: state.step == SwapUiStep.error,
+          isRecoveryWithdrawal: intent?.isRecoveryWithdrawal ?? false,
           side: intent?.side ?? state.side,
           pair: intent?.pair ?? state.pair,
           payAmount: intent?.actualPayAmount?.toString(),
@@ -704,7 +705,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           ? 'Stashi service fee'.tr
           : entry.key.startsWith('payout-')
           ? 'Delivery'.tr
-          : entry.key == 'recoveryDelivery'
+          : entry.key == SwapIntent.recoveryDeliveryKey
           ? 'Recovery'.tr
           : null;
       if (label == null || entry.value is! Map) continue;

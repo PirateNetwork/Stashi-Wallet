@@ -1,5 +1,8 @@
 {
   "@@locale": "hi",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "यह निकासी भेजी नहीं गई। स्वैप फ़ंड प्रबंधित करें से नई निकासी शुरू करें।",
+  "Recovery check complete. The status is unchanged.": "रिकवरी की जाँच पूरी हुई। स्थिति नहीं बदली है।",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi यह पुष्टि नहीं कर सका कि यह निकासी भेजी गई थी या नहीं।",
   "Budget including fees": "शुल्क सहित बजट",
   "Checking fees…": "शुल्क की जाँच हो रही है…",
   "Estimated receive before fees": "शुल्क से पहले मिलने वाली अनुमानित राशि",

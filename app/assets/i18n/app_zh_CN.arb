@@ -1,5 +1,8 @@
 {
   "@@locale": "zh_CN",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "这笔提款未发送。请从“管理兑换资金”发起新的提款。",
+  "Recovery check complete. The status is unchanged.": "恢复检查已完成。状态未变化。",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi 无法确认这笔提款是否已发送。",
   "Budget including fees": "含手续费的预算",
   "Checking fees…": "正在核算手续费…",
   "Estimated receive before fees": "扣除手续费前的预计到账金额",

@@ -382,8 +382,18 @@ void main() {
       expect(harness.state.isCheckingRecovery, isTrue);
       expect(engine.reconciliations, [intent.id, intent.id]);
 
+      result.complete(intent);
+      await _until(() => !harness.state.isCheckingRecovery);
+      expect(harness.state.step, SwapUiStep.error);
+      expect(
+        harness.state.progressMessage,
+        contains('Recovery check complete. The status is unchanged.'),
+      );
+
+      final nextResult = engine.recoveryResult = Completer<SwapIntent>();
+      harness.vm.retryAfterError();
       engine.saved = intent.copyWith(status: SwapIntentStatus.completed);
-      result.complete(engine.saved!);
+      nextResult.complete(engine.saved!);
       await _until(() => harness.state.step == SwapUiStep.complete);
       expect(harness.state.isCheckingRecovery, isFalse);
       expect(harness.state.activeIntent?.id, intent.id);

@@ -1,5 +1,8 @@
 {
   "@@locale": "tr",
+  "This withdrawal was never sent. Start a new withdrawal from Manage swap funds.": "Bu çekim gönderilmedi. Takas fonlarını yönet bölümünden yeni bir çekim başlatın.",
+  "Recovery check complete. The status is unchanged.": "Kurtarma kontrolü tamamlandı. Durum değişmedi.",
+  "Stashi could not confirm whether this withdrawal was sent.": "Stashi bu çekimin gönderilip gönderilmediğini doğrulayamadı.",
   "Budget including fees": "Ücretler dâhil bütçe",
   "Checking fees…": "Ücretler kontrol ediliyor…",
   "Estimated receive before fees": "Ücretler öncesi tahmini alım tutarı",
