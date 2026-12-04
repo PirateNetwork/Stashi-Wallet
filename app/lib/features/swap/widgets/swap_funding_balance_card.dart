@@ -32,7 +32,19 @@ class _ArrrActivation extends StatelessWidget {
       KdfArrrActivationPhase.scanning => 'Scanning ARRR blocks'.tr,
       KdfArrrActivationPhase.retrying => 'Retrying ARRR sync'.tr,
       KdfArrrActivationPhase.finishing => 'Checking ARRR swap balance'.tr,
+      KdfArrrActivationPhase.failed =>
+        'Could not prepare ARRR swap balance. Refresh to retry.'.tr,
     };
+    if (progress.phase == KdfArrrActivationPhase.failed) {
+      return Semantics(
+        liveRegion: true,
+        child: _Notice(
+          icon: Icons.warning_amber_outlined,
+          text: label,
+          color: colors.error,
+        ),
+      );
+    }
     final percent = progress.percent;
     final number = percent == null
         ? null
@@ -138,13 +150,17 @@ class SwapFundingBalanceCard extends StatelessWidget {
         : WrapAlignment.end;
     final spaciousText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final currentActivation = arrrActivation;
+    final activationFailed =
+        currentActivation?.phase == KdfArrrActivationPhase.failed;
     final showActivation =
         currentActivation != null &&
+        !activationFailed &&
         (arrrBalance == null ||
             currentActivation.phase == KdfArrrActivationPhase.downloading ||
             currentActivation.phase == KdfArrrActivationPhase.scanning ||
             currentActivation.phase == KdfArrrActivationPhase.retrying);
-    final showRefreshSpinner = isLoading && !showActivation;
+    final canRefresh = !isLoading || activationFailed;
+    final showRefreshSpinner = !canRefresh && !showActivation;
     final description = Text(
       'Add funds, withdraw, or recover an interrupted swap.'.tr,
       style: PTypography.bodySmall(color: AppColors.of(context).textSecondary),
@@ -220,8 +236,8 @@ class SwapFundingBalanceCard extends StatelessWidget {
                   SizedBox.square(
                     dimension: 48,
                     child: IconButton(
-                      tooltip: isLoading ? null : 'Refresh swap balances'.tr,
-                      onPressed: isLoading ? null : onRefresh,
+                      tooltip: canRefresh ? 'Refresh swap balances'.tr : null,
+                      onPressed: canRefresh ? onRefresh : null,
                       style: IconButton.styleFrom(
                         foregroundColor: colors.textSecondary,
                         backgroundColor: colors.backgroundPanel,
@@ -269,6 +285,10 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
+              if (currentActivation != null && activationFailed) ...[
+                const SizedBox(height: PSpacing.md),
+                _ArrrActivation(progress: currentActivation),
+              ],
               if (error != null) ...[
                 const SizedBox(height: PSpacing.md),
                 _Notice(

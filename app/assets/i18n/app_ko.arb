@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "ARRR 블록 스캔 중",
   "Checking ARRR swap balance": "ARRR 스왑 잔액 확인 중",
   "{percent}%": "{percent}%",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "ARRR 스왑 잔액을 준비할 수 없습니다. 새로 고침하여 다시 시도하세요.",
   "Retrying ARRR sync": "ARRR 동기화 재시도 중"
 }

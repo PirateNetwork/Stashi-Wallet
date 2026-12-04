@@ -1578,6 +1578,7 @@ void main() {
         phase: KdfArrrActivationPhase.downloading,
         percent: 42,
       ));
+      var refreshes = 0;
       addTearDown(activation.dispose);
       await tester.pumpWidget(
         _app(
@@ -1588,8 +1589,10 @@ void main() {
             fundingVarrrBalance: Decimal.zero,
           ),
           advanced: label == 'trade-desktop',
+          brightness: label == 'desktop' ? Brightness.light : Brightness.dark,
           usePreviewWallet: true,
           swapEngine: _PreviewActivationEngine(activation),
+          onFundingRefresh: () => refreshes++,
           scale: scale,
         ),
       );
@@ -1640,6 +1643,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Scanning ARRR blocks'), findsOneWidget);
       expect(find.text('68%'), findsOneWidget);
+      activation.value = (phase: KdfArrrActivationPhase.failed, percent: null);
+      await tester.pumpAndSettle();
+      final refresh = find.byTooltip('Refresh swap balances');
+      await tester.ensureVisible(refresh);
+      await tester.pumpAndSettle();
+      final previousRefreshes = refreshes;
+      await tester.tap(refresh);
+      expect(refreshes, previousRefreshes + 1);
+
+      final vm = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+      vm.displayFundingState(
+        (state) => state.copyWith(isLoadingFundingBalance: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Balance unavailable'), findsNothing);
+      expect(
+        find.text('Could not prepare ARRR swap balance. Refresh to retry.'),
+        findsOneWidget,
+      );
+      await _capture(tester, 'arrr-setup-failed-$label');
+
       activation.value = null;
       await tester.pump();
       expect(find.text('Scanning ARRR blocks'), findsNothing);

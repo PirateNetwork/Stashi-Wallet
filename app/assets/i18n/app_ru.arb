@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "Сканирование блоков ARRR",
   "Checking ARRR swap balance": "Проверка баланса обмена ARRR",
   "{percent}%": "{percent} %",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "Не удалось подготовить баланс ARRR для обмена. Обновите баланс, чтобы повторить попытку.",
   "Retrying ARRR sync": "Повторная попытка синхронизации ARRR"
 }

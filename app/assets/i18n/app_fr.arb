@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "Analyse des blocs ARRR",
   "Checking ARRR swap balance": "Vérification du solde d’échange ARRR",
   "{percent}%": "{percent} %",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "Impossible de préparer le solde d’échange ARRR. Actualisez-le pour réessayer.",
   "Retrying ARRR sync": "Nouvelle tentative de synchronisation ARRR"
 }

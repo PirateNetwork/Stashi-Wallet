@@ -40,7 +40,7 @@ Future<Map<String, dynamic>> _reloadedVersion(
 
 void main() {
   test(
-    'ARRR activation reports progress from each pass and clears on failure',
+    'ARRR activation reports progress from each pass and retains failure',
     () async {
       final updates = StreamController<kdf_types.ActivationProgress>();
       final engine = KdfSwapEngine(
@@ -100,7 +100,10 @@ void main() {
       updates.add(kdf_types.ActivationProgress.error(message: 'Scan failed'));
       await updates.close();
       await activation;
-      expect(progress.value, isNull);
+      expect(progress.value, (
+        phase: KdfArrrActivationPhase.failed,
+        percent: null,
+      ));
     },
   );
 
@@ -202,9 +205,14 @@ void main() {
       firstArrr.add(kdf_types.ActivationProgress.error(message: 'Task failed'));
       await firstArrr.close();
       await Future.wait([first, second]);
+      expect(
+        engine.arrrActivationProgress.value?.phase,
+        KdfArrrActivationPhase.failed,
+      );
 
       await engine.activatePair(SwapPair.arrrLtc);
       expect(arrrAttempts, 2);
+      expect(engine.arrrActivationProgress.value, isNull);
     },
   );
 

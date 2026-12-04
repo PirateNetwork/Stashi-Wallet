@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "ARRR-Blöcke werden gescannt",
   "Checking ARRR swap balance": "ARRR-Tauschguthaben wird geprüft",
   "{percent}%": "{percent} %",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "Das ARRR-Tauschguthaben konnte nicht vorbereitet werden. Aktualisiere das Guthaben, um es erneut zu versuchen.",
   "Retrying ARRR sync": "ARRR-Synchronisierung wird erneut versucht"
 }

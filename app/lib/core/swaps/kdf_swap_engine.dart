@@ -489,14 +489,18 @@ class KdfSwapEngine {
     if (existing != null) return existing;
     final activation = _runAssetActivation(ticker, sdk, generation);
     _assetActivations[ticker] = activation;
+    var activated = false;
     try {
       await activation;
+      activated = true;
     } finally {
       _assetActivations.removeWhere(
         (asset, pending) => asset == ticker && identical(pending, activation),
       );
       if (ticker == supportedBase && generation == _lifecycleGeneration) {
-        _arrrActivationProgress.value = null;
+        _arrrActivationProgress.value = activated
+            ? null
+            : (phase: KdfArrrActivationPhase.failed, percent: null);
       }
     }
   }

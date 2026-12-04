@@ -6,6 +6,7 @@ enum KdfArrrActivationPhase {
   scanning,
   retrying,
   finishing,
+  failed,
 }
 
 typedef KdfArrrActivationProgress = ({

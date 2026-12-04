@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "ARRR بلاکس اسکین ہو رہے ہیں",
   "Checking ARRR swap balance": "ARRR سواپ بیلنس چیک ہو رہا ہے",
   "{percent}%": "{percent}٪",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "ARRR سواپ بیلنس تیار نہیں ہو سکا۔ دوبارہ کوشش کرنے کے لیے ریفریش کریں۔",
   "Retrying ARRR sync": "ARRR کی ہم وقت سازی دوبارہ جاری ہے"
 }

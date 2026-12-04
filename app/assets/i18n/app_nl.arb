@@ -1805,5 +1805,6 @@
   "Scanning ARRR blocks": "ARRR-blokken scannen",
   "Checking ARRR swap balance": "ARRR-swaptegoed controleren",
   "{percent}%": "{percent}%",
+  "Could not prepare ARRR swap balance. Refresh to retry.": "Het ARRR-swaptegoed kon niet worden voorbereid. Vernieuw het tegoed om het opnieuw te proberen.",
   "Retrying ARRR sync": "ARRR-synchronisatie opnieuw proberen"
 }
