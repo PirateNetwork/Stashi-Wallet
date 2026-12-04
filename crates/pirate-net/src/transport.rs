@@ -11,24 +11,29 @@ use crate::{
 };
 use http::Uri;
 use http_body_util::{BodyExt, Empty};
-use hyper::body::Bytes;
+use hyper::body::{Bytes, Incoming};
 use hyper::client::conn::http1;
 use hyper::header::{HeaderName, HeaderValue, HOST, LOCATION};
-use hyper::Request;
+use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock as AsyncRwLock};
 use tokio_socks::tcp::Socks5Stream;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 use tonic::transport::{Channel, Endpoint};
 use tower::service_fn;
 use tracing::{debug, error, info, warn};
+
+const HTTP_TIMEOUT: Duration = Duration::from_secs(60);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Transport mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -583,12 +588,40 @@ impl TransportManager {
         // Use revocable streams for HTTP as well as gRPC. A pooled reqwest
         // client would retain its original route after a transport change.
         let token = self.connection_token()?;
-        let timeout = Duration::from_secs(60);
         tokio::select! {
             biased;
             _ = token.cancelled() => Err(retired_connection_error()),
-            result = tokio::time::timeout(timeout, fetch_url_bytes_via_transport(self, url, headers, timeout)) => {
+            result = tokio::time::timeout(HTTP_TIMEOUT, async {
+                let (response, _connection) = open_http_response(self, url, headers).await?;
+                let body = response.into_body().collect().await
+                    .map_err(|e| Error::Network(format!("HTTP body read failed: {e}")))?;
+                Ok(body.to_bytes().to_vec())
+            }) => {
                 result.map_err(|_| Error::Network("HTTP request timed out".to_string()))?
+            }
+        }
+    }
+
+    /// Stream a download using the selected transport. The caller must stage
+    /// the output and discard it if the response fails or the route changes.
+    pub async fn download_url_to(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        output: &mut (impl AsyncWrite + Unpin),
+    ) -> Result<()> {
+        let token = self.connection_token()?;
+        tokio::select! {
+            biased;
+            _ = token.cancelled() => Err(retired_connection_error()),
+            result = tokio::time::timeout(DOWNLOAD_TIMEOUT, async {
+                let (response, _connection) = open_http_response(self, url, headers).await?;
+                if response.status() != http::StatusCode::OK {
+                    return Err(Error::Network(format!("Unexpected HTTP download status {}", response.status())));
+                }
+                copy_http_body(response.into_body(), output, HTTP_TIMEOUT).await
+            }) => {
+                result.map_err(|_| Error::Network("HTTP download timed out".to_string()))?
             }
         }
     }
@@ -881,33 +914,35 @@ fn format_error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     message
 }
 
-async fn fetch_url_bytes_via_transport(
+type HttpResponse = (Response<Incoming>, AbortOnDropHandle<()>);
+
+async fn open_http_response(
     manager: &TransportManager,
     url: &str,
     headers: &[(String, String)],
-    timeout: Duration,
-) -> Result<Vec<u8>> {
+) -> Result<HttpResponse> {
     let mut current = reqwest::Url::parse(url)
         .map_err(|e| Error::Network(format!("Invalid URL '{}': {}", url, e)))?;
     let mut headers = headers.to_vec();
 
     for _ in 0..=5 {
-        let (status, location, body) =
-            fetch_url_once_via_transport(manager, &current, &headers, timeout).await?;
+        let (response, connection) = tokio::time::timeout(
+            HTTP_TIMEOUT,
+            request_http_response(manager, &current, &headers),
+        )
+        .await
+        .map_err(|_| Error::Network("HTTP request timed out".to_string()))??;
+        let status = response.status();
 
         if status.is_redirection() {
-            let location = location.ok_or_else(|| {
-                Error::Network(format!(
-                    "Redirect from '{}' missing Location header",
-                    current
-                ))
-            })?;
-            let next = current.join(&location).map_err(|e| {
-                Error::Network(format!(
-                    "Invalid redirect target '{}' from '{}': {}",
-                    location, url, e
-                ))
-            })?;
+            let location = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or_else(|| Error::Network("Invalid HTTP redirect location".to_string()))?;
+            let next = current
+                .join(location)
+                .map_err(|_| Error::Network("Invalid HTTP redirect target".to_string()))?;
             if current.scheme() == "https" && next.scheme() != "https" {
                 return Err(Error::Network(
                     "Refusing insecure HTTP redirect".to_string(),
@@ -923,29 +958,22 @@ async fn fetch_url_bytes_via_transport(
         }
 
         if !status.is_success() {
-            let preview = String::from_utf8_lossy(&body);
             return Err(Error::Network(format!(
-                "HTTP request failed with status {}: {}",
-                status,
-                preview.chars().take(256).collect::<String>()
+                "HTTP request failed with status {status}",
             )));
         }
 
-        return Ok(body);
+        return Ok((response, connection));
     }
 
-    Err(Error::Network(format!(
-        "Too many redirects while fetching '{}'",
-        url
-    )))
+    Err(Error::Network("Too many HTTP redirects".to_string()))
 }
 
-async fn fetch_url_once_via_transport(
+async fn request_http_response(
     manager: &TransportManager,
     url: &reqwest::Url,
     headers: &[(String, String)],
-    timeout: Duration,
-) -> Result<(http::StatusCode, Option<String>, Vec<u8>)> {
+) -> Result<HttpResponse> {
     let host = url
         .host_str()
         .ok_or_else(|| Error::Network(format!("URL '{}' is missing a host", url)))?;
@@ -985,12 +1013,9 @@ async fn fetch_url_once_via_transport(
         format!("{}:{}", host, port)
     };
 
-    let stream = tokio::time::timeout(
-        timeout,
-        manager.open_stream(connection_host.to_string(), port),
-    )
-    .await
-    .map_err(|_| Error::Network("HTTP connection timed out".to_string()))??;
+    let stream = manager
+        .open_stream(connection_host.to_string(), port)
+        .await?;
 
     let mut request = Request::builder().method("GET").uri(path);
     request = request.header(HOST, host_header);
@@ -1007,56 +1032,64 @@ async fn fetch_url_once_via_transport(
         .body(Empty::<Bytes>::new())
         .map_err(|e| Error::Network(format!("Failed to build HTTP request: {}", e)))?;
 
-    let (status, location, body) = if url.scheme() == "https" {
+    if url.scheme() == "https" {
         let tls_stream = connect_tls(connection_host, stream).await?;
-        let io = TokioIo::new(tls_stream);
-        fetch_over_tunnel_stream(io, request, timeout).await?
+        send_http_request(TokioIo::new(tls_stream), request).await
     } else {
-        let io = TokioIo::new(stream);
-        fetch_over_tunnel_stream(io, request, timeout).await?
-    };
-
-    Ok((status, location, body))
+        send_http_request(TokioIo::new(stream), request).await
+    }
 }
 
-async fn fetch_over_tunnel_stream<T>(
+async fn send_http_request<T>(
     io: TokioIo<T>,
     request: Request<Empty<Bytes>>,
-    timeout: Duration,
-) -> Result<(http::StatusCode, Option<String>, Vec<u8>)>
+) -> Result<HttpResponse>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, conn) = tokio::time::timeout(timeout, http1::handshake(io))
+    let (mut sender, conn) = http1::handshake(io)
         .await
-        .map_err(|_| Error::Network("HTTP handshake timed out".to_string()))?
         .map_err(|e| Error::Network(format!("HTTP handshake failed: {}", e)))?;
 
-    tokio::spawn(async move {
+    let connection = AbortOnDropHandle::new(tokio::spawn(async move {
         if let Err(err) = conn.await {
             warn!("HTTP tunnel connection error: {}", err);
         }
-    });
+    }));
 
-    let response = tokio::time::timeout(timeout, sender.send_request(request))
+    let response = sender
+        .send_request(request)
         .await
-        .map_err(|_| Error::Network("HTTP request timed out".to_string()))?
         .map_err(|e| Error::Network(format!("HTTP request failed: {}", e)))?;
 
-    let status = response.status();
-    let location = response
-        .headers()
-        .get(LOCATION)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.to_string());
-    let body = tokio::time::timeout(timeout, response.into_body().collect())
-        .await
-        .map_err(|_| Error::Network("HTTP response timed out".to_string()))?
-        .map_err(|e| Error::Network(format!("HTTP body read failed: {}", e)))?
-        .to_bytes()
-        .to_vec();
+    Ok((response, connection))
+}
 
-    Ok((status, location, body))
+async fn copy_http_body(
+    mut body: Incoming,
+    output: &mut (impl AsyncWrite + Unpin),
+    idle_timeout: Duration,
+) -> Result<()> {
+    let mut bytes_written = 0;
+    while let Some(frame) = tokio::time::timeout(idle_timeout, body.frame())
+        .await
+        .map_err(|_| Error::Network("HTTP download stopped receiving data".to_string()))?
+    {
+        let frame = frame.map_err(|e| Error::Network(format!("HTTP body read failed: {e}")))?;
+        if let Ok(data) = frame.into_data() {
+            bytes_written += data.len() as u64;
+            if bytes_written > MAX_DOWNLOAD_BYTES {
+                return Err(Error::Network(
+                    "HTTP download exceeds the size limit".to_string(),
+                ));
+            }
+            output
+                .write_all(&data)
+                .await
+                .map_err(|e| Error::Network(format!("Could not write HTTP download: {e}")))?;
+        }
+    }
+    Ok(())
 }
 
 fn uri_host_port(uri: &Uri) -> Result<(String, u16)> {
@@ -1518,6 +1551,58 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn download_can_outlast_the_metadata_deadline_while_data_arrives() {
+        let (client, mut server) = tokio::io::duplex(1024);
+        let serving = tokio::spawn(async move {
+            while server.read_u8().await.unwrap() != b'\n' {}
+            server
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\na")
+                .await
+                .unwrap();
+            for byte in [b'b', b'c'] {
+                tokio::time::sleep(Duration::from_secs(40)).await;
+                server.write_u8(byte).await.unwrap();
+            }
+        });
+        let request = Request::get("/").body(Empty::<Bytes>::new()).unwrap();
+        let start = tokio::time::Instant::now();
+        let (response, _connection) = send_http_request(TokioIo::new(client), request)
+            .await
+            .unwrap();
+        let mut output = Vec::new();
+        copy_http_body(response.into_body(), &mut output, HTTP_TIMEOUT)
+            .await
+            .unwrap();
+        assert_eq!(output, b"abc");
+        assert!(start.elapsed() > HTTP_TIMEOUT);
+        serving.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn download_fails_when_body_stops_arriving() {
+        let (client, mut server) = tokio::io::duplex(1024);
+        let serving = AbortOnDropHandle::new(tokio::spawn(async move {
+            while server.read_u8().await.unwrap() != b'\n' {}
+            server
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na")
+                .await
+                .unwrap();
+            std::future::pending::<()>().await;
+        }));
+        let request = Request::get("/").body(Empty::<Bytes>::new()).unwrap();
+        let (response, _connection) = send_http_request(TokioIo::new(client), request)
+            .await
+            .unwrap();
+        let mut output = Vec::new();
+        let error = copy_http_body(response.into_body(), &mut output, HTTP_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("stopped receiving data"));
+        assert_eq!(output, b"a");
+        drop(serving);
     }
 
     #[tokio::test]

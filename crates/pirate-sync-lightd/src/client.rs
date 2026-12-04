@@ -1106,6 +1106,22 @@ pub async fn fetch_http_bytes(
         .map_err(map_net_error)
 }
 
+/// Stream HTTP(S) bytes through the configured, revocable transport.
+pub async fn download_http_to(
+    url: String,
+    headers: Vec<(String, String)>,
+    mode: TransportMode,
+    socks5_url: Option<String>,
+    output: &mut (impl tokio::io::AsyncWrite + Unpin),
+) -> Result<()> {
+    let config = build_transport_config_from_mode(mode, socks5_url.as_deref())?;
+    let manager = GLOBAL_TRANSPORT.clone().get_or_init(config).await?;
+    manager
+        .download_url_to(&url, &headers, output)
+        .await
+        .map_err(map_net_error)
+}
+
 /// Get current I2P status if transport manager is initialized.
 pub async fn i2p_status() -> Option<pirate_net::I2pStatus> {
     if !cfg!(feature = "embedded-i2p") {

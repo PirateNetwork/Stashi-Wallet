@@ -477,13 +477,32 @@ pub async fn download_external_to_file(
     accept: Option<String>,
     user_agent: Option<String>,
 ) -> Result<()> {
-    let bytes = fetch_external_bytes(url, accept, user_agent).await?;
-    let path = PathBuf::from(destination_path);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&path, bytes)?;
-    Ok(())
+    run_on_runtime(move || async move {
+        let (transport, socks5_url, _) = tunnel_transport_config();
+        let headers = outbound_headers(accept, user_agent);
+        let path = PathBuf::from(destination_path);
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        tokio::fs::create_dir_all(parent).await?;
+        let staged = tempfile::NamedTempFile::new_in(parent)?;
+        let mut output = tokio::fs::File::from_std(staged.reopen()?);
+        pirate_sync_lightd::client::download_http_to(
+            url,
+            headers,
+            transport,
+            socks5_url,
+            &mut output,
+        )
+        .await
+        .map_err(|e| anyhow!("External download failed: {e}"))?;
+        output.sync_all().await?;
+        drop(output);
+        staged.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    })
+    .await
 }
 
 pub async fn test_node(
