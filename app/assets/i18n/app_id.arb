@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "Biaya jaringan dipotong dari saldo yang tersedia.",
   "@@locale": "id",
   "Use Max": "Gunakan maksimum",
   "This amount exceeds your swap balance.": "Jumlah ini melebihi saldo swap Anda.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "Akun ini masih memiliki dana. Pindahkan dana sebelum mengarsipkan akun.",
   "Trading pair": "Pasangan perdagangan",
   "Transfer from Stashi": "Transfer dari Stashi",
-  "Use a Sapling receiving address for ARRR.": "Gunakan alamat penerimaan Sapling untuk ARRR.",
+  "Use a Sapling or Ironwood address.": "Gunakan alamat Sapling atau Ironwood.",
   "Waiting for orders…": "Menunggu order…",
   "{count} orders outside this view": "{count} order di luar tampilan ini",
   "Preparing ARRR swap balance": "Menyiapkan saldo swap ARRR",

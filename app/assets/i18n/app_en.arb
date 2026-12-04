@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "The network fee is deducted from the available balance.",
   "@@locale": "en",
   "Use Max": "Use Max",
   "This amount exceeds your swap balance.": "This amount exceeds your swap balance.",
@@ -1725,7 +1726,7 @@
   "Swap total before transfer fees": "Swap total before transfer fees",
   "Refresh swap balances": "Refresh swap balances",
   "Refreshing swap balances": "Refreshing swap balances",
-  "Use a Sapling receiving address for ARRR.": "Use a Sapling receiving address for ARRR.",
+  "Use a Sapling or Ironwood address.": "Use a Sapling or Ironwood address.",
   "Available for swaps: {amount} {ticker}": "Available for swaps: {amount} {ticker}",
   "Choose a smaller trade or add ARRR separately before continuing.": "Choose a smaller trade or add ARRR separately before continuing.",
   "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.": "ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.",

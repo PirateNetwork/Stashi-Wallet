@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "नेटवर्क शुल्क उपलब्ध शेष राशि से काटा जाता है।",
   "@@locale": "hi",
   "Use Max": "अधिकतम इस्तेमाल करें",
   "This amount exceeds your swap balance.": "यह रकम आपके स्वैप बैलेंस से ज़्यादा है।",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "इस खाते में अभी धन है। इसे संग्रहीत करने से पहले धन ट्रांसफ़र करें।",
   "Trading pair": "ट्रेडिंग जोड़ी",
   "Transfer from Stashi": "Stashi से ट्रांसफ़र करें",
-  "Use a Sapling receiving address for ARRR.": "ARRR के लिए Sapling प्राप्ति पते का उपयोग करें।",
+  "Use a Sapling or Ironwood address.": "Sapling या Ironwood पता इस्तेमाल करें।",
   "Waiting for orders…": "ऑर्डर की प्रतीक्षा है…",
   "{count} orders outside this view": "इस दृश्य के बाहर {count} ऑर्डर",
   "Preparing ARRR swap balance": "ARRR स्वैप बैलेंस तैयार हो रहा है",

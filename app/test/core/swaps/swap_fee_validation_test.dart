@@ -672,6 +672,20 @@ void main() {
     expect(engine.broadcasts.single.amount, _d('0.5'));
   });
 
+  test('exact withdrawals must use whole atomic units', () async {
+    await expectLater(
+      service.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.arrr,
+        address: 'recipient',
+        amount: _d('1.000000001'),
+      ),
+      throwsArgumentError,
+    );
+    expect(engine.preparations, 0);
+    expect(await store.load('wallet'), isEmpty);
+  });
+
   for (final checkRecovery in [true, false]) {
     test(
       'legacy unsigned withdrawal is cleared by '
@@ -797,7 +811,12 @@ void main() {
   test(
     'max withdrawal identity survives restart without becoming an exact amount',
     () async {
-      await service.withdrawAllLtc(walletId: 'wallet', address: 'recipient');
+      await service.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'recipient',
+        amount: null,
+      );
       final saved = (await store.load('wallet')).single;
       expect(saved.journal['withdrawalMax'], isTrue);
       expect(saved.journal.containsKey('withdrawalAmount'), isFalse);

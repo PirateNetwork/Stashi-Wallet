@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "La commissione di rete viene detratta dal saldo disponibile.",
   "@@locale": "it",
   "Use Max": "Usa il massimo",
   "This amount exceeds your swap balance.": "Questo importo supera il tuo saldo di scambio.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "In questo conto ci sono ancora fondi. Trasferiscili prima di archiviarlo.",
   "Trading pair": "Coppia di scambio",
   "Transfer from Stashi": "Trasferisci da Stashi",
-  "Use a Sapling receiving address for ARRR.": "Usa un indirizzo di ricezione Sapling per ARRR.",
+  "Use a Sapling or Ironwood address.": "Usa un indirizzo Sapling o Ironwood.",
   "Waiting for orders…": "In attesa di ordini…",
   "{count} orders outside this view": "{count} ordini fuori da questa vista",
   "Preparing ARRR swap balance": "Preparazione del saldo di scambio ARRR",

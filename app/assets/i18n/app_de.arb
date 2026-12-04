@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "Die Netzwerkgebühr wird vom verfügbaren Guthaben abgezogen.",
   "@@locale": "de",
   "Use Max": "Maximum verwenden",
   "This amount exceeds your swap balance.": "Dieser Betrag übersteigt dein Swap-Guthaben.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "Dieses Konto enthält noch Guthaben. Übertrage es vor dem Archivieren.",
   "Trading pair": "Handelspaar",
   "Transfer from Stashi": "Aus Stashi übertragen",
-  "Use a Sapling receiving address for ARRR.": "Verwende eine Sapling-Empfangsadresse für ARRR.",
+  "Use a Sapling or Ironwood address.": "Verwende eine Sapling- oder Ironwood-Adresse.",
   "Waiting for orders…": "Warten auf Orders…",
   "{count} orders outside this view": "{count} Orders außerhalb der Ansicht",
   "Preparing ARRR swap balance": "ARRR-Tauschguthaben wird vorbereitet",

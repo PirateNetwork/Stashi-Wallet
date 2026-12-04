@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "Сетевая комиссия вычитается из доступного баланса.",
   "@@locale": "ru",
   "Use Max": "Использовать максимум",
   "This amount exceeds your swap balance.": "Эта сумма превышает ваш баланс для обмена.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "На счёте остались средства. Переведите их перед архивированием.",
   "Trading pair": "Торговая пара",
   "Transfer from Stashi": "Перевести из Stashi",
-  "Use a Sapling receiving address for ARRR.": "Используйте адрес получения Sapling для ARRR.",
+  "Use a Sapling or Ironwood address.": "Используйте адрес Sapling или Ironwood.",
   "Waiting for orders…": "Ожидание ордеров…",
   "{count} orders outside this view": "Ордеров вне области просмотра: {count}",
   "Preparing ARRR swap balance": "Подготовка баланса обмена ARRR",

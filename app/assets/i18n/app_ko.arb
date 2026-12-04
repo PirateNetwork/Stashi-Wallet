@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "네트워크 수수료는 사용 가능한 잔액에서 차감됩니다.",
   "@@locale": "ko",
   "Use Max": "최대 금액 사용",
   "This amount exceeds your swap balance.": "이 금액은 스왑 잔액을 초과합니다.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "이 계정에 아직 자금이 있습니다. 보관하기 전에 자금을 이체하세요.",
   "Trading pair": "거래 쌍",
   "Transfer from Stashi": "Stashi에서 이체",
-  "Use a Sapling receiving address for ARRR.": "ARRR에는 Sapling 수신 주소를 사용하세요.",
+  "Use a Sapling or Ironwood address.": "Sapling 또는 Ironwood 주소를 사용하세요.",
   "Waiting for orders…": "주문 대기 중…",
   "{count} orders outside this view": "표시 범위 밖 주문 {count}개",
   "Preparing ARRR swap balance": "ARRR 스왑 잔액 준비 중",

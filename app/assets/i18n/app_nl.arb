@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "De netwerkkosten worden afgetrokken van het beschikbare saldo.",
   "@@locale": "nl",
   "Use Max": "Maximum gebruiken",
   "This amount exceeds your swap balance.": "Dit bedrag is hoger dan je swaptegoed.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "Dit account heeft nog tegoed. Verplaats het voordat je het account archiveert.",
   "Trading pair": "Handelspaar",
   "Transfer from Stashi": "Overboeken vanuit Stashi",
-  "Use a Sapling receiving address for ARRR.": "Gebruik een Sapling-ontvangstadres voor ARRR.",
+  "Use a Sapling or Ironwood address.": "Gebruik een Sapling- of Ironwood-adres.",
   "Waiting for orders…": "Wachten op orders…",
   "{count} orders outside this view": "{count} orders buiten deze weergave",
   "Preparing ARRR swap balance": "ARRR-swaptegoed voorbereiden",

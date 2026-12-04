@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "تُخصم رسوم الشبكة من الرصيد المتاح.",
   "@@locale": "ar",
   "Use Max": "استخدام الحد الأقصى",
   "This amount exceeds your swap balance.": "يتجاوز هذا المبلغ رصيد المبادلة.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "لا تزال في هذا الحساب أموال. انقلها قبل أرشفته.",
   "Trading pair": "زوج التداول",
   "Transfer from Stashi": "التحويل من Stashi",
-  "Use a Sapling receiving address for ARRR.": "استخدم عنوان استلام Sapling لـ ARRR.",
+  "Use a Sapling or Ironwood address.": "استخدم عنوان Sapling أو Ironwood.",
   "Waiting for orders…": "في انتظار الطلبات…",
   "{count} orders outside this view": "{count} طلب خارج هذا العرض",
   "Preparing ARRR swap balance": "جارٍ إعداد رصيد مبادلة ARRR",

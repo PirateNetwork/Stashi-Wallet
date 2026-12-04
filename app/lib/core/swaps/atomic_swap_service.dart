@@ -1807,11 +1807,13 @@ class AtomicSwapService {
   });
   Future<String> getArrrDepositAddress(String walletId) =>
       getFundingDepositAddress(walletId, asset: SwapAsset.arrr);
+
+  /// A null amount requests KDF's fee-inclusive maximum.
   Future<void> withdrawFundingAsset({
     required String walletId,
     required SwapAsset asset,
     required String address,
-    required Decimal amount,
+    required Decimal? amount,
   }) => _withdraw(walletId, asset, address, amount);
   Future<void> withdrawAllArrrToWallet({
     required String walletId,
@@ -1832,6 +1834,11 @@ class AtomicSwapService {
     String address,
     Decimal? amount,
   ) async {
+    if (amount != null &&
+        (amount <= Decimal.zero ||
+            amount != amount.truncate(scale: asset.decimals))) {
+      throw ArgumentError('Enter a withdrawal amount.'.tr);
+    }
     final id = 'withdraw-${_uuid.v4()}';
     await jobs.run(
       walletId,

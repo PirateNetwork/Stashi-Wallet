@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "ネットワーク手数料は利用可能残高から差し引かれます。",
   "@@locale": "ja",
   "Use Max": "上限を使う",
   "This amount exceeds your swap balance.": "この金額はスワップ残高を超えています。",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "このアカウントにはまだ資金があります。アーカイブする前に移動してください。",
   "Trading pair": "取引ペア",
   "Transfer from Stashi": "Stashiから送金",
-  "Use a Sapling receiving address for ARRR.": "ARRRにはSaplingの受取アドレスを使用してください。",
+  "Use a Sapling or Ironwood address.": "Sapling または Ironwood のアドレスを使ってください。",
   "Waiting for orders…": "注文を待機中…",
   "{count} orders outside this view": "表示範囲外の注文：{count}件",
   "Preparing ARRR swap balance": "ARRRのスワップ残高を準備中",

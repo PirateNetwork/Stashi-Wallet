@@ -1316,11 +1316,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   Future<void> withdrawFundingAsset({
     required SwapAsset asset,
     required String address,
-    required Decimal amount,
+    required Decimal? amount,
   }) async {
     final walletId = ref.read(activeWalletProvider);
     final generation = _walletGeneration;
-    if (walletId == null || amount <= Decimal.zero) return;
+    if (walletId == null || (amount != null && amount <= Decimal.zero)) return;
 
     state = state.copyWith(
       isFundingActionPending: true,
@@ -1336,8 +1336,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
         isFundingActionPending: false,
-        fundingActionMessage:
-            'Sending ${formatSwapAmount(amount, fractionDigits: 8)} ${asset.ticker} from the swap funding wallet. It will appear after the network confirms it.',
+        fundingActionMessage: amount == null
+            ? 'Withdrawal broadcast. Delivery is awaiting blockchain confirmation.'
+                  .tr
+            : 'Sending ${formatSwapAmount(amount, fractionDigits: 8)} ${asset.ticker} from the swap funding wallet. It will appear after the network confirms it.',
       );
       await refreshFundingBalances(clearMessages: false);
     } catch (error) {

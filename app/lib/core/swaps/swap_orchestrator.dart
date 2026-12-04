@@ -332,7 +332,7 @@ class SwapOrchestrator {
     required String walletId,
     required SwapAsset asset,
     required String address,
-    required Decimal amount,
+    required Decimal? amount,
   }) => _service.withdrawFundingAsset(
     walletId: walletId,
     asset: asset,

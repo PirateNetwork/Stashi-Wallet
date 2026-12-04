@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "网络手续费将从可用余额中扣除。",
   "@@locale": "zh_CN",
   "Use Max": "使用最大金额",
   "This amount exceeds your swap balance.": "此金额超出您的兑换余额。",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "此账户仍有资金。请转出资金后再归档。",
   "Trading pair": "交易对",
   "Transfer from Stashi": "从 Stashi 转账",
-  "Use a Sapling receiving address for ARRR.": "请使用 Sapling 收款地址接收 ARRR。",
+  "Use a Sapling or Ironwood address.": "请使用 Sapling 或 Ironwood 地址。",
   "Waiting for orders…": "正在等待订单…",
   "{count} orders outside this view": "当前视图外有 {count} 个订单",
   "Preparing ARRR swap balance": "正在准备 ARRR 兑换余额",

@@ -125,10 +125,12 @@ class SwapFundingBalanceCard extends StatelessWidget {
   final bool isActionPending;
   final VoidCallback onRefresh;
   final Future<String> Function(SwapAsset asset) onGetDepositAddress;
+
+  /// A null amount represents an explicit Max selection.
   final Future<void> Function({
     required SwapAsset asset,
     required String address,
-    required Decimal amount,
+    required Decimal? amount,
   })
   onWithdrawAsset;
   final String? error;
@@ -450,138 +452,17 @@ class SwapFundingBalanceCard extends StatelessWidget {
   }
 
   Future<void> _showWithdrawForm(BuildContext context, SwapAsset asset) async {
-    final balance = _balanceFor(asset);
-    final addressController = TextEditingController();
-    final amountController = TextEditingController();
-
     final request = await showDialog<_WithdrawRequest>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text('${'Withdraw'.tr} ${asset.ticker}'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${'Available'.tr}: ${_formatBalance(balance)} ${asset.ticker}',
-                style: PTypography.bodySmall(
-                  color: AppColors.of(context).textSecondary,
-                ),
-              ),
-              const SizedBox(height: PSpacing.md),
-              PInput(
-                controller: addressController,
-                label: '${asset.ticker} ${'address'.tr}',
-                hint: asset == SwapAsset.ltc
-                    ? 'ltc1... or L...'
-                    : '${'Enter'.tr} ${asset.ticker} ${'address'.tr}',
-                helperText: asset == SwapAsset.arrr
-                    ? 'Use a Sapling receiving address for ARRR.'.tr
-                    : null,
-                monospace: true,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-              ),
-              const SizedBox(height: PSpacing.md),
-              PInput(
-                controller: amountController,
-                label: '${'Amount'.tr} ${asset.ticker}',
-                hint: '0.00',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                suffixIcon: balance == null
-                    ? null
-                    : TextButton(
-                        onPressed: () {
-                          amountController.text = formatSwapAmount(
-                            balance,
-                            fractionDigits: 8,
-                          );
-                        },
-                        child: Text('Max'.tr),
-                      ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('Cancel'.tr),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(
-                  _WithdrawRequest(
-                    address: addressController.text.trim(),
-                    amountText: amountController.text.trim(),
-                  ),
-                );
-              },
-              child: Text('Send'.tr),
-            ),
-          ],
-        );
-      },
+      builder: (_) =>
+          _SwapWithdrawalDialog(asset: asset, balance: _balanceFor(asset)),
     );
-
-    addressController.dispose();
-    amountController.dispose();
-
-    if (request == null) return;
-    final amount = _parseAmount(request.amountText);
-    final validationError = _withdrawValidationError(
-      asset: asset,
-      address: request.address,
-      amount: amount,
-      balance: balance,
-    );
-    if (validationError != null) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(validationError)));
-      }
-      return;
-    }
-
+    if (request == null || !context.mounted) return;
     await onWithdrawAsset(
       asset: asset,
       address: request.address,
-      amount: amount!,
+      amount: request.amount,
     );
-  }
-
-  String? _withdrawValidationError({
-    required SwapAsset asset,
-    required String address,
-    required Decimal? amount,
-    required Decimal? balance,
-  }) {
-    if (address.trim().isEmpty) {
-      return '${'Enter a'.tr} ${asset.ticker} ${'address'.tr}';
-    }
-    if (asset == SwapAsset.ltc) {
-      final check = checkLtcAddress(address);
-      if (!check.isValid) return check.error ?? 'Invalid LTC address'.tr;
-    }
-    if (amount == null || amount <= Decimal.zero) {
-      return 'Enter a withdrawal amount.'.tr;
-    }
-    if (balance != null && amount > balance) {
-      return '${'Amount exceeds available'.tr} ${asset.ticker} ${'balance'.tr}.';
-    }
-    return null;
-  }
-
-  Decimal? _parseAmount(String text) {
-    try {
-      return Decimal.parse(text);
-    } catch (_) {
-      return null;
-    }
   }
 
   String _formatBalance(Decimal? value) {
@@ -590,11 +471,164 @@ class SwapFundingBalanceCard extends StatelessWidget {
   }
 }
 
+class _SwapWithdrawalDialog extends StatefulWidget {
+  const _SwapWithdrawalDialog({required this.asset, required this.balance});
+
+  final SwapAsset asset;
+  final Decimal? balance;
+
+  @override
+  State<_SwapWithdrawalDialog> createState() => _SwapWithdrawalDialogState();
+}
+
+class _SwapWithdrawalDialogState extends State<_SwapWithdrawalDialog> {
+  final _address = TextEditingController();
+  final _amount = TextEditingController();
+  bool _useMax = false;
+  String? _addressError;
+  String? _amountError;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  String? _validateAddress(String address) {
+    if (address.isEmpty) {
+      return '${'Enter a'.tr} ${widget.asset.ticker} ${'address'.tr}';
+    }
+    if (widget.asset != SwapAsset.ltc) return null;
+    final check = checkLtcAddress(address);
+    return check.isValid ? null : check.error ?? 'Invalid LTC address'.tr;
+  }
+
+  String? _validateAmount(Decimal? amount) {
+    if (amount == null ||
+        amount <= Decimal.zero ||
+        amount != amount.truncate(scale: widget.asset.decimals)) {
+      return 'Enter a withdrawal amount.'.tr;
+    }
+    final balance = widget.balance;
+    if (balance != null && amount > balance) {
+      return '${'Amount exceeds available'.tr} ${widget.asset.ticker} ${'balance'.tr}.';
+    }
+    return null;
+  }
+
+  void _submit() {
+    final address = _address.text.trim();
+    final amount = _useMax ? null : Decimal.tryParse(_amount.text.trim());
+    final addressError = _validateAddress(address);
+    final amountError = _useMax ? null : _validateAmount(amount);
+    if (addressError != null || amountError != null) {
+      setState(() {
+        _addressError = addressError;
+        _amountError = amountError;
+      });
+      return;
+    }
+    Navigator.of(context)
+        .pop(_WithdrawRequest(address: address, amount: amount));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = widget.asset;
+    final balance = widget.balance;
+    final available = balance == null ? '--' : formatSwapAmount(balance);
+    final colors = AppColors.of(context);
+    return AlertDialog(
+      title: Text('${'Withdraw'.tr} ${asset.ticker}'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${'Available'.tr}: $available ${asset.ticker}',
+            style: PTypography.bodySmall(color: colors.textSecondary),
+          ),
+          const SizedBox(height: PSpacing.md),
+          PInput(
+            controller: _address,
+            label: '${asset.ticker} ${'address'.tr}',
+            hint: asset == SwapAsset.ltc
+                ? 'ltc1... or L...'
+                : '${'Enter'.tr} ${asset.ticker} ${'address'.tr}',
+            helperText: asset == SwapAsset.arrr
+                ? 'Use a Sapling or Ironwood address.'.tr
+                : null,
+            errorText: _addressError,
+            monospace: true,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) {
+              if (_addressError != null) setState(() => _addressError = null);
+            },
+          ),
+          const SizedBox(height: PSpacing.md),
+          PInput(
+            controller: _amount,
+            label: _useMax
+                ? 'Budget including fees'.tr
+                : '${'Amount'.tr} ${asset.ticker}',
+            hint: '0.00',
+            helperText: _useMax
+                ? 'The network fee is deducted from the available balance.'.tr
+                : null,
+            errorText: _amountError,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) {
+              if (!_useMax && _amountError == null) return;
+              setState(() {
+                _useMax = false;
+                _amountError = null;
+              });
+            },
+            suffixIcon: balance == null || balance <= Decimal.zero
+                ? null
+                : Semantics(
+                    selected: _useMax,
+                    child: TextButton(
+                      style: _useMax
+                          ? TextButton.styleFrom(
+                              backgroundColor: colors.backgroundPanel,
+                              foregroundColor: colors.textPrimary,
+                            )
+                          : null,
+                      onPressed: () {
+                        _amount.text = available;
+                        setState(() {
+                          _useMax = true;
+                          _amountError = null;
+                        });
+                      },
+                      child: Text('Max'.tr),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('Cancel'.tr),
+        ),
+        TextButton(onPressed: _submit, child: Text('Send'.tr)),
+      ],
+    );
+  }
+}
+
 class _WithdrawRequest {
-  const _WithdrawRequest({required this.address, required this.amountText});
+  const _WithdrawRequest({required this.address, required this.amount});
 
   final String address;
-  final String amountText;
+  final Decimal? amount;
 }
 
 class _BalancePill extends StatelessWidget {

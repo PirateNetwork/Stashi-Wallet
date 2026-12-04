@@ -1,4 +1,5 @@
 {
+  "The network fee is deducted from the available balance.": "Ağ ücreti kullanılabilir bakiyeden düşülür.",
   "@@locale": "tr",
   "Use Max": "Maksimumu kullan",
   "This amount exceeds your swap balance.": "Bu tutar takas bakiyenizi aşıyor.",
@@ -1809,7 +1810,7 @@
   "This account still has funds. Move them before archiving it.": "Bu hesapta hâlâ fon var. Hesabı arşivlemeden önce fonları aktarın.",
   "Trading pair": "İşlem çifti",
   "Transfer from Stashi": "Stashi’den aktar",
-  "Use a Sapling receiving address for ARRR.": "ARRR için bir Sapling alıcı adresi kullanın.",
+  "Use a Sapling or Ironwood address.": "Bir Sapling veya Ironwood adresi kullanın.",
   "Waiting for orders…": "Emirler bekleniyor…",
   "{count} orders outside this view": "Bu görünümün dışında {count} emir",
   "Preparing ARRR swap balance": "ARRR takas bakiyesi hazırlanıyor",

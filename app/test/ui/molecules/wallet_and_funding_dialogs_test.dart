@@ -222,6 +222,92 @@ void main() {
     for (final size in [const Size(1000, 900), const Size(320, 844)]) {
       final handset = size.width < 600;
       final layout = handset ? 'phone-large-text' : 'desktop';
+      testWidgets('withdrawal Max includes fees ($mode $layout)', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const address = 'fixture-sapling-address-not-for-payments';
+        final sent = <({SwapAsset asset, String address, Decimal? amount})>[];
+        await tester.pumpWidget(
+          _app(
+            SwapFundingBalanceCard(
+              ltcBalance: Decimal.parse('1.5'),
+              arrrBalance: Decimal.one,
+              varrrBalance: Decimal.zero,
+              isLoading: false,
+              isActionPending: false,
+              onRefresh: () {},
+              onGetDepositAddress: (_) async => address,
+              onWithdrawAsset:
+                  ({required asset, required address, required amount}) async =>
+                      sent.add((
+                        asset: asset,
+                        address: address,
+                        amount: amount,
+                      )),
+            ),
+            dark: dark,
+            textScale: handset ? 1.6 : 1,
+          ),
+        );
+        await tester.tap(find.text('Manage swap funds'));
+        await tester.pumpAndSettle();
+        final dialog = find.byType(AlertDialog);
+        final withdraw = find.text('Withdraw');
+        final arrr = find.descendant(of: dialog, matching: find.text('ARRR'));
+        const notice =
+            'The network fee is deducted from the available balance.';
+        final send = find.text('Send');
+
+        Future<void> openWithdrawal() async {
+          await tester.ensureVisible(withdraw);
+          await tester.tap(withdraw);
+          await tester.pumpAndSettle();
+          await tester.tap(arrr);
+          await tester.pumpAndSettle();
+        }
+
+        await openWithdrawal();
+        final fields = find.descendant(
+          of: dialog,
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(fields.first, address);
+        await tester.tap(find.text('Max'));
+        await tester.pumpAndSettle();
+        expect(find.text(notice), findsOneWidget);
+        expect(tester.widget<TextField>(fields.last).controller!.text, '1');
+        await _capture(tester, 'swap-withdrawal-max-$mode-$layout');
+        await tester.ensureVisible(send);
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(sent.single, (
+          asset: SwapAsset.arrr,
+          address: address,
+          amount: null,
+        ));
+        expect(tester.takeException(), isNull);
+
+        await openWithdrawal();
+        await tester.enterText(fields.first, address);
+        await tester.tap(find.text('Max'));
+        await tester.pumpAndSettle();
+        await tester.enterText(fields.last, '0.5');
+        await tester.pumpAndSettle();
+        expect(find.text(notice), findsNothing);
+        await tester.ensureVisible(send);
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(sent.last, (
+          asset: SwapAsset.arrr,
+          address: address,
+          amount: Decimal.parse('0.5'),
+        ));
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets(
         'funding and deposit remain readable with exact copy ($mode $layout)',
         (tester) async {
