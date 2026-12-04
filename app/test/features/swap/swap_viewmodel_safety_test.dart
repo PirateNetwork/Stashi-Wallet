@@ -443,8 +443,14 @@ void main() {
       expect(harness.state.unavailableFundingAssets, {SwapAsset.varrr});
       expect(harness.state.fundingArrrBalance, Decimal.parse('100.125'));
 
-      engine.blockedVarrrBalance = null;
-      await harness.vm.refreshFundingBalances(clearMessages: false);
+      final retryBalance = Completer<Decimal>();
+      engine.blockedVarrrBalance = retryBalance;
+      final retry = harness.vm.refreshFundingBalances(clearMessages: false);
+      expect(harness.state.isLoadingFundingBalance, isTrue);
+      expect(harness.state.fundingVarrrBalance, isNull);
+      expect(harness.state.unavailableFundingAssets, isEmpty);
+      retryBalance.complete(Decimal.parse('100.125'));
+      await retry;
       expect(harness.state.unavailableFundingAssets, isEmpty);
       expect(harness.state.fundingVarrrBalance, Decimal.parse('100.125'));
     },

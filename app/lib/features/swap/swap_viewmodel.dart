@@ -1178,6 +1178,16 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     int generation,
     SwapAsset asset,
   ) async {
+    final unavailable = state.unavailableFundingAssets;
+    if (unavailable.contains(asset)) {
+      // Once a replacement read starts, its outcome is pending. Leave the
+      // balance empty until that read completes.
+      state = state.copyWith(
+        unavailableFundingAssets: Set.unmodifiable(
+          unavailable.where((failed) => failed != asset),
+        ),
+      );
+    }
     try {
       final balance = await _orchestrator.currentFundingBalance(
         walletId,
