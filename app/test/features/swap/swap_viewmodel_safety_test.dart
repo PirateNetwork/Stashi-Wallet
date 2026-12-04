@@ -401,6 +401,30 @@ void main() {
     },
   );
 
+  test('a displayed order refreshes its explanation even when the status stays the same', () async {
+    final engine = _RecoveryOrchestrator();
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    final intent = _intent(status: SwapIntentStatus.recoveryRequired).copyWith(
+      marketSwapUuid: 'saved-order',
+      lastError: 'Checking the existing order.',
+    );
+    engine.saved = intent;
+    harness.vm.resumeIntent(intent);
+    await _until(() => engine.reconciliations.length == 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(harness.state.progressMessage, intent.lastError);
+
+    engine.saved = intent.copyWith(
+      updatedAt: intent.updatedAt.add(const Duration(seconds: 1)),
+      lastError: 'The receiving transaction is awaiting confirmation.',
+    );
+    await harness.vm.refreshActiveOrder();
+    expect(harness.state.step, SwapUiStep.error);
+    expect(harness.state.progressMessage, engine.saved!.lastError);
+  });
+
   test('late funding response from another wallet cannot populate current balances', () async {
     final engine = _ControlledOrchestrator()
       ..blockedBalance = Completer<Decimal>();

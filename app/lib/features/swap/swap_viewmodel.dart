@@ -628,6 +628,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     final shown = state.activeIntent!;
     if (!current.updatedAt.isAfter(shown.updatedAt)) return;
     if (current.status != shown.status ||
+        current.lastError != shown.lastError ||
+        (current.childSwapUuids.isEmpty != shown.childSwapUuids.isEmpty &&
+            current.status == SwapIntentStatus.limitOrderPlaced) ||
         (current.journal['fill-settlement'] != null) !=
             (shown.journal['fill-settlement'] != null)) {
       _presentIntent(current);
