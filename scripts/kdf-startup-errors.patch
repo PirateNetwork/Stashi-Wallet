@@ -1,0 +1,102 @@
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+@@ -85,6 +85,7 @@
+     }
+
+     Directory? coinsTempDir;
++    var stage = 'coinConfig';
+     try {
+       final coinsList = params.value<List<JsonMap>>('coins');
+       final config = JsonMap.of(params)..remove('coins');
+@@ -98,6 +99,7 @@
+         flush: true,
+       );
+
++      stage = 'privateConfig';
+       final environment = Map<String, String>.of(Platform.environment)
+         ..['MM_COINS_PATH'] = coinsConfigFile.path;
+
+@@ -112,6 +114,7 @@
+
+       return newProcess;
+     } catch (e, stackTrace) {
++      _logLaunchFailure(e is ProcessException ? 'spawn' : stage, e);
+       // Clean up the temporary directory if an error occurs. Exceptions can
+       // be thrown before process listeners are attached, so ensure that the
+       // dangling resources are cleaned up.
+@@ -123,11 +126,25 @@
+         rethrow;
+       }
+       throw KdfException(
+-        'Failed to start KDF: $e',
++        'Failed to start the bundled KDF helper.',
+         type: KdfExceptionType.startupFailed,
+         stackTrace: stackTrace,
+       );
+     }
++  }
++
++  void _logLaunchFailure(String stage, Object cause) {
++    // Only record the stage and OS error number. Exception text can contain
++    // local paths or data from the startup configuration.
++    final osCode = switch (cause) {
++      ProcessException(:final errorCode) => errorCode,
++      FileSystemException(:final osError) => osError?.errorCode,
++      SocketException(:final osError) => osError?.errorCode,
++      _ => null,
++    };
++    _logCallback(
++      'KDF desktop launch failed: $stage${osCode == null ? '' : ' $osCode'}',
++    );
+   }
+
+   Future<String?> _bundledExecutable() async {
+@@ -217,9 +234,16 @@
+
+       return KdfStartupResult.spawnError;
+     } catch (e) {
+-      _logCallback('Error starting KDF: $e');
++      if (e case KdfException(type: KdfExceptionType.executableNotFound)) {
++        _logLaunchFailure('helperNotFound', e);
++      } else if (e is FileSystemException) {
++        _logLaunchFailure('helperLookup', e);
++      }
+       if (e is ArgumentError) {
+         return KdfStartupResult.invalidParams;
+       }
++      if (e is KdfException || e is FileSystemException) {
++        return KdfStartupResult.spawnError;
++      }
+       return KdfStartupResult.initError;
+     }
+diff --git a/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart b/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart
+--- a/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart
++++ b/packages/komodo_defi_local_auth/lib/src/auth/auth_service_kdf_extension.dart
+@@ -68,8 +68,15 @@
+   Future<void> _ensureKdfRunning() async {
+     if (!await _kdfFramework.isRunning()) {
+       await _lockWriteOperation(() async {
+-        await _kdfFramework.startKdf(await _noAuthConfig);
+-        await _waitUntilKdfRpcIsUp();
++        final result = await _kdfFramework.startKdf(await _noAuthConfig);
++        if (!result.isStartingOrAlreadyRunning()) {
++          throw AuthException(
++            'Could not start the engine for swap wallet discovery.',
++            type: AuthExceptionType.walletStartFailed,
++            details: {'kdf_error': result.name},
++          );
++        }
++        await _waitUntilKdfRpcIsUp(throwOnTimeout: true);
+       });
+     }
+   }
+@@ -130,7 +137,7 @@
+         throw AuthException(
+           'Failed to start wallet process',
+           type: AuthExceptionType.walletStartFailed,
+-          details: {'kdf_errosr': result.name},
++          details: {'kdf_error': result.name},
+         );
+
+       case KdfStartupResult.unknownError:

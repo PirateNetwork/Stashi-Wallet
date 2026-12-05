@@ -31,6 +31,7 @@ SDK_PATCHES = (
     "kdf-desktop-launch.patch",
     "kdf-stored-wallet-startup.patch",
     "kdf-macos-keychain.patch",
+    "kdf-startup-errors.patch",
 )
 
 

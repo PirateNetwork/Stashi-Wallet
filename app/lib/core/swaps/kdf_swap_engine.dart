@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
@@ -120,16 +121,24 @@ class _DesktopKdfProcessStatus {
   _DesktopKdfProcessStatus(this._clock);
 
   static final _exitEvent = RegExp(r'^KDF process exited with code: (-?\d+)$');
+  static final _launchFailureEvent = RegExp(
+    '^KDF desktop launch failed: '
+    r'(helperLookup|helperNotFound|coinConfig|spawn|privateConfig)(?: (-?\d+))?$',
+  );
   final Stopwatch? _clock;
   final launchTimesMs = <int>[];
   final exitTimesMs = <int>[];
   int _launched = 0;
   int _exited = 0;
   int? lastExitCode;
+  String? launchFailure;
+  int? launchOsError;
 
   void observe(String message) {
     if (message.startsWith('Launched executable: ')) {
       _launched++;
+      launchFailure = null;
+      launchOsError = null;
       if (_clock case final clock? when clock.isRunning) {
         launchTimesMs.add(clock.elapsedMilliseconds);
       }
@@ -140,6 +149,10 @@ class _DesktopKdfProcessStatus {
       if (_clock case final clock? when clock.isRunning) {
         exitTimesMs.add(clock.elapsedMilliseconds);
       }
+    }
+    if (_launchFailureEvent.firstMatch(message) case final match?) {
+      launchFailure = match[1];
+      launchOsError = int.tryParse(match[2] ?? '');
     }
   }
 
@@ -1986,6 +1999,8 @@ class KdfSwapEngine {
     final phaseTimes = <String, int>{};
     var phaseStartedMs = 0;
     String? failureCode;
+    String? startupResult;
+    int? platformOsError;
     void observe(_KdfStartupPhase next) {
       if (clock != null) {
         final elapsedMs = clock.elapsedMilliseconds;
@@ -2014,7 +2029,26 @@ class KdfSwapEngine {
           TimeoutException() => 'timeout',
           SocketException() => 'socket',
           FileSystemException() => 'filesystem',
+          PlatformException() => 'platform',
           _ => 'unknown',
+        };
+        if (cause is kdf_types.AuthException) {
+          final reported = cause.details?['kdf_error'];
+          for (final result in kdf_framework.KdfStartupResult.values) {
+            if (reported == result.name) {
+              startupResult = result.name;
+              break;
+            }
+          }
+        }
+        platformOsError = switch (cause) {
+          FileSystemException(:final osError) => osError?.errorCode,
+          SocketException(:final osError) => osError?.errorCode,
+          PlatformException(:final code, :final details)
+              when code == 'Unexpected security result code' &&
+                  details is int =>
+            details,
+          _ => null,
         };
       }
       rethrow;
@@ -2034,6 +2068,8 @@ class KdfSwapEngine {
               if (desktopProcess != null) ...{
                 'native_launch_at_ms': desktopProcess.launchTimesMs,
                 'native_exit_at_ms': desktopProcess.exitTimesMs,
+                'desktop_launch_failure': ?desktopProcess.launchFailure,
+                'desktop_launch_os_error': ?desktopProcess.launchOsError,
               },
               'outcome': failureCode != null
                   ? 'failed'
@@ -2041,6 +2077,8 @@ class KdfSwapEngine {
                   ? 'ready'
                   : 'superseded',
               'error_code': ?failureCode,
+              'kdf_startup_result': ?startupResult,
+              'platform_os_error': ?platformOsError,
               'last_process_exit_code': ?exitCode,
               if (_unverifiedShutdown) 'shutdown_unverified': true,
             },
