@@ -1,0 +1,59 @@
+diff --git a/packages/komodo_defi_sdk/lib/src/bootstrap.dart b/packages/komodo_defi_sdk/lib/src/bootstrap.dart
+--- a/packages/komodo_defi_sdk/lib/src/bootstrap.dart
++++ b/packages/komodo_defi_sdk/lib/src/bootstrap.dart
+@@ -43,13 +43,15 @@
+   log('Bootstrap: Starting dependency injection setup...', name: 'Bootstrap');
+   final stopwatch = Stopwatch()..start();
+
+-  final rpcPassword = await SecureRpcPasswordMixin().ensureRpcPassword();
++  final resolvedHostConfig =
++      hostConfig ??
++      LocalConfig(
++        https: true,
++        rpcPassword: await SecureRpcPasswordMixin().ensureRpcPassword(),
++      );
+
+   // Framework and core dependencies
+   container.registerSingletonAsync<KomodoDefiFramework>(() async {
+     if (kdfFramework != null) return kdfFramework;
+
+-    final resolvedHostConfig =
+-        hostConfig ?? LocalConfig(https: true, rpcPassword: rpcPassword);
+-
+     return KomodoDefiFramework.create(
+@@ -74,8 +76,7 @@
+   container.registerSingletonAsync<KomodoDefiLocalAuth>(() async {
+     final framework = await container.getAsync<KomodoDefiFramework>();
+     final auth = KomodoDefiLocalAuth(
+       kdf: framework,
+-      hostConfig:
+-          hostConfig ?? LocalConfig(https: true, rpcPassword: rpcPassword),
++      hostConfig: resolvedHostConfig,
+     );
+     await auth.ensureInitialized();
+diff --git a/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart b/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart
+--- a/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart
++++ b/packages/komodo_defi_local_auth/lib/src/auth/storage/secure_storage.dart
+@@ -17,5 +17,7 @@
+
+   final FlutterSecureStorage _storage = const FlutterSecureStorage(
+     aOptions: AndroidOptions(encryptedSharedPreferences: true),
++    // Match Stashi's Keychain policy for distributed macOS builds.
++    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+   );
+
+diff --git a/packages/komodo_defi_sdk/lib/src/assets/asset_history_storage.dart b/packages/komodo_defi_sdk/lib/src/assets/asset_history_storage.dart
+--- a/packages/komodo_defi_sdk/lib/src/assets/asset_history_storage.dart
++++ b/packages/komodo_defi_sdk/lib/src/assets/asset_history_storage.dart
+@@ -6,7 +6,10 @@
+
+ class AssetHistoryStorage {
+   static const _storagePrefix = 'wallet_assets_';
+-  final _storage = const FlutterSecureStorage();
++  final _storage = const FlutterSecureStorage(
++    // Match Stashi's Keychain policy for distributed macOS builds.
++    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
++  );
+
+   /// Store assets used by a wallet
+   Future<void> storeWalletAssets(

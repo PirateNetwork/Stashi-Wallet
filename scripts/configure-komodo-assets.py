@@ -30,6 +30,7 @@ SDK_PATCHES = (
     "komodo-coin-loading.patch",
     "kdf-desktop-launch.patch",
     "kdf-stored-wallet-startup.patch",
+    "kdf-macos-keychain.patch",
 )
 
 
