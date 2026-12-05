@@ -26,8 +26,8 @@ class SwapOrchestratorException implements Exception {
   String toString() => message;
 }
 
-/// Wallet-bound jobs outlive the screen; all irreversible actions have a
-/// durable intent and a signed transaction receipt before being broadcast.
+/// Wallet-bound jobs outlive the screen. Persist the intent before issuing a
+/// write and retain its transaction receipt when available.
 class SwapOrchestrator {
   SwapOrchestrator({
     required this._service,
@@ -290,6 +290,21 @@ class SwapOrchestrator {
 
   Future<SwapIntent> failIntent(SwapIntent intent, String error) =>
       _service.markIntentFailed(intent, error);
+
+  Future<SwapIntent> recoverFill(
+    SwapIntent intent,
+    String fillUuid, {
+    required bool Function() isAuthorized,
+  }) async {
+    await _retain(intent);
+    await _service.recoverFill(
+      intent,
+      fillUuid,
+      isAuthorized: () => !_disposed && isAuthorized(),
+    );
+    return reconcile(intent);
+  }
+
   Future<List<SwapIntent>> resumeIncomplete(String walletId) async {
     final intents = await _service.resumeIncompleteIntents(walletId);
     for (final intent in intents) {
@@ -780,10 +795,13 @@ class SwapOrchestrator {
         var failed = false;
         var unresolvedFailure = false;
         var refundPending = false;
+        var recoverySent = false;
+        var recoveryUnknown = false;
+        final recoverable = <String>[];
         DateTime? refundAvailableAt;
         KdfSwapExecution? standaloneFill;
         for (final child in children) {
-          final fill = await _service.inspectSwap(intent.walletId, child);
+          final fill = await _service.inspectIntentFill(intent, child);
           if (standaloneOrder != null) {
             if (fill.uuid != child ||
                 fill.orderUuid != null &&
@@ -795,9 +813,18 @@ class SwapOrchestrator {
             }
             if (children.length == 1) standaloneFill = fill;
           }
+          if (fill.recoveryOffered &&
+              _service.recoveryMatchesOrder(intent, fill)) {
+            recoverable.add(child);
+          }
           if (fill.phase == KdfSwapPhase.refundPending ||
               fill.phase == KdfSwapPhase.refunded && !fill.refundConfirmed) {
             refundPending = pending = true;
+            if (intent.journal[SwapIntent.kdfRecoveryKey(child)]
+                case final Map<Object?, Object?> attempt) {
+              recoverySent |= attempt.isNotEmpty;
+              recoveryUnknown |= attempt.isEmpty;
+            }
             refundAvailableAt = fill.refundAvailableAt ?? refundAvailableAt;
           } else if (fill.phase == KdfSwapPhase.refunded) {
             refunded = true;
@@ -815,7 +842,17 @@ class SwapOrchestrator {
         }
         intent = await _service.update(
           intent,
-          (latest) => latest.copyWith(childSwapUuids: children.toList()),
+          (latest) => latest.copyWith(
+            childSwapUuids: children.toList(),
+            journal: {
+              ...latest.journal,
+              if (recoverable.isNotEmpty ||
+                  latest.journal.containsKey(
+                    SwapIntent.kdfRecoveryCandidatesKey,
+                  ))
+                SwapIntent.kdfRecoveryCandidatesKey: recoverable,
+            },
+          ),
         );
         if (standaloneOrder != null) {
           intent = await _service.recordStandaloneFillProgress(
@@ -845,7 +882,12 @@ class SwapOrchestrator {
                 if (refundAvailableAt != null)
                   'refundAvailableAt': refundAvailableAt.toIso8601String(),
               },
-              lastError: refundPending
+              lastError: recoveryUnknown
+                  ? 'The recovery result is unknown. Check recovery to verify whether it was sent.'
+                        .tr
+                  : recoverySent
+                  ? 'Recovery sent. Waiting for blockchain confirmation.'.tr
+                  : refundPending
                   ? 'Funds remain in a pending refund. Check recovery; no Stashi fee is collected for a refunded fill.'
                         .tr
                   : 'Matched proceeds remain in the swap balance until the order closes and all fills settle.'

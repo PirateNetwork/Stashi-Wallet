@@ -58,6 +58,150 @@ void main() {
     return active;
   }
 
+  const recoverableFill = KdfSwapExecution(
+    uuid: 'fill',
+    role: 'taker',
+    orderUuid: 'order',
+    phase: KdfSwapPhase.refundPending,
+    myCoin: 'LTC',
+    otherCoin: 'ARRR',
+    recoverable: true,
+    recoveryOffered: true,
+  );
+
+  test(
+    'manual recovery is persisted before sending and confirmed after restart',
+    () async {
+      final intent = await started();
+      engine.fills['fill'] = recoverableFill;
+      final pending = await orchestrator.reconcile(intent);
+      final key = SwapIntent.kdfRecoveryKey('fill');
+      expect(pending.recoverableFillUuids, ['fill']);
+      expect(engine.recoveryCalls, 0);
+      engine.onRecover = (uuid) async {
+        expect(uuid, 'fill');
+        expect((await store.find('wallet', intent.id))!.journal[key], isEmpty);
+        return KdfRecoveryReceipt(
+          action: KdfRecoveryAction.refundedMyPayment,
+          coin: 'LTC',
+          txHash: 'f' * 64,
+        );
+      };
+      final sent = await orchestrator.recoverFill(
+        pending,
+        'fill',
+        isAuthorized: () => true,
+      );
+      expect(sent.status, SwapIntentStatus.refundPending);
+      expect(sent.recoverableFillUuids, isEmpty);
+      expect((sent.journal[key] as Map)['tx_hash'], 'f' * 64);
+      await expectLater(
+        service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
+        throwsStateError,
+      );
+
+      final reopened = InMemorySwapIntentStore();
+      await reopened.upsert(SwapIntent.fromJson(sent.toJson()));
+      final restarted = SwapOrchestrator(
+        service: AtomicSwapService(engine: engine, intentStore: reopened),
+      );
+      addTearDown(restarted.dispose);
+      expect(
+        (await restarted.reconcile(sent)).status,
+        SwapIntentStatus.refundPending,
+      );
+      engine.recoveryCreditConfirmed = true;
+      expect(
+        (await restarted.reconcile(sent)).status,
+        SwapIntentStatus.refunded,
+      );
+      expect(engine.recoveryCalls, 1);
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  test('lost recovery reply cannot cause another send, even after reopening', () async {
+    final intent = await started();
+    engine.fills['fill'] = recoverableFill;
+    final pending = await orchestrator.reconcile(intent);
+    engine.onRecover = (_) async => throw TimeoutException('lost reply');
+    final unknown = await orchestrator.recoverFill(
+      pending,
+      'fill',
+      isAuthorized: () => true,
+    );
+    expect(unknown.status, SwapIntentStatus.refundPending);
+    expect(unknown.lastError, contains('result is unknown'));
+    final reopened = InMemorySwapIntentStore();
+    await reopened.upsert(SwapIntent.fromJson(unknown.toJson()));
+    final restarted = SwapOrchestrator(
+      service: AtomicSwapService(engine: engine, intentStore: reopened),
+    );
+    addTearDown(restarted.dispose);
+    final stillUnknown = await restarted.recoverFill(
+      pending,
+      'fill',
+      isAuthorized: () => true,
+    );
+    expect(stillUnknown.status, SwapIntentStatus.refundPending);
+    expect(stillUnknown.recoverableFillUuids, isEmpty);
+    expect(engine.recoveryCalls, 1);
+
+    // A later confirmed outcome already tied to this fill resolves the attempt.
+    engine.fills['fill'] = const KdfSwapExecution(
+      uuid: 'fill',
+      role: 'taker',
+      orderUuid: 'order',
+      myCoin: 'LTC',
+      otherCoin: 'ARRR',
+      phase: KdfSwapPhase.refunded,
+      refundConfirmed: true,
+    );
+    expect(
+      (await restarted.reconcile(unknown)).status,
+      SwapIntentStatus.refunded,
+    );
+    expect(engine.recoveryCalls, 1);
+  });
+
+  test(
+    'a future refund deadline and an unauthorized request never send',
+    () async {
+      final intent = await started();
+      engine.fills['fill'] = KdfSwapExecution(
+        uuid: 'fill',
+        role: 'taker',
+        orderUuid: 'order',
+        phase: KdfSwapPhase.refundPending,
+        myCoin: 'LTC',
+        otherCoin: 'ARRR',
+        recoveryOffered: true,
+        refundAvailableAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+      final pending = await orchestrator.reconcile(intent);
+
+      await orchestrator.recoverFill(
+        pending,
+        'different-fill',
+        isAuthorized: () => true,
+      );
+      await orchestrator.recoverFill(
+        pending,
+        'fill',
+        isAuthorized: () => false,
+      );
+      expect(engine.recoveryCalls, 0);
+      await expectLater(
+        orchestrator.recoverFill(pending, 'fill', isAuthorized: () => true),
+        throwsA(isA<SwapRecoveryNotReady>()),
+      );
+      expect((await orchestrator.reload(pending)).recoverableFillUuids, [
+        'fill',
+      ]);
+      expect(engine.recoveryCalls, 0);
+    },
+  );
+
   test(
     'a standalone market swap records observed fill stages across polls',
     () async {
@@ -893,6 +1037,23 @@ class _Engine extends KdfSwapEngine {
   int preparations = 0;
   int dispatches = 0;
   final List<PreparedKdfWithdrawal> broadcasts = [];
+  Future<KdfRecoveryReceipt> Function(String)? onRecover;
+  bool recoveryCreditConfirmed = false;
+  int recoveryCalls = 0;
+
+  @override
+  Future<KdfRecoveryReceipt> recoverFunds(String uuid) {
+    recoveryCalls++;
+    return onRecover!(uuid);
+  }
+
+  @override
+  Future<KdfSwapExecution> observeRecoveredFill(
+    KdfSwapExecution fill,
+    KdfRecoveryReceipt receipt,
+  ) async => recoveryCreditConfirmed
+      ? fill.withSettlement(phase: KdfSwapPhase.refunded, refundConfirmed: true)
+      : fill;
 
   @override
   Future<T> withWallet<T>(String walletId, Future<T> Function() action) =>

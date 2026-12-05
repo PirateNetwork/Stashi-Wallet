@@ -15,6 +15,7 @@ import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_order_progress.dart';
 import '../../core/swaps/swap_candle_providers.dart';
 import '../../core/swaps/swap_providers.dart';
+import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_icon.dart';
@@ -378,6 +379,17 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           backLabel: isAdvanced ? 'Back to Trade'.tr : 'Back to Swap'.tr,
           isCancelling: state.isCancelling,
           isCheckingRecovery: state.isCheckingRecovery,
+          isRecoveringFunds: state.isRecoveringFunds,
+          manualRecoveryPending:
+              intent?.childSwapUuids.any(
+                (uuid) =>
+                    intent.journal.containsKey(SwapIntent.kdfRecoveryKey(uuid)),
+              ) ??
+              false,
+          onRecoverFunds:
+              intent != null && intent.recoverableFillUuids.isNotEmpty
+              ? () => _confirmRecoverFunds(vm, intent)
+              : null,
           noUnfilledOrders:
               cancellation == SwapUnfilledCancellation.noneRemaining,
           onCancelUnfilled: cancellation == SwapUnfilledCancellation.available
@@ -705,6 +717,14 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Map<String, String> _transactionReceipts(SwapIntent? intent) {
     final receipts = <String, String>{};
     if (intent == null) return receipts;
+    for (final (index, uuid) in intent.childSwapUuids.indexed) {
+      final attempt = intent.journal[SwapIntent.kdfRecoveryKey(uuid)];
+      final hash = attempt is Map ? attempt['tx_hash'] : null;
+      if (hash is String && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
+        receipts['${'Recovery'.tr} · ${'Fill {number}'.trArgs({'number': (index + 1).toString()})}'] =
+            hash;
+      }
+    }
     for (final entry in intent.journal.entries) {
       final label = entry.key.startsWith('funding-')
           ? 'Funding'.tr
@@ -1071,6 +1091,73 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         asset: state.payAsset,
         getAddress: () => vm.getFundingDepositAddress(state.payAsset),
       );
+
+  Future<void> _confirmRecoverFunds(
+    SwapViewModel vm,
+    SwapIntent original,
+  ) async {
+    final candidates = original.recoverableFillUuids;
+    if (candidates.isEmpty) return;
+    String label(String uuid) => 'Fill {number}'.trArgs({
+      'number': (original.childSwapUuids.indexOf(uuid) + 1).toString(),
+    });
+    final uuid = candidates.length == 1
+        ? candidates.single
+        : await showDialog<String>(
+            context: context,
+            builder: (context) => SimpleDialog(
+              title: Text('Recover funds'.tr),
+              children: [
+                for (final candidate in candidates)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(context, candidate),
+                    child: Text(label(candidate)),
+                  ),
+              ],
+            ),
+          );
+    if (uuid == null || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: AppColors.of(context).backgroundOverlay,
+      builder: (context) => AlertDialog(
+        constraints: const BoxConstraints(maxWidth: 460),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text('Recover funds'.tr),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label(uuid)),
+            const SizedBox(height: PSpacing.sm),
+            Text(
+              'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.'
+                  .tr,
+            ),
+          ],
+        ),
+        actions: [
+          PButton(
+            size: PButtonSize.small,
+            variant: PButtonVariant.outline,
+            onPressed: () => Navigator.pop(context, false),
+            text: 'Cancel'.tr,
+          ),
+          PButton(
+            size: PButtonSize.small,
+            onPressed: () => Navigator.pop(context, true),
+            text: 'Recover funds'.tr,
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final current = ref.read(swapViewModelProvider).activeIntent;
+    if (current?.id == original.id && current?.walletId == original.walletId) {
+      await vm.recoverFill(original, uuid);
+    }
+  }
 
   Future<void> _confirmCancelUnfilled(SwapViewModel vm) async {
     final original = ref.read(swapViewModelProvider).activeIntent;

@@ -1,4 +1,10 @@
 {
+  "Recover funds": "資金を回収",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "回収では、この約定の受け取りまたは払い戻しのためにブロックチェーン取引を送信する場合があります。ネットワーク手数料がかかることがあります。",
+  "The refund is not available yet. Check recovery and try again later.": "払い戻しはまだできません。回収状況を確認し、時間をおいて再試行してください。",
+  "Check recovery to verify the current status before trying again.": "再試行する前に回収状況を確認してください。",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "回収結果が不明です。取引が送信されたか確認してください。",
+  "Recovery sent. Waiting for blockchain confirmation.": "回収取引を送信しました。ブロックチェーンの承認を待っています。",
   "The network fee is deducted from the available balance.": "ネットワーク手数料は利用可能残高から差し引かれます。",
   "@@locale": "ja",
   "Use Max": "上限を使う",

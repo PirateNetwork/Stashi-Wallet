@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Recover funds",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.",
+  "The refund is not available yet. Check recovery and try again later.": "The refund is not available yet. Check recovery and try again later.",
+  "Check recovery to verify the current status before trying again.": "Check recovery to verify the current status before trying again.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "The recovery result is unknown. Check recovery to verify whether it was sent.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Recovery sent. Waiting for blockchain confirmation.",
   "The network fee is deducted from the available balance.": "The network fee is deducted from the available balance.",
   "@@locale": "en",
   "Use Max": "Use Max",

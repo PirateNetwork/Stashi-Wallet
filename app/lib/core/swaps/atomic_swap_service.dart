@@ -29,6 +29,10 @@ class SwapDeliveryFeeLimitExceeded implements Exception {
   const SwapDeliveryFeeLimitExceeded();
 }
 
+class SwapRecoveryNotReady implements Exception {
+  const SwapRecoveryNotReady();
+}
+
 class AtomicSwapService {
   AtomicSwapService({
     required this._engine,
@@ -962,7 +966,7 @@ class AtomicSwapService {
         if (!observedChildren.add(child)) {
           throw StateError('A matched swap belongs to multiple saved orders.');
         }
-        final fill = await _engine.inspectSwap(child);
+        final fill = await inspectIntentFill(intent, child);
         if (fill.uuid != child ||
             fill.orderUuid != null && fill.orderUuid != uuid ||
             (fill.role != null || fill.isTerminal) &&
@@ -1005,7 +1009,8 @@ class AtomicSwapService {
                 fill.refundConfirmed ||
             fill.failedBeforeFunding)) {
           terminal = false;
-          if (!planned.isMaker &&
+          if (!intent.journal.containsKey(SwapIntent.kdfRecoveryKey(child)) &&
+              !planned.isMaker &&
               order.phase == KdfOrderPhase.filled &&
               children.length == 1 &&
               child == uuid &&
@@ -1278,8 +1283,141 @@ class AtomicSwapService {
     );
   }
 
-  Future<KdfSwapExecution> inspectSwap(String walletId, String uuid) =>
-      withWallet(walletId, () => _engine.inspectSwap(uuid));
+  bool recoveryMatchesOrder(SwapIntent intent, KdfSwapExecution fill) {
+    final pay = intent.side == SwapSide.buyArrr
+        ? intent.pair.relTicker
+        : intent.pair.baseTicker;
+    final receive = intent.side == SwapSide.buyArrr
+        ? intent.pair.baseTicker
+        : intent.pair.relTicker;
+    if (fill.myCoin != pay || fill.otherCoin != receive) return false;
+    if (intent.plan.executionLegs.isEmpty) {
+      final order = intent.limitOrderUuid ?? intent.marketSwapUuid;
+      return order != null &&
+          (fill.orderUuid == null || fill.orderUuid == order) &&
+          fill.role == (intent.limitOrderUuid == null ? 'taker' : 'maker');
+    }
+    final owners = [
+      for (final (index, leg) in intent.plan.executionLegs.indexed)
+        if (intent.journal[SwapExecutionJournal.legKey(index)] case {
+          'children': final List<Object?> children,
+          'uuid': final String orderUuid,
+        })
+          if (children.contains(fill.uuid))
+            (uuid: orderUuid, role: leg.isMaker ? 'maker' : 'taker'),
+    ];
+    return owners.length == 1 &&
+        (fill.orderUuid == null || fill.orderUuid == owners.single.uuid) &&
+        fill.role == owners.single.role;
+  }
+
+  Future<KdfSwapExecution> inspectIntentFill(
+    SwapIntent intent,
+    String uuid,
+  ) async {
+    final fill = await _engine.inspectSwap(uuid);
+    final key = SwapIntent.kdfRecoveryKey(uuid);
+    if (!intent.journal.containsKey(key)) return fill;
+    final saved = intent.journal[key];
+    if (fill.uuid == uuid &&
+        fill.phase == KdfSwapPhase.matching &&
+        fill.role == null) {
+      return fill.withSettlement(phase: KdfSwapPhase.refundPending);
+    }
+    if (saved is! Map ||
+        fill.uuid != uuid ||
+        !recoveryMatchesOrder(intent, fill)) {
+      throw StateError(
+        'The recovery observation does not match the saved fill.',
+      );
+    }
+    final KdfRecoveryReceipt receipt;
+    if (saved.isEmpty) {
+      // With no acknowledgement, accept a confirmed outcome already tied to
+      // this fill by KDF. Other terminal events cannot settle this attempt.
+      return fill.refundConfirmed ||
+              (fill.isSuccessful && fill.receiveConfirmed)
+          ? fill
+          : fill.withSettlement(phase: KdfSwapPhase.refundPending);
+    }
+    try {
+      receipt = KdfRecoveryReceipt.fromJson(Map<String, dynamic>.from(saved));
+    } on FormatException {
+      return fill.withSettlement(phase: KdfSwapPhase.refundPending);
+    }
+    final observed = await _engine.observeRecoveredFill(fill, receipt);
+    return switch (receipt.action) {
+      KdfRecoveryAction.refundedMyPayment when observed.refundConfirmed =>
+        observed,
+      KdfRecoveryAction.spentOtherPayment
+          when observed.isSuccessful &&
+              observed.receiveConfirmed &&
+              observed.receiveTxHash == receipt.txHash =>
+        observed,
+      _ => fill.withSettlement(phase: KdfSwapPhase.refundPending),
+    };
+  }
+
+  Future<void> recoverFill(
+    SwapIntent supplied,
+    String uuid, {
+    required bool Function() isAuthorized,
+  }) => jobs.run(
+    supplied.walletId,
+    'recover-${supplied.id}-$uuid',
+    () => withWallet(supplied.walletId, () async {
+      var intent = await reload(supplied);
+      if (!isAuthorized() || !intent.recoverableFillUuids.contains(uuid)) {
+        return;
+      }
+      await activateIntent(intent);
+      final fill = await _engine.inspectSwap(uuid);
+      if (fill.uuid != uuid ||
+          !fill.recoveryOffered ||
+          !recoveryMatchesOrder(intent, fill)) {
+        return;
+      }
+      final waitUntil = fill.refundAvailableAt;
+      if (waitUntil != null && DateTime.now().isBefore(waitUntil)) {
+        throw const SwapRecoveryNotReady();
+      }
+      final key = SwapIntent.kdfRecoveryKey(uuid);
+      var recordedAttempt = false;
+      intent = await update(intent, (latest) {
+        if (!isAuthorized() || !latest.recoverableFillUuids.contains(uuid)) {
+          return latest;
+        }
+        recordedAttempt = true;
+        return latest.copyWith(
+          journal: {...latest.journal, key: <String, dynamic>{}},
+        );
+      });
+      if (!recordedAttempt) return;
+
+      // A wallet can switch while storing the marker. At this point we can
+      // still prove no RPC was issued.
+      if (!isAuthorized()) {
+        await update(intent, (latest) {
+          final journal = {...latest.journal}..remove(key);
+          return latest.copyWith(journal: journal);
+        });
+        return;
+      }
+      final KdfRecoveryReceipt receipt;
+      try {
+        receipt = await _engine.recoverFunds(uuid);
+      } catch (_) {
+        // Legacy errors carry text, including node error strings. They cannot
+        // prove KDF stopped before broadcast. Keep the marker for verification.
+        return;
+      }
+      final expectedCoin = receipt.action == KdfRecoveryAction.refundedMyPayment
+          ? fill.myCoin
+          : fill.otherCoin;
+      if (receipt.coin != expectedCoin) return;
+      await journal.patch(intent, key, receipt.toJson());
+    }),
+  );
   Future<KdfOrderSnapshot> inspectOrder(String walletId, String uuid) =>
       withWallet(walletId, () => _engine.inspectOrder(uuid));
 
@@ -1997,7 +2135,7 @@ class AtomicSwapService {
       final observation = await observeExecutionLegs(intent);
       if (!observation.closed) throw StateError(message);
       for (final child in observation.children) {
-        final fill = await _engine.inspectSwap(child);
+        final fill = await inspectIntentFill(intent, child);
         if (fill.uuid != child ||
             !(fill.isSuccessful && fill.receiveConfirmed ||
                 fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||
@@ -2023,7 +2161,7 @@ class AtomicSwapService {
       throw StateError(message);
     }
     for (final child in children) {
-      final fill = await _engine.inspectSwap(child);
+      final fill = await inspectIntentFill(intent, child);
       if (fill.uuid != child ||
           !(fill.isSuccessful && fill.receiveConfirmed ||
               fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||

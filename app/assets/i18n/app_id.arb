@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Pulihkan dana",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Pemulihan dapat mengirim transaksi blockchain untuk mengklaim atau mengembalikan dana eksekusi ini. Biaya jaringan mungkin berlaku.",
+  "The refund is not available yet. Check recovery and try again later.": "Pengembalian dana belum tersedia. Periksa pemulihan dan coba lagi nanti.",
+  "Check recovery to verify the current status before trying again.": "Periksa status pemulihan sebelum mencoba lagi.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "Hasil pemulihan belum diketahui. Periksa apakah transaksi telah dikirim.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Pemulihan dikirim. Menunggu konfirmasi blockchain.",
   "The network fee is deducted from the available balance.": "Biaya jaringan dipotong dari saldo yang tersedia.",
   "@@locale": "id",
   "Use Max": "Gunakan maksimum",

@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Fonları kurtar",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Kurtarma, bu işlemin fonlarını almak veya iade etmek için bir blok zinciri işlemi gönderebilir. Ağ ücreti uygulanabilir.",
+  "The refund is not available yet. Check recovery and try again later.": "İade henüz mümkün değil. Kurtarma durumunu kontrol edip daha sonra tekrar deneyin.",
+  "Check recovery to verify the current status before trying again.": "Yeniden denemeden önce kurtarma durumunu kontrol edin.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "Kurtarmanın sonucu bilinmiyor. İşlemin gönderilip gönderilmediğini kontrol edin.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Kurtarma işlemi gönderildi. Blok zinciri onayı bekleniyor.",
   "The network fee is deducted from the available balance.": "Ağ ücreti kullanılabilir bakiyeden düşülür.",
   "@@locale": "tr",
   "Use Max": "Maksimumu kullan",

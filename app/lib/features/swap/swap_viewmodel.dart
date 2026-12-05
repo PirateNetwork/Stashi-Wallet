@@ -7,7 +7,8 @@ import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
-import '../../core/swaps/atomic_swap_service.dart' show SwapQuoteChanged;
+import '../../core/swaps/atomic_swap_service.dart'
+    show SwapQuoteChanged, SwapRecoveryNotReady;
 import '../../core/swaps/kdf_orderbook_parser.dart' show KdfOrderbook;
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_error_messages.dart';
@@ -126,6 +127,7 @@ class SwapViewModelState {
     this.isExecuting = false,
     this.isCancelling = false,
     this.isCheckingRecovery = false,
+    this.isRecoveringFunds = false,
     this.quoteError,
     this.executionError,
     this.quote,
@@ -187,6 +189,7 @@ class SwapViewModelState {
   final bool isExecuting;
   final bool isCancelling;
   final bool isCheckingRecovery;
+  final bool isRecoveringFunds;
   final String? quoteError;
   final String? executionError;
   final SwapQuote? quote;
@@ -293,6 +296,7 @@ class SwapViewModelState {
     bool? isExecuting,
     bool? isCancelling,
     bool? isCheckingRecovery,
+    bool? isRecoveringFunds,
     String? quoteError,
     String? executionError,
     SwapQuote? quote,
@@ -385,6 +389,12 @@ class SwapViewModelState {
               (activeIntent == null ||
                   activeIntent.id == this.activeIntent?.id) &&
               this.isCheckingRecovery),
+      isRecoveringFunds:
+          isRecoveringFunds ??
+          (!clearIntent &&
+              (activeIntent == null ||
+                  activeIntent.id == this.activeIntent?.id) &&
+              this.isRecoveringFunds),
       quoteError: clearErrors ? null : (quoteError ?? this.quoteError),
       executionError: clearErrors
           ? null
@@ -2063,7 +2073,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     SwapIntent intent, {
     required bool checkRecovery,
   }) async {
-    if (checkRecovery && state.isCheckingRecovery) return;
+    if (checkRecovery &&
+        (state.isCheckingRecovery || state.isRecoveringFunds)) {
+      return;
+    }
     final generation = _walletGeneration;
     _presentIntent(intent);
     if (checkRecovery) state = state.copyWith(isCheckingRecovery: true);
@@ -2092,6 +2105,46 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         }
         _refreshOrdersAndBalances(intent.walletId);
       }
+    }
+  }
+
+  Future<void> recoverFill(SwapIntent intent, String fillUuid) async {
+    if (state.isRecoveringFunds ||
+        state.isCheckingRecovery ||
+        !_isShowingOrder(intent) ||
+        ref.read(activeWalletProvider) != intent.walletId) {
+      return;
+    }
+    final generation = _walletGeneration;
+    final execution = ref.keepAlive();
+    state = state.copyWith(isRecoveringFunds: true, clearErrors: true);
+    try {
+      final current = await _orchestrator.recoverFill(
+        intent,
+        fillUuid,
+        isAuthorized: () => _sameWallet(intent.walletId, generation),
+      );
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
+        _presentIntent(current);
+      }
+    } catch (error) {
+      if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
+        state = state.copyWith(
+          executionError: error is SwapRecoveryNotReady
+              ? 'The refund is not available yet. Check recovery and try again later.'
+                    .tr
+              : 'Check recovery to verify the current status before trying again.'
+                    .tr,
+        );
+      }
+    } finally {
+      if (_sameWallet(intent.walletId, generation)) {
+        if (_isShowingOrder(intent)) {
+          state = state.copyWith(isRecoveringFunds: false);
+        }
+        _refreshOrdersAndBalances(intent.walletId);
+      }
+      execution.close();
     }
   }
 

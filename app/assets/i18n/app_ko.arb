@@ -1,4 +1,10 @@
 {
+  "Recover funds": "자금 복구",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "복구 과정에서 이 체결의 자금을 청구하거나 환불하는 블록체인 거래가 전송될 수 있습니다. 네트워크 수수료가 부과될 수 있습니다.",
+  "The refund is not available yet. Check recovery and try again later.": "아직 환불할 수 없습니다. 복구 상태를 확인하고 나중에 다시 시도하세요.",
+  "Check recovery to verify the current status before trying again.": "다시 시도하기 전에 복구 상태를 확인하세요.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "복구 결과를 알 수 없습니다. 거래가 전송되었는지 확인하세요.",
+  "Recovery sent. Waiting for blockchain confirmation.": "복구 거래를 전송했습니다. 블록체인 확인을 기다리는 중입니다.",
   "The network fee is deducted from the available balance.": "네트워크 수수료는 사용 가능한 잔액에서 차감됩니다.",
   "@@locale": "ko",
   "Use Max": "최대 금액 사용",

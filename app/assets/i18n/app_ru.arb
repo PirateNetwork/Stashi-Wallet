@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Восстановить средства",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "При восстановлении может быть отправлена транзакция для получения или возврата средств по этой сделке. Возможна сетевая комиссия.",
+  "The refund is not available yet. Check recovery and try again later.": "Возврат пока недоступен. Проверьте статус восстановления и повторите попытку позже.",
+  "Check recovery to verify the current status before trying again.": "Перед повторной попыткой проверьте статус восстановления.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "Результат восстановления неизвестен. Проверьте, была ли отправлена транзакция.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Транзакция восстановления отправлена. Ожидается подтверждение в блокчейне.",
   "The network fee is deducted from the available balance.": "Сетевая комиссия вычитается из доступного баланса.",
   "@@locale": "ru",
   "Use Max": "Использовать максимум",

@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Tegoed herstellen",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Bij herstel kan een blockchaintransactie worden verzonden om de tegoeden van deze uitvoering te claimen of terug te betalen. Er kunnen netwerkkosten gelden.",
+  "The refund is not available yet. Check recovery and try again later.": "Terugbetaling is nog niet mogelijk. Controleer het herstel en probeer het later opnieuw.",
+  "Check recovery to verify the current status before trying again.": "Controleer de herstelstatus voordat je het opnieuw probeert.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "Het herstelresultaat is onbekend. Controleer of de transactie is verzonden.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Hersteltransactie verzonden. Wachten op blockchainbevestiging.",
   "The network fee is deducted from the available balance.": "De netwerkkosten worden afgetrokken van het beschikbare saldo.",
   "@@locale": "nl",
   "Use Max": "Maximum gebruiken",

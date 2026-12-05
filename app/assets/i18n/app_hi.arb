@@ -1,4 +1,10 @@
 {
+  "Recover funds": "फ़ंड वापस पाएं",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "रिकवरी इस फ़िल की राशि लेने या लौटाने के लिए ब्लॉकचेन लेनदेन भेज सकती है। नेटवर्क शुल्क लग सकता है।",
+  "The refund is not available yet. Check recovery and try again later.": "रिफ़ंड अभी उपलब्ध नहीं है। रिकवरी की स्थिति देखें और बाद में फिर कोशिश करें।",
+  "Check recovery to verify the current status before trying again.": "दोबारा कोशिश से पहले रिकवरी की स्थिति जांचें।",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "रिकवरी का नतीजा अज्ञात है। जांचें कि लेनदेन भेजा गया था या नहीं।",
+  "Recovery sent. Waiting for blockchain confirmation.": "रिकवरी लेनदेन भेज दिया गया है। ब्लॉकचेन पुष्टि की प्रतीक्षा है।",
   "The network fee is deducted from the available balance.": "नेटवर्क शुल्क उपलब्ध शेष राशि से काटा जाता है।",
   "@@locale": "hi",
   "Use Max": "अधिकतम इस्तेमाल करें",

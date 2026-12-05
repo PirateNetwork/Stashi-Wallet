@@ -1,4 +1,10 @@
 {
+  "Recover funds": "Recuperar fondos",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "La recuperación puede enviar una transacción en la cadena para reclamar o reembolsar esta ejecución. Pueden aplicarse comisiones de red.",
+  "The refund is not available yet. Check recovery and try again later.": "El reembolso aún no está disponible. Comprueba la recuperación y vuelve a intentarlo más tarde.",
+  "Check recovery to verify the current status before trying again.": "Comprueba el estado de la recuperación antes de volver a intentarlo.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "El resultado de la recuperación es desconocido. Comprueba si se envió la transacción.",
+  "Recovery sent. Waiting for blockchain confirmation.": "Recuperación enviada. Esperando confirmación de la cadena.",
   "The network fee is deducted from the available balance.": "La comisión de red se deduce del saldo disponible.",
   "@@locale": "es",
   "Use Max": "Usar el máximo",

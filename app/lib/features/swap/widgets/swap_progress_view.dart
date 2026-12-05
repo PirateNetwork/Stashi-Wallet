@@ -18,6 +18,7 @@ class SwapProgressView extends StatelessWidget {
     required this.isError,
     required this.onDone,
     this.onRetry,
+    this.onRecoverFunds,
     this.onBack,
     this.side = SwapSide.buyArrr,
     this.pair = SwapPair.arrrLtc,
@@ -31,6 +32,8 @@ class SwapProgressView extends StatelessWidget {
     this.noUnfilledOrders = false,
     this.isCancelling = false,
     this.isCheckingRecovery = false,
+    this.isRecoveringFunds = false,
+    this.manualRecoveryPending = false,
     this.isRecoveryWithdrawal = false,
     this.keepsReceivedBalance = false,
     this.orderProgress,
@@ -43,6 +46,7 @@ class SwapProgressView extends StatelessWidget {
   final bool isError;
   final VoidCallback onDone;
   final VoidCallback? onRetry;
+  final VoidCallback? onRecoverFunds;
   final VoidCallback? onBack;
   final SwapSide side;
   final SwapPair pair;
@@ -56,6 +60,8 @@ class SwapProgressView extends StatelessWidget {
   final bool noUnfilledOrders;
   final bool isCancelling;
   final bool isCheckingRecovery;
+  final bool isRecoveringFunds;
+  final bool manualRecoveryPending;
   final bool isRecoveryWithdrawal;
   final bool keepsReceivedBalance;
   final SwapOrderProgress? orderProgress;
@@ -75,6 +81,8 @@ class SwapProgressView extends StatelessWidget {
     final fillsSettled = details?.fillsSettled ?? false;
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final title = switch (intentStatus) {
+      SwapIntentStatus.refundPending when manualRecoveryPending =>
+        'Recovery'.tr,
       SwapIntentStatus.refundPending => 'Refund pending'.tr,
       SwapIntentStatus.refunded => 'Swap refunded'.tr,
       SwapIntentStatus.recoveryRequired =>
@@ -380,13 +388,29 @@ class SwapProgressView extends StatelessWidget {
               intentStatus == SwapIntentStatus.refunded) ...[
             const SizedBox(height: PSpacing.xl),
             if (needsAttention && onRetry != null) ...[
+              if (onRecoverFunds != null || isRecoveringFunds) ...[
+                PButton(
+                  text: 'Recover funds'.tr,
+                  fullWidth: true,
+                  loading: isRecoveringFunds,
+                  onPressed: isCheckingRecovery || isRecoveringFunds
+                      ? null
+                      : onRecoverFunds,
+                ),
+                const SizedBox(height: PSpacing.sm),
+              ],
               PButton(
                 text: isCheckingRecovery
                     ? 'Checking status'.tr
                     : 'Check recovery'.tr,
                 fullWidth: true,
                 loading: isCheckingRecovery,
-                onPressed: isCheckingRecovery ? null : onRetry,
+                variant: onRecoverFunds == null && !isRecoveringFunds
+                    ? PButtonVariant.primary
+                    : PButtonVariant.outline,
+                onPressed: isCheckingRecovery || isRecoveringFunds
+                    ? null
+                    : onRetry,
               ),
               const SizedBox(height: PSpacing.sm),
               PButton(

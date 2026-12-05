@@ -1101,6 +1101,8 @@ class SwapQuote {
 
 class SwapIntent {
   static const recoveryDeliveryKey = 'recoveryDelivery';
+  static const kdfRecoveryCandidatesKey = 'kdfRecoveryCandidates';
+  static String kdfRecoveryKey(String fillUuid) => 'kdfRecovery-$fillUuid';
   const SwapIntent({
     required this.id,
     required this.walletId,
@@ -1181,6 +1183,19 @@ class SwapIntent {
   final Decimal? actualReceiveAmount;
 
   bool get isRecoveryWithdrawal => journal['recoveryWithdrawal'] == true;
+
+  List<String> get recoverableFillUuids {
+    final candidates = journal[kdfRecoveryCandidatesKey];
+    if (status.isTerminal || isRecoveryWithdrawal || candidates is! List) {
+      return const [];
+    }
+    return [
+      for (final uuid in childSwapUuids)
+        if (candidates.contains(uuid) &&
+            !journal.containsKey(kdfRecoveryKey(uuid)))
+          uuid,
+    ];
+  }
 
   /// Version 2 never broadcasts a recovery withdrawal until the signed
   /// delivery is stored. A missing key in a saved draft means there was no send.

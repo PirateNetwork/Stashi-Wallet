@@ -1,4 +1,10 @@
 {
+  "Recover funds": "استرداد الأموال",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "قد يرسل الاسترداد معاملة على السلسلة للمطالبة بأموال هذا التنفيذ أو ردّها. قد تُطبق رسوم الشبكة.",
+  "The refund is not available yet. Check recovery and try again later.": "ردّ الأموال غير متاح بعد. تحقق من حالة الاسترداد وحاول لاحقًا.",
+  "Check recovery to verify the current status before trying again.": "تحقق من حالة الاسترداد قبل المحاولة مرة أخرى.",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "نتيجة الاسترداد غير معروفة. تحقق مما إذا كانت المعاملة قد أُرسلت.",
+  "Recovery sent. Waiting for blockchain confirmation.": "أُرسلت معاملة الاسترداد. في انتظار تأكيد الشبكة.",
   "The network fee is deducted from the available balance.": "تُخصم رسوم الشبكة من الرصيد المتاح.",
   "@@locale": "ar",
   "Use Max": "استخدام الحد الأقصى",

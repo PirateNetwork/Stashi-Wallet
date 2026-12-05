@@ -1,4 +1,10 @@
 {
+  "Recover funds": "找回资金",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "找回资金时可能会发送链上交易，以领取或退回这笔成交的资金。可能产生网络手续费。",
+  "The refund is not available yet. Check recovery and try again later.": "暂时无法退款。请检查恢复状态，稍后重试。",
+  "Check recovery to verify the current status before trying again.": "请先检查当前的恢复状态，再重试。",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "恢复结果未知。请检查是否已发送恢复交易。",
+  "Recovery sent. Waiting for blockchain confirmation.": "已发送恢复交易，正在等待链上确认。",
   "The network fee is deducted from the available balance.": "网络手续费将从可用余额中扣除。",
   "@@locale": "zh_CN",
   "Use Max": "使用最大金额",

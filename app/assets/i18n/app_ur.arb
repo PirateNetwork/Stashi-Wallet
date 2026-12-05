@@ -1,4 +1,10 @@
 {
+  "Recover funds": "فنڈز بازیافت کریں",
+  "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "اس سودے کی رقم حاصل یا واپس کرنے کے لیے ایک بلاک چین ٹرانزیکشن بھیجی جا سکتی ہے۔ نیٹ ورک فیس لاگو ہو سکتی ہے۔",
+  "The refund is not available yet. Check recovery and try again later.": "رقم کی واپسی ابھی ممکن نہیں۔ بازیافت کی حیثیت دیکھیں اور بعد میں دوبارہ کوشش کریں۔",
+  "Check recovery to verify the current status before trying again.": "دوبارہ کوشش سے پہلے بازیافت کی موجودہ حیثیت چیک کریں۔",
+  "The recovery result is unknown. Check recovery to verify whether it was sent.": "بازیافت کا نتیجہ نامعلوم ہے۔ چیک کریں کہ ٹرانزیکشن بھیجی گئی تھی یا نہیں۔",
+  "Recovery sent. Waiting for blockchain confirmation.": "بازیافت کی ٹرانزیکشن بھیج دی گئی ہے۔ بلاک چین کی تصدیق کا انتظار ہے۔",
   "The network fee is deducted from the available balance.": "نیٹ ورک فیس دستیاب بیلنس سے کاٹی جاتی ہے۔",
   "@@locale": "ur",
   "Use Max": "زیادہ سے زیادہ رقم استعمال کریں",
