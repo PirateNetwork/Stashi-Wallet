@@ -55,6 +55,52 @@ class KdfSwapEngineException implements Exception {
   String toString() => message;
 }
 
+enum KdfRecoveryAction { refundedMyPayment, spentOtherPayment }
+
+/// The identifying fields returned by the engine after a recovery send.
+/// The RPC also returns signed bytes, which this receipt does not retain.
+class KdfRecoveryReceipt {
+  const KdfRecoveryReceipt({
+    required this.action,
+    required this.coin,
+    required this.txHash,
+  });
+
+  final KdfRecoveryAction action;
+  final String coin;
+  final String txHash;
+
+  factory KdfRecoveryReceipt.fromJson(Map<String, dynamic> json) {
+    final action = switch (json['action']) {
+      'RefundedMyPayment' => KdfRecoveryAction.refundedMyPayment,
+      'SpentOtherPayment' => KdfRecoveryAction.spentOtherPayment,
+      _ => throw const FormatException('Invalid swap recovery action.'),
+    };
+    final coin = json['coin'];
+    final hash = json['tx_hash'];
+    if (coin is! String ||
+        !SwapAsset.values.any((asset) => asset.ticker == coin) ||
+        hash is! String ||
+        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
+      throw const FormatException('Invalid swap recovery transaction.');
+    }
+    return KdfRecoveryReceipt(
+      action: action,
+      coin: coin,
+      txHash: hash.toLowerCase(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'action': switch (action) {
+      KdfRecoveryAction.refundedMyPayment => 'RefundedMyPayment',
+      KdfRecoveryAction.spentOtherPayment => 'SpentOtherPayment',
+    },
+    'coin': coin,
+    'tx_hash': txHash,
+  };
+}
+
 typedef KdfSwapNetworkPolicyReader = KdfSwapNetworkPolicy Function();
 typedef KdfSwapStartupForTesting = Future<void> Function(
   String walletId,
@@ -1148,6 +1194,57 @@ class KdfSwapEngine {
       }
       rethrow;
     }
+  }
+
+  Future<KdfRecoveryReceipt> recoverFunds(String uuid) async {
+    final response = await _rpc(
+      KdfSwapPayloads.recoverFunds(rpcPass: _requireRpcPass(), uuid: uuid),
+    );
+    final result = response['result'];
+    if (result is! Map<String, dynamic>) {
+      throw const FormatException('Missing swap recovery receipt.');
+    }
+    return KdfRecoveryReceipt.fromJson(result);
+  }
+
+  /// Confirm recovery against the exact transaction and a positive wallet
+  /// credit. KDF can return a receipt before wallet history indexes the send.
+  Future<KdfSwapExecution> observeRecoveredFill(
+    KdfSwapExecution fill,
+    KdfRecoveryReceipt receipt,
+  ) async {
+    if (receipt.action == KdfRecoveryAction.spentOtherPayment) {
+      if (receipt.coin != fill.otherCoin) return fill;
+      final claim = await _settlementFromHistory(
+        fill.withSettlement(
+          phase: KdfSwapPhase.succeeded,
+          receiveTxHash: receipt.txHash,
+          receiveConfirmed: false,
+        ),
+        const {},
+      );
+      return claim.receiveConfirmed ? claim : fill;
+    }
+    if (receipt.coin != fill.myCoin || fill.myAmount == null) return fill;
+    final history = await _findHistoryTransactions(
+      receipt.coin,
+      (transaction) =>
+          transaction['coin'] == receipt.coin &&
+          transaction['tx_hash']?.toString().toLowerCase() == receipt.txHash,
+    );
+    if (history.length != 1) return fill;
+    final record = history.single;
+    final credit = _verifiedBalanceChange(record.transaction);
+    if (credit == null ||
+        credit <= Decimal.zero ||
+        credit > fill.myAmount! ||
+        !_historyIsConfirmed(record.transaction, record.currentHeight)) {
+      return fill;
+    }
+    return fill.withSettlement(
+      phase: KdfSwapPhase.refunded,
+      refundConfirmed: true,
+    );
   }
 
   /// Confirms that both outgoing transactions of a V1 taker fill debited this

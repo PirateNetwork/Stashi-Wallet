@@ -160,6 +160,17 @@ class KdfSwapPayloads {
     'params': {'uuid': uuid},
   };
 
+  // Reloaded registers this method in the legacy dispatcher, with nested
+  // parameters. Adding an mmrpc version routes it to a different dispatcher.
+  static Map<String, dynamic> recoverFunds({
+    required String rpcPass,
+    required String uuid,
+  }) => {
+    'method': 'recover_funds_of_swap',
+    'userpass': rpcPass,
+    'params': {'uuid': uuid},
+  };
+
   static Map<String, dynamic> withdraw({
     required String rpcPass,
     required String coin,

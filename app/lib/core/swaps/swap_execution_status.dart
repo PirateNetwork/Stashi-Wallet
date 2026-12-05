@@ -36,6 +36,7 @@ class KdfSwapExecution {
     this.receiveNetworkFee,
     this.receiveConfirmed = false,
     this.recoverable = false,
+    this.recoveryOffered = false,
     this.startedAt,
     this.refundAvailableAt,
     this.orderUuid,
@@ -62,6 +63,10 @@ class KdfSwapExecution {
   final Decimal? receiveNetworkFee;
   final bool receiveConfirmed;
   final bool recoverable;
+
+  /// Reloaded's explicit indication for a finished swap. This is only a hint
+  /// to offer recovery. KDF checks current chain state before acting.
+  final bool recoveryOffered;
   final DateTime? startedAt;
   final DateTime? refundAvailableAt;
   final String? orderUuid;
@@ -85,6 +90,7 @@ class KdfSwapExecution {
       );
 
   KdfSwapExecution withSettlement({
+    KdfSwapPhase? phase,
     Decimal? netReceivedAmount,
     Decimal? protocolFee,
     Decimal? receiveNetworkFee,
@@ -93,7 +99,7 @@ class KdfSwapExecution {
     bool? refundConfirmed,
   }) => KdfSwapExecution(
     uuid: uuid,
-    phase: phase,
+    phase: phase ?? this.phase,
     role: role,
     events: events,
     myCoin: myCoin,
@@ -108,6 +114,7 @@ class KdfSwapExecution {
     receiveNetworkFee: receiveNetworkFee ?? this.receiveNetworkFee,
     receiveConfirmed: receiveConfirmed ?? this.receiveConfirmed,
     recoverable: recoverable,
+    recoveryOffered: recoveryOffered,
     startedAt: startedAt,
     refundAvailableAt: refundAvailableAt,
     orderUuid: orderUuid,
@@ -316,6 +323,12 @@ class KdfSwapExecution {
       // its timelock, so keep it nonterminal until a refund/redemption exists.
       recoverable:
           !refunded && (fundedFailure || result['recoverable'] == true),
+      recoveryOffered:
+          !v2 &&
+          finished &&
+          !refunded &&
+          phase == KdfSwapPhase.refundPending &&
+          result['recoverable'] == true,
       refundAvailableAt: waitUntil == null
           ? null
           : _dateFromKdfMillis(waitUntil * 1000),

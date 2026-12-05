@@ -143,6 +143,21 @@ void main() {
         expect(status.phase, KdfSwapPhase.refundPending);
         expect(status.isTerminal, isFalse);
         expect(status.recoverable, isTrue);
+        expect(status.recoveryOffered, isFalse);
+        final finished = _legacy([
+          'TakerPaymentSent',
+          'TakerPaymentRefundFailed',
+          'Finished',
+        ]);
+        expect(
+          KdfSwapExecution.fromResponse(finished, uuid: 's').recoveryOffered,
+          isFalse,
+        );
+        (finished['result'] as Map)['recoverable'] = true;
+        expect(
+          KdfSwapExecution.fromResponse(finished, uuid: 's').recoveryOffered,
+          isTrue,
+        );
       },
     );
 

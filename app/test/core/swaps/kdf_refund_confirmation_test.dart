@@ -47,6 +47,122 @@ void main() {
     'confirmations': 11,
   };
 
+  test('recovery uses the legacy RPC and discards the signed bytes', () async {
+    final engine = KdfSwapEngine(
+      rpcForTesting: (request) async {
+        expect(request['method'], 'recover_funds_of_swap');
+        expect(request.containsKey('mmrpc'), isFalse);
+        expect(request['params'], {'uuid': 'swap'});
+        return {
+          'result': {
+            'action': 'RefundedMyPayment',
+            'coin': 'ARRR',
+            'tx_hash': refundHash.toUpperCase(),
+            'tx_hex': '0123456789abcdef',
+          },
+        };
+      },
+    );
+    addTearDown(engine.dispose);
+    expect((await engine.recoverFunds('swap')).toJson(), {
+      'action': 'RefundedMyPayment',
+      'coin': 'ARRR',
+      'tx_hash': refundHash,
+    });
+  });
+
+  test('a legacy error has no trustworthy recovery receipt', () async {
+    final engine = KdfSwapEngine(
+      rpcForTesting: (_) async => {
+        'error':
+            'Too early to refund, wait until 1796415181 (matched the swap key)',
+      },
+    );
+    addTearDown(engine.dispose);
+    await expectLater(
+      engine.recoverFunds('swap'),
+      throwsA(isA<KdfSwapEngineException>()),
+    );
+  });
+
+  test(
+    'a recovered claim uses the confirmed receive asset and amount',
+    () async {
+      final claim = KdfRecoveryReceipt(
+        action: KdfRecoveryAction.spentOtherPayment,
+        coin: 'LTC',
+        txHash: refundHash,
+      );
+      var amount = '0.41';
+      final engine = KdfSwapEngine(
+        rpcForTesting: (_) async => {
+          'result': {
+            'current_block': 100,
+            'transactions': [
+              {
+                ...receipt(),
+                'coin': 'LTC',
+                'received_by_me': amount,
+                'my_balance_change': amount,
+              },
+            ],
+          },
+        },
+      );
+      addTearDown(engine.dispose);
+      final fill = KdfSwapExecution.fromResponse(
+        refunded(),
+        uuid: 'swap',
+      ).withSettlement(phase: KdfSwapPhase.refundPending);
+      expect(
+        (await engine.observeRecoveredFill(fill, claim)).receiveConfirmed,
+        isFalse,
+      );
+      amount = '0.39';
+      final result = await engine.observeRecoveredFill(fill, claim);
+      expect(result.phase, KdfSwapPhase.succeeded);
+      expect(result.receiveConfirmed, isTrue);
+      expect(result.netReceivedAmount, Decimal.parse('0.39'));
+      expect(result.receiveTxHash, refundHash);
+    },
+  );
+
+  test('a recovery receipt needs an exact confirmed wallet credit', () async {
+    final fill = KdfSwapExecution.fromResponse(
+      refunded(),
+      uuid: 'swap',
+    ).withSettlement(phase: KdfSwapPhase.refundPending);
+    final refund = KdfRecoveryReceipt(
+      action: KdfRecoveryAction.refundedMyPayment,
+      coin: 'ARRR',
+      txHash: refundHash,
+    );
+    var row = {...receipt(), 'tx_hash': 'a' * 64};
+    final engine = KdfSwapEngine(
+      rpcForTesting: (_) async => {
+        'result': {
+          'current_block': 100,
+          'transactions': [row],
+        },
+      },
+    );
+    addTearDown(engine.dispose);
+    expect(
+      (await engine.observeRecoveredFill(fill, refund)).refundConfirmed,
+      isFalse,
+    );
+    row = {...receipt(), 'block_height': 0, 'confirmations': 0};
+    expect(
+      (await engine.observeRecoveredFill(fill, refund)).refundConfirmed,
+      isFalse,
+    );
+    row = receipt();
+    expect(
+      (await engine.observeRecoveredFill(fill, refund)).refundConfirmed,
+      isTrue,
+    );
+  });
+
   test(
     'refund is reusable only after exact coherent confirmed history credit',
     () async {

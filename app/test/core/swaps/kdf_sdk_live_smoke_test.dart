@@ -206,6 +206,17 @@ void main() {
                 (market['result'] as Map)['net_id'] != 8762) {
               throw StateError('Unexpected engine network.');
             }
+            phase = 'recovery RPC dispatch';
+            final missingSwap = await sdk.client.executeRpc(
+              KdfSwapPayloads.recoverFunds(
+                rpcPass: rpcPassword,
+                uuid: '8c33bc00-bd67-4cb9-ad3b-ca7620ffc1db',
+              ),
+            );
+            if (!missingSwap.toString().contains('swap data is not found')) {
+              throw StateError('Missing swap did not reach the recovery RPC.');
+            }
+            Zone.root.print('SDK smoke: recovery RPC dispatch verified');
             if (checkPublicBook) {
               phase = 'market connectivity';
               for (final pair in SwapPair.values) {
