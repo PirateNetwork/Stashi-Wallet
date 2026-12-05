@@ -1,0 +1,11 @@
+{
+  "name": "@stashi/glob-compat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Callback compatibility for the React Native example tooling",
+  "main": "index.cjs",
+  "license": "MIT",
+  "dependencies": {
+    "glob-modern": "npm:glob@14.0.7"
+  }
+}
