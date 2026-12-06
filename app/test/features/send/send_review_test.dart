@@ -1,15 +1,26 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/ffi_bridge.dart' show TorStatusDetails;
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/price_providers.dart';
+import 'package:pirate_wallet/core/providers/rust_init_provider.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/core/providers/connection_status_provider.dart';
+import 'package:pirate_wallet/core/services/address_rotation_service.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/send/send_screen.dart';
+import 'package:pirate_wallet/features/send/send_draft.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+import 'package:pirate_wallet/features/settings/providers/transport_providers.dart';
+import 'package:pirate_wallet/features/unlock/unlock_screen.dart';
+import 'package:pirate_wallet/routes/app_router.dart';
+import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/ui/molecules/p_card.dart';
 
 import '../../support/restored_wallet_api.dart';
@@ -18,10 +29,13 @@ import '../../support/tooltip_finder.dart';
 const _recipient =
     'zs1stashi9x4y0ku3z7g5m2r8e6p0q4w7t9n3c5v8b2x6a0s4d7f9h3j5k8l2p6q0w4e7r9t';
 const _memo = 'October studio rent. Please retain this complete private note.';
+const _walletId = 'review-wallet';
+const _appPassphrase = 'wallet passphrase used only in tests';
+const _decoyPassphrase = 'decoy passphrase used only in tests';
 
 class _Wallet extends ActiveWalletNotifier {
   @override
-  String? build() => 'review-wallet';
+  String? build() => _walletId;
 }
 
 class _NormalMode extends DecoyModeNotifier {
@@ -37,12 +51,44 @@ class _NoBiometrics extends BiometricsPreferenceNotifier {
   Future<bool> readPersistedValue() async => false;
 }
 
+class _ReadyTor extends TorStatusNotifier {
+  @override
+  TorStatusDetails build() => const TorStatusDetails(status: 'ready');
+}
+
 class _Api extends RestoredWalletApi {
   BigInt spendable = BigInt.from(5000000000000);
   ArrrPriceQuote? quote;
   PendingTx? built;
+  String activeWallet = _walletId;
+  bool decoy = false;
+  int builds = 0;
   int signatures = 0;
   int broadcasts = 0;
+  Completer<void>? allowSignature;
+
+  @override
+  Future<String?> crateApiGetActiveWallet() async => activeWallet;
+
+  @override
+  Future<bool> crateApiIsDecoyMode() async => decoy;
+
+  @override
+  Future<void> crateApiUnlockApp({required String passphrase}) async {
+    if (passphrase != _appPassphrase) throw StateError('Invalid passphrase');
+    decoy = false;
+  }
+
+  @override
+  Future<bool> crateApiHasDuressPassphrase() async => true;
+
+  @override
+  Future<bool> crateApiVerifyDuressPassphrase({
+    required String passphrase,
+  }) async {
+    decoy = passphrase == _decoyPassphrase;
+    return decoy;
+  }
 
   @override
   Future<SpendabilityStatus> crateApiGetSpendabilityStatus({
@@ -63,6 +109,7 @@ class _Api extends RestoredWalletApi {
     required List<Output> outputs,
     BigInt? feeOpt,
   }) async {
+    builds++;
     final amount = outputs.fold(
       BigInt.zero,
       (sum, output) => sum + output.amount,
@@ -87,6 +134,7 @@ class _Api extends RestoredWalletApi {
     required PendingTx pending,
   }) async {
     signatures++;
+    await allowSignature?.future;
     return SignedTx(
       txid: 'not-broadcast',
       raw: Uint8List(0),
@@ -103,7 +151,7 @@ class _Api extends RestoredWalletApi {
   @override
   Future<bool> crateApiVerifyAppPassphrase({
     required String passphrase,
-  }) async => false;
+  }) async => passphrase == _appPassphrase;
 }
 
 void main() {
@@ -120,7 +168,29 @@ void main() {
         );
     container = ProviderContainer.test(
       overrides: [
+        rustInitProvider.overrideWith((ref) async {}),
+        lockAppProvider.overrideWithValue(() async {}),
+        hasAppPassphraseProvider.overrideWith((ref) async => true),
+        walletsExistProvider.overrideWith((ref) async => true),
+        walletsProvider.overrideWith(
+          (ref) async => [
+            const WalletMeta(
+              id: _walletId,
+              name: 'Test wallet',
+              createdAt: 0,
+              watchOnly: false,
+              birthdayHeight: 1,
+            ),
+          ],
+        ),
         activeWalletProvider.overrideWith(_Wallet.new),
+        connectionStatusLevelProvider.overrideWithValue(
+          ConnectionStatusLevel.secure,
+        ),
+        syncProgressStreamProvider.overrideWith((ref) => const Stream.empty()),
+        transactionStreamProvider.overrideWith((ref) => const Stream.empty()),
+        torStatusProvider.overrideWith(_ReadyTor.new),
+        walletInitRotationWatcherProvider.overrideWithValue(null),
         decoyModeProvider.overrideWith(_NormalMode.new),
         biometricsEnabledProvider.overrideWith(_NoBiometrics.new),
         balanceStreamProvider.overrideWith(
@@ -139,7 +209,6 @@ void main() {
         ),
       ],
     );
-    container.read(appUnlockedProvider.notifier).unlocked = true;
   });
 
   tearDown(RustLib.dispose);
@@ -155,24 +224,38 @@ void main() {
     bool expectBuilt = true,
     bool useFiat = false,
     bool openReview = true,
+    bool routed = false,
   }) async {
+    container.read(appUnlockedProvider.notifier).unlocked = true;
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final theme = light ? PTheme.light() : PTheme.dark();
+    Widget builder(BuildContext context, Widget? child) {
+      AppColors.syncWithTheme(Theme.of(context).brightness);
+      return MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      );
+    }
+
+    final router = routed
+        ? (container.read(appRouterProvider)..go('/send'))
+        : null;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-          theme: light ? PTheme.light() : PTheme.dark(),
-          builder: (context, child) {
-            AppColors.syncWithTheme(Theme.of(context).brightness);
-            return MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(textScale)),
-              child: child!,
-            );
-          },
-          home: const SendScreen(),
-        ),
+        child: router != null
+            ? MaterialApp.router(
+                theme: theme,
+                builder: builder,
+                routerConfig: router,
+              )
+            : MaterialApp(
+                theme: theme,
+                builder: builder,
+                home: const SendScreen(),
+              ),
       ),
     );
     await tester.pumpAndSettle();
@@ -217,6 +300,180 @@ void main() {
     expect(api.signatures, 0);
     expect(api.broadcasts, 0);
   }
+
+  Future<void> unlockAfterInterrupt(
+    WidgetTester tester,
+    String passphrase,
+  ) async {
+    final locking = container.read(appUnlockedProvider.notifier).lock();
+    await tester.pumpAndSettle();
+    await locking;
+    expect(container.read(sendDraftStoreProvider).pending, isNotNull);
+    expect(find.byType(UnlockScreen), findsOneWidget);
+    expect(find.byType(SendScreen), findsNothing);
+    expect(find.text(_recipient), findsNothing);
+    expect(find.text('Confirm send'), findsNothing);
+    await tester.enterText(find.byType(TextField), passphrase);
+    await tester.ensureVisible(find.widgetWithText(PButton, 'Unlock'));
+    await tester.tap(find.widgetWithText(PButton, 'Unlock'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> authorizeSend(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Unlock to send'));
+    await tester.tap(find.text('Unlock to send'));
+    await tester.pumpAndSettle();
+    final authorization = find.widgetWithText(AlertDialog, 'Confirm send');
+    await tester.enterText(
+      find.descendant(of: authorization, matching: find.byType(TextField)),
+      _appPassphrase,
+    );
+    await tester.tap(
+      find.descendant(of: authorization, matching: find.text('Confirm')),
+    );
+    await tester.pump();
+  }
+
+  testWidgets(
+    'same-wallet unlock restores the form and requires a new review',
+    (tester) async {
+      await review(tester, routed: true, withMemo: true);
+      await tester.ensureVisible(find.text('Unlock to send'));
+      await tester.tap(find.text('Unlock to send'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm send'), findsOneWidget);
+
+      await unlockAfterInterrupt(tester, _appPassphrase);
+      expect(container.read(appRouterProvider).state.uri.path, '/send');
+      expect(find.text(_recipient), findsOneWidget);
+      expect(find.text('12.12345678'), findsOneWidget);
+      expect(find.text('Unlock to send'), findsNothing);
+      expect(api.builds, 1);
+      expect(api.signatures, 0);
+      expect(api.broadcasts, 0);
+
+      await tester.ensureVisible(find.text('Review transaction'));
+      await tester.tap(find.text('Review transaction'));
+      await tester.pumpAndSettle();
+      expect(api.builds, 2);
+      expect(api.built!.outputs.single.memo, _memo);
+      expect(api.built!.outputs.single.amount, BigInt.from(1212345678));
+      expect(api.signatures, 0);
+      expect(api.broadcasts, 0);
+      expect(find.text('Unlock to send'), findsOneWidget);
+      expect(container.read(sendDraftStoreProvider).pending, isNull);
+
+      await authorizeSend(tester);
+      await tester.pumpAndSettle();
+      expect(api.signatures, 1);
+      expect(api.broadcasts, 1);
+    },
+  );
+
+  testWidgets(
+    'locking during signing does not restore the payment as a draft',
+    (tester) async {
+      final signing = api.allowSignature = Completer<void>();
+      await review(tester, routed: true);
+      await authorizeSend(tester);
+      expect(api.signatures, 1);
+      expect(api.broadcasts, 0);
+
+      final locking = container.read(appUnlockedProvider.notifier).lock();
+      await tester.pumpAndSettle();
+      await locking;
+      expect(find.byType(UnlockScreen), findsOneWidget);
+      expect(container.read(sendDraftStoreProvider).pending, isNull);
+
+      signing.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(UnlockScreen), findsOneWidget);
+      expect(api.broadcasts, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final (name, passphrase, otherWallet) in [
+    ('decoy unlock', _decoyPassphrase, false),
+    ('different wallet', _appPassphrase, true),
+  ]) {
+    testWidgets('$name discards the interrupted payment', (tester) async {
+      await review(tester, routed: true, openReview: false);
+      if (otherWallet) api.activeWallet = 'different-wallet';
+      await unlockAfterInterrupt(tester, passphrase);
+
+      expect(container.read(appRouterProvider).state.uri.path, '/home');
+      expect(container.read(sendDraftStoreProvider).pending, isNull);
+      expect(find.byType(SendScreen), findsNothing);
+      expect(find.text(_recipient), findsNothing);
+      expect(api.builds, 0);
+      expect(api.signatures, 0);
+      expect(api.broadcasts, 0);
+    });
+  }
+
+  testWidgets('a missing draft spend source requires an explicit selection', (
+    tester,
+  ) async {
+    await review(
+      tester,
+      routed: true,
+      openReview: false,
+      size: const Size(960, 1000),
+    );
+    await tester.ensureVisible(find.text('Additional options'));
+    await tester.tap(find.text('Additional options'));
+    await tester.pumpAndSettle();
+    final selector = find.widgetWithText(ListTile, 'Spend from');
+    await tester.ensureVisible(selector);
+    tester.widget<ListTile>(selector).onTap!();
+    await tester.pumpAndSettle();
+    final key = find.text('Seed account 2');
+    await tester.scrollUntilVisible(
+      key,
+      100,
+      scrollable: find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await Scrollable.ensureVisible(tester.element(key), alignment: 0.3);
+    await tester.pumpAndSettle();
+    await tester.tap(key.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+
+    api.visibleKeyCount = 1;
+    await unlockAfterInterrupt(tester, _appPassphrase);
+
+    expect(find.text(_recipient), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    final reviewButton = find.ancestor(
+      of: find.text('Review transaction'),
+      matching: find.byType(PButton),
+    );
+    await tester.ensureVisible(reviewButton);
+    expect(tester.widget<PButton>(reviewButton).onPressed, isNull);
+    expect(api.builds, 0);
+    expect(api.signatures, 0);
+    expect(api.broadcasts, 0);
+
+    final options = find.text('Additional options');
+    if (selector.evaluate().isEmpty) {
+      await tester.ensureVisible(options);
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+    }
+    tester.widget<ListTile>(selector).onTap!();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PButton>(find.widgetWithText(PButton, 'Done')).onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('Auto (all keys)').hitTestable());
+    await tester.pumpAndSettle();
+    expect(tester.widget<PButton>(reviewButton).onPressed, isNotNull);
+  });
 
   testWidgets('large ARRR payment keeps its final atomic unit through review', (
     tester,

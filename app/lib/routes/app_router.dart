@@ -40,6 +40,7 @@ import '../features/onboarding/screens/ivk_import_screen.dart';
 import '../features/onboarding/screens/birthday_picker_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/send/send_screen.dart';
+import '../features/send/send_draft.dart';
 import '../features/pay/pay_screen.dart';
 import '../features/payment_disclosure/payment_disclosure_verifier_screen.dart';
 import '../features/settings/screens/biometrics_screen.dart';
@@ -355,6 +356,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state: state,
           child: SendScreen(
             initialAddress: state.uri.queryParameters['address'],
+            resumeDraft: state.extra == resumeSendDraft,
           ),
         ),
       ),

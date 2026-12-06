@@ -41,6 +41,7 @@ import '../settings/providers/preferences_providers.dart';
 import '../address_book/address_book_screen.dart';
 import '../address_book/models/address_entry.dart';
 import '../../core/i18n/arb_text_localizer.dart';
+import 'send_draft.dart';
 import 'send_fee.dart';
 import 'send_amount.dart';
 import 'send_fee_selector.dart';
@@ -202,9 +203,10 @@ enum _SendHeaderAction { addRecipient, resetForm }
 
 /// Send screen with multi-output support
 class SendScreen extends ConsumerStatefulWidget {
-  const SendScreen({super.key, this.initialAddress});
+  const SendScreen({super.key, this.initialAddress, this.resumeDraft = false});
 
   final String? initialAddress;
+  final bool resumeDraft;
 
   @override
   ConsumerState<SendScreen> createState() => _SendScreenState();
@@ -239,6 +241,8 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   BigInt? _cachedSpendable;
 
   WalletId? _walletId;
+  WalletId? _resumedWalletId;
+  SendDraftSource? _draftSpendSource;
   Future<void>? _spendSourcesLoadInFlight;
   List<KeyGroupInfo> _spendableKeys = [];
   List<KeyGroupInfo> _selectableKeys = [];
@@ -264,6 +268,27 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       _outputs.first.addressController.text = initialAddress;
       _outputs.first.address = initialAddress;
     }
+    if (widget.resumeDraft &&
+        ref.read(appUnlockedProvider) &&
+        !ref.read(decoyModeProvider)) {
+      final draft = ref.read(sendDraftStoreProvider).take();
+      final activeWallet = ref.read(activeWalletProvider);
+      if (draft != null &&
+          (activeWallet == null || activeWallet == draft.walletId)) {
+        _restoreDraft(draft);
+        final draftWalletId = draft.walletId;
+        ref.listenManual(activeWalletProvider, (_, walletId) {
+          if (walletId != null &&
+              walletId != draftWalletId &&
+              ref.read(appUnlockedProvider)) {
+            context.go('/home');
+          }
+        });
+      }
+    }
+    ref.listenManual(appUnlockedProvider, (wasUnlocked, unlocked) {
+      if (wasUnlocked == true && !unlocked) _saveInterruptedDraft();
+    });
     _checkWatchOnlyStatus();
     _updateFeePreview();
     _loadFeeInfo();
@@ -272,12 +297,98 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = ref.read(activeWalletProvider) ?? _resumedWalletId;
     if (_walletId != walletId) {
       _walletId = walletId;
       _autoConsolidationPromptShown = false;
       _loadSpendSources();
       _loadRecipientSuggestions();
+    }
+  }
+
+  void _saveInterruptedDraft() {
+    final activeRoute = ModalRoute.of(context);
+    if (ref.read(decoyModeProvider) ||
+        activeRoute?.isActive != true ||
+        (_currentStep != SendStep.recipients &&
+            _currentStep != SendStep.review)) {
+      return;
+    }
+    final activeWallet = ref.read(activeWalletProvider);
+    final walletId = _walletId ?? activeWallet;
+    if (walletId == null ||
+        (activeWallet != null && activeWallet != walletId)) {
+      return;
+    }
+
+    final recipients = _outputs.map(
+      (output) => (
+        address: output.addressController.text,
+        amount: output.amountController.text,
+        memo: output.memoController.text,
+      ),
+    );
+    if (recipients.every(
+      (entry) =>
+          entry.address.isEmpty && entry.amount.isEmpty && entry.memo.isEmpty,
+    )) {
+      return;
+    }
+    final fiatQuote = _showFiatAmounts ? _currentQuoteForInput() : null;
+    if (_showFiatAmounts && fiatQuote == null) return;
+    final source = _draftSpendSource ?? _selectedSpendSource;
+    ref.read(sendDraftStoreProvider).pending = SendDraft(
+      walletId: walletId,
+      recipients: recipients,
+      fee: SendFeeSelection(
+        preset: _feePreset,
+        feeArrrtoshis: _selectedFeeArrrtoshis,
+        customFeeArrrtoshis: _feeState.customFeeArrrtoshis,
+      ),
+      fiatQuote: fiatQuote,
+      source: source,
+    );
+  }
+
+  SendDraftSource? get _selectedSpendSource {
+    if (_selectedKey == null && _selectedAddresses.isEmpty) return null;
+    return (
+      keyId: _selectedKey?.id,
+      addressIds: Set.unmodifiable(
+        _selectedAddresses.map((address) => address.addressId),
+      ),
+    );
+  }
+
+  void _restoreDraft(SendDraft draft) {
+    _resumedWalletId = draft.walletId;
+    _outputs.first.dispose();
+    _outputs
+      ..clear()
+      ..addAll(
+        draft.recipients.map(
+          (entry) => OutputEntry()
+            ..addressController.text = entry.address
+            ..amountController.text = entry.amount
+            ..memoController.text = entry.memo
+            ..syncFromControllers(),
+        ),
+      );
+    _feeState = _feeState.applySelection(draft.fee);
+    _draftSpendSource = draft.source;
+    if (draft.fiatQuote case final quote?) {
+      final currency = ref.read(currencyPreferenceProvider);
+      if (currency == quote.currency) {
+        _lastKnownQuote = quote;
+        _showFiatAmounts = true;
+      } else {
+        _convertAmountInputs(
+          fromFiat: true,
+          toFiat: false,
+          currency: currency,
+          quote: quote,
+        );
+      }
     }
   }
 
@@ -291,11 +402,12 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
   /// Check if current wallet is watch-only
   Future<void> _checkWatchOnlyStatus() async {
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = ref.read(activeWalletProvider) ?? _resumedWalletId;
     if (walletId == null) return;
 
     try {
       final capabilities = await FfiBridge.getWatchOnlyCapabilities(walletId);
+      if (!mounted) return;
       setState(() {
         _isWatchOnly = capabilities.isWatchOnly;
       });
@@ -416,11 +528,20 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       );
       final selectableKeys = spendableKeys.toList();
 
+      if (!mounted || _walletId != walletId) return;
       setState(() {
         _spendableKeys = spendableKeys;
         _selectableKeys = selectableKeys;
         _addressBalances = filteredAddresses;
         _externalAddressesByKey = externalAddressesByKey;
+        if (_draftSpendSource case final source?) {
+          _selectedKey = selectableKeys
+              .where((key) => key.id == source.keyId)
+              .firstOrNull;
+          _selectedAddresses = filteredAddresses
+              .where((address) => source.addressIds.contains(address.addressId))
+              .toList();
+        }
       });
 
       if (_selectedKey != null &&
@@ -513,7 +634,11 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   }
 
   Future<void> _maybeShowAutoConsolidationPrompt() async {
-    if (_autoConsolidationPromptShown || _isWatchOnly) return;
+    if (_resumedWalletId != null ||
+        _autoConsolidationPromptShown ||
+        _isWatchOnly) {
+      return;
+    }
     final walletId = _walletId;
     if (walletId == null || _spendableKeys.isEmpty) return;
 
@@ -678,6 +803,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   }
 
   String get _spendFromLabel {
+    if (_hasUnresolvedDraftSource) return 'Unavailable'.tr;
     if (_selectedAddresses.isNotEmpty) {
       final count = _selectedAddresses.length;
       final internalCount = _selectedAddresses.where(_isInternalAddress).length;
@@ -695,15 +821,24 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     return 'Auto (all keys)'.tr;
   }
 
+  bool get _hasUnresolvedDraftSource {
+    final source = _draftSpendSource;
+    if (source == null) return false;
+    if (source.keyId != null) return _selectedKey?.id != source.keyId;
+    return _selectedAddresses.length != source.addressIds.length;
+  }
+
   Future<void> _openSpendFromSelector() async {
     if (!mounted) return;
 
     final loadFuture = _loadSpendSources();
 
-    KeyGroupInfo? pendingKey = _selectedKey;
-    final pendingAddressIds = _selectedAddresses
-        .map((addr) => addr.addressId)
-        .toSet();
+    final sourceUnavailable = _hasUnresolvedDraftSource;
+    KeyGroupInfo? pendingKey = sourceUnavailable ? null : _selectedKey;
+    final pendingAddressIds = {
+      if (!sourceUnavailable)
+        for (final address in _selectedAddresses) address.addressId,
+    };
 
     await PBottomSheet.showAdaptive<void>(
       context: context,
@@ -720,13 +855,20 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               final selectedAddresses = _addressBalances
                   .where((addr) => pendingAddressIds.contains(addr.addressId))
                   .toList();
+              if (sourceUnavailable &&
+                  pendingKey == null &&
+                  selectedAddresses.isEmpty) {
+                return;
+              }
               setState(() {
+                _draftSpendSource = null;
                 _selectedKey = pendingKey;
                 _selectedAddresses = selectedAddresses;
                 _pendingTx = null;
                 _pendingKeyIds = null;
                 _pendingAddressIds = null;
               });
+              Navigator.of(context).pop();
             }
 
             void toggleAddress(AddressBalanceInfo address) {
@@ -741,6 +883,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
             void selectAuto() {
               setState(() {
+                _draftSpendSource = null;
                 _selectedKey = null;
                 _selectedAddresses = [];
                 _pendingTx = null;
@@ -752,6 +895,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
             void selectKey(KeyGroupInfo key) {
               setState(() {
+                _draftSpendSource = null;
                 _selectedKey = key;
                 _selectedAddresses = [];
                 _pendingTx = null;
@@ -834,6 +978,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                                   subtitle: 'Let the wallet choose notes automatically.'
                                       .tr,
                                   selected:
+                                      !sourceUnavailable &&
                                       pendingKey == null &&
                                       pendingAddressIds.isEmpty,
                                   onTap: selectAuto,
@@ -991,10 +1136,12 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                           ),
                         const SizedBox(height: AppSpacing.md),
                         PButton(
-                          onPressed: () {
-                            commitSelection();
-                            Navigator.of(context).pop();
-                          },
+                          onPressed:
+                              sourceUnavailable &&
+                                  pendingKey == null &&
+                                  pendingAddressIds.isEmpty
+                              ? null
+                              : commitSelection,
                           variant: PButtonVariant.primary,
                           child: Text('Done'.tr),
                         ),
@@ -1648,7 +1795,8 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     try {
       // Get active wallet
       final walletId = ref.read(activeWalletProvider);
-      if (walletId == null) {
+      if (walletId == null ||
+          (_resumedWalletId != null && _resumedWalletId != walletId)) {
         throw StateError('No active wallet');
       }
 
@@ -1656,8 +1804,13 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       // in-flight inventory pass so Auto and explicit source selection observe
       // the same key-group state.
       await _loadSpendSources();
-      if (!mounted) return;
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
+      if (_hasUnresolvedDraftSource) {
+        setState(() => _isValidating = false);
+        return;
+      }
       final spendability = await FfiBridge.getSpendabilityStatus(walletId);
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
       if (!spendability.spendable) {
         String message;
         switch (spendability.reasonCode) {
@@ -1713,6 +1866,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         fee: _selectedFeeArrrtoshis,
       );
 
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Store pending tx and update UI
       setState(() {
         _pendingTx = pendingTx;
@@ -1724,6 +1878,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         _currentStep = SendStep.review;
       });
     } catch (e) {
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Map error to human-readable message
       final txError = TransactionErrorMapper.mapError(e);
       setState(() {
@@ -1788,9 +1943,12 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           : await FfiBridge.signTx(walletId, _pendingTx!);
 
       // Broadcast transaction via FFI
-      setState(() => _sendingStage = 'Broadcasting to network...'.tr);
+      if (mounted && ref.read(appUnlockedProvider)) {
+        setState(() => _sendingStage = 'Broadcasting to network...'.tr);
+      }
       final txId = await FfiBridge.broadcastTx(signedTx);
 
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Success!
       _txId = txId;
 
@@ -1810,6 +1968,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         await _showSuccessDialog();
       }
     } catch (e) {
+      if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Map error to human-readable message
       final txError = TransactionErrorMapper.mapError(e);
       setState(() {
@@ -1916,6 +2075,8 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
     if (context.canPop()) {
       context.pop();
+    } else if (_resumedWalletId != null) {
+      context.go('/home');
     }
   }
 
@@ -1977,7 +2138,10 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     final isMobile = PSpacing.isHandset(MediaQuery.sizeOf(context));
 
     return PopScope(
-      canPop: !_isSending && _currentStep == SendStep.recipients,
+      canPop:
+          !_isSending &&
+          _currentStep == SendStep.recipients &&
+          (_resumedWalletId == null || context.canPop()),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _isSending) {
           return;
@@ -2032,6 +2196,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     }
     _maybeFallbackFromFiatInput(currency: currency, quote: quote);
     final showFiat = _showFiatAmounts && quote != null;
+    final draftWalletReady =
+        _resumedWalletId == null ||
+        ref.watch(activeWalletProvider) == _resumedWalletId;
 
     switch (_currentStep) {
       case SendStep.recipients:
@@ -2080,7 +2247,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
               ),
               onToggleFiatAmounts: () =>
                   _toggleFiatAmountView(currency: currency, quote: quote),
-              onContinue: _proceedToReview,
+              onContinue: !draftWalletReady || _hasUnresolvedDraftSource
+                  ? null
+                  : _proceedToReview,
             ),
           ),
         );
@@ -2143,7 +2312,7 @@ class _RecipientsStep extends StatelessWidget {
   final String Function(double amountArrr) formatAmountInput;
   final String? Function(int index)? exactMaxAmountInput;
   final VoidCallback onToggleFiatAmounts;
-  final VoidCallback onContinue;
+  final VoidCallback? onContinue;
 
   const _RecipientsStep({
     required this.outputs,

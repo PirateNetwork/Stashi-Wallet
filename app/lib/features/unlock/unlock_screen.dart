@@ -23,6 +23,7 @@ import '../../core/security/biometric_auth.dart';
 import '../../core/security/passphrase_cache.dart';
 import '../../core/security/app_authentication_session.dart';
 import '../../core/i18n/arb_text_localizer.dart';
+import '../send/send_draft.dart';
 
 /// Unlock screen for entering passphrase
 class UnlockScreen extends ConsumerStatefulWidget {
@@ -305,7 +306,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
     if (!mounted || !stillAuthenticated()) return;
 
+    final drafts = ref.read(sendDraftStoreProvider);
     if (!hasWallets) {
+      drafts.pending = null;
       final redirect = widget.redirectTo;
       if (redirect != null &&
           redirect.isNotEmpty &&
@@ -319,9 +322,28 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
 
     final redirect = widget.redirectTo;
     if (redirect != null && redirect.isNotEmpty) {
+      drafts.pending = null;
       context.go(redirect);
       return;
     }
+
+    final draft = drafts.pending;
+    if (draft != null && !ref.read(decoyModeProvider)) {
+      WalletId? walletId;
+      try {
+        walletId = await FfiBridge.getActiveWallet();
+      } catch (_) {
+        // A draft can only be restored once its wallet has been identified.
+      }
+      if (!mounted || !stillAuthenticated()) return;
+      if (identical(drafts.pending, draft) &&
+          !ref.read(decoyModeProvider) &&
+          walletId == draft.walletId) {
+        context.go('/send', extra: resumeSendDraft);
+        return;
+      }
+    }
+    drafts.pending = null;
 
     ref.invalidate(walletsExistProvider);
     final walletsExist = await ref.read(walletsExistProvider.future);
