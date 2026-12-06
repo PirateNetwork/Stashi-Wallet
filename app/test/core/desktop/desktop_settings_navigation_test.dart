@@ -9,12 +9,13 @@ import 'package:pirate_wallet/core/background/background_sync_handler.dart';
 import 'package:pirate_wallet/core/desktop/desktop_menu_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
-import 'package:pirate_wallet/core/providers/app_version_provider.dart';
 import 'package:pirate_wallet/core/providers/rust_init_provider.dart';
 import 'package:pirate_wallet/design/themes/theme_registry.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/features/settings/providers/theme_preferences.dart';
+import 'package:pirate_wallet/features/settings/screens/theme_screen.dart';
+import 'package:pirate_wallet/features/settings/settings_screen.dart';
 import 'package:pirate_wallet/main.dart';
 import 'package:pirate_wallet/routes/app_router.dart';
 import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
@@ -46,6 +47,33 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(api.starts, 1);
+  });
+
+  testWidgets('phone Settings returns home after changing the wallet theme', (
+    tester,
+  ) async {
+    final fixture = await _pumpApp(tester, handset: true);
+    fixture.router.go('/settings');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Theme'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Pirate Gold'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pirate Gold'));
+    await tester.pumpAndSettle();
+    await tester.tap(findMaterialTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(ThemeScreen), findsNothing);
+    expect(find.text('Pirate Gold · Dark'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(fixture.router.state.uri.path, '/home');
+    expect(find.text('Home page'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -181,9 +209,12 @@ class _ForegroundSyncApi extends Fake implements RustLibApi {
 Future<_Fixture> _pumpApp(
   WidgetTester tester, {
   bool settingsCanPop = true,
+  bool handset = false,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1180, 900);
+  tester.view.physicalSize = handset
+      ? const Size(390, 844)
+      : const Size(1180, 900);
   addTearDown(tester.view.reset);
   const windowChannel = MethodChannel('window_manager');
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -198,24 +229,31 @@ Future<_Fixture> _pumpApp(
   );
 
   final router = GoRouter(
-    initialLocation: '/send',
+    initialLocation: handset ? '/home' : '/send',
     routes: [
       GoRoute(path: '/send', builder: (_, _) => const _DraftPage()),
       ShellRoute(
         builder: (_, _, child) => child,
         routes: [
           GoRoute(
+            path: '/home',
+            builder: (_, _) => const Scaffold(body: Text('Home page')),
+          ),
+          GoRoute(
             path: '/settings',
-            builder: (_, _) => PopScope(
-              canPop: settingsCanPop,
-              child: const Scaffold(
-                appBar: PAppBar(title: 'Settings'),
-                body: Text('Settings page'),
-              ),
-            ),
+            builder: (_, _) => handset
+                ? const SettingsScreen(useScaffold: false)
+                : PopScope(
+                    canPop: settingsCanPop,
+                    child: const Scaffold(
+                      appBar: PAppBar(title: 'Settings'),
+                      body: Text('Settings page'),
+                    ),
+                  ),
           ),
         ],
       ),
+      GoRoute(path: '/settings/theme', builder: (_, _) => const ThemeScreen()),
       GoRoute(
         path: '/unlock',
         builder: (_, _) => const Scaffold(body: Text('Unlock page')),

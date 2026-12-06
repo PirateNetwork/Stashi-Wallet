@@ -434,6 +434,15 @@ class SettingsScreen extends ConsumerWidget {
           title: 'Settings'.tr,
           subtitle: 'Security and privacy controls.'.tr,
           actions: appBarActions,
+          onBack: () {
+            // The Settings tab replaces the previous tab. Settings opened
+            // over an existing task can still return to that task.
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/home');
+            }
+          },
         ),
         body: content,
       );
