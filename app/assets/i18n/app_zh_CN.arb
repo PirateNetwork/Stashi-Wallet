@@ -89,7 +89,6 @@
   "Addresses": "地址",
   "Adds amount to the QR code": "向二维码添加金额",
   "Advanced": "高级",
-  "Align the QR code inside the frame.": "将 QR 码对齐到框架内。",
   "Unable to access the camera. Check camera permission in your device settings, then try again.": "无法访问相机。请在设备设置中检查相机权限，然后重试。",
   "All": "全部",
   "All addresses": "所有地址",

@@ -89,7 +89,6 @@
   "Addresses": "住所",
   "Adds amount to the QR code": "QRコードに金額を追加します",
   "Advanced": "上級者向け",
-  "Align the QR code inside the frame.": "QRコードを枠内に合わせます。",
   "Unable to access the camera. Check camera permission in your device settings, then try again.": "カメラにアクセスできません。端末の設定でカメラの使用許可を確認してから、もう一度お試しください。",
   "All": "すべて",
   "All addresses": "すべてのアドレス",

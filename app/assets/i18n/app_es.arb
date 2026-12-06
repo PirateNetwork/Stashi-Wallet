@@ -89,7 +89,6 @@
   "Addresses": "Direcciones",
   "Adds amount to the QR code": "Agrega cantidad al código QR",
   "Advanced": "Avanzado",
-  "Align the QR code inside the frame.": "Alinee el código QR dentro del marco.",
   "Unable to access the camera. Check camera permission in your device settings, then try again.": "No se puede acceder a la cámara. Compruebe el permiso de la cámara en los ajustes del dispositivo e inténtelo de nuevo.",
   "All": "Todos",
   "All addresses": "Todas las direcciones",

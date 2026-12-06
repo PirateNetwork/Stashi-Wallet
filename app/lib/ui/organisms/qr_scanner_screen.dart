@@ -100,13 +100,10 @@ class _QrScannerScreenState extends State<QrScannerScreen>
       tryHarder: true,
       tryInverted: true,
       scanDelay: const Duration(milliseconds: 200),
-      cropPercent: 0.7,
-      scannerOverlay: ScannerOverlayBorder(
-        cutOutSize: 0.7,
-        borderColor: AppColors.accentPrimary,
-        borderRadius: 24,
-        borderWidth: 2,
-      ),
+      // A QR code needs all three finder patterns. A center crop can cut
+      // them off even while the whole code is visible in the preview.
+      cropPercent: 0,
+      showScannerOverlay: false,
       showGallery: false,
       showToggleCamera: false,
       actionButtonsAlignment: Alignment.bottomCenter,
@@ -166,23 +163,11 @@ class _QrScannerScreenState extends State<QrScannerScreen>
                   ),
                 ),
               )
-            : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Text(
-                      'Align the QR code inside the frame.'.tr,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  ),
-                  Expanded(
-                    // Removing the reader releases its camera and decoding
-                    // isolate while the application is not active.
-                    child: _active ? _buildReader() : const SizedBox.expand(),
-                  ),
-                ],
-              ),
+            // Removing the reader releases its camera and decoding isolate
+            // while the application is not active.
+            : _active
+            ? _buildReader()
+            : const SizedBox.expand(),
       ),
     );
   }
