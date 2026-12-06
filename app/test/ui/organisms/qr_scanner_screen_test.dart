@@ -46,6 +46,16 @@ void main() {
   Code qr(String? text) =>
       Code(text: text, isValid: true, format: Format.qrCode);
 
+  testWidgets('camera scans without a fixed delay between attempts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: QrScannerScreen()));
+
+    final reader = tester.widget<ReaderWidget>(find.byType(ReaderWidget));
+    expect(reader.scanDelay, Duration.zero);
+    expect(reader.scanDelaySuccess, Duration.zero);
+  });
+
   testWidgets('accepts one valid QR without changing a payment payload', (
     tester,
   ) async {
@@ -57,6 +67,7 @@ void main() {
     expect(completed, isFalse);
 
     const payload = 'pirate:zs1recipient?amount=1.25000000&memo=Hello%20world';
+    detect(qr(payload));
     detect(qr(payload));
     detect(qr('different-recipient'));
     await tester.pumpAndSettle();

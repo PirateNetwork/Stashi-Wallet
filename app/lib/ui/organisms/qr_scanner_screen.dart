@@ -99,7 +99,10 @@ class _QrScannerScreenState extends State<QrScannerScreen>
       codeFormat: Format.qrCode,
       tryHarder: true,
       tryInverted: true,
-      scanDelay: const Duration(milliseconds: 200),
+      // The reader skips incoming frames while decoding. The route accepts
+      // only one result, so no additional cooldown is needed.
+      scanDelay: Duration.zero,
+      scanDelaySuccess: Duration.zero,
       // A QR code needs all three finder patterns. A center crop can cut
       // them off even while the whole code is visible in the preview.
       cropPercent: 0,
