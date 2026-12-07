@@ -523,6 +523,9 @@ jobs:
           cd app
           flutter pub get --enforce-lockfile
 
+      - name: Apply the Komodo SDK patches
+        run: python3 scripts/configure-komodo-assets.py --sources-only
+
       - name: Audit translations
         run: |
           cd app

@@ -7,6 +7,8 @@ The pinned coin configuration and icons are materialized separately by
 configuration. This tool checks that all materialized assets are present, then
 atomically disables every build-time network/update switch before Flutter
 invokes the SDK transformer.
+
+Static analysis can apply the SDK source patches without preparing assets.
 """
 
 from __future__ import annotations
@@ -290,9 +292,19 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("app/.dart_tool/package_config.json"),
         help="Flutter package_config.json produced by flutter pub get",
     )
+    parser.add_argument(
+        "--sources-only",
+        action="store_true",
+        help="Apply SDK source patches without configuring the asset transformer",
+    )
     args = parser.parse_args(argv)
 
     try:
+        if args.sources_only:
+            configure_sdk_sources(resolve_package_root(args.package_config))
+            print("[configure-komodo-assets] SDK source patches are ready")
+            return 0
+
         config_path, mapped_files, folder_files, changed = configure(
             args.package_config,
         )
