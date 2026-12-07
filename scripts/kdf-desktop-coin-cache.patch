@@ -1,0 +1,12 @@
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+@@ -99,5 +99,8 @@
+       // Coins are public and can outgrow the bounded startup pipe.
+       final tempDir = await getTemporaryDirectory();
++      // On macOS path_provider can return a cache path that does not yet
++      // exist. createTemp requires its parent directory to exist.
++      await tempDir.create(recursive: true);
+       coinsTempDir = await tempDir.createTemp('mm_coins_');
+       final coinsConfigFile = File(p.join(coinsTempDir.path, 'kdf_coins.json'));
+       await coinsConfigFile.writeAsString(

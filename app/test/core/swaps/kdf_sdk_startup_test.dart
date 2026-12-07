@@ -67,12 +67,15 @@ void main() {
   test('reports a launch failure before trying to list swap wallets', () async {
     final workspace = await Directory.systemTemp.createTemp('kdf-startup-');
     addTearDown(() => workspace.delete(recursive: true));
+    final cache = Directory(path.join(workspace.path, 'Caches', 'test-app'));
+    expect(cache.existsSync(), isFalse);
 
     const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       pathProvider,
-      (_) async => workspace.path,
+      (call) async =>
+          call.method == 'getTemporaryDirectory' ? cache.path : workspace.path,
     );
     addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
 
@@ -86,8 +89,9 @@ void main() {
     final auth = KomodoDefiLocalAuth(kdf: framework, hostConfig: host);
     addTearDown(auth.dispose);
 
-    // A missing fixture causes a real Process.start failure. The test
-    // binding blocks network requests other than the bundled seed fixture.
+    // macOS can return a cache path that has not been created yet. Startup
+    // must get past writing the coin config and try to spawn the missing
+    // helper. The test binding blocks network requests.
     await expectLater(
       runZoned(
         () => withKdfSeedRegistry(auth.getUsers),
@@ -117,6 +121,7 @@ void main() {
       events.where((event) => event.startsWith('KDF startup diagnostic:')),
       ['KDF startup diagnostic: preparingLaunch'],
     );
+    expect(await cache.list().isEmpty, isTrue);
     expect(events.join('\n'), isNot(contains(workspace.path)));
   }, skip: !(Platform.isLinux || Platform.isMacOS || Platform.isWindows));
 }
