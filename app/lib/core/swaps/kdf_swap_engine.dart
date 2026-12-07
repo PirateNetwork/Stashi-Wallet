@@ -12,7 +12,11 @@ import 'package:komodo_defi_sdk/komodo_defi_sdk.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
     as kdf_framework;
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart'
-    show ActivationMode, ActivationRpcData, ZhtlcActivationParams;
+    show
+        ActivationMode,
+        ActivationRpcData,
+        GeneralErrorResponse,
+        ZhtlcActivationParams;
 import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -116,7 +120,7 @@ typedef KdfSwapStopForTesting = Future<kdf_framework.StopStatus> Function();
 
 /// The pinned desktop SDK can catch a process cleanup failure and still return
 /// the successful RPC result. Confirm the SDK's own process-exit event as well.
-/// Its child output is attached with an INFO/ERROR prefix, never as this event.
+/// The SDK classifies child output before sending fixed startup diagnostics.
 class _DesktopKdfProcessStatus {
   _DesktopKdfProcessStatus(this._clock);
 
@@ -124,6 +128,13 @@ class _DesktopKdfProcessStatus {
   static final _launchFailureEvent = RegExp(
     '^KDF desktop launch failed: '
     r'(helperLookup|helperNotFound|coinConfig|spawn|privateConfig)(?: (-?\d+))?$',
+  );
+  static final _diagnosticEvent = RegExp(
+    '^KDF startup diagnostic: '
+    '(preparingLaunch|processCreated|handoffComplete|handoffTimeout|handoffFailed|handoffExit|'
+    'nativeStarted|configMissing|configInvalid|coinFileMissing|dynamicLibrary|'
+    'dynamicSymbol|rpcBind|rpcReady|rpcTimeout|rpcTransport|rpcHttp|'
+    r'rpcInvalidResponse)(?: (-?\d+))?$',
   );
   final Stopwatch? _clock;
   final launchTimesMs = <int>[];
@@ -153,6 +164,21 @@ class _DesktopKdfProcessStatus {
     if (_launchFailureEvent.firstMatch(message) case final match?) {
       launchFailure = match[1];
       launchOsError = int.tryParse(match[2] ?? '');
+    }
+    if (_clock case final clock? when clock.isRunning) {
+      final match = _diagnosticEvent.firstMatch(message);
+      if (match == null) return;
+      unawaited(
+        appendDebugEvent(
+          id: 'log_kdf_startup_diagnostic',
+          message: 'Swap engine startup diagnostic',
+          fields: {
+            'elapsed_ms': clock.elapsedMilliseconds,
+            'diagnostic_code': match[1],
+            'detail_code': ?int.tryParse(match[2] ?? ''),
+          },
+        ),
+      );
     }
   }
 
@@ -217,6 +243,7 @@ enum _KdfStartupPhase {
   loadingWalletIdentity,
   initializingSdk,
   authenticatingWallet,
+  registeringWallet,
   verifyingWalletIdentity,
   verifyingRuntime,
 }
@@ -2011,6 +2038,16 @@ class KdfSwapEngine {
       phase = next;
     }
 
+    if (clock != null) {
+      unawaited(
+        appendDebugEvent(
+          id: 'log_kdf_startup_started',
+          message: 'Swap engine startup began',
+          fields: {'platform': Platform.operatingSystem},
+        ),
+      );
+    }
+
     try {
       await _startSession(
         walletId,
@@ -2030,6 +2067,10 @@ class KdfSwapEngine {
           SocketException() => 'socket',
           FileSystemException() => 'filesystem',
           PlatformException() => 'platform',
+          MissingPluginException() => 'missingPlugin',
+          FormatException() => 'format',
+          kdf_framework.JsonRpcErrorResponse() ||
+          GeneralErrorResponse() => 'rpcError',
           _ => 'unknown',
         };
         if (cause is kdf_types.AuthException) {
@@ -2293,6 +2334,7 @@ class KdfSwapEngine {
           walletPassword: walletPassword,
           options: options,
           seedForRegistration: recoveredPasswordKey == null ? seed : null,
+          onRegister: () => observe(_KdfStartupPhase.registeringWallet),
         );
       } catch (error) {
         if (!_looksLikeInvalidBip39Seed(error)) rethrow;
@@ -2331,6 +2373,7 @@ class KdfSwapEngine {
           walletPassword: walletPassword,
           options: options,
           seedForRegistration: seed,
+          onRegister: () => observe(_KdfStartupPhase.registeringWallet),
         );
         observe(_KdfStartupPhase.verifyingWalletIdentity);
         await _assertKdfSeedMatches(sdk, seed, walletPassword);
@@ -2399,6 +2442,7 @@ class KdfSwapEngine {
     required String walletPassword,
     required kdf_types.AuthOptions options,
     required String? seedForRegistration,
+    required VoidCallback onRegister,
   }) async {
     try {
       await sdk.auth.signIn(
@@ -2413,6 +2457,7 @@ class KdfSwapEngine {
           'The original swap wallet could not be found.',
         );
       }
+      onRegister();
       await sdk.auth.register(
         walletName: walletName,
         password: walletPassword,

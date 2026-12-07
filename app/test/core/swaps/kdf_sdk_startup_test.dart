@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
+// Exercise the SDK's diagnostic boundaries with disposable data.
+// ignore: implementation_imports
+import 'package:komodo_defi_framework/src/operations/kdf_operations_remote.dart';
+// ignore: implementation_imports
+import 'package:komodo_defi_framework/src/operations/stashi_kdf_startup_diagnostics.dart';
 import 'package:komodo_defi_local_auth/komodo_defi_local_auth.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 import 'package:path/path.dart' as path;
@@ -11,6 +19,50 @@ import 'package:pirate_wallet/core/swaps/kdf_seed_nodes.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'classifies startup output without relaying paths or wallet data',
+    () async {
+      final output = Stream.fromIterable([
+        utf8.encode(
+          '07 02:54:02, mm2:514] KDF-Reloaded DeFi Framework version\r\n',
+        ),
+        utf8.encode('dyld[42]: Library not '),
+        utf8.encode(
+          'loaded: /private/path\r\nwallet contents: synthetic-secret\n',
+        ),
+        utf8.encode('unrecognized text ${'x' * 16384}\n'),
+        utf8.encode(
+          "07 02:54:02, mm2:566] mm2:691] Couldn't parse mm2 config to JSON format!",
+        ),
+      ]);
+      expect(await kdfStartupOutputCodes(output).toList(), [
+        'nativeStarted',
+        'dynamicLibrary',
+        'configInvalid',
+      ]);
+    },
+  );
+
+  test('reports loopback HTTP failures without reading out the body', () async {
+    final failures = <(String, int?)>[];
+    final remote = KdfOperationsRemote.create(
+      logCallback: (_) {},
+      rpcUrl: Uri.http('127.0.0.1:7783'),
+      userpass: 'test-only-password',
+    );
+    final version = await http.runWithClient(
+      () => remote.version(
+        onFailure: (code, [detail]) {
+          failures.add((code, detail));
+        },
+      ),
+      () =>
+          MockClient((_) async => http.Response('synthetic-private-body', 403)),
+    );
+    expect(version, isNull);
+    expect(failures, [('rpcHttp', 403)]);
+  });
 
   test('reports a launch failure before trying to list swap wallets', () async {
     final workspace = await Directory.systemTemp.createTemp('kdf-startup-');
@@ -60,6 +112,10 @@ void main() {
     expect(
       events.where((event) => event.startsWith('KDF desktop launch failed:')),
       [matches(r'^KDF desktop launch failed: spawn -?\d+$')],
+    );
+    expect(
+      events.where((event) => event.startsWith('KDF startup diagnostic:')),
+      ['KDF startup diagnostic: preparingLaunch'],
     );
     expect(events.join('\n'), isNot(contains(workspace.path)));
   }, skip: !(Platform.isLinux || Platform.isMacOS || Platform.isWindows));

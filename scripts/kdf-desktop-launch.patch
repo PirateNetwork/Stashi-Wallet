@@ -1,3 +1,29 @@
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
+@@ -19,4 +19,4 @@
+ }) {
+-  try {
+-    return KdfOperationsNativeLibrary.create(
++  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
++    return KdfOperationsLocalExecutable.create(
+       logCallback: logCallback,
+@@ -24,10 +24,7 @@
+     );
+-  } catch (e) {
+-    final executable = KdfOperationsLocalExecutable.create(
+-      logCallback: logCallback,
+-      config: config,
+-    );
+-
+-    return executable;
+-  }
++  }
++  return KdfOperationsNativeLibrary.create(
++    logCallback: logCallback,
++    config: config,
++  );
+ }
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
 --- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
 +++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
 @@ -3,5 +3,5 @@
@@ -7,12 +33,13 @@
  import 'package:komodo_defi_framework/src/exceptions/kdf_exception.dart';
 -import 'package:komodo_defi_framework/src/native/kdf_executable_finder.dart';
  import 'package:komodo_defi_framework/src/operations/kdf_operations_interface.dart';
-@@ -12,2 +12,4 @@
+@@ -12,2 +12,5 @@
 
++import 'stashi_kdf_startup_diagnostics.dart';
 +import 'stashi_kdf_startup_pipe.dart';
 +
  class KdfOperationsLocalExecutable implements IKdfOperations {
-@@ -17,7 +19,4 @@
+@@ -17,7 +20,4 @@
      Duration startupTimeout = const Duration(seconds: 30),
 -    KdfExecutableFinder? executableFinder,
      this.executableName = 'kdf',
@@ -21,11 +48,18 @@
 -           executableFinder ?? KdfExecutableFinder(logCallback: _logCallback);
 +  }) : _startupTimeout = startupTimeout;
 
-@@ -44,3 +43,2 @@
+@@ -44,3 +44,2 @@
    final void Function(String) _logCallback;
 -  final KdfExecutableFinder _executableFinder;
    final String executableName;
-@@ -61,6 +59,3 @@
+@@ -52,4 +51,4 @@
+   Process? _process;
+-  StreamSubscription<List<int>>? stdoutSub;
+-  StreamSubscription<List<int>>? stderrSub;
++  StreamSubscription<String>? stdoutSub;
++  StreamSubscription<String>? stderrSub;
+
+@@ -61,6 +60,3 @@
      try {
 -      return await _executableFinder.findExecutable(
 -            executableName: executableName,
@@ -33,21 +67,31 @@
 -          null;
 +      return await _bundledExecutable() != null;
      } catch (e) {
-@@ -74,5 +69,3 @@
-   Future<Process> _startKdf(JsonMap params) async {
+@@ -73,6 +69,9 @@
+
+-  Future<Process> _startKdf(JsonMap params) async {
 -    final executablePath = (await _executableFinder.findExecutable(
 -      executableName: executableName,
 -    ))?.absolute.path;
++  Future<Process> _startKdf(
++    JsonMap params,
++    KdfStartupDiagnostic report,
++    bool Function() isStarting,
++  ) async {
++    report('preparingLaunch');
 +    final executablePath = await _bundledExecutable();
      if (executablePath == null) {
-@@ -85,6 +78,2 @@
+@@ -85,6 +84,2 @@
 
 -    // Local builds may lose the execute bit. Installed bundles may be
 -    // read-only, so only repair permissions when the binary cannot run.
 -    await _tryGrantExecutablePermissions(executablePath);
 -
      if (!params.containsKey('coins')) {
-@@ -100,7 +89,5 @@
+@@ -98,9 +93,8 @@
+     Directory? coinsTempDir;
++    var stage = 'coinConfig';
+     try {
        final coinsList = params.value<List<JsonMap>>('coins');
 -      final sensitiveArgs = JsonMap.of(params)..remove('coins');
 -
@@ -58,18 +102,37 @@
 +
 +      // Coins are public and can outgrow the bounded startup pipe.
        final tempDir = await getTemporaryDirectory();
-@@ -116,5 +103,7 @@
+@@ -113,2 +107,3 @@
+
++      stage = 'privateConfig';
+       final environment = Map<String, String>.of(Platform.environment)
+@@ -116,8 +111,11 @@
 
 -      final newProcess = await Process.start(executablePath, [
 -        sensitiveArgs.toJsonString(),
 -      ], environment: environment);
+-
 +      final newProcess = await startKdfWithPrivateConfig(
 +        executablePath,
 +        environment,
 +        config,
++        report,
 +      );
++      report('handoffComplete');
+       _logCallback('Launched executable: $executablePath');
+-      _attachProcessListeners(newProcess, coinsTempDir);
++      _attachProcessListeners(newProcess, coinsTempDir, report, isStarting);
 
-@@ -143,17 +132,28 @@
+@@ -125,2 +123,3 @@
+     } catch (e, stackTrace) {
++      _logLaunchFailure(e is ProcessException ? 'spawn' : stage, e);
+       // Clean up the temporary directory if an error occurs. Exceptions can
+@@ -136,3 +135,3 @@
+       throw KdfException(
+-        'Failed to start KDF: $e',
++        'Failed to start the bundled KDF helper.',
+         type: KdfExceptionType.startupFailed,
+@@ -143,38 +142,89 @@
 
 -  /// Repair the execute bit on a writable local build when needed.
 -  Future<void> _tryGrantExecutablePermissions(String executablePath) async {
@@ -86,6 +149,38 @@
 -        );
 -      }
 -    }
+-  }
+-
+-  void _attachProcessListeners(Process newProcess, Directory tempDir) {
+-    stdoutSub = newProcess.stdout.listen((event) {
+-      _logCallback('[INFO]: ${String.fromCharCodes(event)}');
+-    });
+-
+-    stderrSub = newProcess.stderr.listen((event) {
+-      _logCallback('[ERROR]: ${String.fromCharCodes(event)}');
+-    });
+-
+-    newProcess.exitCode
+-        .then((exitCode) async => _cleanUpOnProcessExit(exitCode, tempDir))
+-        .ignore();
+-  }
+-
+-  Future<void> _cleanUpOnProcessExit(int exitCode, Directory tempDir) async {
+-    try {
++  void _logLaunchFailure(String stage, Object cause) {
++    // Only record the stage and OS error number. Exception text can contain
++    // local paths or data from the startup configuration.
++    final osCode = switch (cause) {
++      ProcessException(:final errorCode) => errorCode,
++      FileSystemException(:final osError) => osError?.errorCode,
++      SocketException(:final osError) => osError?.errorCode,
++      _ => null,
++    };
++    _logCallback(
++      'KDF desktop launch failed: $stage${osCode == null ? '' : ' $osCode'}',
++    );
++  }
++
 +  Future<String?> _bundledExecutable() async {
 +    // The isolated SDK smoke test supplies a checksum-verified fixture.
 +    final fixture = kDebugMode ? Zone.current[#stashiKdfSmokeExecutable] : null;
@@ -112,21 +207,62 @@
 +    return p.isWithin(await root.resolveSymbolicLinks(), resolved)
 +        ? resolved
 +        : null;
-   }
-@@ -161,9 +161,5 @@
-   void _attachProcessListeners(Process newProcess, Directory tempDir) {
--    stdoutSub = newProcess.stdout.listen((event) {
--      _logCallback('[INFO]: ${String.fromCharCodes(event)}');
--    });
--
--    stderrSub = newProcess.stderr.listen((event) {
--      _logCallback('[ERROR]: ${String.fromCharCodes(event)}');
--    });
-+    // KDF receives key material. Keep its stream contents out of app logs.
-+    stdoutSub = newProcess.stdout.listen((_) {});
-+    stderrSub = newProcess.stderr.listen((_) {});
++  }
++
++  void _attachProcessListeners(
++    Process newProcess,
++    Directory tempDir,
++    KdfStartupDiagnostic report,
++    bool Function() isStarting,
++  ) {
++    final stdout = kdfStartupOutputCodes(
++      newProcess.stdout,
++      shouldClassify: isStarting,
++    ).listen(report);
++    final stderr = kdfStartupOutputCodes(
++      newProcess.stderr,
++      shouldClassify: isStarting,
++    ).listen(report);
++
++    stdoutSub = stdout;
++    stderrSub = stderr;
++
++    // Exit notification can precede the final stderr read, especially when
++    // dyld rejects the helper. Give the classifier a bounded chance to finish.
++    final outputClosed = Future.wait<void>([
++      stdout.asFuture<void>(),
++      stderr.asFuture<void>(),
++    ]);
++    outputClosed.ignore();
++    newProcess.exitCode.then((exitCode) async {
+       _logCallback('KDF process exited with code: $exitCode');
+-      await stdoutSub?.cancel();
+-      await stderrSub?.cancel();
++      if (isStarting()) {
++        await outputClosed
++            .timeout(const Duration(milliseconds: 250))
++            .then<void>((_) {}, onError: (Object _) {});
++      }
++      await _cleanUpOnProcessExit(newProcess, tempDir, stdout, stderr);
++    }).ignore();
++  }
++
++  Future<void> _cleanUpOnProcessExit(
++    Process process,
++    Directory tempDir,
++    StreamSubscription<String> stdout,
++    StreamSubscription<String> stderr,
++  ) async {
++    try {
++      await stdout.cancel();
++      await stderr.cancel();
 
-@@ -195,9 +191,3 @@
+@@ -185,3 +235,3 @@
+     } finally {
+-      _process = null;
++      if (identical(_process, process)) _process = null;
+     }
+@@ -195,12 +245,25 @@
 
 -    final coinsCount = params.valueOrNull<List<dynamic>>('coins')?.length;
 -    final logParams = {
@@ -135,36 +271,191 @@
 -      'log_level': logLevel ?? 3,
 -    }.censored().toJsonString();
 -    _logCallback('Starting KDF with parameters: $logParams');
-+    _logCallback('Starting bundled KDF.');
-
---- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
-+++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
-@@ -19,4 +19,4 @@
- }) {
--  try {
--    return KdfOperationsNativeLibrary.create(
-+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-+    return KdfOperationsLocalExecutable.create(
-       logCallback: logCallback,
-@@ -24,10 +24,7 @@
-     );
--  } catch (e) {
--    final executable = KdfOperationsLocalExecutable.create(
--      logCallback: logCallback,
--      config: config,
--    );
 -
--    return executable;
--  }
+-    try {
+-      _process = await _startKdf(params);
++    final reported = <String>{};
++    var starting = true;
++    void report(String code, [int? detail]) {
++      if (starting && reported.add(code)) {
++        _logCallback(
++          'KDF startup diagnostic: $code${detail == null ? '' : ' $detail'}',
++        );
++      }
++    }
++
++    String? rpcFailure;
++    int? rpcDetail;
++    void observeRpcFailure(String code, [int? detail]) {
++      rpcFailure = code;
++      rpcDetail = detail;
++    }
++
++    Future<bool> rpcReady() async =>
++        _process != null &&
++        await _kdfRemote.version(onFailure: observeRpcFailure) != null;
++
++    try {
++      _process = await _startKdf(params, report, () => starting);
+
+@@ -212,3 +275,3 @@
+       while (timer.elapsed < _startupTimeout) {
+-        if (await isRunning()) {
++        if (await rpcReady()) {
+           break;
+@@ -223,9 +286,14 @@
+
+-      if (await isRunning()) {
++      if (await rpcReady()) {
++        report('rpcReady');
+         return KdfStartupResult.ok;
+       }
+-
++      report('rpcTimeout');
+       return KdfStartupResult.spawnError;
+     } catch (e) {
+-      _logCallback('Error starting KDF: $e');
++      if (e case KdfException(type: KdfExceptionType.executableNotFound)) {
++        _logLaunchFailure('helperNotFound', e);
++      } else if (e is FileSystemException) {
++        _logLaunchFailure('helperLookup', e);
++      }
+       if (e is ArgumentError) {
+@@ -233,3 +301,11 @@
+       }
++      if (e is KdfException || e is FileSystemException) {
++        return KdfStartupResult.spawnError;
++      }
+       return KdfStartupResult.initError;
++    } finally {
++      if (rpcFailure != null && !reported.contains('rpcReady')) {
++        report(rpcFailure!, rpcDetail);
++      }
++      starting = false;
+     }
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
+@@ -6,6 +6,8 @@
+ import 'package:komodo_defi_framework/src/config/kdf_logging_config.dart';
+ import 'package:komodo_defi_framework/src/operations/kdf_operations_interface.dart';
+ import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
++
++import 'stashi_kdf_startup_diagnostics.dart';
+
+ class KdfOperationsRemote implements IKdfOperations {
+   // TODO! Add wallet password and name or add the config object
+@@ -184,20 +186,34 @@
+   }
+
+   @override
+-  Future<String?> version() async {
++  Future<String?> version({KdfStartupDiagnostic? onFailure}) async {
+     try {
+       final response = await mm2Rpc({'method': 'version'});
+-
+-      final maybeError = response.valueOrNull<String>('error');
+-
+-      if (maybeError != null) {
+-        print('Error getting version: ${response['error']}');
++      if (response is ConnectionError) {
++        onFailure?.call('rpcTransport');
+         return null;
+       }
+-
+-      return response.valueOrNull<String?>('result');
++      if (response is JsonRpcErrorResponse) {
++        onFailure?.call('rpcHttp', response.code);
++        return null;
++      }
++
++      if (response.valueOrNull<String>('error') != null) {
++        onFailure?.call('rpcInvalidResponse');
++        return null;
++      }
++      final version = response.valueOrNull<String?>('result');
++      if (version == null) onFailure?.call('rpcInvalidResponse');
++      return version;
+     } on http.ClientException {
++      onFailure?.call('rpcTransport');
+       return null;
++    } on FormatException {
++      onFailure?.call('rpcInvalidResponse');
++      rethrow;
++    } on TypeError {
++      onFailure?.call('rpcInvalidResponse');
++      rethrow;
+     }
+   }
+
+diff --git a/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_diagnostics.dart b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_diagnostics.dart
+new file mode 100644
+--- /dev/null
++++ b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_diagnostics.dart
+@@ -0,0 +1,58 @@
++import 'dart:convert';
++
++typedef KdfStartupDiagnostic = void Function(String code, [int? detail]);
++
++final _dyldLibrary = RegExp(r'^dyld(?:\[\d+\])?: Library not loaded:');
++final _dyldSymbol = RegExp(r'^dyld(?:\[\d+\])?: Symbol not found:');
++final _kdfLogPrefix = RegExp(r'^\d{2} \d{2}:\d{2}:\d{2}, (?:[\w]+:\d+\] )+');
++
++/// Converts the pinned helper's startup messages to fixed diagnostic codes.
++/// Keep only a bounded prefix of each line and never return native text.
++Stream<String> kdfStartupOutputCodes(
++  Stream<List<int>> output, {
++  bool Function()? shouldClassify,
++}) async* {
++  const maxPrefixBytes = 256;
++  final prefix = <int>[];
++  await for (final chunk in output) {
++    if (shouldClassify?.call() == false) {
++      prefix.clear();
++      continue;
++    }
++    for (final byte in chunk) {
++      if (byte == 10) {
++        final code = _outputCode(utf8.decode(prefix, allowMalformed: true));
++        prefix.clear();
++        if (code != null) yield code;
++      } else if (prefix.length < maxPrefixBytes) {
++        prefix.add(byte);
++      }
++    }
 +  }
-+  return KdfOperationsNativeLibrary.create(
-+    logCallback: logCallback,
-+    config: config,
-+  );
- }
++  if (prefix.isNotEmpty && shouldClassify?.call() != false) {
++    final code = _outputCode(utf8.decode(prefix, allowMalformed: true));
++    if (code != null) yield code;
++  }
++}
++
++String? _outputCode(String line) {
++  if (_dyldLibrary.hasMatch(line)) return 'dynamicLibrary';
++  if (_dyldSymbol.hasMatch(line)) return 'dynamicSymbol';
++  final prefix = _kdfLogPrefix.firstMatch(line);
++  if (prefix == null) return null;
++  final message = line.substring(prefix.end);
++  if (message.startsWith('KDF-Reloaded DeFi Framework ')) {
++    return 'nativeStarted';
++  }
++  if (message.startsWith('Config is not set from command line arg and ')) {
++    return 'configMissing';
++  }
++  if (message.startsWith("Couldn't parse mm2 config to JSON format!")) {
++    return 'configInvalid';
++  }
++  if (message.startsWith('No coins are set in JSON config and ')) {
++    return 'coinFileMissing';
++  }
++  if (message.startsWith("Can't bind on ")) return 'rpcBind';
++  return null;
++}
+diff --git a/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_pipe.dart b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_pipe.dart
+new file mode 100644
 --- /dev/null
 +++ b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_startup_pipe.dart
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,221 @@
 +import 'dart:async';
 +import 'dart:convert';
 +import 'dart:ffi';
@@ -175,6 +466,8 @@
 +
 +import 'package:ffi/ffi.dart';
 +
++import 'stashi_kdf_startup_diagnostics.dart';
++
 +const _handoffTimeout = Duration(seconds: 10);
 +
 +/// KDF reads MM_CONF_PATH to EOF. The path can name a pipe instead of a file.
@@ -182,6 +475,7 @@
 +  String executable,
 +  Map<String, String> environment,
 +  Map<String, dynamic> config,
++  KdfStartupDiagnostic report,
 +) async {
 +  final payload = utf8.encode(jsonEncode(config));
 +  try {
@@ -189,19 +483,20 @@
 +      throw StateError('KDF startup configuration exceeds the pipe limit.');
 +    }
 +    if (Platform.isWindows) {
-+      return await _startWindowsKdf(executable, environment, payload);
++      return await _startWindowsKdf(executable, environment, payload, report);
 +    }
 +    final process = await Process.start(
 +      executable,
 +      const [],
 +      environment: {...environment, 'MM_CONF_PATH': '/dev/stdin'},
 +    );
++    report('processCreated');
 +    try {
 +      process.stdin.add(payload);
 +      await process.stdin.close().timeout(_handoffTimeout);
 +      return process;
-+    } catch (_) {
-+      await _stopFailedStartup(process);
++    } catch (error) {
++      await _stopFailedStartup(process, error, report);
 +      rethrow;
 +    }
 +  } finally {
@@ -209,16 +504,21 @@
 +  }
 +}
 +
-+Future<void> _stopFailedStartup(Process process) async {
++Future<void> _stopFailedStartup(
++  Process process,
++  Object error,
++  KdfStartupDiagnostic report,
++) async {
++  report(error is TimeoutException ? 'handoffTimeout' : 'handoffFailed');
 +  // Dart uses TerminateProcess on Windows. On Unix KDF must not retain the
 +  // inherited pipe or start later with a partial configuration.
 +  process.kill(
 +    Platform.isWindows ? ProcessSignal.sigterm : ProcessSignal.sigkill,
 +  );
-+  await process.exitCode;
++  report('handoffExit', await process.exitCode);
 +  await Future.wait([
-+    process.stdout.drain<void>(),
-+    process.stderr.drain<void>(),
++    kdfStartupOutputCodes(process.stdout).forEach(report),
++    kdfStartupOutputCodes(process.stderr).forEach(report),
 +  ]);
 +}
 +
@@ -226,6 +526,7 @@
 +  String executable,
 +  Map<String, String> environment,
 +  Uint8List payload,
++  KdfStartupDiagnostic report,
 +) async {
 +  final kernel = DynamicLibrary.open('kernel32.dll');
 +  final create = kernel
@@ -311,6 +612,7 @@
 +      const [],
 +      environment: {...environment, 'MM_CONF_PATH': pipeName},
 +    );
++    report('processCreated');
 +    Future<bool>? flush;
 +    try {
 +      final timer = Stopwatch()..start();
@@ -355,8 +657,8 @@
 +        throw StateError('KDF closed its startup pipe before reading it.');
 +      }
 +      return process;
-+    } catch (_) {
-+      await _stopFailedStartup(process);
++    } catch (error) {
++      await _stopFailedStartup(process, error, report);
 +      // Killing the reader unblocks FlushFileBuffers. Join it before closing
 +      // the handle so the worker never operates on a recycled handle.
 +      if (flush != null) await flush.catchError((Object _) => false);

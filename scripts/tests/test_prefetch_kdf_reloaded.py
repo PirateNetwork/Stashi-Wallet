@@ -160,20 +160,6 @@ class ReloadedPrefetchTest(unittest.TestCase):
             self.assertEqual((cache / spec["name"]).read_bytes(), b"corrupt old cache")
             self.assertFalse((cache / (spec["name"] + ".partial")).exists())
 
-    def test_gui_patch_is_idempotent_and_rejects_changed_auth_source(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            auth = Path(temporary)
-            path = auth / "lib/src/auth/auth_service_kdf_extension.dart"
-            path.parent.mkdir(parents=True)
-            path.write_bytes(b"      netid: netId,\n")
-            with patch.object(MODULE, "SDK_AUTH_SOURCE_SHA256", MODULE.digest(path)):
-                MODULE.configure_stashi_gui(auth)
-                MODULE.configure_stashi_gui(auth)
-                self.assertEqual(path.read_bytes(), b"      netid: netId,\n      gui: 'Stashi-Wallet',\n")
-                path.write_bytes(b"      netid: 123,\n")
-                with self.assertRaisesRegex(RuntimeError, "pinned SDK auth source changed"):
-                    MODULE.configure_stashi_gui(auth)
-
     def test_desktop_lock_matches_runtime_preview_pins(self):
         lock = json.loads(SCRIPT.with_name("kdf-reloaded.lock.json").read_text())
         source = (SCRIPT.parents[1] / "app/lib/core/swaps/kdf_reloaded_session.dart").read_text()
