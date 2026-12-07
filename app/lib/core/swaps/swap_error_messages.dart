@@ -7,9 +7,14 @@
 library;
 
 import '../i18n/arb_text_localizer.dart';
+import 'swap_keychain_access.dart';
 
 String friendlySwapError(Object? error) {
   if (error == null) return 'Something went wrong with the swap.'.tr;
+  if (error is SwapKeychainAccessDeclined) {
+    return 'Keychain access was declined. Select Retry to open the macOS prompt again.'
+        .tr;
+  }
   final raw = error.toString();
   final text = raw.toLowerCase();
 

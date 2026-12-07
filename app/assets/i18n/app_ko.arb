@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR 스왑 잔액 확인 중",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "ARRR 스왑 잔액을 준비할 수 없습니다.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "키체인 접근이 거부되었습니다. ‘재시도’를 선택하면 macOS 확인 창이 다시 열립니다.",
   "Could not read {ticker} swap balance.": "{ticker} 스왑 잔액을 불러올 수 없습니다.",
   "Retrying ARRR sync": "ARRR 동기화 재시도 중"
 }

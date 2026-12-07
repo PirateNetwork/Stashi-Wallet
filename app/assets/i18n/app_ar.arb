@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "جارٍ التحقق من رصيد مبادلة ARRR",
   "{percent}%": "{percent}٪",
   "Could not prepare ARRR swap balance.": "تعذّر إعداد رصيد مبادلة ARRR.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "تم رفض الوصول إلى سلسلة المفاتيح. اختر «أعد المحاولة» لعرض مطالبة macOS مرة أخرى.",
   "Could not read {ticker} swap balance.": "تعذّرت قراءة رصيد مبادلة {ticker}.",
   "Retrying ARRR sync": "إعادة محاولة مزامنة ARRR"
 }

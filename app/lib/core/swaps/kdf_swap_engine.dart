@@ -45,6 +45,7 @@ import 'kdf_swap_payloads.dart';
 import 'kdf_swap_servers.dart';
 import 'kdf_trade_numbers.dart';
 import 'swap_execution_status.dart';
+import 'swap_keychain_access.dart';
 import 'swap_models.dart';
 import 'windows_legacy_swap_storage.dart';
 
@@ -333,12 +334,14 @@ class KdfSwapEngine {
   static const _rpcPort = 7783;
   KdfSwapEngine({
     FlutterSecureStorage? storage,
+    SwapKeychainAccess? keychainAccess,
     this._networkPolicyReader,
     this._startupForTesting,
     this._rpcForTesting,
     this._assetActivationForTesting,
     this._stopForTesting,
-  }) : _storage = storage ?? appSecureStorage;
+  }) : _storage = storage ?? appSecureStorage,
+       _keychainAccess = keychainAccess ?? SwapKeychainAccess();
 
   static const supportedBase = 'ARRR';
   static const supportedRel = 'LTC';
@@ -348,6 +351,7 @@ class KdfSwapEngine {
   static const _walletScanStartKeyPrefix = 'pirate_kdf_wallet_scan_start_v1';
 
   final FlutterSecureStorage _storage;
+  final SwapKeychainAccess _keychainAccess;
   final KdfSwapNetworkPolicyReader? _networkPolicyReader;
   final KdfSwapStartupForTesting? _startupForTesting;
   final KdfSwapRpcForTesting? _rpcForTesting;
@@ -417,9 +421,11 @@ class KdfSwapEngine {
       return existingStartup;
     }
     final generation = ++_lifecycleGeneration;
-    final startup =
-        _startupForTesting?.call(walletId, policy, generation) ??
-        withKdfSeedRegistry(() => _start(walletId, policy, generation));
+    final startup = _keychainAccess.run(walletId, () async {
+      if (generation != _lifecycleGeneration) return;
+      await (_startupForTesting?.call(walletId, policy, generation) ??
+          withKdfSeedRegistry(() => _start(walletId, policy, generation)));
+    });
     _pendingStartups.add(startup);
     _startup = startup;
     _startupWalletId = walletId;
@@ -2411,7 +2417,10 @@ class KdfSwapEngine {
       _runtimeVerification = verification;
     } catch (error) {
       await _signOutAndDispose(sdk);
-      if (error is KdfSwapEngineException) rethrow;
+      if (error is KdfSwapEngineException ||
+          isMacOsKeychainAccessDeclined(error)) {
+        rethrow;
+      }
       throw KdfSwapEngineException('Failed to start KDF swap engine', error);
     }
   }

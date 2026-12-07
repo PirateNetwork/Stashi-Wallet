@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../security/app_secure_storage.dart';
 import 'swap_intent_store.dart';
+import 'swap_keychain_access.dart';
 import 'swap_models.dart';
 import 'windows_legacy_swap_storage.dart';
 
@@ -12,7 +13,9 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
   SecureStorageSwapIntentStore({
     FlutterSecureStorage? storage,
     Future<String?> Function(String key)? legacyRead,
+    SwapKeychainAccess? keychainAccess,
   }) : _storage = storage ?? appSecureStorage,
+       _keychainAccess = keychainAccess ?? SwapKeychainAccess(),
        _legacyRead =
            legacyRead ??
            (storage == null && Platform.isWindows
@@ -23,11 +26,15 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
   static const _migrationKeyPrefix = 'pirate_swap_intents_windows_migrated_v1';
 
   final FlutterSecureStorage _storage;
+  final SwapKeychainAccess _keychainAccess;
   final Future<String?> Function(String key)? _legacyRead;
   final _migrations = <String, Future<void>>{};
 
   @override
-  Future<List<SwapIntent>> load(String walletId) async {
+  Future<List<SwapIntent>> load(String walletId) =>
+      _keychainAccess.run(walletId, () => _load(walletId));
+
+  Future<List<SwapIntent>> _load(String walletId) async {
     final legacyRead = _legacyRead;
     if (legacyRead != null) {
       final migration = _migrations.putIfAbsent(
@@ -99,12 +106,13 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
   }
 
   @override
-  Future<void> save(String walletId, List<SwapIntent> intents) async {
-    _validateWalletRecords(walletId, intents);
-    // Even an explicit save must not erase an unreadable signed receipt.
-    await load(walletId);
-    await _write(walletId, intents);
-  }
+  Future<void> save(String walletId, List<SwapIntent> intents) =>
+      _keychainAccess.run(walletId, () async {
+        _validateWalletRecords(walletId, intents);
+        // Even an explicit save must not erase an unreadable signed receipt.
+        await _load(walletId);
+        await _write(walletId, intents);
+      });
 
   Future<void> _write(String walletId, List<SwapIntent> intents) async {
     final encoded = jsonEncode(

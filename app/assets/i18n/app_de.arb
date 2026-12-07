@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR-Tauschguthaben wird geprüft",
   "{percent}%": "{percent} %",
   "Could not prepare ARRR swap balance.": "Das ARRR-Tauschguthaben konnte nicht vorbereitet werden.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Der Zugriff auf den Schlüsselbund wurde abgelehnt. Wählen Sie „Versuchen Sie es noch einmal“, um die macOS-Abfrage erneut zu öffnen.",
   "Could not read {ticker} swap balance.": "Das {ticker}-Tauschguthaben konnte nicht abgerufen werden.",
   "Retrying ARRR sync": "ARRR-Synchronisierung wird erneut versucht"
 }

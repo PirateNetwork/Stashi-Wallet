@@ -1822,6 +1822,7 @@
   "Scanning ARRR blocks": "Scanning ARRR blocks",
   "Checking ARRR swap balance": "Checking ARRR swap balance",
   "Could not prepare ARRR swap balance.": "Could not prepare ARRR swap balance.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Keychain access was declined. Select Retry to open the macOS prompt again.",
   "Could not read {ticker} swap balance.": "Could not read {ticker} swap balance.",
   "Retrying ARRR sync": "Retrying ARRR sync",
   "{percent}%": "{percent}%"

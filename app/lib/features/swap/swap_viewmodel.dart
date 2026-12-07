@@ -12,6 +12,7 @@ import '../../core/swaps/atomic_swap_service.dart'
 import '../../core/swaps/kdf_orderbook_parser.dart' show KdfOrderbook;
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_error_messages.dart';
+import '../../core/swaps/swap_keychain_access.dart';
 import '../../core/swaps/swap_models.dart';
 import '../../core/swaps/swap_market_snapshot.dart';
 import '../../core/swaps/swap_orchestrator.dart';
@@ -560,6 +561,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       // Coin activation belongs to the funding and trading operations that use
       // it; a failed wallet scan must not prevent reading the public market.
       await _warmup.warm(walletId);
+    } on SwapKeychainAccessDeclined catch (error) {
+      if (_sameWallet(walletId, generation)) {
+        state = state.copyWith(fundingBalanceError: friendlySwapError(error));
+      }
+      return;
     } catch (_) {
       if (_sameWallet(walletId, generation)) {
         _scheduleBootstrapRetry(walletId, attempt);
@@ -679,6 +685,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           .where((intent) => intent.id == shown.id)
           .firstOrNull;
       if (current != null) _refreshPresentedIntent(current);
+    } on SwapKeychainAccessDeclined catch (error) {
+      if (_sameWallet(walletId, generation) && request == _historyRequest) {
+        state = state.copyWith(fundingBalanceError: friendlySwapError(error));
+      }
     } catch (_) {
       // History is best-effort.
     }
@@ -1179,6 +1189,21 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
   }
 
+  Future<void> retryFundingBalances() async {
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId == null) return;
+    final retryKeychain = ref
+        .read(swapKeychainAccessProvider)
+        .allowRetry(walletId);
+    await Future.wait([
+      refreshFundingBalances(),
+      if (retryKeychain && _lastBootstrapWalletId == walletId)
+        _loadHistory(walletId)
+      else if (retryKeychain)
+        _bootstrapForWallet(walletId),
+    ]);
+  }
+
   Future<void> refreshFundingBalances({bool clearMessages = true}) async {
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null) return;
@@ -1261,10 +1286,12 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           state.unavailableFundingAssets.where((other) => other != asset),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!_sameWallet(walletId, generation)) return;
-      if (state.unavailableFundingAssets.contains(asset)) return;
       state = state.copyWith(
+        fundingBalanceError: error is SwapKeychainAccessDeclined
+            ? friendlySwapError(error)
+            : null,
         unavailableFundingAssets: Set.unmodifiable({
           ...state.unavailableFundingAssets,
           asset,
@@ -1954,6 +1981,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   /// Returns to compose after a failure, preserving the user's inputs so they
   /// can adjust and try again (rather than starting from scratch).
   void retryAfterError() {
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId != null) {
+      ref.read(swapKeychainAccessProvider).allowRetry(walletId);
+    }
     final intent = state.activeIntent;
     if (intent != null) {
       resumeIntent(intent, checkRecovery: true);
@@ -2743,6 +2774,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         !state.isQuoting &&
         !state.isExecuting &&
         !_confirming) {
+      final walletId = ref.read(activeWalletProvider);
+      if (walletId != null &&
+          ref.read(swapKeychainAccessProvider).allowRetry(walletId)) {
+        unawaited(_bootstrapForWallet(walletId));
+      }
       await _refreshQuote();
     }
   }

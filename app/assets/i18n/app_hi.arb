@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR स्वैप बैलेंस जाँचा जा रहा है",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "ARRR स्वैप बैलेंस तैयार नहीं हो सका।",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "कीचेन का एक्सेस अस्वीकार कर दिया गया। macOS का संकेत फिर से खोलने के लिए «पुनः प्रयास करें» चुनें।",
   "Could not read {ticker} swap balance.": "{ticker} स्वैप बैलेंस पढ़ा नहीं जा सका।",
   "Retrying ARRR sync": "ARRR सिंक की दोबारा कोशिश"
 }

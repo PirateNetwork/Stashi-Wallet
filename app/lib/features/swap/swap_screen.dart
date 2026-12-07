@@ -466,7 +466,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             isActionPending: state.isFundingActionPending,
             error: state.fundingBalanceError,
             message: state.fundingActionMessage,
-            onRefresh: () => unawaited(vm.refreshFundingBalances()),
+            onRefresh: () => unawaited(vm.retryFundingBalances()),
             onGetDepositAddress: vm.getFundingDepositAddress,
             onWithdrawAsset: vm.withdrawFundingAsset,
           ),
@@ -965,7 +965,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         key: const ValueKey('swap-funding-retry'),
         onPressed: state.isLoadingFundingBalance
             ? null
-            : () => unawaited(vm.refreshFundingBalances()),
+            : () => unawaited(vm.retryFundingBalances()),
         child: Text('Retry'.tr),
       );
 

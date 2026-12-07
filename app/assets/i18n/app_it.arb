@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "Verifica del saldo di scambio ARRR",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "Impossibile preparare il saldo di scambio ARRR.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "L’accesso al Portachiavi è stato negato. Seleziona «Riprova» per riaprire la richiesta di macOS.",
   "Could not read {ticker} swap balance.": "Impossibile leggere il saldo di scambio {ticker}.",
   "Retrying ARRR sync": "Nuovo tentativo di sincronizzare ARRR"
 }

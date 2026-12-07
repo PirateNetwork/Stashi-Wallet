@@ -1,13 +1,20 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
-import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart'
+    show TestDefaultBinaryMessengerBinding, TestWidgetsFlutterBinding;
 import 'package:komodo_defi_framework/komodo_defi_framework.dart'
     as kdf_framework;
+import 'package:komodo_defi_types/komodo_defi_types.dart' as kdf_types;
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/secure_swap_intent_store.dart';
+import 'package:pirate_wallet/core/swaps/swap_keychain_access.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:test/test.dart';
@@ -104,6 +111,67 @@ void main() {
   });
 
   group('KDF swap startup coordination', () {
+    test(
+      'cancelled macOS authorization blocks startup and recovery until retry',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const channel = MethodChannel(
+          'plugins.it_nomads.com/flutter_secure_storage',
+        );
+        var journalReads = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'read');
+          journalReads += 1;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final access = SwapKeychainAccess();
+        final store = SecureStorageSwapIntentStore(
+          storage: const FlutterSecureStorage(),
+          keychainAccess: access,
+        );
+        final prompt = Completer<void>();
+        var startupAttempts = 0;
+        final engine = KdfSwapEngine(
+          keychainAccess: access,
+          startupForTesting: (_, _, _) async {
+            if (++startupAttempts == 1) await prompt.future;
+          },
+        );
+        addTearDown(engine.dispose);
+        final declined = throwsA(isA<SwapKeychainAccessDeclined>());
+        final startup = expectLater(engine.ensureStarted('wallet-a'), declined);
+        final history = expectLater(store.load('wallet-a'), declined);
+        await Future<void>.delayed(Duration.zero);
+        expect(startupAttempts, 1);
+        expect(journalReads, 0);
+        prompt.completeError(
+          PlatformException(
+            code: 'Unexpected security result code',
+            details: -128,
+          ),
+        );
+        await Future.wait([startup, history]);
+
+        await expectLater(engine.ensureStarted('wallet-a'), declined);
+        await expectLater(store.save('wallet-a', []), declined);
+        expect(startupAttempts, 1);
+        expect(journalReads, 0);
+        expect(await store.load('wallet-b'), isEmpty);
+
+        expect(access.allowRetry('wallet-a'), isTrue);
+        await engine.ensureStarted('wallet-a');
+        expect(await store.load('wallet-a'), isEmpty);
+        expect(startupAttempts, 2);
+        expect(journalReads, 2);
+      },
+    );
+
     test(
       'a failed child stop stays blocked on repeated transport changes',
       () async {

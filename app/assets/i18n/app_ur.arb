@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR سواپ بیلنس چیک ہو رہا ہے",
   "{percent}%": "{percent}٪",
   "Could not prepare ARRR swap balance.": "ARRR سواپ بیلنس تیار نہیں ہو سکا۔",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "کی چین تک رسائی مسترد کر دی گئی۔ macOS کا پیغام دوبارہ کھولنے کے لیے «دوبارہ کوشش کریں۔» کو منتخب کریں۔",
   "Could not read {ticker} swap balance.": "{ticker} سواپ بیلنس پڑھا نہیں جا سکا۔",
   "Retrying ARRR sync": "ARRR کی ہم وقت سازی دوبارہ جاری ہے"
 }

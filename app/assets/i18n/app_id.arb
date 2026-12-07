@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "Memeriksa saldo swap ARRR",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "Saldo swap ARRR tidak dapat disiapkan.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Akses ke Keychain ditolak. Pilih “Coba Lagi” untuk membuka kembali permintaan macOS.",
   "Could not read {ticker} swap balance.": "Saldo swap {ticker} tidak dapat dibaca.",
   "Retrying ARRR sync": "Mencoba ulang sinkronisasi ARRR"
 }

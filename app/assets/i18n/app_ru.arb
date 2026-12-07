@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "Проверка баланса обмена ARRR",
   "{percent}%": "{percent} %",
   "Could not prepare ARRR swap balance.": "Не удалось подготовить баланс ARRR для обмена.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Доступ к связке ключей отклонён. Нажмите «Повторить попытку», чтобы снова открыть запрос macOS.",
   "Could not read {ticker} swap balance.": "Не удалось получить баланс {ticker} для обмена.",
   "Retrying ARRR sync": "Повторная попытка синхронизации ARRR"
 }

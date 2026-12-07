@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR-swaptegoed controleren",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "Het ARRR-swaptegoed kon niet worden voorbereid.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Toegang tot de sleutelhanger is geweigerd. Kies ‘Opnieuw proberen’ om de macOS-melding opnieuw te openen.",
   "Could not read {ticker} swap balance.": "Het {ticker}-swaptegoed kon niet worden opgehaald.",
   "Retrying ARRR sync": "ARRR-synchronisatie opnieuw proberen"
 }

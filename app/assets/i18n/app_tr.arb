@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "ARRR takas bakiyesi kontrol ediliyor",
   "{percent}%": "%{percent}",
   "Could not prepare ARRR swap balance.": "ARRR takas bakiyesi hazırlanamadı.",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "Anahtar Zinciri erişimi reddedildi. macOS istemini yeniden açmak için “Tekrar dene” seçeneğini seçin.",
   "Could not read {ticker} swap balance.": "{ticker} takas bakiyesi okunamadı.",
   "Retrying ARRR sync": "ARRR eşitlemesi yeniden deneniyor"
 }

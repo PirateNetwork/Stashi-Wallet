@@ -1823,6 +1823,7 @@
   "Checking ARRR swap balance": "正在检查 ARRR 兑换余额",
   "{percent}%": "{percent}%",
   "Could not prepare ARRR swap balance.": "无法准备 ARRR 兑换余额。",
+  "Keychain access was declined. Select Retry to open the macOS prompt again.": "钥匙串访问已被拒绝。选择“重试”以重新打开 macOS 提示。",
   "Could not read {ticker} swap balance.": "无法读取 {ticker} 兑换余额。",
   "Retrying ARRR sync": "正在重试同步 ARRR"
 }

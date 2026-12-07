@@ -156,6 +156,9 @@ class _PreviewSwap extends SwapViewModel {
   }
 
   @override
+  Future<void> retryFundingBalances() => refreshFundingBalances();
+
+  @override
   Future<void> refreshOrderbook() async {}
 
   @override

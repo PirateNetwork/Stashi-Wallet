@@ -14,12 +14,19 @@ import 'kdf_orderbook_parser.dart';
 import 'kdf_swap_engine.dart';
 import 'secure_swap_intent_store.dart';
 import 'swap_intent_store.dart';
+import 'swap_keychain_access.dart';
 import 'swap_models.dart';
 import 'swap_orchestrator.dart';
 import 'swap_quote_engine.dart';
 
+final swapKeychainAccessProvider = Provider<SwapKeychainAccess>(
+  (ref) => SwapKeychainAccess(),
+);
+
 final swapIntentStoreProvider = Provider<SwapIntentStore>(
-  (ref) => SecureStorageSwapIntentStore(),
+  (ref) => SecureStorageSwapIntentStore(
+    keychainAccess: ref.watch(swapKeychainAccessProvider),
+  ),
 );
 
 final swapQuoteEngineProvider = Provider<SwapQuoteEngine>(
@@ -36,7 +43,10 @@ final kdfSwapEngineProvider = Provider<KdfSwapEngine>((ref) {
           'Komodo swap outbound API calls are disabled in Settings. Enable Komodo Swaps under Outbound API Calls to use swaps.'
               .tr,
         );
-  final engine = KdfSwapEngine(networkPolicyReader: () => policy);
+  final engine = KdfSwapEngine(
+    keychainAccess: ref.watch(swapKeychainAccessProvider),
+    networkPolicyReader: () => policy,
+  );
   final unregister = transportChangeBarrier.register(
     engine.stopForTransportChange,
   );
@@ -122,6 +132,8 @@ final kdfSwapWarmupProvider = Provider<void>((ref) {
       unawaited(() async {
         try {
           await warmup.warmAll(walletId, isCurrent: () => !disposed);
+        } on SwapKeychainAccessDeclined {
+          return;
         } catch (_) {
           if (disposed) return;
           scheduleWarmup(_kdfWarmupRetryDelay(retryAttempt++));
