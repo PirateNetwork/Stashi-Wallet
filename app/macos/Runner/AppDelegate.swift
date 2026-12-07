@@ -4,11 +4,17 @@ import Security
 import LocalAuthentication
 
 final class MacPreferenceStorage {
+  enum LegacyPreference {
+    case value(String)
+    case missing
+    case unavailable
+  }
+
   private let defaults: UserDefaults
-  private let legacyRead: (String) -> String?
+  private let legacyRead: (String) -> LegacyPreference
 
   init(defaults: UserDefaults = .standard,
-       legacyRead: ((String) -> String?)? = nil) {
+       legacyRead: ((String) -> LegacyPreference)? = nil) {
     self.defaults = defaults
     self.legacyRead = legacyRead ?? Self.readLegacy
   }
@@ -17,12 +23,19 @@ final class MacPreferenceStorage {
     guard Self.allowedKeys.contains(key) else { return nil }
     let defaultsKey = "stashi.preferences.\(key)"
     if let value = defaults.string(forKey: defaultsKey) { return value }
-    // Inaccessible consent must not enable external requests or unlock.
-    let fallback = key.hasPrefix("ui_external_api_") || key == "ui_biometrics_enabled_v1"
-      ? "false" : ""
-    let value = legacyRead(key) ?? fallback
-    defaults.set(value, forKey: defaultsKey)
-    return value
+    switch legacyRead(key) {
+    case .value(let value):
+      defaults.set(value, forKey: defaultsKey)
+      return value
+    case .missing:
+      // Let the caller apply the default for an unset preference.
+      return nil
+    case .unavailable:
+      // Keep external requests and biometrics off while a previous choice
+      // is unreadable. A later read can still recover that choice.
+      return key.hasPrefix("ui_external_api_") || key == "ui_biometrics_enabled_v1"
+        ? "false" : nil
+    }
   }
 
   func write(key: String, value: String) {
@@ -41,11 +54,14 @@ final class MacPreferenceStorage {
     ]
   }
 
-  private static func readLegacy(key: String) -> String? {
+  private static func readLegacy(key: String) -> LegacyPreference {
     var item: CFTypeRef?
     let status = SecItemCopyMatching(legacyQuery(key: key) as CFDictionary, &item)
-    guard status == errSecSuccess, let data = item as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
+    if status == errSecItemNotFound { return .missing }
+    guard status == errSecSuccess,
+          let data = item as? Data,
+          let value = String(data: data, encoding: .utf8) else { return .unavailable }
+    return .value(value)
   }
   // This allowlist is a security boundary: no key material, passphrases, wallet
   // history, endpoint credentials or arbitrary Keychain items belong here.
