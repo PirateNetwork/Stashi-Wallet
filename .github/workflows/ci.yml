@@ -1512,7 +1512,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Java
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
@@ -1635,7 +1635,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
@@ -1766,7 +1766,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
@@ -1896,7 +1896,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
@@ -2015,7 +2015,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
@@ -2578,7 +2578,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         if: steps.signing.outputs.enabled == 'true'
@@ -2779,7 +2779,7 @@ jobs:
           channel: stable
           cache: true
           cache-key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-sdk-v2
-          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2
+          pub-cache-key: flutter-pub-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-v2-${{ hashFiles('scripts/kdf-*.patch', 'scripts/komodo-coin-loading.patch') }}
 
       - name: Setup Rust
         if: steps.signing.outputs.enabled == 'true'
