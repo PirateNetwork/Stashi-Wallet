@@ -2375,15 +2375,24 @@ async fn rescan_with_request(
         repo.ensure_imported_key_replay_migration()?;
         let secret = repo.get_wallet_secret(&wallet_id)?;
         if let Some(secret) = &secret {
-            // The retired lookahead came from the legacy mainnet derivation.
-            if request == RescanRequest::Explicit
-                && wallet_network_type(&wallet_id)? == NetworkType::Mainnet
-            {
-                super::seed_account_discovery::prepare_legacy_seed_recheck(
-                    &db,
-                    secret,
-                    get_wallet_meta(&wallet_id)?.birthday_height,
-                )?;
+            if request == RescanRequest::Explicit {
+                let wallet = get_wallet_meta(&wallet_id)?;
+                if !wallet.watch_only && from_height == wallet.birthday_height {
+                    wallet_registry::apply_pending_seed_birthday(
+                        &wallet_id,
+                        from_height,
+                        &repo,
+                        secret,
+                    )?;
+                }
+                // The retired lookahead came from the legacy mainnet derivation.
+                if wallet_network_type(&wallet_id)? == NetworkType::Mainnet {
+                    super::seed_account_discovery::prepare_legacy_seed_recheck(
+                        &db,
+                        secret,
+                        wallet.birthday_height,
+                    )?;
+                }
             }
         }
         key_replay = required_key_replay(&SpendabilityStateStorage::new(&db).load_state()?)?;

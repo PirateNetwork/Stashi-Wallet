@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 fn load_wallet_registry(db: &Database) -> Result<(Vec<WalletMeta>, Option<WalletId>)> {
     let mut wallets = Vec::new();
@@ -313,6 +313,7 @@ pub(super) fn rename_wallet(wallet_id: WalletId, new_name: String) -> Result<()>
 }
 
 pub(super) fn set_wallet_birthday_height(wallet_id: WalletId, birthday_height: u32) -> Result<()> {
+    ensure_not_decoy("Set wallet birthday")?;
     if birthday_height == 0 {
         return Err(anyhow!("Invalid birthday height"));
     }
@@ -321,10 +322,60 @@ pub(super) fn set_wallet_birthday_height(wallet_id: WalletId, birthday_height: u
     let Some(meta) = wallets.iter_mut().find(|w| w.id == wallet_id) else {
         return Err(anyhow!("Wallet not found: {}", wallet_id));
     };
-    meta.birthday_height = birthday_height;
-
+    let updated = WalletMeta {
+        birthday_height,
+        ..meta.clone()
+    };
     let registry_db = open_wallet_registry()?;
-    persist_wallet_meta(&registry_db, meta)?;
+    let tx = registry_db.unchecked_immediate_transaction()?;
+    persist_wallet_meta(&registry_db, &updated)?;
+    if !meta.watch_only {
+        set_registry_setting(
+            &registry_db,
+            &pending_seed_birthday_key(&wallet_id),
+            Some(&birthday_height.to_string()),
+        )?;
+    }
+    tx.commit()?;
+    *meta = updated;
+    Ok(())
+}
+
+fn pending_seed_birthday_key(wallet_id: &str) -> String {
+    format!("pending_seed_birthday_{wallet_id}")
+}
+
+/// Apply a saved birthday correction during a rescan from that height. The
+/// registry record makes it safe to retry after either database was committed.
+pub(super) fn apply_pending_seed_birthday(
+    wallet_id: &str,
+    from_height: u32,
+    repo: &Repository<'_>,
+    secret: &WalletSecret,
+) -> Result<()> {
+    let registry = open_wallet_registry()?;
+    let tx = registry.unchecked_immediate_transaction()?;
+    let key = pending_seed_birthday_key(wallet_id);
+    let pending = tx
+        .query_row(
+            "SELECT value FROM wallet_settings WHERE key = ?1",
+            [&key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let Some(height) = pending.map(|height| height.parse::<u32>()).transpose()? else {
+        return Ok(());
+    };
+    if height == from_height
+        && repo.correct_inherited_seed_birthdays(
+            secret,
+            height,
+            SPENDABILITY_REASON_ERR_RESCAN_REQUIRED,
+        )?
+    {
+        set_registry_setting(&registry, &key, None)?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -349,6 +400,7 @@ pub(super) fn delete_wallet(wallet_id: WalletId) -> Result<()> {
         set_registry_setting(&registry_db, &endpoint_key, None)?;
         set_registry_setting(&registry_db, &pin_key, None)?;
         set_registry_setting(&registry_db, &failover_key, None)?;
+        set_registry_setting(&registry_db, &pending_seed_birthday_key(&wallet_id), None)?;
 
         if ACTIVE_WALLET.read().as_ref() == Some(&wallet_id) {
             let next_active = wallets.first().map(|w| w.id.clone());

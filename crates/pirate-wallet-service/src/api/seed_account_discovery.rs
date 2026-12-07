@@ -399,6 +399,142 @@ mod tests {
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
     #[test]
+    fn saved_birthday_correction_reaches_the_seed_rescan_after_reopening() {
+        let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+        reset_global_wallet_state_for_tests();
+        let directory = tempfile::tempdir().unwrap();
+        let storage = directory.path().to_string_lossy().into_owned();
+        configure_wallet_storage(storage.clone(), "test-passphrase".into()).unwrap();
+        let wallet_id = restore_wallet(
+            "Restored".into(),
+            MNEMONIC.into(),
+            Some(60_000),
+            Some(MnemonicLanguage::English),
+        )
+        .unwrap();
+        let (_, repo) = open_wallet_db_for(&wallet_id).unwrap();
+        let secret = repo.get_wallet_secret(&wallet_id).unwrap().unwrap();
+
+        // A custom rescan, even at a later height, cannot commit a correction.
+        wallet_registry::apply_pending_seed_birthday(&wallet_id, 600_000, &repo, &secret).unwrap();
+        assert_eq!(
+            repo.get_wallet_birthday_height(secret.account_id).unwrap(),
+            Some(60_000)
+        );
+        set_wallet_birthday_height(wallet_id.clone(), 600_000).unwrap();
+        drop(repo);
+        reset_global_wallet_state_for_tests();
+        configure_wallet_storage(storage, "test-passphrase".into()).unwrap();
+
+        let (db, repo) = open_wallet_db_for(&wallet_id).unwrap();
+        wallet_registry::apply_pending_seed_birthday(&wallet_id, 60_000, &repo, &secret).unwrap();
+        assert_eq!(
+            repo.get_wallet_birthday_height(secret.account_id).unwrap(),
+            Some(60_000)
+        );
+        wallet_registry::apply_pending_seed_birthday(&wallet_id, 600_000, &repo, &secret).unwrap();
+        prepare_legacy_seed_recheck(&db, &secret, 600_000).unwrap();
+        let keys = repo.get_account_keys(secret.account_id).unwrap();
+        assert_eq!(keys.len(), 6);
+        assert!(keys.iter().all(|key| key.birthday_height == 600_000));
+        let spendability = SpendabilityStateStorage::new(&db).load_state().unwrap();
+        assert_eq!(spendability.required_rescan_from_height, 600_000);
+        assert!(!spendability.spendable);
+        drop(repo);
+        drop(db);
+        reset_global_wallet_state_for_tests();
+    }
+
+    #[test]
+    fn saved_birthday_correction_preserves_known_history_and_pending_recovery() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let key = EncryptionKey::from_legacy_password("birthday-correction-fixture");
+        let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let db = Database::open(file.path(), &key, master_key).unwrap();
+        let repo = Repository::new(&db);
+        let secret = restored_seed_fixture(&repo);
+        repo.reconcile_primary_seed_account_key(&secret, 60_000)
+            .unwrap();
+        prepare_legacy_sapling_account_discovery(&repo, &secret, 60_000).unwrap();
+        let candidates = repo
+            .get_seed_derived_account_keys(secret.account_id)
+            .unwrap();
+        // A separately imported key can also be linked to a seed index.
+        let linked_import = candidates[0].key_id;
+        repo.upsert_seed_derived_account_key(linked_import, secret.account_id, 1, false)
+            .unwrap();
+        for (candidate, pool) in [
+            (&candidates[1], StoredNoteType::Sapling),
+            (&candidates[2], StoredNoteType::Ironwood),
+        ] {
+            let index = candidate.derivation_index as u8;
+            repo.insert_note(&NoteRecord {
+                id: None,
+                account_id: secret.account_id,
+                key_id: Some(candidate.key_id),
+                note_type: pool,
+                value: 50,
+                nullifier: vec![index; 32],
+                commitment: vec![index; 32],
+                spent: pool == StoredNoteType::Sapling,
+                height: 4_180_000,
+                txid: vec![index; 32],
+                output_index: 0,
+                address_id: None,
+                spent_txid: None,
+                diversifier: None,
+                note: None,
+                position: Some(0),
+                memo: None,
+            })
+            .unwrap();
+        }
+
+        let spendability = SpendabilityStateStorage::new(&db);
+        spendability
+            .require_key_history_rescan(60_000, SPENDABILITY_REASON_ERR_RESCAN_REQUIRED)
+            .unwrap();
+        let pending = spendability.load_state().unwrap();
+        let correct = || {
+            repo.correct_inherited_seed_birthdays(
+                &secret,
+                4_200_000,
+                SPENDABILITY_REASON_ERR_RESCAN_REQUIRED,
+            )
+            .unwrap()
+        };
+        assert!(!correct());
+        assert_eq!(
+            spendability.load_state().unwrap().key_import_generation,
+            pending.key_import_generation
+        );
+        assert!(repo
+            .get_account_keys(secret.account_id)
+            .unwrap()
+            .iter()
+            .all(|key| key.birthday_height == 60_000));
+
+        // Resume the correction after the earlier recovery requirement ends.
+        assert!(spendability
+            .complete_required_rescan(pending.key_import_generation, 60_000)
+            .unwrap());
+        assert!(correct());
+        for key in repo.get_account_keys(secret.account_id).unwrap() {
+            let retained = [linked_import, candidates[1].key_id, candidates[2].key_id]
+                .contains(&key.id.unwrap());
+            let expected = if retained { 60_000 } else { 4_200_000 };
+            assert_eq!(key.birthday_height, expected);
+        }
+        assert_eq!(
+            spendability
+                .load_state()
+                .unwrap()
+                .required_rescan_from_height,
+            60_000
+        );
+    }
+
+    #[test]
     fn seed_account_reuse_accepts_historical_ironwood_tags_only() {
         let seed = ExtendedSpendingKey::seed_bytes_from_mnemonic_in_language(
             MNEMONIC,
@@ -445,13 +581,7 @@ mod tests {
         assert!(!ironwood_key_material_compatible(&key, &expected));
     }
 
-    #[test]
-    fn rescan_rechecks_retired_groups_and_keeps_discovered_accounts_after_reopen() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let key = EncryptionKey::from_passphrase("legacy-discovery", &[0x44; 32]).unwrap();
-        let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
-        let db = Database::open(file.path(), &key, master_key.clone()).unwrap();
-        let repo = Repository::new(&db);
+    fn restored_seed_fixture(repo: &Repository<'_>) -> WalletSecret {
         let account_id = repo
             .insert_account(&Account {
                 id: None,
@@ -480,7 +610,18 @@ mod tests {
         };
         repo.upsert_wallet_secret(&repo.encrypt_wallet_secret_fields(&secret).unwrap())
             .unwrap();
+        secret
+    }
 
+    #[test]
+    fn rescan_rechecks_retired_groups_and_keeps_discovered_accounts_after_reopen() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let key = EncryptionKey::from_passphrase("legacy-discovery", &[0x44; 32]).unwrap();
+        let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let db = Database::open(file.path(), &key, master_key.clone()).unwrap();
+        let repo = Repository::new(&db);
+        let secret = restored_seed_fixture(&repo);
+        let account_id = secret.account_id;
         let first = prepare_legacy_sapling_account_discovery(&repo, &secret, 1).unwrap();
         let second = prepare_legacy_sapling_account_discovery(&repo, &secret, 1).unwrap();
         let metadata = repo.get_seed_derived_account_keys(account_id).unwrap();

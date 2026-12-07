@@ -1,6 +1,96 @@
 use super::*;
 
 impl Repository<'_> {
+    /// Apply the wallet's corrected birthday to the primary seed key and
+    /// restore-time lookahead. Durable secondary keys may originate from a
+    /// separate import, so their birthdays cannot be inferred from derivation.
+    ///
+    /// Returns false if existing recovery work must finish before the
+    /// correction can be applied. The caller can retry the saved correction.
+    pub fn correct_inherited_seed_birthdays(
+        &self,
+        secret: &WalletSecret,
+        birthday_height: u32,
+        rescan_reason_code: &str,
+    ) -> Result<bool> {
+        if birthday_height == 0 {
+            return Err(Error::Validation("Invalid seed birthday height".into()));
+        }
+        let account_id = secret.account_id;
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let spendability = crate::SpendabilityStateStorage::new(&self.db);
+        let state = spendability.load_state()?;
+        let scan_queue = crate::ScanQueueStorage::new(&self.db);
+        if (state.required_rescan_from_height > 0
+            && state.required_rescan_from_height < u64::from(birthday_height))
+            || state.repair_queued
+            || scan_queue.repair_is_blocked()?
+            || scan_queue.next_found_note_range()?.is_some()
+        {
+            return Ok(false);
+        }
+
+        let candidates = self
+            .get_seed_derived_account_keys(account_id)?
+            .into_iter()
+            .filter(|entry| entry.is_discovery_candidate)
+            .map(|entry| entry.key_id)
+            .collect::<HashSet<_>>();
+        let birthday_height = i64::from(birthday_height);
+        let keys = self
+            .get_account_keys(account_id)?
+            .into_iter()
+            .filter_map(|key| {
+                let id = key.id?;
+                let primary = key.key_type == KeyType::Seed
+                    && key.key_scope == KeyScope::Account
+                    && secret.dfvk.is_some()
+                    && key.sapling_dfvk == secret.dfvk;
+                ((primary || candidates.contains(&id))
+                    && key.birthday_height > 0
+                    && key.birthday_height != birthday_height)
+                    .then_some((id, key.birthday_height))
+            })
+            .collect::<Vec<_>>();
+        if keys.is_empty() {
+            return Ok(true);
+        }
+
+        let mut earlier_note_keys = HashSet::new();
+        for note in self
+            .get_account_notes(account_id)?
+            .into_iter()
+            .filter(|note| note.height > 0 && note.height < birthday_height)
+        {
+            earlier_note_keys.insert(note.key_id);
+        }
+        let mut changed = false;
+        for (id, previous) in keys {
+            if previous < birthday_height
+                && (earlier_note_keys.contains(&Some(id)) || earlier_note_keys.contains(&None))
+            {
+                continue;
+            }
+            tx.execute(
+                "UPDATE account_keys SET birthday_height = ?1 WHERE id = ?2",
+                params![birthday_height, id],
+            )?;
+            changed = true;
+        }
+        if changed {
+            let replay_from = self
+                .get_wallet_birthday_height(account_id)?
+                .ok_or_else(|| {
+                    Error::Storage("Corrected wallet key birthdays are missing".into())
+                })?;
+            // Commit the correction with its replay obligation so interruption
+            // cannot leave updated birthdays paired with an old validated scan.
+            spendability.require_key_history_rescan(replay_from, rescan_reason_code)?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Retain earlier history even when the caller read the key before another
     /// connection lowered its birthday. No encrypted key material is rewritten.
     pub fn lower_account_key_birthday(&self, key_id: i64, birthday_height: u32) -> Result<()> {
