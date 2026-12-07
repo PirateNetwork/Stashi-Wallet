@@ -920,6 +920,60 @@ void main() {
     },
   );
 
+  test(
+    'cancelling a partially filled maker buy delivers the confirmed proceeds',
+    () async {
+      final intent = await started(maker: true);
+      engine.fills = {
+        'fill': engine.fill(
+          'fill',
+          principal: '0.5',
+          gross: '50',
+          net: '49.9999',
+        ),
+      };
+      engine.confirmed = true;
+
+      final cancelled = await orchestrator.cancelIntent(intent);
+      expect(cancelled.status, SwapIntentStatus.settling);
+      final result = await orchestrator.reconcile(cancelled);
+
+      expect(
+        result.status,
+        SwapIntentStatus.completed,
+        reason: result.lastError,
+      );
+      expect(result.actualPayAmount, d('0.5'));
+      expect(result.actualReceiveAmount, d('49.9998'));
+      expect(engine.broadcasts.single.coin, 'ARRR');
+      expect(engine.broadcasts.single.amount, d('49.9998'));
+      expect(await orchestrator.resumeIncomplete('wallet'), isEmpty);
+      expect(engine.broadcasts, hasLength(1));
+    },
+  );
+
+  for (final (violation, gross, net) in [
+    ('price', '49.99995', '49.99994'),
+    ('receiving fee', '50.01', '50.00989999'),
+  ]) {
+    test(
+      'a partial maker fill outside its $violation limit stays in recovery',
+      () async {
+        final intent = await started(maker: true);
+        engine.fills = {
+          'fill': engine.fill('fill', principal: '0.5', gross: gross, net: net),
+        };
+
+        final cancelled = await orchestrator.cancelIntent(intent);
+        final result = await orchestrator.reconcile(cancelled);
+
+        expect(result.status, SwapIntentStatus.recoveryRequired);
+        expect(engine.preparations, 0);
+        expect(engine.broadcasts, isEmpty);
+      },
+    );
+  }
+
   test('two taker half fills settle one fee and one payout', () async {
     final intent = await started();
     engine.children = ['half-1', 'half-2'];
@@ -1139,7 +1193,13 @@ class _Engine extends KdfSwapEngine {
     uuid: orderUuid ?? uuid,
     phase: orderPhase,
     startedSwaps: children,
+    cancellable: orderPhase == KdfOrderPhase.active,
   );
+  @override
+  Future<void> cancelOrder(String uuid) async {
+    orderPhase = KdfOrderPhase.cancelled;
+  }
+
   @override
   Future<KdfSwapExecution> inspectSwap(String uuid) async =>
       fills[uuid] ?? fill(uuid);

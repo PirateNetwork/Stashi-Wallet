@@ -965,9 +965,13 @@ class SwapOrchestrator {
                 );
           final batchNetMinimum =
               batchGrossMinimum - approved.receiveDeduction(receive);
+          // Standalone maker fills were checked against the limit price and
+          // receiving fee reserve separately. A partial fill still pays the
+          // full claim cost even though it uses less of the approved principal.
           if (net <= Decimal.zero ||
               (intent.plan.executionLegs.isNotEmpty && net < batchNetMinimum) ||
               (intent.plan.executionLegs.isEmpty &&
+                  intent.limitOrderUuid == null &&
                   (net + payoutReserve) * approved.executedPayAmount <
                       (accepted.minimumReceiveAmount + payoutReserve) *
                           fee.executedPayAmount)) {

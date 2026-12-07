@@ -10,6 +10,7 @@ import '../i18n/arb_text_localizer.dart';
 import 'kdf_swap_engine.dart';
 import 'kdf_swap_payloads.dart';
 import 'kdf_orderbook_parser.dart';
+import 'kdf_trade_numbers.dart';
 import 'swap_execution_journal.dart';
 import 'swap_fee_policy.dart';
 import 'swap_intent_store.dart';
@@ -1497,12 +1498,21 @@ class AtomicSwapService {
     final receive = intent.side == SwapSide.buyArrr
         ? SwapAsset.arrr
         : intent.pair.relAsset;
-    if (fills.isEmpty || intent.plan.feeAssessment == null) {
+    final approvedFees = intent.plan.feeAssessment;
+    if (fills.isEmpty || approvedFees == null) {
       throw StateError(
         'Verified execution amounts are unavailable. No service fee was collected.',
       );
     }
     final batch = intent.plan.executionLegs.isNotEmpty;
+    final standaloneMaker = !batch && intent.limitOrderUuid != null;
+    final makerLimitPrice = standaloneMaker
+        ? intent.acceptedQuote?.plan.limitPriceRelPerArrr
+        : null;
+    if (standaloneMaker &&
+        (makerLimitPrice == null || makerLimitPrice <= Decimal.zero)) {
+      throw StateError('The approved maker limit price is unavailable.');
+    }
     final maker = fills.every((fill) => fill.role == 'maker');
     var principal = Decimal.zero;
     var takerPrincipal = Decimal.zero;
@@ -1564,6 +1574,20 @@ class AtomicSwapService {
           );
         }
       }
+      if (makerLimitPrice != null) {
+        // Each matched swap rounds independently when KDF builds its payment.
+        final minimumGross = kdfAtomicAmount(
+          intent.side == SwapSide.buyArrr
+              ? fill.myAmount! / makerLimitPrice
+              : (fill.myAmount! * makerLimitPrice).toRational(),
+          decimals: receive.decimals,
+        );
+        if (fill.otherAmount! < minimumGross) {
+          throw StateError(
+            'A confirmed maker fill is below the approved limit price.',
+          );
+        }
+      }
       if (!fillMaker &&
           (fill.protocolFee == null ||
               fill.protocolFee! < Decimal.zero ||
@@ -1603,13 +1627,12 @@ class AtomicSwapService {
       protocol += fillMaker ? Decimal.zero : fill.protocolFee!;
       receivingCosts += fill.otherAmount! - fill.netReceivedAmount!;
     }
-    final deliveryReserve = intent.plan.feeAssessment!.networkFees
+    final deliveryReserve = approvedFees.networkFees
         .where((entry) => entry.source == 'delivery')
         .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
-    if (batch &&
+    if ((batch || standaloneMaker) &&
         receivingCosts >
-            intent.plan.feeAssessment!.receiveDeduction(receive) -
-                deliveryReserve) {
+            approvedFees.receiveDeduction(receive) - deliveryReserve) {
       throw StateError(
         'Received blockchain costs exceed the approved order reserve. No service fee was collected.',
       );
