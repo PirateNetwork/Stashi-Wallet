@@ -191,6 +191,7 @@ void main() {
       (widget) => widget is PIconButton && widget.tooltip == 'Back',
     );
     final action = find.widgetWithIcon(IconButton, Icons.wifi);
+    expect(tester.getSize(find.byType(PAppBar)).height, 64 + 24);
     expect(tester.getRect(back).left, greaterThanOrEqualTo(96));
     expect(tester.getRect(back).top, greaterThanOrEqualTo(24));
     expect(tester.getRect(action).right, lessThanOrEqualTo(844 - 64));

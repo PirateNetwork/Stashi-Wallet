@@ -101,19 +101,14 @@ class PScaffold extends StatelessWidget {
       );
     }
 
-    PreferredSizeWidget? resolvedAppBar = appBar;
-    if (appBar != null) {
-      final candidate = appBar!;
-      final topPadding = MediaQuery.of(context).padding.top;
-      final appBarHeight = candidate is PAppBar
-          ? candidate.preferredHeightFor(context)
-          : candidate.preferredSize.height;
-      final height = appBarHeight + topPadding;
-      resolvedAppBar = PreferredSize(
-        preferredSize: Size.fromHeight(height),
-        child: candidate,
-      );
-    }
+    final candidate = appBar;
+    // Scaffold adds the top system inset to the toolbar's preferred height.
+    final resolvedAppBar = candidate is PAppBar
+        ? PreferredSize(
+            preferredSize: Size.fromHeight(_appBarHeight(context)),
+            child: candidate,
+          )
+        : candidate;
 
     return Scaffold(
       backgroundColor: AppColors.of(context).backgroundBase,
