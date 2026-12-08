@@ -243,7 +243,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
     }
     if (Platform.isAndroid || Platform.isIOS) {
       final session = ref.read(appUnlockedProvider.notifier);
-      _mobileAppLock = MobileAppLock(
+      final appLock = MobileAppLock(
         lockApp: () {
           final cleanup = session.lock();
           // Also refresh if a native lock arrives while already on a locked
@@ -252,7 +252,15 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
           return cleanup;
         },
         setForeground: (foreground) => session.foreground = foreground,
-      )..initialize(WidgetsBinding.instance.lifecycleState);
+      );
+      _mobileAppLock = appLock;
+      // The lock starts covered. Its first lifecycle check updates a provider,
+      // so start it after Riverpod has finished mounting the widget tree.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          appLock.initialize(WidgetsBinding.instance.lifecycleState);
+        }
+      });
     }
     initializeBackgroundSyncHandler();
     FfiBridge.setAppActive(true);
