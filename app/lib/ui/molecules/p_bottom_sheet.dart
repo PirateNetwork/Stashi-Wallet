@@ -47,11 +47,16 @@ class PBottomSheet {
       isDismissible: isDismissible,
       enableDrag: enableDrag,
       isScrollControlled: isScrollControlled,
-      useSafeArea: useSafeArea,
+      // Scroll-controlled sheets can reach the status bar.
+      useSafeArea: useSafeArea || isScrollControlled,
       backgroundColor: backgroundColor,
       barrierColor: barrierColor,
       shape: shape,
-      builder: (sheetContext) => SelectionArea(child: builder(sheetContext)),
+      // The route's useSafeArea only covers the top and sides.
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SelectionArea(child: Builder(builder: builder)),
+      ),
     );
   }
 

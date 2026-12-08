@@ -85,6 +85,47 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
+  testWidgets(
+    'a full-height Material sheet keeps controls inside system bars',
+    (tester) async {
+      const height = 720.0;
+      const statusBar = 52.0;
+      const navigationBar = 48.0;
+      const bars = FakeViewPadding(top: statusBar, bottom: navigationBar);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, height);
+      tester.view.padding = bars;
+      tester.view.viewPadding = bars;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: const Scaffold(body: Text('Home')),
+        ),
+      );
+
+      unawaited(
+        PBottomSheet.show<void>(
+          context: tester.element(find.text('Home')),
+          title: 'Review payment',
+          content: const SizedBox(height: 900, child: Text('Payment details')),
+          footer: FilledButton(onPressed: () {}, child: const Text('Confirm')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final footer = find.widgetWithText(FilledButton, 'Confirm');
+      expect(
+        tester.getRect(find.text('Review payment')).top,
+        greaterThanOrEqualTo(statusBar),
+      );
+      expect(
+        tester.getRect(footer).bottom,
+        lessThanOrEqualTo(height - navigationBar),
+      );
+    },
+  );
+
   testWidgets('routed text supports mouse selection and keyboard copy', (
     tester,
   ) async {

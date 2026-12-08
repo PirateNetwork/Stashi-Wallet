@@ -165,4 +165,34 @@ void main() {
     expect(find.text('Node Configuration'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('keeps landscape toolbar controls clear of both side insets', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.padding = const FakeViewPadding(left: 96, top: 24, right: 64);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PScaffold(
+          appBar: PAppBar(
+            title: 'Send',
+            showBackButton: true,
+            actions: [IconButton(onPressed: null, icon: Icon(Icons.wifi))],
+          ),
+          body: SizedBox.expand(),
+        ),
+      ),
+    );
+
+    final back = find.byWidgetPredicate(
+      (widget) => widget is PIconButton && widget.tooltip == 'Back',
+    );
+    final action = find.widgetWithIcon(IconButton, Icons.wifi);
+    expect(tester.getRect(back).left, greaterThanOrEqualTo(96));
+    expect(tester.getRect(back).top, greaterThanOrEqualTo(24));
+    expect(tester.getRect(action).right, lessThanOrEqualTo(844 - 64));
+  });
 }

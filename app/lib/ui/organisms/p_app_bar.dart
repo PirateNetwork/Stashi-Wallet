@@ -101,7 +101,7 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final topPadding = MediaQuery.of(context).padding.top;
+    final insets = mediaQuery.padding;
     final isNarrow = mediaQuery.size.width < 360;
     final isMobile = PSpacing.isHandset(mediaQuery.size);
     final compactLandscape = PSpacing.isCompactLandscape(mediaQuery.size);
@@ -216,10 +216,10 @@ class PAppBar extends StatelessWidget implements PreferredSizeWidget {
         width: double.infinity,
         decoration: decoration,
         padding: EdgeInsets.only(
-          top: topPadding + verticalPadding,
+          top: insets.top + verticalPadding,
           bottom: verticalPadding,
-          left: horizontalPadding,
-          right: horizontalPadding,
+          left: insets.left + horizontalPadding,
+          right: insets.right + horizontalPadding,
         ),
         child: NavigationToolbar(
           leading: resolvedLeading,

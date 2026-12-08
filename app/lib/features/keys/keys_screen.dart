@@ -357,8 +357,12 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
             top: Radius.circular(PSpacing.radiusXL),
           ),
         ),
-        builder: (sheetContext) =>
-            _SeedAccountHelp(onClose: () => Navigator.of(sheetContext).pop()),
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: _SeedAccountHelp(
+            onClose: () => Navigator.of(sheetContext).pop(),
+          ),
+        ),
       );
       return;
     }
