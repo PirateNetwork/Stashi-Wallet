@@ -407,15 +407,16 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
     }
   }
 
-  @override
-  void onWindowClose() {
+  Future<void> _closeDesktop() async {
     if (_closing) return;
     _closing = true;
     FfiBridge.setAppActive(false);
-    final shutdown = _desktopShutdown;
-    if (shutdown != null) {
-      unawaited(shutdown.close());
-    }
+    await _desktopShutdown?.close();
+  }
+
+  @override
+  void onWindowClose() {
+    unawaited(_closeDesktop());
   }
 
   @override
@@ -499,6 +500,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
                 key: rootOverlayToastHostKey,
                 child: DesktopUpdatePromptHost(
                   navigatorKey: router.routerDelegate.navigatorKey,
+                  closeForUpdate: _closeDesktop,
                   child: Theme(
                     data: Theme.of(context),
                     child: child ?? const SizedBox.shrink(),

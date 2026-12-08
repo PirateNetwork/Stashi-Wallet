@@ -115,6 +115,17 @@ void main() {
       }
     });
 
+    test('offers a deb for manual installation from an unpacked copy', () {
+      expect(
+        DesktopUpdateService.selectLinuxAssetForTesting(
+          [asset('Stashi-Wallet-amd64.deb')],
+          abi: Abi.linuxX64,
+          installedKind: DesktopUpdateAssetKind.linuxDebManual,
+        )?.kind,
+        DesktopUpdateAssetKind.linuxDebManual,
+      );
+    });
+
     test('skips newer releases with no compatible Linux artifact', () {
       final now = DateTime.utc(2026, 9, 28);
       DesktopReleaseInfo release(
@@ -144,6 +155,33 @@ void main() {
       );
       expect(selected?.tagName, 'v1.2.5');
     });
+  });
+
+  test('only the registered Windows copy can launch automatic setup', () {
+    DesktopReleaseAsset asset(String name) =>
+        DesktopReleaseAsset(name: name, downloadUrl: '');
+    final installer = asset('Stashi-Wallet-windows-installer.exe');
+    final portable = asset('Stashi-Wallet-windows-portable.zip');
+    expect(
+      DesktopUpdateService.selectWindowsAssetKindForTesting([
+        portable,
+        installer,
+      ], isRegisteredInstallation: true),
+      DesktopUpdateAssetKind.windowsInstaller,
+    );
+    expect(
+      DesktopUpdateService.selectWindowsAssetKindForTesting([
+        installer,
+        portable,
+      ], isRegisteredInstallation: false),
+      DesktopUpdateAssetKind.windowsPortableZip,
+    );
+    expect(
+      DesktopUpdateService.selectWindowsAssetKindForTesting([
+        installer,
+      ], isRegisteredInstallation: false),
+      DesktopUpdateAssetKind.windowsInstallerManual,
+    );
   });
 
   test('only the notarized Mac release offers automatic installation', () {

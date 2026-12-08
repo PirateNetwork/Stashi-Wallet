@@ -42,6 +42,7 @@ void main() {
               key: boundary,
               child: DesktopUpdatePromptHost(
                 navigatorKey: navigator,
+                closeForUpdate: () async {},
                 child: child!,
                 checkForUpdate: () async => DesktopUpdateCandidate(
                   currentVersion: '1.2.0',
@@ -107,6 +108,7 @@ void main() {
     final navigator = GlobalKey<NavigatorState>();
     final boundary = GlobalKey();
     final attempts = <Completer<DesktopUpdateLaunchResult>>[];
+    var closeRequests = 0;
     late ValueChanged<DesktopUpdateStage> report;
     await tester.pumpWidget(
       ProviderScope(
@@ -119,6 +121,7 @@ void main() {
             key: boundary,
             child: DesktopUpdatePromptHost(
               navigatorKey: navigator,
+              closeForUpdate: () async => closeRequests++,
               checkForUpdate: () async => DesktopUpdateCandidate(
                 currentVersion: '1.2.8',
                 release: DesktopReleaseInfo(
@@ -131,10 +134,10 @@ void main() {
                   assets: [],
                 ),
                 asset: const DesktopReleaseAsset(
-                  name: 'Stashi-Wallet-windows-installer.exe',
+                  name: 'Stashi-Wallet-amd64.deb',
                   downloadUrl: '',
                 ),
-                assetKind: DesktopUpdateAssetKind.windowsInstaller,
+                assetKind: DesktopUpdateAssetKind.linuxDeb,
               ),
               launchUpdate: (_, {onStage}) {
                 report = onStage!;
@@ -189,6 +192,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Could not download the update.'), findsOneWidget);
     await capture('updater-download-failure');
+    expect(closeRequests, 0);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    report(DesktopUpdateStage.installing);
+    await tester.pump();
+    expect(find.text('Installing update...'), findsOneWidget);
+    attempts.last.completeError(StateError('package manager exited'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The package manager did not install the update.'),
+      findsOneWidget,
+    );
+    expect(closeRequests, 0);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    report(DesktopUpdateStage.installing);
+    await tester.pump();
+    expect(closeRequests, 0);
+    attempts.last.complete(DesktopUpdateLaunchResult.packageInstalled);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Update installed. Reopen Stashi Wallet to use the new version.',
+      ),
+      findsOneWidget,
+    );
+    expect(closeRequests, 0);
+    await tester.tap(find.text('Exit'));
+    await tester.pumpAndSettle();
+    expect(closeRequests, 1);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:url_launcher/url_launcher.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../../features/settings/providers/preferences_providers.dart';
 import '../../ui/molecules/p_snack.dart';
@@ -20,6 +19,7 @@ class DesktopUpdatePromptHost extends ConsumerStatefulWidget {
   const DesktopUpdatePromptHost({
     required this.child,
     required this.navigatorKey,
+    required this.closeForUpdate,
     this.checkForUpdate,
     this.launchUpdate,
     super.key,
@@ -27,6 +27,7 @@ class DesktopUpdatePromptHost extends ConsumerStatefulWidget {
 
   final Widget child;
   final GlobalKey<NavigatorState> navigatorKey;
+  final Future<void> Function() closeForUpdate;
   final Future<DesktopUpdateCandidate?> Function()? checkForUpdate;
   final Future<DesktopUpdateLaunchResult> Function(
     DesktopUpdateCandidate, {
@@ -225,17 +226,35 @@ class _DesktopUpdatePromptHostState
       }
       return action;
     }
-    PSnack.show(
-      context: context,
-      message: result.shouldCloseApp
-          ? 'Installer launched. Closing app to finish update...'.tr
-          : 'Installer launched. Follow the installer prompts. Only close the app if the installer asks.'
-                .tr,
-      variant: PSnackVariant.success,
-    );
-    if (result.shouldCloseApp) {
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      await _closeAppForUpdate();
+    switch (result) {
+      case DesktopUpdateLaunchResult.installerStarted:
+        PSnack.show(
+          context: context,
+          message: 'Installer launched. Closing app to finish update...'.tr,
+          variant: PSnackVariant.success,
+        );
+        await widget.closeForUpdate();
+      case DesktopUpdateLaunchResult.packageInstalled:
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              content: Text(
+                'Update installed. Reopen Stashi Wallet to use the new version.'
+                    .tr,
+              ),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text('Exit'.tr),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (mounted) await widget.closeForUpdate();
     }
     return null;
   }
@@ -244,6 +263,7 @@ class _DesktopUpdatePromptHostState
     DesktopUpdateStage.downloading => 'Downloading update...'.tr,
     DesktopUpdateStage.verifying => 'Verifying update signature...'.tr,
     DesktopUpdateStage.openingInstaller => 'Preparing update installer...'.tr,
+    DesktopUpdateStage.installing => 'Installing update...'.tr,
   };
 
   Future<DesktopUpdateAction?> _showUpdateFailure(
@@ -260,6 +280,8 @@ class _DesktopUpdatePromptHostState
           'Could not verify the update signature or checksum.'.tr,
         DesktopUpdateStage.openingInstaller =>
           'Could not open the update installer.'.tr,
+        DesktopUpdateStage.installing =>
+          'The package manager did not install the update.'.tr,
       }),
       actions: [
         TextButton(
@@ -278,19 +300,6 @@ class _DesktopUpdatePromptHostState
       ],
     ),
   );
-
-  Future<void> _closeAppForUpdate() async {
-    if (!_isDesktop) {
-      return;
-    }
-    try {
-      await windowManager.close();
-      return;
-    } catch (_) {
-      // Fall back to process exit.
-    }
-    exit(0);
-  }
 
   @override
   Widget build(BuildContext context) {

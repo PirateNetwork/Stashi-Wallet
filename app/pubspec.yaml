@@ -70,6 +70,7 @@ dependencies:
   url_launcher: ^6.3.0
   uuid: ^4.6.0
   web: ^1.1.1
+  win32: ^6.4.0
   window_manager: ^0.5.2
   zxing2: ^0.2.1
 

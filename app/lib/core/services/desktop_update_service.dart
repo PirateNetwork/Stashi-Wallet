@@ -1,12 +1,15 @@
 import 'dart:convert';
-import 'dart:ffi' show Abi;
+import 'dart:ffi' show Abi, AllocatorAlloc, Uint8, Uint32Pointer;
 import 'dart:io';
 
 import '../security/release_verification_service.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as path;
+import 'package:win32/win32.dart';
 
 import '../ffi/ffi_bridge.dart';
 import '../i18n/arb_text_localizer.dart';
@@ -42,15 +45,17 @@ class DesktopReleaseInfo {
 
 enum DesktopUpdateAssetKind {
   windowsInstaller,
+  windowsInstallerManual,
   windowsPortableZip,
   macDmg,
   linuxAppImage,
   linuxDeb,
+  linuxDebManual,
   linuxFlatpak,
   macDmgManual,
 }
 
-enum DesktopUpdateStage { downloading, verifying, openingInstaller }
+enum DesktopUpdateStage { downloading, verifying, openingInstaller, installing }
 
 class DesktopUpdateCandidate {
   const DesktopUpdateCandidate({
@@ -67,21 +72,19 @@ class DesktopUpdateCandidate {
 
   bool get canInstallAutomatically => switch (assetKind) {
     DesktopUpdateAssetKind.macDmgManual ||
+    DesktopUpdateAssetKind.windowsInstallerManual ||
     DesktopUpdateAssetKind.windowsPortableZip ||
+    DesktopUpdateAssetKind.linuxDebManual ||
     DesktopUpdateAssetKind.linuxFlatpak => false,
     _ => true,
   };
 }
 
-class DesktopUpdateLaunchResult {
-  const DesktopUpdateLaunchResult({required this.shouldCloseApp});
-
-  final bool shouldCloseApp;
-}
+enum DesktopUpdateLaunchResult { installerStarted, packageInstalled }
 
 enum _LinuxInstallMode { appImage, flatpak, systemPackage, unknown }
 
-/// Checks GitHub releases for desktop updates and can launch updater scripts.
+/// Checks GitHub releases and hands verified updates to the desktop installer.
 class DesktopUpdateService {
   DesktopUpdateService._();
 
@@ -101,6 +104,7 @@ class DesktopUpdateService {
     installMode: switch (installedKind) {
       DesktopUpdateAssetKind.linuxAppImage => _LinuxInstallMode.appImage,
       DesktopUpdateAssetKind.linuxFlatpak => _LinuxInstallMode.flatpak,
+      DesktopUpdateAssetKind.linuxDebManual => _LinuxInstallMode.unknown,
       _ => _LinuxInstallMode.systemPackage,
     },
   );
@@ -109,6 +113,17 @@ class DesktopUpdateService {
   static DesktopUpdateAssetKind? selectMacAssetKindForTesting(
     List<DesktopReleaseAsset> assets,
   ) => _assetSelection.selectMacAsset(assets)?.kind;
+
+  @visibleForTesting
+  static DesktopUpdateAssetKind? selectWindowsAssetKindForTesting(
+    List<DesktopReleaseAsset> assets, {
+    required bool isRegisteredInstallation,
+  }) => _assetSelection
+      .selectWindowsAsset(
+        assets,
+        isRegisteredInstallation: isRegisteredInstallation,
+      )
+      ?.kind;
 
   static const String _releaseApiUrl =
       'https://api.github.com/repos/PirateNetwork/Stashi-Wallet/releases';
@@ -136,7 +151,19 @@ class DesktopUpdateService {
       return null;
     }
 
-    final release = await _fetchLatestEligibleRelease();
+    final isRegisteredWindowsInstallation =
+        Platform.isWindows &&
+        await _assetSelection.isRegisteredWindowsInstallation();
+    final release = newestEligibleRelease(
+      await _fetchReleases(),
+      DateTime.now().toUtc(),
+      supportsAssets: (assets) =>
+          _assetSelection.selectBestAsset(
+            assets,
+            isRegisteredWindowsInstallation: isRegisteredWindowsInstallation,
+          ) !=
+          null,
+    );
     if (release == null) {
       return null;
     }
@@ -145,7 +172,10 @@ class DesktopUpdateService {
       return null;
     }
 
-    final selection = _assetSelection.selectBestAsset(release.assets);
+    final selection = _assetSelection.selectBestAsset(
+      release.assets,
+      isRegisteredWindowsInstallation: isRegisteredWindowsInstallation,
+    );
     if (selection == null) {
       return null;
     }
@@ -189,16 +219,28 @@ class DesktopUpdateService {
       await _downloadToFile(candidate.asset.downloadUrl, downloadFile);
       onStage?.call(DesktopUpdateStage.verifying);
       await _verifyDownloadedAsset(candidate, downloadFile);
-      onStage?.call(DesktopUpdateStage.openingInstaller);
-      return await _launchVerifiedUpdate(candidate, downloadFile);
+      onStage?.call(
+        candidate.assetKind == DesktopUpdateAssetKind.linuxDeb
+            ? DesktopUpdateStage.installing
+            : DesktopUpdateStage.openingInstaller,
+      );
+      final result = await _launchVerifiedUpdate(candidate, downloadFile);
+      if (result == DesktopUpdateLaunchResult.packageInstalled) {
+        await _deleteStagingDirectory(tempDir);
+      }
+      return result;
     } catch (_) {
       // No installer has taken ownership of the staging directory on failure.
-      try {
-        await tempDir.delete(recursive: true);
-      } on FileSystemException {
-        // Preserve the original error.
-      }
+      await _deleteStagingDirectory(tempDir);
       rethrow;
+    }
+  }
+
+  Future<void> _deleteStagingDirectory(Directory directory) async {
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException {
+      // Temporary files must not change the outcome of an installation.
     }
   }
 
@@ -208,25 +250,33 @@ class DesktopUpdateService {
   ) async {
     switch (candidate.assetKind) {
       case DesktopUpdateAssetKind.windowsInstaller:
+        if (!await _assetSelection.isRegisteredWindowsInstallation()) {
+          throw StateError(
+            'The running copy is not the registered installation',
+          );
+        }
         await Process.start(
           downloadFile.path,
           const <String>[],
+          workingDirectory: downloadFile.parent.path,
           mode: ProcessStartMode.detached,
         );
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
+        return DesktopUpdateLaunchResult.installerStarted;
       case DesktopUpdateAssetKind.linuxAppImage:
         await _launchLinuxAppImageUpdater(downloadFile.path);
-        return const DesktopUpdateLaunchResult(shouldCloseApp: true);
+        return DesktopUpdateLaunchResult.installerStarted;
       case DesktopUpdateAssetKind.linuxDeb:
-        await _launchLinuxDebUpdater(downloadFile.path);
-        return const DesktopUpdateLaunchResult(shouldCloseApp: false);
+        await _installLinuxDeb(downloadFile);
+        return DesktopUpdateLaunchResult.packageInstalled;
       case DesktopUpdateAssetKind.linuxFlatpak:
+      case DesktopUpdateAssetKind.linuxDebManual:
       case DesktopUpdateAssetKind.macDmgManual:
+      case DesktopUpdateAssetKind.windowsInstallerManual:
       case DesktopUpdateAssetKind.windowsPortableZip:
         throw StateError('This desktop package requires manual installation');
       case DesktopUpdateAssetKind.macDmg:
         await _launchMacDmgUpdater(downloadFile.path);
-        return const DesktopUpdateLaunchResult(shouldCloseApp: true);
+        return DesktopUpdateLaunchResult.installerStarted;
     }
   }
 
@@ -245,16 +295,6 @@ class DesktopUpdateService {
       (repository) =>
           url ==
           'https://github.com/PirateNetwork/$repository/releases/download/$tagName/$assetName',
-    );
-  }
-
-  Future<DesktopReleaseInfo?> _fetchLatestEligibleRelease() async {
-    final releases = await _fetchReleases();
-    return newestEligibleRelease(
-      releases,
-      DateTime.now().toUtc(),
-      supportsAssets: (assets) =>
-          _assetSelection.selectBestAsset(assets) != null,
     );
   }
 
@@ -372,6 +412,13 @@ class DesktopUpdateService {
     return "'${value.replaceAll("'", "'\"'\"'")}'";
   }
 
+  Future<void> _checkInstallDirectoryWritable(String installPath) async {
+    // Replacing an application requires writing to its parent directory.
+    // Check before asking the running wallet to exit.
+    final probe = await File(installPath).parent.createTemp('.stashi-update.');
+    await probe.delete();
+  }
+
   Future<void> _launchLinuxAppImageUpdater(String appImagePath) async {
     final currentAppImage = _assetSelection.resolveLinuxAppImagePath();
     if (currentAppImage == null) {
@@ -380,6 +427,7 @@ class DesktopUpdateService {
       );
     }
 
+    await _checkInstallDirectoryWritable(currentAppImage);
     final script = File('${File(appImagePath).parent.path}/update.sh');
     final scriptContents =
         r'''
@@ -425,38 +473,29 @@ rmdir "${NEW_APP%/*}" 2>/dev/null || true
     );
   }
 
-  Future<void> _launchLinuxDebUpdater(String debPath) async {
-    final script = File('${File(debPath).parent.path}/update.sh');
-    final scriptContents =
-        r'''
-#!/usr/bin/env bash
-set -euo pipefail
-DEB_PATH=__DEB_PATH__
-sleep 2
-if command -v pkcon >/dev/null 2>&1; then
-  pkcon install-local -y "$DEB_PATH" && exit 0
-fi
-if command -v pkexec >/dev/null 2>&1 && command -v apt >/dev/null 2>&1; then
-  pkexec apt install -y "$DEB_PATH" && exit 0
-fi
-if command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "$DEB_PATH" >/dev/null 2>&1 && exit 0
-fi
-if command -v notify-send >/dev/null 2>&1; then
-  notify-send 'Stashi Wallet' 'Automatic update failed. Install the update from the official release page.' || true
-fi
-exit 1
-'''
-            .replaceAll('__DEB_PATH__', _shQuote(debPath));
-    await script.writeAsString(scriptContents, flush: true);
-    await Process.start('bash', <String>[
-      script.path,
-    ], mode: ProcessStartMode.detached);
+  Future<void> _installLinuxDeb(File package) async {
+    final packageKit = File('/usr/bin/pkcon');
+    final result = packageKit.existsSync()
+        ? await Process.run(packageKit.path, [
+            '-y',
+            'install-local',
+            package.path,
+          ])
+        : await Process.run('/usr/bin/pkexec', [
+            '/usr/bin/apt-get',
+            'install',
+            '-y',
+            package.path,
+          ]);
+    if (result.exitCode != 0) {
+      throw StateError('The package manager did not complete the update');
+    }
   }
 
   Future<void> _launchMacDmgUpdater(String dmgPath) async {
     final currentExe = File(Platform.resolvedExecutable);
     final appBundle = _resolveMacAppBundlePath(currentExe.path);
+    await _checkInstallDirectoryWritable(appBundle);
     final script = File('${File(dmgPath).parent.path}/update.sh');
     final scriptContents =
         r'''
