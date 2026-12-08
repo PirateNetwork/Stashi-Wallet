@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -52,6 +53,10 @@ void main() async {
   _appInitialized = true;
 
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) {
+    // Keep Flutter's overlay updates in edge-to-edge mode after resuming.
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
   await DebugLogController.initialize();
   _installFlutterErrorLogging();
   // Restore the device's capture choice before showing any sensitive screens.
@@ -492,7 +497,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
 
         // Localized chrome follows catalog updates. Color consumers subscribe
         // to Theme independently, including retained router children.
-        return AnimatedBuilder(
+        final content = AnimatedBuilder(
           animation: ArbTextLocalizer.instance,
           builder: (context, _) {
             final content = LinuxWindowResizeFrame(
@@ -530,6 +535,19 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
             );
           },
           child: child,
+        );
+        if (!Platform.isAndroid) return content;
+
+        final barIcons = brightness == Brightness.dark
+            ? Brightness.light
+            : Brightness.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarIconBrightness: barIcons,
+            systemNavigationBarIconBrightness: barIcons,
+            systemNavigationBarContrastEnforced: true,
+          ),
+          child: content,
         );
       },
 
