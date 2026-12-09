@@ -3401,9 +3401,11 @@ impl<'a> Repository<'a> {
         let height = if archived {
             let sync = crate::SyncStateStorage::new(&self.db).load_sync_state()?;
             let readiness = crate::SpendabilityStateStorage::new(&self.db).load_state()?;
+            // The scan target is an inclusive block height. The spendability
+            // target derived from the scan queue is the next block.
             if sync.local_height == 0
                 || sync.target_height == 0
-                || sync.local_height < sync.target_height.max(readiness.target_height)
+                || sync.local_height < sync.target_height
                 || sync.scan_writes_pending
                 || readiness.rescan_required
                 || readiness.repair_queued
@@ -8324,9 +8326,28 @@ mod tests {
             .to_string()
             .contains("Finish syncing"));
         sync.save_sync_progress(&[], 100, 100, 100, 0).unwrap();
-        crate::SpendabilityStateStorage::new(&db)
-            .mark_validated(100, 100)
+        crate::ScanQueueStorage::new(&db)
+            .record_historic_scanned_range(1, 101, None)
             .unwrap();
+        let spendability = crate::SpendabilityStateStorage::new(&db);
+        let (target, anchor) = spendability
+            .get_target_and_anchor_heights_for_account(1, account_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(target, 101);
+        spendability.mark_validated(target, anchor).unwrap();
+        sync.update_target_height(101).unwrap();
+        assert!(archive(ninth)
+            .unwrap_err()
+            .to_string()
+            .contains("Finish syncing"));
+        sync.update_target_height(100).unwrap();
+        sync.mark_scan_writes_pending().unwrap();
+        assert!(archive(ninth)
+            .unwrap_err()
+            .to_string()
+            .contains("Finish syncing"));
+        sync.save_sync_progress(&[], 100, 100, 100, 0).unwrap();
         assert!(archive(primary).is_err());
         assert!(archive(candidate).is_err());
 
