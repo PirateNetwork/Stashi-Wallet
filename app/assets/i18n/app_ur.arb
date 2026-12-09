@@ -1788,6 +1788,7 @@
   "Estimated rate": "تخمینی شرح مبادلہ",
   "External deposit": "بیرونی ڈپازٹ",
   "Finish syncing before archiving this account.": "اس اکاؤنٹ کو آرکائیو کرنے سے پہلے مطابقت پذیری مکمل کریں۔",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "اس اکاؤنٹ کو آرکائیو کرنے سے پہلے زیرِ التوا ٹرانزیکشن کی تصدیق یا اس کی میعاد ختم ہونے کا انتظار کریں۔",
   "Full range": "مکمل حد",
   "KDF Reloaded beta": "KDF Reloaded (بیٹا)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded کو براہ راست نیٹ ورک کنکشن درکار ہے۔",

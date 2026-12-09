@@ -1788,6 +1788,7 @@
   "Estimated rate": "Taux estimé",
   "External deposit": "Dépôt externe",
   "Finish syncing before archiving this account.": "Terminez la synchronisation avant d’archiver ce compte.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Attendez que la transaction en attente soit confirmée ou expire avant d’archiver ce compte.",
   "Full range": "Plage complète",
   "KDF Reloaded beta": "KDF Reloaded (bêta)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded nécessite une connexion réseau directe.",

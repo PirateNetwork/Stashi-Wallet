@@ -1788,6 +1788,7 @@
   "Estimated rate": "Perkiraan kurs",
   "External deposit": "Setoran eksternal",
   "Finish syncing before archiving this account.": "Selesaikan sinkronisasi sebelum mengarsipkan akun ini.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Tunggu hingga transaksi tertunda dikonfirmasi atau kedaluwarsa sebelum mengarsipkan akun ini.",
   "Full range": "Rentang penuh",
   "KDF Reloaded beta": "KDF Reloaded (beta)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded memerlukan koneksi jaringan langsung.",

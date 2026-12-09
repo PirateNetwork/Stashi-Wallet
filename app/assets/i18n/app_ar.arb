@@ -1788,6 +1788,7 @@
   "Estimated rate": "السعر التقديري",
   "External deposit": "إيداع خارجي",
   "Finish syncing before archiving this account.": "أكمل المزامنة قبل أرشفة هذا الحساب.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "انتظر تأكيد المعاملة المعلّقة أو انتهاء صلاحيتها قبل أرشفة هذا الحساب.",
   "Full range": "النطاق الكامل",
   "KDF Reloaded beta": "KDF Reloaded (تجريبي)",
   "KDF Reloaded requires Direct networking.": "يتطلب KDF Reloaded اتصالًا مباشرًا.",

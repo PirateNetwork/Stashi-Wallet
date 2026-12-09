@@ -1788,6 +1788,7 @@
   "Estimated rate": "Tahmini kur",
   "External deposit": "Harici yatırma",
   "Finish syncing before archiving this account.": "Bu hesabı arşivlemeden önce eşitlemeyi tamamlayın.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Bu hesabı arşivlemeden önce bekleyen işlemin onaylanmasını veya süresinin dolmasını bekleyin.",
   "Full range": "Tam aralık",
   "KDF Reloaded beta": "KDF Reloaded (beta)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded doğrudan ağ bağlantısı gerektirir.",

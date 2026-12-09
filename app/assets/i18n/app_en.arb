@@ -1804,6 +1804,7 @@
   "Could not restore this account. Please try again.": "Could not restore this account. Please try again.",
   "Enable Komodo Swaps in Outbound API Calls to view orders.": "Enable Komodo Swaps in Outbound API Calls to view orders.",
   "Finish syncing before archiving this account.": "Finish syncing before archiving this account.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Wait for the pending transaction to confirm or expire before archiving this account.",
   "KDF Reloaded beta": "KDF Reloaded beta",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded requires Direct networking.",
   "Quote updated. Review the highlighted changes.": "Quote updated. Review the highlighted changes.",

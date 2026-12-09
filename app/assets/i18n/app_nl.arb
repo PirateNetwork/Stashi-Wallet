@@ -1788,6 +1788,7 @@
   "Estimated rate": "Geschatte koers",
   "External deposit": "Externe storting",
   "Finish syncing before archiving this account.": "Voltooi de synchronisatie voordat je dit account archiveert.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Wacht tot de lopende transactie is bevestigd of verlopen voordat je dit account archiveert.",
   "Full range": "Volledig bereik",
   "KDF Reloaded beta": "KDF Reloaded (bèta)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded vereist een directe netwerkverbinding.",

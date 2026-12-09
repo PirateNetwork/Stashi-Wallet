@@ -1788,6 +1788,7 @@
   "Estimated rate": "Расчётный курс",
   "External deposit": "Внешнее пополнение",
   "Finish syncing before archiving this account.": "Завершите синхронизацию перед архивированием счёта.",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "Дождитесь подтверждения или истечения срока действия ожидающей транзакции, прежде чем архивировать этот аккаунт.",
   "Full range": "Полный диапазон",
   "KDF Reloaded beta": "KDF Reloaded (бета)",
   "KDF Reloaded requires Direct networking.": "Для KDF Reloaded требуется прямое сетевое подключение.",

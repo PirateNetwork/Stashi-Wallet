@@ -1788,6 +1788,7 @@
   "Estimated rate": "预估汇率",
   "External deposit": "外部充值",
   "Finish syncing before archiving this account.": "请完成同步后再归档此账户。",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "请等待待处理的交易确认或过期，再归档此账户。",
   "Full range": "全部范围",
   "KDF Reloaded beta": "KDF Reloaded 测试版",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded 需要直连网络。",

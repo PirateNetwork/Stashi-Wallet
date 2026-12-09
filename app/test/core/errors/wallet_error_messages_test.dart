@@ -100,6 +100,17 @@ void main() {
     );
   });
 
+  test('archive distinguishes a pending sweep from an incomplete scan', () {
+    final message = seedAccountArchiveErrorMessage(
+      StateError('This account has a pending transaction: private-fixture'),
+      archived: true,
+    );
+    expect(
+      message,
+      'Wait for the pending transaction to confirm or expire before archiving this account.',
+    );
+  });
+
   test('preparation reuses known transaction reasons without diagnostics', () {
     final message = transactionPreparationErrorMessage(
       StateError('ERR_SYNC_FINALIZING private-fixture'),

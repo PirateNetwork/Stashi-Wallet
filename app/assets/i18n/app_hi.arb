@@ -1788,6 +1788,7 @@
   "Estimated rate": "अनुमानित विनिमय दर",
   "External deposit": "बाहरी जमा",
   "Finish syncing before archiving this account.": "इस खाते को संग्रहीत करने से पहले सिंक पूरा करें।",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "इस खाते को आर्काइव करने से पहले लंबित लेन-देन के पुष्ट होने या उसकी समय-सीमा समाप्त होने की प्रतीक्षा करें।",
   "Full range": "पूरी सीमा",
   "KDF Reloaded beta": "KDF Reloaded (बीटा)",
   "KDF Reloaded requires Direct networking.": "KDF Reloaded के लिए सीधा नेटवर्क कनेक्शन आवश्यक है।",

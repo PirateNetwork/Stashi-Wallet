@@ -1788,6 +1788,7 @@
   "Estimated rate": "推定レート",
   "External deposit": "外部からの入金",
   "Finish syncing before archiving this account.": "同期が完了してからアカウントをアーカイブしてください。",
+  "Wait for the pending transaction to confirm or expire before archiving this account.": "このアカウントをアーカイブする前に、保留中の取引が承認されるか、有効期限が切れるまでお待ちください。",
   "Full range": "全範囲",
   "KDF Reloaded beta": "KDF Reloaded（ベータ）",
   "KDF Reloaded requires Direct networking.": "KDF Reloadedには直接ネットワーク接続が必要です。",

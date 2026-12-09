@@ -3376,7 +3376,8 @@ impl<'a> Repository<'a> {
 
     /// Change the presentation of an existing secondary seed group. Keys and
     /// scan coverage remain in the wallet. Archiving requires a committed tip
-    /// and no unspent notes, including unconfirmed receipts.
+    /// and no unspent notes (including unconfirmed receipts) or inputs reserved
+    /// by pending transactions.
     pub fn set_seed_key_group_archived(
         &self,
         account_id: i64,
@@ -3422,6 +3423,23 @@ impl<'a> Repository<'a> {
                 .any(|note| note.key_id == Some(key_id) && note.value > 0)
             {
                 return Err(Error::Validation("This account still has funds".into()));
+            }
+            // A broadcast reserves inputs before the spend confirms. Several
+            // notes may be reserved by the same transaction.
+            let spending_txids: HashSet<_> = self
+                .get_account_notes(account_id)?
+                .into_iter()
+                .filter(|note| {
+                    note.key_id == Some(key_id) && note.spent && note_value_is_valid(note.value)
+                })
+                .filter_map(|note| note.spent_txid)
+                .collect();
+            for txid in spending_txids {
+                if !self.outgoing_transaction_is_confirmed(&txid_hex_from_bytes(&txid))? {
+                    return Err(Error::Validation(
+                        "This account has a pending transaction".into(),
+                    ));
+                }
             }
             Some(u32::try_from(sync.local_height).map_err(|_| {
                 Error::Storage("Archive height exceeds the supported chain height".into())
@@ -8376,10 +8394,29 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("still has funds"));
-        repo.insert_note(&receipt(ninth, 2, NoteType::Sapling, 80, true, 50))
+        let note = receipt(ninth, 2, NoteType::Sapling, 80, false, 50);
+        repo.insert_note(&note).unwrap();
+        let sweep_txid = [7; 32];
+        assert_eq!(
+            repo.mark_notes_spent_by_nullifiers_with_txid(account_id, &[([2; 32], sweep_txid)])
+                .unwrap(),
+            1
+        );
+        repo.upsert_transaction(&txid_hex_from_bytes(&sweep_txid), 0, 1, 0)
+            .unwrap();
+        // A stale duplicate must not count toward the balance after the spend.
+        repo.insert_note(&note).unwrap();
+        assert!(archive(ninth)
+            .unwrap_err()
+            .to_string()
+            .contains("pending transaction"));
+        repo.upsert_transaction(&txid_hex_from_bytes(&sweep_txid), 100, 1, 0)
             .unwrap();
         archive(ninth).unwrap();
         archive(ninth).unwrap();
+        // Reconcile the stale row before committing further scan progress.
+        repo.mark_notes_spent_by_nullifiers_with_txid(account_id, &[([2; 32], sweep_txid)])
+            .unwrap();
         drop(repo);
         drop(db);
 

@@ -75,6 +75,9 @@ String seedAccountArchiveErrorMessage(Object error, {required bool archived}) {
   final reason = error.toString().toLowerCase();
   final fallback = reason.contains('finish syncing before archiving')
       ? 'Finish syncing before archiving this account.'.tr
+      : reason.contains('this account has a pending transaction')
+      ? 'Wait for the pending transaction to confirm or expire before archiving this account.'
+            .tr
       : reason.contains('this account still has funds')
       ? 'This account still has funds. Move them before archiving it.'.tr
       : archived
