@@ -1184,6 +1184,10 @@ class SwapIntent {
 
   bool get isRecoveryWithdrawal => journal['recoveryWithdrawal'] == true;
 
+  bool get hasSignedSettlement => journal.keys.any(
+    (key) => key.startsWith('fee-') || key.startsWith('payout-'),
+  );
+
   List<String> get recoverableFillUuids {
     final candidates = journal[kdfRecoveryCandidatesKey];
     if (status.isTerminal || isRecoveryWithdrawal || candidates is! List) {

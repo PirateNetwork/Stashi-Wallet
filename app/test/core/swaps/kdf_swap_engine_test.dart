@@ -603,7 +603,7 @@ void main() {
         'error_data': 'order',
       },
     );
-    expect((await engine.inspectSwap('order')).phase, KdfSwapPhase.matching);
+    expect((await engine.inspectSwap('order')).phase, KdfSwapPhase.notFound);
     final broken = KdfSwapEngine(
       rpcForTesting: (_) async => {
         'error_type': 'DbError',

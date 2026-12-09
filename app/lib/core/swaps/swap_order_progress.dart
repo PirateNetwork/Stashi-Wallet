@@ -104,7 +104,7 @@ class SwapFillProgress {
       KdfSwapPhase.failed when preFundingFailure => SwapFillStage.failed,
       KdfSwapPhase.failed ||
       KdfSwapPhase.unknown ||
-      KdfSwapPhase.matching => SwapFillStage.checking,
+      KdfSwapPhase.notFound => SwapFillStage.checking,
       KdfSwapPhase.negotiating ||
       KdfSwapPhase.funding => SwapFillStage.preparing,
       KdfSwapPhase.succeeded || KdfSwapPhase.settling

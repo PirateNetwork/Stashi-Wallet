@@ -5,7 +5,7 @@ import 'package:decimal/decimal.dart';
 import 'kdf_trade_numbers.dart';
 
 enum KdfSwapPhase {
-  matching,
+  notFound,
   negotiating,
   funding,
   settling,
@@ -380,6 +380,7 @@ class KdfOrderSnapshot {
     final result = _map(response['result'] ?? response);
     final order = _map(result['order'] ?? result);
     final request = _map(order['request']);
+    final reportedUuid = _nonempty(order['uuid'] ?? request['uuid']);
     final role = _nonempty(result['type'])?.toLowerCase();
     final reason = result['cancellation_reason']?.toString().toLowerCase();
     final matches = _map(order['matches']);
@@ -400,9 +401,11 @@ class KdfOrderSnapshot {
       swaps.add(uuid);
     }
     final phase = switch (reason) {
-      'fulfilled' => KdfOrderPhase.filled,
-      'cancelled' || 'insufficientbalance' => KdfOrderPhase.cancelled,
-      'expired' || 'timedout' => KdfOrderPhase.expired,
+      'fulfilled' when reportedUuid != null => KdfOrderPhase.filled,
+      'cancelled' || 'insufficientbalance' when reportedUuid != null =>
+        KdfOrderPhase.cancelled,
+      'expired' ||
+      'timedout' when reportedUuid != null => KdfOrderPhase.expired,
       'tomaker' => KdfOrderPhase.active,
       null || '' =>
         result.containsKey('order')
@@ -413,7 +416,7 @@ class KdfOrderSnapshot {
       _ => KdfOrderPhase.unknown,
     };
     return KdfOrderSnapshot(
-      uuid: _nonempty(order['uuid'] ?? request['uuid']) ?? uuid,
+      uuid: reportedUuid ?? uuid,
       phase: phase,
       role: role,
       base: _nonempty(order['base'] ?? request['base']),

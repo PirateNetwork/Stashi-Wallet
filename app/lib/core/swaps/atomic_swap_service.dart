@@ -590,11 +590,7 @@ class AtomicSwapService {
       intent.limitOrderUuid == null &&
       intent.journal['orderDispatch'] == null &&
       intent.journal['automaticSettlementAbandoned'] != true &&
-      !_hasSignedSettlement(intent);
-
-  bool _hasSignedSettlement(SwapIntent intent) => intent.journal.keys.any(
-    (key) => key.startsWith('fee-') || key.startsWith('payout-'),
-  );
+      !intent.hasSignedSettlement;
 
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) => _refreshPlanQuote(
     intent.walletId,
@@ -1320,9 +1316,7 @@ class AtomicSwapService {
     final key = SwapIntent.kdfRecoveryKey(uuid);
     if (!intent.journal.containsKey(key)) return fill;
     final saved = intent.journal[key];
-    if (fill.uuid == uuid &&
-        fill.phase == KdfSwapPhase.matching &&
-        fill.role == null) {
+    if (fill.uuid == uuid && fill.phase == KdfSwapPhase.notFound) {
       return fill.withSettlement(phase: KdfSwapPhase.refundPending);
     }
     if (saved is! Map ||
@@ -1443,9 +1437,7 @@ class AtomicSwapService {
     }
     final progress = SwapFillProgress.observed(
       order: order,
-      // KDF reports matching for the taker UUID until a swap exists. Use
-      // the order status in that interval, without a targeted-fill deadline.
-      fill: !maker && fill?.phase == KdfSwapPhase.matching ? null : fill,
+      fill: fill,
       receiptVerified:
           fill != null &&
           fill.isSuccessful &&
@@ -2097,7 +2089,7 @@ class AtomicSwapService {
         for (final entry in reserved) {
           await update(entry, (latest) {
             if (latest.status != SwapIntentStatus.recoveryRequired ||
-                _hasSignedSettlement(latest) ||
+                latest.hasSignedSettlement ||
                 latest.marketSwapUuid != entry.marketSwapUuid ||
                 latest.limitOrderUuid != entry.limitOrderUuid) {
               throw StateError(
@@ -2148,7 +2140,7 @@ class AtomicSwapService {
         .tr;
     if (intent.executionVersion != 2 ||
         intent.status != SwapIntentStatus.recoveryRequired ||
-        _hasSignedSettlement(intent) ||
+        intent.hasSignedSettlement ||
         (intent.plan.executionLegs.isNotEmpty &&
             intent.journal['executionCancelled'] != true)) {
       throw StateError(message);

@@ -647,14 +647,12 @@ class SwapOrchestrator {
     final deadline = DateTime.now().toUtc().add(swapPollTimeout);
     while (!_disposed && DateTime.now().toUtc().isBefore(deadline)) {
       final current = await reconcile(intent, onProgress: onProgress);
-      if ({
-        SwapIntentStatus.completed,
-        SwapIntentStatus.failed,
-        SwapIntentStatus.refunded,
-        SwapIntentStatus.refundPending,
-        SwapIntentStatus.recoveryRequired,
-        SwapIntentStatus.limitOrderPlaced,
-      }.contains(current.status)) {
+      if (current.status.isTerminal ||
+          {
+            SwapIntentStatus.refundPending,
+            SwapIntentStatus.recoveryRequired,
+            SwapIntentStatus.limitOrderPlaced,
+          }.contains(current.status)) {
         return;
       }
       await Future<void>.delayed(swapPollInterval);
@@ -697,7 +695,8 @@ class SwapOrchestrator {
         var intent = await _service.reload(supplied);
         if (intent.journal['automaticSettlementAbandoned'] == true) return;
         if (intent.executionVersion != 2 ||
-            intent.status == SwapIntentStatus.completed) {
+            intent.status == SwapIntentStatus.completed ||
+            intent.status == SwapIntentStatus.cancelled) {
           return;
         }
         await _service.activateIntent(intent);
@@ -726,6 +725,7 @@ class SwapOrchestrator {
         late final Set<String> children;
         late final bool closed;
         KdfOrderSnapshot? standaloneOrder;
+        String? provisionalTakerUuid;
         var makerOpen = intent.limitOrderUuid != null;
         final unresolvedMessage = 'Delivery or matching is still being confirmed. This swap remains recoverable.'
             .tr;
@@ -781,8 +781,8 @@ class SwapOrchestrator {
               order.phase == KdfOrderPhase.filled ||
               order.phase == KdfOrderPhase.cancelled ||
               order.phase == KdfOrderPhase.expired;
-          if (intent.marketSwapUuid != null && children.isEmpty && !closed) {
-            children.add(uuid);
+          if (!makerOpen && children.isEmpty && !closed) {
+            provisionalTakerUuid = uuid;
           }
           if (order.phase == KdfOrderPhase.filled && children.isEmpty) {
             await _service.markIntentFailed(intent, unresolvedMessage);
@@ -800,7 +800,7 @@ class SwapOrchestrator {
         final recoverable = <String>[];
         DateTime? refundAvailableAt;
         KdfSwapExecution? standaloneFill;
-        for (final child in children) {
+        for (final child in {...children, ?provisionalTakerUuid}) {
           final fill = await _service.inspectIntentFill(intent, child);
           if (standaloneOrder != null) {
             if (fill.uuid != child ||
@@ -811,6 +811,23 @@ class SwapOrchestrator {
               await _service.markIntentFailed(intent, unresolvedMessage);
               return;
             }
+            if (fill.phase == KdfSwapPhase.notFound) {
+              if (child == provisionalTakerUuid) continue;
+              // v1.3.0 saved its taker-order probe as a child. Discard it
+              // only when KDF also reports the same taker closed unmatched.
+              if (child == intent.marketSwapUuid &&
+                  children.length == 1 &&
+                  standaloneOrder.role == 'taker' &&
+                  standaloneOrder.startedSwaps.isEmpty &&
+                  (standaloneOrder.phase == KdfOrderPhase.expired ||
+                      standaloneOrder.phase == KdfOrderPhase.cancelled) &&
+                  !intent.hasSignedSettlement &&
+                  !intent.journal.containsKey('fill-settlement')) {
+                children.remove(child);
+                continue;
+              }
+            }
+            children.add(child);
             if (children.length == 1) standaloneFill = fill;
           }
           if (fill.recoveryOffered &&

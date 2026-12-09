@@ -1236,7 +1236,7 @@ class KdfSwapEngine {
       return await _settlementFromHistory(execution, response);
     } on KdfSwapEngineException catch (error) {
       if (isKdfSwapNotFound(error.cause)) {
-        return KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.matching);
+        return KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.notFound);
       }
       rethrow;
     }

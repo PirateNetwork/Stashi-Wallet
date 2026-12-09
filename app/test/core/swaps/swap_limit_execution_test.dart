@@ -1178,8 +1178,7 @@ class _Engine extends KdfSwapEngine {
   Future<KdfOrderSnapshot> inspectOrder(String uuid) async => orders[uuid]!;
   @override
   Future<KdfSwapExecution> inspectSwap(String uuid) async =>
-      fills[uuid] ??
-      KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.matching, role: 'taker');
+      fills[uuid] ?? KdfSwapExecution(uuid: uuid, phase: KdfSwapPhase.notFound);
   @override
   Future<bool> hasConfirmedTakerFunding(
     KdfSwapExecution fill,

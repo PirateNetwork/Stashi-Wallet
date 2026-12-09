@@ -202,6 +202,124 @@ void main() {
     },
   );
 
+  for (final legacy in [false, true]) {
+    test(
+      'an unmatched market order closes after expiry (legacy: $legacy)',
+      () async {
+        final intent = await started();
+        engine.children = [];
+        engine.orderPhase = KdfOrderPhase.active;
+        engine.fills['order'] = const KdfSwapExecution(
+          uuid: 'order',
+          phase: KdfSwapPhase.notFound,
+        );
+        final matching = await orchestrator.reconcile(intent);
+        if (!legacy) expect(matching.childSwapUuids, isEmpty);
+
+        // v1.3.0 saved the taker UUID as a child before KDF reported a match.
+        final saved = legacy
+            ? matching.copyWith(childSwapUuids: ['order'])
+            : matching;
+        final reopened = InMemorySwapIntentStore();
+        await reopened.upsert(SwapIntent.fromJson(saved.toJson()));
+        final restarted = SwapOrchestrator(
+          service: AtomicSwapService(engine: engine, intentStore: reopened),
+        );
+        addTearDown(restarted.dispose);
+        engine.orderPhase = KdfOrderPhase.expired;
+        expect(await restarted.resumeIncomplete('wallet'), isEmpty);
+        final closed = await restarted.reload(intent);
+        expect(closed.status, SwapIntentStatus.cancelled);
+        expect(closed.childSwapUuids, isEmpty);
+        expect(
+          SwapOrderProgress.fromIntent(closed).fills.single.stage,
+          SwapFillStage.skipped,
+        );
+        expect(engine.broadcasts, isEmpty);
+        expect(engine.recoveryCalls, 0);
+      },
+    );
+  }
+
+  test('missing swap status does not discard evidence of a match', () async {
+    final intent = await started();
+    engine.children = ['order'];
+    engine.orderPhase = KdfOrderPhase.expired;
+    engine.fills['order'] = const KdfSwapExecution(
+      uuid: 'order',
+      phase: KdfSwapPhase.notFound,
+    );
+    final current = await orchestrator.reconcile(intent);
+    expect(current.status, SwapIntentStatus.settling);
+    expect(current.childSwapUuids, ['order']);
+    expect(
+      SwapOrderProgress.fromIntent(current).fills.single.stage,
+      SwapFillStage.checking,
+    );
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test('unknown order status cannot close a saved taker probe', () async {
+    final intent = (await started()).copyWith(childSwapUuids: ['order']);
+    await store.upsert(intent);
+    engine.children = [];
+    engine.orderPhase = KdfOrderPhase.unknown;
+    engine.fills['order'] = const KdfSwapExecution(
+      uuid: 'order',
+      phase: KdfSwapPhase.notFound,
+    );
+    final current = await orchestrator.reconcile(intent);
+    expect(current.status, SwapIntentStatus.settling);
+    expect(current.childSwapUuids, ['order']);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test('unmatched expiry preserves any signed settlement', () async {
+    final intent = (await started()).copyWith(
+      childSwapUuids: ['order'],
+      journal: {
+        'payout-settlement': {'broadcast': false},
+      },
+    );
+    await store.upsert(intent);
+    engine.children = [];
+    engine.orderPhase = KdfOrderPhase.expired;
+    engine.fills['order'] = const KdfSwapExecution(
+      uuid: 'order',
+      phase: KdfSwapPhase.notFound,
+    );
+    final current = await orchestrator.reconcile(intent);
+    expect(current.status, SwapIntentStatus.settling);
+    expect(current.childSwapUuids, ['order']);
+    expect(
+      current.journal['payout-settlement'],
+      intent.journal['payout-settlement'],
+    );
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test('an expired market order ends the foreground operation', () async {
+    final quote = await service.quoteBuyArrr(
+      walletId: 'wallet',
+      ltcAmount: d('1'),
+    );
+    final intent = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'swapBalance',
+    );
+    engine.orderPhase = KdfOrderPhase.expired;
+    engine.children = [];
+    await orchestrator
+        .executeBuyFlow(intent: intent, requiredLtc: d('1'))
+        .timeout(const Duration(seconds: 2));
+    expect(
+      (await orchestrator.reload(intent)).status,
+      SwapIntentStatus.cancelled,
+    );
+    expect(engine.dispatches, 1);
+    expect(engine.broadcasts, isEmpty);
+  });
+
   test(
     'a standalone market swap records observed fill stages across polls',
     () async {
@@ -215,7 +333,7 @@ void main() {
       engine.orderPhase = KdfOrderPhase.active;
       engine.fills['order'] = const KdfSwapExecution(
         uuid: 'order',
-        phase: KdfSwapPhase.matching,
+        phase: KdfSwapPhase.notFound,
       );
       final matching = SwapOrderProgress.fromIntent(
         await orchestrator.reconcile(intent),
@@ -1191,6 +1309,7 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<KdfOrderSnapshot> inspectOrder(String uuid) async => KdfOrderSnapshot(
     uuid: orderUuid ?? uuid,
+    role: maker ? 'maker' : 'taker',
     phase: orderPhase,
     startedSwaps: children,
     cancellable: orderPhase == KdfOrderPhase.active,

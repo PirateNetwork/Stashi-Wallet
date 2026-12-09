@@ -332,6 +332,17 @@ void main() {
       },
     );
 
+    test('a timeout without a reported order UUID does not prove closure', () {
+      final parsed = KdfOrderSnapshot.fromResponse({
+        'type': 'Taker',
+        'order': {
+          'request': {'base': 'ARRR', 'rel': 'LTC'},
+        },
+        'cancellation_reason': 'TimedOut',
+      }, uuid: 'order');
+      expect(parsed.phase, KdfOrderPhase.unknown);
+    });
+
     test(
       'maker partial fills expose child swap IDs and available quantity',
       () {
