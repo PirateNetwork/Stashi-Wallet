@@ -18,6 +18,7 @@
   "Estimated receive before fees": "فیس سے پہلے متوقع وصولی",
   "Swap conditions changed. Select an amount again.": "سواپ کی شرائط بدل گئی ہیں۔ رقم دوبارہ منتخب کریں۔",
   "The quote expired. Select an amount again.": "قیمت کی پیشکش کی میعاد ختم ہو گئی ہے۔ رقم دوبارہ منتخب کریں۔",
+  "No swap started. Unused funds remain in your swap balance.": "کوئی سواپ شروع نہیں ہوا۔ غیر استعمال شدہ رقم آپ کے سواپ بیلنس میں رہے گی۔",
   "No unfilled orders to cancel.": "منسوخ کرنے کے لیے کوئی غیر مکمل آرڈر نہیں ہے۔",
   "Observed at": "دیکھنے کا وقت",
   "Step": "مرحلہ",

@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Geschat te ontvangen bedrag vóór kosten",
   "Swap conditions changed. Select an amount again.": "De ruilvoorwaarden zijn gewijzigd. Kies opnieuw een bedrag.",
   "The quote expired. Select an amount again.": "De prijsopgave is verlopen. Kies opnieuw een bedrag.",
+  "No swap started. Unused funds remain in your swap balance.": "Er is geen swap gestart. Ongebruikte tegoeden blijven in je swapsaldo.",
   "No unfilled orders to cancel.": "Er zijn geen openstaande orders om te annuleren.",
   "Observed at": "Waargenomen om",
   "Step": "Stap",

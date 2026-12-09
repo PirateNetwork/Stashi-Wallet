@@ -18,6 +18,7 @@
   "Estimated receive before fees": "शुल्क से पहले मिलने वाली अनुमानित राशि",
   "Swap conditions changed. Select an amount again.": "स्वैप की शर्तें बदल गई हैं। फिर से राशि चुनें।",
   "The quote expired. Select an amount again.": "कोट की अवधि समाप्त हो गई है। फिर से राशि चुनें।",
+  "No swap started. Unused funds remain in your swap balance.": "कोई स्वैप शुरू नहीं हुआ। इस्तेमाल न की गई राशि आपके स्वैप बैलेंस में रहेगी।",
   "No unfilled orders to cancel.": "रद्द करने के लिए कोई अधूरा ऑर्डर नहीं है।",
   "Observed at": "पता चलने का समय",
   "Step": "चरण",

@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Montant estimé à recevoir avant frais",
   "Swap conditions changed. Select an amount again.": "Les conditions de l’échange ont changé. Sélectionnez de nouveau un montant.",
   "The quote expired. Select an amount again.": "La cotation a expiré. Sélectionnez de nouveau un montant.",
+  "No swap started. Unused funds remain in your swap balance.": "Aucun échange n’a démarré. Les fonds inutilisés restent dans votre solde d’échange.",
   "No unfilled orders to cancel.": "Aucun ordre non exécuté à annuler.",
   "Observed at": "Observé à",
   "Step": "Étape",

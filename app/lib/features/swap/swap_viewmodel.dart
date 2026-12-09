@@ -1839,6 +1839,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         intent.hasUnpreparedRecoveryWithdrawal
             ? 'This withdrawal was never sent. Start a new withdrawal from Manage swap funds.'
                   .tr
+            : intent.marketSwapUuid != null && intent.childSwapUuids.isEmpty
+            ? 'No swap started. Unused funds remain in your swap balance.'.tr
             : 'Swap cancelled.'.tr,
       SwapIntentStatus.limitOrderPlaced =>
         intent.childSwapUuids.isEmpty

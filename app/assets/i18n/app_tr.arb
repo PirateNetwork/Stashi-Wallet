@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Ücretler öncesi tahmini alım tutarı",
   "Swap conditions changed. Select an amount again.": "Takas koşulları değişti. Yeniden bir tutar seçin.",
   "The quote expired. Select an amount again.": "Fiyat teklifinin süresi doldu. Yeniden bir tutar seçin.",
+  "No swap started. Unused funds remain in your swap balance.": "Takas başlamadı. Kullanılmayan fonlar takas bakiyenizde kalır.",
   "No unfilled orders to cancel.": "İptal edilecek gerçekleşmemiş emir yok.",
   "Observed at": "Algılanma zamanı",
   "Step": "Adım",

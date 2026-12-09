@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Ожидаемая сумма до вычета комиссий",
   "Swap conditions changed. Select an amount again.": "Условия обмена изменились. Выберите сумму снова.",
   "The quote expired. Select an amount again.": "Срок действия котировки истёк. Выберите сумму снова.",
+  "No swap started. Unused funds remain in your swap balance.": "Обмен не начался. Неиспользованные средства остаются на балансе обмена.",
   "No unfilled orders to cancel.": "Нет неисполненных ордеров для отмены.",
   "Observed at": "Время обнаружения",
   "Step": "Этап",

@@ -18,6 +18,7 @@
   "Estimated receive before fees": "المبلغ المتوقع استلامه قبل الرسوم",
   "Swap conditions changed. Select an amount again.": "تغيّرت شروط المبادلة. اختر مبلغًا من جديد.",
   "The quote expired. Select an amount again.": "انتهت صلاحية عرض السعر. اختر مبلغًا من جديد.",
+  "No swap started. Unused funds remain in your swap balance.": "لم تبدأ أي عملية مبادلة. تبقى الأموال غير المستخدمة في رصيد المبادلة.",
   "No unfilled orders to cancel.": "لا توجد أوامر غير منفذة لإلغائها.",
   "Observed at": "وقت الرصد",
   "Step": "المرحلة",

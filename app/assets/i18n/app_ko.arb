@@ -18,6 +18,7 @@
   "Estimated receive before fees": "수수료 차감 전 예상 수령액",
   "Swap conditions changed. Select an amount again.": "스왑 조건이 변경되었습니다. 금액을 다시 선택하세요.",
   "The quote expired. Select an amount again.": "견적이 만료되었습니다. 금액을 다시 선택하세요.",
+  "No swap started. Unused funds remain in your swap balance.": "스왑이 시작되지 않았습니다. 사용하지 않은 자금은 스왑 잔액에 남습니다.",
   "No unfilled orders to cancel.": "취소할 미체결 주문이 없습니다.",
   "Observed at": "감지 시각",
   "Step": "단계",

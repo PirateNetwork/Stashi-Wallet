@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Voraussichtlicher Erhalt vor Gebühren",
   "Swap conditions changed. Select an amount again.": "Die Tauschbedingungen haben sich geändert. Wähle erneut einen Betrag.",
   "The quote expired. Select an amount again.": "Das Angebot ist abgelaufen. Wähle erneut einen Betrag.",
+  "No swap started. Unused funds remain in your swap balance.": "Es wurde kein Tausch gestartet. Nicht verwendete Beträge bleiben in deinem Tauschguthaben.",
   "No unfilled orders to cancel.": "Keine offenen Aufträge zum Stornieren.",
   "Observed at": "Erfasst um",
   "Step": "Schritt",

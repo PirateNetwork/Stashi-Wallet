@@ -18,6 +18,7 @@
   "Estimated receive before fees": "Estimated receive before fees",
   "Swap conditions changed. Select an amount again.": "Swap conditions changed. Select an amount again.",
   "The quote expired. Select an amount again.": "The quote expired. Select an amount again.",
+  "No swap started. Unused funds remain in your swap balance.": "No swap started. Unused funds remain in your swap balance.",
   "No unfilled orders to cancel.": "No unfilled orders to cancel.",
   "Observed at": "Observed at",
   "Step": "Step",

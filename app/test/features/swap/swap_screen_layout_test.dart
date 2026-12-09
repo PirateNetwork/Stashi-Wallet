@@ -762,6 +762,53 @@ void main() {
     ('desktop', const Size(1440, 900)),
     ('phone', const Size(390, 844)),
   ]) {
+    testWidgets('reopen an unmatched order on $label', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final startedAt = DateTime(2026, 12, 7, 16, 8, 45).toUtc();
+      final closedAt = startedAt.add(const Duration(seconds: 33));
+      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+      final intent = SwapIntent(
+        id: 'unmatched-order',
+        walletId: _previewWallet.id,
+        side: SwapSide.buyArrr,
+        status: SwapIntentStatus.cancelled,
+        createdAt: startedAt,
+        updatedAt: closedAt,
+        plan: quote.plan,
+        marketSwapUuid: 'unmatched-taker',
+        journal: {
+          SwapOrderProgress.standaloneFillKey: {
+            'progress': const SwapFillProgress(SwapFillStage.skipped)
+                .toJournal(),
+            'progressHistory': [
+              SwapFillUpdate(SwapFillStage.matching, startedAt).toJournal(),
+              SwapFillUpdate(SwapFillStage.skipped, closedAt).toJournal(),
+            ],
+          },
+        },
+      );
+      await tester.pumpWidget(
+        _app(_fundedState(quote), advanced: false, usePreviewWallet: true),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      );
+      container.read(swapViewModelProvider.notifier).resumeIntent(intent);
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(
+        find.text('No swap started. Unused funds remain in your swap balance.'),
+        findsOneWidget,
+      );
+      expect(find.text('Cancel unfilled order'), findsNothing);
+      expect(find.text('Check recovery'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'unmatched-swap-$label');
+    });
+
     testWidgets('withdrawal recovery outcomes on $label', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;

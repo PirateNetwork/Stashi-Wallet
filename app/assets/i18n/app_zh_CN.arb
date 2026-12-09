@@ -18,6 +18,7 @@
   "Estimated receive before fees": "扣除手续费前的预计到账金额",
   "Swap conditions changed. Select an amount again.": "兑换条件已变更，请重新选择金额。",
   "The quote expired. Select an amount again.": "报价已过期，请重新选择金额。",
+  "No swap started. Unused funds remain in your swap balance.": "未启动交换。未使用的资金仍留在您的交换余额中。",
   "No unfilled orders to cancel.": "没有可取消的未成交订单。",
   "Observed at": "记录时间",
   "Step": "步骤",
