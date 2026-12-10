@@ -453,9 +453,10 @@ jobs:
                 "$GITHUB_REF_NAME" != v1.2.7 && "$GITHUB_REF_NAME" != v1.2.7-* &&
                 "$GITHUB_REF_NAME" != v1.2.8 && "$GITHUB_REF_NAME" != v1.2.8-* &&
                 "$GITHUB_REF_NAME" != v1.2.9 && "$GITHUB_REF_NAME" != v1.2.9-* &&
-                "$GITHUB_REF_NAME" != v1.3.0 && "$GITHUB_REF_NAME" != v1.3.0-* ]] &&
+                "$GITHUB_REF_NAME" != v1.3.0 && "$GITHUB_REF_NAME" != v1.3.0-* &&
+                "$GITHUB_REF_NAME" != v1.3.1 && "$GITHUB_REF_NAME" != v1.3.1-* ]] &&
              grep -Fq 'RUSTSEC-2026-0543' ../deny.toml; then
-            echo 'Remove the temporary chrono advisory exception outside the v1.2.7, v1.2.8, v1.2.9, and v1.3.0 release series.' >&2
+            echo 'Remove the temporary chrono advisory exception outside the v1.2.7, v1.2.8, v1.2.9, v1.3.0, and v1.3.1 release series.' >&2
             exit 1
           fi
           cargo deny check --config ../deny.toml
