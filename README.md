@@ -12,6 +12,8 @@ The [Stashi Wallet User Guide](https://piratenetwork.github.io/Stashi-Wallet/) c
 
 The [Terms of Use](https://piratenetwork.github.io/Stashi-Wallet/terms-of-use.html) and [Privacy Policy](https://piratenetwork.github.io/Stashi-Wallet/privacy-policy.html) are available on the same site.
 
+If you install the Android APK from GitHub, Obtainium can check for new releases automatically. [Android update setup](docs/user-guide/getting-started.md#android-updates-with-obtainium)
+
 Repository layout
 -----------------
 

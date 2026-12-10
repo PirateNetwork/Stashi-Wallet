@@ -4,7 +4,7 @@
 
 ## Download the file
 
-Download Stashi Wallet from the [official Pirate Unified Wallet releases on GitHub](https://github.com/PirateNetwork/Pirate-Unified-Light-Wallet/releases) or the [Pirate Chain Wallets page](https://piratechain.com/wallets/). Do not install wallet files received through direct messages or file-sharing websites.
+Download Stashi Wallet from the [official Stashi Wallet releases on GitHub](https://github.com/PirateNetwork/Stashi-Wallet/releases) or the [Pirate Chain Wallets page](https://piratechain.com/wallets/). Do not install wallet files received through direct messages or file-sharing websites.
 
 Select the package for your device:
 
@@ -18,6 +18,17 @@ Select the package for your device:
 - Stashi Wallet is not yet distributed for iPhone or iPad. Until an iOS version is available, use a third-party wallet with Pirate Chain support, such as Edge.
 
 The release includes SHA-256 checksums and PGP signatures. See [Verify the downloaded release files](settings-and-verification.md#verify-the-downloaded-release-files) to check the files before installation.
+
+### Android updates with Obtainium
+
+Obtainium checks GitHub for new versions of the Stashi Wallet APK. If you installed Stashi through Google Play, keep getting updates through Google Play.
+
+1. Install Obtainium from its [official GitHub releases](https://github.com/ImranR98/Obtainium/releases/latest).
+2. In Obtainium, tap **Add** and paste `https://github.com/PirateNetwork/Stashi-Wallet` into the source URL field.
+3. If asked which file to use, choose `Stashi-Wallet-android-V8.apk`. It supports 64-bit ARM Android devices.
+4. Under **Settings → Updates**, turn on **Enable background silent installs** to let Obtainium install updates automatically when Android allows it. If an update needs approval, Obtainium will notify you.
+
+For a walkthrough with screenshots, see [TechLoverHD’s Obtainium setup guide](https://techloverhd.com/2026/10/obtainium-apk-download-update-github-apps-android-guide/).
 
 ## Open Stashi Wallet
 
