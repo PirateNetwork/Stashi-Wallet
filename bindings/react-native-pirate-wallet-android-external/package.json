@@ -1,6 +1,6 @@
 {
   "name": "react-native-pirate-wallet-android-external",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "Android native libraries with Direct networking and host-provided Sapling proving parameters for react-native-pirate-wallet",
   "keywords": [
     "react-native",

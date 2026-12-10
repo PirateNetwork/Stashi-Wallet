@@ -21,7 +21,7 @@ members = [
 exclude = ["third_party/openssl-src", "third_party/tor-dirmgr"]
 
 [workspace.package]
-version = "0.3.9"
+version = "0.3.10"
 edition = "2021"
 authors = ["Pirate Chain Contributors"]
 license = "MIT OR Apache-2.0"

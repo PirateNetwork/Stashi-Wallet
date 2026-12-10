@@ -6,7 +6,7 @@ plugins {
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 group = "com.pirate.wallet"
-version = "0.3.9"
+version = "0.3.10"
 
 android {
     namespace = "com.pirate.wallet.sdk"
