@@ -259,7 +259,7 @@ void main() {
     },
   );
 
-  test('waits for a relay and retries the first empty order book', () async {
+  test('retries an empty book after a slow relay reply', () async {
     final requests = <Map<String, dynamic>>[];
     var peerQueries = 0;
     var bookQueries = 0;
@@ -271,6 +271,10 @@ void main() {
         await utf8.decoder.bind(request).join(),
       ) as Map<String, dynamic>;
       requests.add(payload);
+      if (payload['method'] == 'orderbook' && bookQueries == 0) {
+        // The relay can answer after the ordinary local RPC deadline.
+        await Future<void>.delayed(const Duration(seconds: 9));
+      }
       request.response.write(
         jsonEncode(switch (payload['method']) {
           'get_public_key_hash' => {

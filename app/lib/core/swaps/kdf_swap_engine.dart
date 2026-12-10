@@ -777,7 +777,8 @@ class KdfSwapEngine {
     final generation = _lifecycleGeneration;
     final walletId = _walletId;
     final clock = Stopwatch()..start();
-    const budget = Duration(seconds: 12);
+    const peerDiscoveryBudget = Duration(seconds: 8);
+    final budget = peerDiscoveryBudget + kdfOrderbookResponseTimeout;
 
     void checkSession() {
       _currentNetworkPolicy().assertSupported();
@@ -796,8 +797,11 @@ class KdfSwapEngine {
           'The swap network is still connecting. Try refreshing the market.',
         );
       }
+      final timeout = payload['method'] == 'orderbook'
+          ? kdfOrderbookResponseTimeout
+          : peerDiscoveryBudget;
       final response = await _rpc(payload).timeout(
-        remaining,
+        remaining < timeout ? remaining : timeout,
         onTimeout: () => throw const KdfSwapEngineException(
           'The swap engine did not respond. Try refreshing the market.',
         ),

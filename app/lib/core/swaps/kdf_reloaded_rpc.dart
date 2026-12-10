@@ -55,14 +55,21 @@ class KdfReloadedRpc {
     // The first request subscribes to the pair. A relay can deliver its orders
     // just after that request returns an empty book.
     const attempts = 4;
+    const retryDelay = Duration(milliseconds: 1500);
+    final deadline = clock.elapsed + kdfOrderbookResponseTimeout;
     for (var attempt = 1; ; attempt += 1) {
-      final book = await _readOrderbook(pair);
+      final book = await _readOrderbook(
+        pair,
+        timeout: deadline - clock.elapsed,
+      );
       if (!book.isEmpty) return book;
       if (!await _hasPeers()) {
         throw const KdfReloadedException('Waiting for a KDF Reloaded peer.');
       }
-      if (attempt == attempts) return book;
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (attempt == attempts || deadline - clock.elapsed <= retryDelay) {
+        return book;
+      }
+      await Future<void>.delayed(retryDelay);
     }
   }
 
@@ -77,12 +84,15 @@ class KdfReloadedRpc {
     return peers.isNotEmpty;
   }
 
-  Future<KdfOrderbook> _readOrderbook(SwapPair pair) async {
+  Future<KdfOrderbook> _readOrderbook(
+    SwapPair pair, {
+    required Duration timeout,
+  }) async {
     final response = await _request({
       'method': 'orderbook',
       'base': pair.baseTicker,
       'rel': pair.relTicker,
-    });
+    }, timeout: timeout);
     if (response['base'] != pair.baseTicker ||
         response['rel'] != pair.relTicker ||
         response['netid'] != kdfReloadedNetId ||
@@ -145,7 +155,10 @@ class KdfReloadedRpc {
     return response['result'];
   }
 
-  Future<Map<String, dynamic>> _request(Map<String, dynamic> payload) async {
+  Future<Map<String, dynamic>> _request(
+    Map<String, dynamic> payload, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
     if (_closed) {
       throw const KdfReloadedException('The KDF session has ended.');
     }
@@ -154,7 +167,7 @@ class KdfReloadedRpc {
       ..findProxy = (_) => 'DIRECT';
     _clients.add(client);
     try {
-      return await _post(client, payload).timeout(const Duration(seconds: 8));
+      return await _post(client, payload).timeout(timeout);
     } on KdfReloadedException {
       rethrow;
     } catch (_) {
