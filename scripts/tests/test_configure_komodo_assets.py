@@ -3,8 +3,10 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT_PATH = Path(__file__).parents[1] / "configure-komodo-assets.py"
@@ -121,6 +123,36 @@ class ConfigureKomodoAssetsTest(unittest.TestCase):
 
         with self.assertRaisesRegex(MODULE.ConfigurationError, "Unsafe"):
             MODULE.configure(package_config)
+
+    def test_reuses_a_checkout_with_overlapping_source_patches(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sdk = root / "sdk"
+            framework = sdk / "packages" / "komodo_defi_framework"
+            framework.mkdir(parents=True)
+            subprocess.run(["git", "init", "--quiet", str(sdk)], check=True)
+            source = sdk / "source.txt"
+            source.write_bytes(b"original\n")
+
+            def write_patch(name: str, before: str, after: str) -> None:
+                (root / name).write_bytes(
+                    ("diff --git a/source.txt b/source.txt\n"
+                     "--- a/source.txt\n"
+                     "+++ b/source.txt\n"
+                     f"@@ -1 +1 @@\n-{before}\n+{after}\n").encode("utf-8")
+                )
+
+            write_patch("first.patch", "original", "intermediate")
+            write_patch("second.patch", "intermediate", "final")
+            with (
+                patch.object(MODULE, "__file__", str(root / SCRIPT_PATH.name)),
+                patch.object(MODULE, "SDK_PATCHES", ("first.patch", "second.patch")),
+            ):
+                MODULE.configure_sdk_sources(framework)
+                MODULE.configure_sdk_sources(framework)
+
+            self.assertEqual(source.read_bytes(), b"final\n")
+            self.assertFalse((sdk / ".git" / "index").exists())
 
 
 if __name__ == "__main__":

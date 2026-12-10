@@ -9,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:komodo_defi_framework/komodo_defi_framework.dart';
 // Exercise the SDK's diagnostic boundaries with disposable data.
 // ignore: implementation_imports
+import 'package:komodo_defi_framework/src/operations/kdf_operations_local_executable.dart';
+// ignore: implementation_imports
 import 'package:komodo_defi_framework/src/operations/kdf_operations_remote.dart';
 // ignore: implementation_imports
 import 'package:komodo_defi_framework/src/operations/stashi_kdf_startup_diagnostics.dart';
@@ -62,6 +64,54 @@ void main() {
     );
     expect(version, isNull);
     expect(failures, [('rpcHttp', 403)]);
+  });
+
+  test('local KDF RPC avoids proxies and redirects', () async {
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxy.close(force: true));
+    var proxyRequests = 0;
+    proxy.listen((request) async {
+      proxyRequests++;
+      await request.drain<void>();
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      await request.response.close();
+    });
+
+    final kdf = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => kdf.close(force: true));
+    final localRequests = <Object?>[];
+    var redirect = false;
+    kdf.listen((request) async {
+      localRequests.add(jsonDecode(await utf8.decoder.bind(request).join()));
+      if (redirect) {
+        await request.response.redirect(
+          Uri.http('127.0.0.1:${proxy.port}', '/redirect'),
+          status: HttpStatus.seeOther,
+        );
+        return;
+      }
+      request.response.write('{"result":"test-kdf"}');
+      await request.response.close();
+    });
+
+    const password = 'test-only-password';
+    final local = KdfOperationsLocalExecutable.create(
+      logCallback: (_) {},
+      config: LocalConfig(https: false, rpcPassword: password),
+    );
+    addTearDown(local.dispose);
+
+    await HttpOverrides.runWithHttpOverrides(() async {
+      expect(await local.version(), 'test-kdf');
+      redirect = true;
+      expect(await local.version(), isNull);
+    }, _KdfProxyOverrides(kdf.port, proxy.port));
+
+    expect(localRequests, [
+      {'method': 'version', 'userpass': password},
+      {'method': 'version', 'userpass': password},
+    ]);
+    expect(proxyRequests, 0);
   });
 
   test('reports a launch failure before trying to list swap wallets', () async {
@@ -153,4 +203,24 @@ void main() {
       expect(coins.where((coin) => coin['min_fee_retry'] == true), isEmpty);
     },
   );
+}
+
+class _KdfProxyOverrides extends HttpOverrides {
+  _KdfProxyOverrides(this.kdfPort, this.proxyPort);
+
+  final int kdfPort;
+  final int proxyPort;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (uri, proxyHost, proxyPort) {
+          // Map the SDK's fixed endpoint to this test's disposable socket.
+          final port = uri.port == 7783 ? kdfPort : uri.port;
+          return Socket.startConnect(proxyHost ?? uri.host, proxyPort ?? port);
+        };
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:$proxyPort';
 }

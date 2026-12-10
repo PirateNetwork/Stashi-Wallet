@@ -37,6 +37,7 @@ SDK_PATCHES = (
     "kdf-startup-errors.patch",
     "kdf-mobile-native-logging.patch",
     "kdf-swap-fee-policy.patch",
+    "kdf-loopback-rpc.patch",
 )
 
 
@@ -268,17 +269,53 @@ def configure(package_config_path: Path) -> tuple[Path, int, int, bool]:
     return config_path, mapped_files, folder_files, changed
 
 
+def _patch_stack_is_applied(sdk_root: Path, patches: list[str]) -> bool:
+    git = ["git", "-C", str(sdk_root)]
+    changes = subprocess.run(
+        [*git, "apply", "--numstat", "-z", *patches], capture_output=True
+    )
+    if changes.returncode != 0:
+        return False
+    paths = {
+        os.fsdecode(entry.split(b"\t", 2)[2])
+        for entry in changes.stdout.split(b"\0")
+        if entry
+    }
+    existing_paths = sorted(path for path in paths if (sdk_root / path).is_file())
+
+    # A later patch can replace lines introduced by an earlier one. Reverse
+    # the stack in a private index so each check sees the preceding version.
+    with tempfile.TemporaryDirectory() as temporary:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
+        if not existing_paths or subprocess.run(
+            [*git, "add", "--force", "--", *existing_paths],
+            env=env,
+            capture_output=True,
+        ).returncode != 0:
+            return False
+        return all(
+            subprocess.run(
+                [*git, "apply", "--cached", "--reverse", patch],
+                env=env,
+                capture_output=True,
+            ).returncode == 0
+            for patch in reversed(patches)
+        )
+
+
 def configure_sdk_sources(framework_root: Path) -> None:
     sdk_root = framework_root.parents[1]
     command = ["git", "-C", str(sdk_root), "apply"]
-    for name in SDK_PATCHES:
-        patch = str(Path(__file__).resolve().with_name(name))
+    patches = [str(Path(__file__).resolve().with_name(name)) for name in SDK_PATCHES]
+    for name, patch in zip(SDK_PATCHES, patches):
         if subprocess.run(
             [*command, "--reverse", "--check", patch], capture_output=True
         ).returncode == 0:
             continue
         result = subprocess.run([*command, patch], capture_output=True, text=True)
         if result.returncode != 0:
+            if _patch_stack_is_applied(sdk_root, patches):
+                return
             raise ConfigurationError(
                 f"Could not apply {name} to the pinned SDK: {result.stderr.strip()}"
             )

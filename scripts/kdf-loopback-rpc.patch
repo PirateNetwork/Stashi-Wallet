@@ -1,0 +1,201 @@
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+index e5963b0..f942b37 100644
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_local_executable.dart
+@@ -10,6 +10,7 @@ import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
+ import 'package:path/path.dart' as p;
+ import 'package:path_provider/path_provider.dart';
+ 
++import 'stashi_kdf_loopback_rpc.dart';
+ import 'stashi_kdf_startup_diagnostics.dart';
+ import 'stashi_kdf_startup_pipe.dart';
+ 
+@@ -33,6 +34,7 @@ class KdfOperationsLocalExecutable implements IKdfOperations {
+         logCallback: logCallback,
+         rpcUrl: _url,
+         userpass: config.rpcPassword,
++        postRpc: postLocalKdfRpc,
+       ),
+       startupTimeout: startupTimeout,
+       executableName: executableName,
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
+index 0e5517b..f06f342 100644
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_native.dart
+@@ -5,7 +5,6 @@ import 'dart:io';
+ 
+ import 'package:ffi/ffi.dart';
+ import 'package:flutter/foundation.dart';
+-import 'package:http/http.dart';
+ import 'package:komodo_defi_framework/src/config/kdf_config.dart';
+ import 'package:komodo_defi_framework/src/config/kdf_logging_config.dart';
+ import 'package:komodo_defi_framework/src/native/komodo_defi_framework_bindings_generated.dart';
+@@ -13,6 +12,8 @@ import 'package:komodo_defi_framework/src/operations/kdf_operations_interface.da
+ import 'package:komodo_defi_framework/src/operations/kdf_operations_local_executable.dart';
+ import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
+ 
++import 'stashi_kdf_loopback_rpc.dart';
++
+ IKdfOperations createLocalKdfOperations({
+   required void Function(String) logCallback,
+   required LocalConfig config,
+@@ -130,7 +131,7 @@ class KdfOperationsNativeLibrary implements IKdfOperations {
+   // platforms, especially after app backgrounding. See:
+   // https://github.com/GLEECBTC/gleec-wallet/issues/3213
+   final Uri _url = Uri.parse('http://127.0.0.1:7783');
+-  Client _client = Client();
++  LocalKdfRpcClient _client = LocalKdfRpcClient();
+ 
+   @override
+   Future<Map<String, dynamic>> mm2Rpc(Map<String, dynamic> request) async {
+@@ -140,11 +141,7 @@ class KdfOperationsNativeLibrary implements IKdfOperations {
+     }
+ 
+     request['userpass'] = _config.rpcPassword;
+-    final response = await _client.post(
+-      _url,
+-      body: json.encode(request),
+-      headers: {'Content-Type': 'application/json'},
+-    );
++    final response = await _client.post(_url, json.encode(request));
+     return json.decode(response.body) as Map<String, dynamic>;
+   }
+ 
+@@ -172,7 +169,7 @@ class KdfOperationsNativeLibrary implements IKdfOperations {
+   void resetHttpClient() {
+     _log('Resetting HTTP client to drop stale keep-alive connections');
+     _client.close();
+-    _client = Client();
++    _client = LocalKdfRpcClient();
+   }
+ 
+   static int _kdfMainIsolate(int startParamsAddress) {
+diff --git a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
+index 20dc9cd..c6b7cd8 100644
+--- a/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
++++ b/packages/komodo_defi_framework/lib/src/operations/kdf_operations_remote.dart
+@@ -17,13 +17,25 @@ class KdfOperationsRemote implements IKdfOperations {
+     // required int port,
+     required Uri rpcUrl,
+     required String userpass,
++    Future<http.Response> Function(Uri, String)? postRpc,
+   }) {
+-    return KdfOperationsRemote._(logCallback, rpcUrl, userpass);
++    return KdfOperationsRemote._(
++      logCallback,
++      rpcUrl,
++      userpass,
++      postRpc ?? ((url, body) => http.post(url, body: body)),
++    );
+   }
+ 
+-  KdfOperationsRemote._(this._logCallback, this._rpcUrl, this._userpass);
++  KdfOperationsRemote._(
++    this._logCallback,
++    this._rpcUrl,
++    this._userpass,
++    this._postRpc,
++  );
+   final void Function(String) _logCallback;
+   final String _userpass;
++  final Future<http.Response> Function(Uri, String) _postRpc;
+ 
+   final Uri _rpcUrl;
+ 
+@@ -158,7 +170,7 @@ class KdfOperationsRemote implements IKdfOperations {
+     late final http.Response response;
+ 
+     try {
+-      response = await http.post(_baseUrl, body: json.encode(request));
++      response = await _postRpc(_baseUrl, json.encode(request));
+     } on http.ClientException catch (e) {
+       return ConnectionError(e.message, originalException: e);
+     }
+diff --git a/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_loopback_rpc.dart b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_loopback_rpc.dart
+new file mode 100644
+index 0000000..ba9c979
+--- /dev/null
++++ b/packages/komodo_defi_framework/lib/src/operations/stashi_kdf_loopback_rpc.dart
+@@ -0,0 +1,37 @@
++import 'dart:io';
++
++import 'package:http/http.dart' as http;
++import 'package:http/io_client.dart';
++
++/// Creates a client for KDF traffic that must stay on this device.
++HttpClient createLoopbackHttpClient() => HttpClient()..findProxy = null;
++
++/// Sends authenticated RPC requests to the bundled KDF engine.
++class LocalKdfRpcClient {
++  final _client = IOClient(createLoopbackHttpClient());
++
++  Future<http.Response> post(Uri url, String body) async {
++    if (url.scheme != 'http' ||
++        url.host != '127.0.0.1' ||
++        url.userInfo.isNotEmpty) {
++      throw ArgumentError('Expected a local KDF HTTP endpoint.');
++    }
++
++    final request = http.Request('POST', url)
++      ..followRedirects = false
++      ..headers[HttpHeaders.contentTypeHeader] = 'application/json'
++      ..body = body;
++    return http.Response.fromStream(await _client.send(request));
++  }
++
++  void close() => _client.close();
++}
++
++Future<http.Response> postLocalKdfRpc(Uri url, String body) async {
++  final client = LocalKdfRpcClient();
++  try {
++    return await client.post(url, body);
++  } finally {
++    client.close();
++  }
++}
+diff --git a/packages/komodo_defi_framework/lib/src/streaming/event_streaming_platform_io.dart b/packages/komodo_defi_framework/lib/src/streaming/event_streaming_platform_io.dart
+index 29bc40d..25f4921 100644
+--- a/packages/komodo_defi_framework/lib/src/streaming/event_streaming_platform_io.dart
++++ b/packages/komodo_defi_framework/lib/src/streaming/event_streaming_platform_io.dart
+@@ -5,6 +5,8 @@ import 'dart:io';
+ import 'package:komodo_defi_framework/src/config/kdf_config.dart';
+ import 'package:komodo_defi_types/komodo_defi_type_utils.dart';
+ 
++import '../operations/stashi_kdf_loopback_rpc.dart';
++
+ typedef EventStreamUnsubscribe = void Function();
+ 
+ // Default client ID used for SSE connections
+@@ -38,13 +40,15 @@ void _log(String msg) {
+ Future<bool> _preflightCheck(IKdfHostConfig cfg) async {
+   try {
+     _log('Preflight: Checking KDF availability...');
+-    final client = HttpClient();
++    final isLocal = cfg is! RemoteConfig;
++    final client = isLocal ? createLoopbackHttpClient() : HttpClient();
+     try {
+       final uri = cfg is RemoteConfig
+           ? cfg.rpcUrl
+           : Uri(scheme: 'http', host: '127.0.0.1', port: 7783);
+       
+       final request = await client.postUrl(uri);
++      if (isLocal) request.followRedirects = false;
+       request.headers.set('Content-Type', 'application/json');
+       
+       // Simple version check to verify KDF is responding
+@@ -135,11 +139,13 @@ EventStreamUnsubscribe connectEventStream({
+       }
+ 
+       // Step 2: Open SSE connection with proper handshake verification
+-      httpClient = HttpClient();
++      final isLocal = cfg is! RemoteConfig;
++      httpClient = isLocal ? createLoopbackHttpClient() : HttpClient();
+       httpClient!.connectionTimeout = const Duration(seconds: 10);
+       
+       _log('SSE Start: Opening connection to $url...');
+       request = await httpClient!.getUrl(url);
++      if (isLocal) request!.followRedirects = false;
+       request!.headers.set('Accept', 'text/event-stream');
+       request!.headers.set('Cache-Control', 'no-cache');
+       request!.headers.set('Connection', 'keep-alive');
