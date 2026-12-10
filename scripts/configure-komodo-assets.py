@@ -36,6 +36,7 @@ SDK_PATCHES = (
     "kdf-macos-keychain.patch",
     "kdf-startup-errors.patch",
     "kdf-mobile-native-logging.patch",
+    "kdf-swap-fee-policy.patch",
 )
 
 

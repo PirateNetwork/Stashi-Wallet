@@ -124,4 +124,33 @@ void main() {
     expect(await cache.list().isEmpty, isTrue);
     expect(events.join('\n'), isNot(contains(workspace.path)));
   }, skip: !(Platform.isLinux || Platform.isMacOS || Platform.isWindows));
+
+  test(
+    'swap engine config preserves the fee budget used by trade previews',
+    () async {
+      final workspace = await Directory.systemTemp.createTemp(
+        'kdf-fee-policy-',
+      );
+      addTearDown(() => workspace.delete(recursive: true));
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        pathProvider,
+        (_) async => workspace.path,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+
+      final config = await withKdfSeedRegistry(KdfStartupConfig.noAuthStartup);
+      final params = config.encodeStartParams();
+      expect(params['min_fee_retry'], isFalse);
+      final coins = (params['coins'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(
+        coins.map((coin) => coin['coin']),
+        containsAll(['ARRR', 'LTC', 'vARRR']),
+      );
+      // Upstream gives a coin-level switch precedence over the global switch.
+      expect(coins.where((coin) => coin['min_fee_retry'] == true), isEmpty);
+    },
+  );
 }

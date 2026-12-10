@@ -1,0 +1,11 @@
+diff --git a/packages/komodo_defi_framework/lib/src/config/kdf_startup_config.dart b/packages/komodo_defi_framework/lib/src/config/kdf_startup_config.dart
+--- a/packages/komodo_defi_framework/lib/src/config/kdf_startup_config.dart
++++ b/packages/komodo_defi_framework/lib/src/config/kdf_startup_config.dart
+@@ -210,5 +210,7 @@ class KdfStartupConfig {
+   JsonMap encodeStartParams() {
+     return {
+       'mm2': 1,
++      // Stashi approves swap fees using KDF's trade preimage.
++      'min_fee_retry': false,
+       'allow_weak_password': allowWeakPassword,
+       'rpc_password': rpcPassword,
