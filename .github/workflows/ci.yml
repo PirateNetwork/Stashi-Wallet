@@ -651,6 +651,8 @@ jobs:
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        env:
+          BASH_ENV: ${{ runner.os == 'Windows' && format('{0}/scripts/flutter-windows-bash-env.sh', github.workspace) || '' }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1765,6 +1767,8 @@ jobs:
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        env:
+          BASH_ENV: ${{ github.workspace }}/scripts/flutter-windows-bash-env.sh
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
