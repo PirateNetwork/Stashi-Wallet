@@ -24,9 +24,16 @@ function isSpecial(value) {
 
 var canUseSymbol = typeof Symbol === 'function' && Symbol.for;
 var REACT_ELEMENT_TYPE = canUseSymbol ? Symbol.for('react.element') : 0xeac7;
+var REACT_TRANSITIONAL_ELEMENT_TYPE = canUseSymbol
+  ? Symbol.for('react.transitional.element')
+  : 0xeac7;
 
 function isReactElement(value) {
-  return value.$$typeof === REACT_ELEMENT_TYPE;
+  var elementType = value.$$typeof;
+  return (
+    elementType === REACT_ELEMENT_TYPE ||
+    elementType === REACT_TRANSITIONAL_ELEMENT_TYPE
+  );
 }
 
 function emptyTarget(value) {

@@ -1249,6 +1249,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       JAVA_VERSION: "21"
+      ANDROID_BUILD_TOOLS_VERSION: "37.0.0"
+      ANDROID_PLATFORM_VERSION: "37"
+      ANDROID_NDK_VERSION: "27.1.12297006"
     needs:
       - backend-release-plan
       - package-ios-sdk
@@ -1325,7 +1328,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager "platforms;android-${{ env.ANDROID_PLATFORM_VERSION }}" "build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }}"
+          yes | sdkmanager "platforms;android-${{ env.ANDROID_PLATFORM_VERSION }}" "build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }}" "ndk;${{ env.ANDROID_NDK_VERSION }}"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c

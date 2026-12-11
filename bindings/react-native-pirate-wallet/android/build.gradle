@@ -52,10 +52,6 @@ android {
     targetCompatibility JavaVersion.VERSION_17
   }
 
-  kotlinOptions {
-    jvmTarget = '17'
-  }
-
   sourceSets {
     main {
       jniLibs.srcDirs androidJniLibsDirs
@@ -64,6 +60,14 @@ android {
 
   lintOptions {
     abortOnError false
+  }
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach { task ->
+  if (task.hasProperty('compilerOptions')) {
+    task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+  } else {
+    task.kotlinOptions.jvmTarget = '17'
   }
 }
 

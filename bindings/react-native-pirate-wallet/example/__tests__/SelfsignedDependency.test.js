@@ -2,9 +2,7 @@ const {spawnSync} = require('node:child_process');
 const path = require('node:path');
 
 function runNode(script) {
-  // React Native 0.74 still loads Node's built-in punycode. Node 24
-  // prints DEP0040 even when the middleware and certificate checks succeed.
-  const result = spawnSync(process.execPath, ['--disable-warning=DEP0040', '-e', script], {
+  const result = spawnSync(process.execPath, ['-e', script], {
     cwd: path.resolve(__dirname, '..'),
     encoding: 'utf8',
     timeout: 10000,
@@ -15,16 +13,16 @@ function runNode(script) {
   expect(result.status).toBe(0);
 }
 
-it('excludes node-forge from the locked and installed dependency tree', () => {
+it('excludes selfsigned and node-forge from the locked and installed dependency tree', () => {
   runNode(`
     const assert = require('node:assert/strict');
     const {packages} = require('./package-lock.json');
     assert(!Object.keys(packages).some(packagePath =>
-      /node_modules\\/(?:@types\\/)?node-forge$/.test(packagePath)
+      /node_modules\\/(?:@types\\/)?(?:node-forge|selfsigned)$/.test(packagePath)
     ));
-    assert.throws(() => require.resolve('node-forge'), {
-      code: 'MODULE_NOT_FOUND',
-    });
+    for (const name of ['node-forge', 'selfsigned']) {
+      assert.throws(() => require.resolve(name), {code: 'MODULE_NOT_FOUND'});
+    }
   `);
 });
 
@@ -36,8 +34,7 @@ it('serves the React Native inspector without loading selfsigned', () => {
     const Module = require('node:module');
     const originalLoad = Module._load;
 
-    // The old selfsigned dependency belongs to upstream tests, not this
-    // shipped middleware. Fail if a future runtime starts using its API.
+    // The inspector no longer needs a certificate generator.
     Module._load = function(request, ...args) {
       assert.notEqual(request, 'selfsigned');
       return originalLoad.call(this, request, ...args);
@@ -46,8 +43,8 @@ it('serves the React Native inspector without loading selfsigned', () => {
     async function main() {
       const {createDevMiddleware} = require('@react-native/dev-middleware');
       const {middleware, websocketEndpoints} = createDevMiddleware({
-        projectRoot: process.cwd(),
         serverBaseUrl: 'http://127.0.0.1',
+        unstable_experiments: {enableStandaloneFuseboxShell: false},
       });
       const server = http.createServer(middleware);
       try {
@@ -68,32 +65,6 @@ it('serves the React Native inspector without loading selfsigned', () => {
         }
         await new Promise(resolve => server.close(resolve));
       }
-    }
-
-    main().catch(error => {
-      console.error(error);
-      process.exitCode = 1;
-    });
-  `);
-});
-
-it('generates a verifiable local certificate with the maintained selfsigned API', () => {
-  runNode(`
-    const assert = require('node:assert/strict');
-    const {X509Certificate, createPublicKey} = require('node:crypto');
-    const selfsigned = require('selfsigned');
-
-    async function main() {
-      // Use fresh in-memory test keys only.
-      const pending = selfsigned.generate([
-        {name: 'commonName', value: 'localhost'},
-      ], {algorithm: 'sha256', keySize: 2048});
-      assert.equal(typeof pending.then, 'function');
-      const pems = await pending;
-      const cert = new X509Certificate(pems.cert);
-      assert(cert.verify(createPublicKey(pems.public)));
-      assert(cert.checkPrivateKey(require('node:crypto').createPrivateKey(pems.private)));
-      assert.equal(cert.checkHost('localhost'), 'localhost');
     }
 
     main().catch(error => {
