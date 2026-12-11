@@ -55,6 +55,74 @@ class WindowsPortableTest(unittest.TestCase):
             self.assertEqual(archive.read_bytes(), first)
 
 
+class KdfArchiveVerificationTest(unittest.TestCase):
+    def setUp(self):
+        self.bash = shutil.which("bash")
+        if os.name == "nt":
+            git_bash = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
+            self.bash = str(git_bash) if git_bash.is_file() else None
+        if not self.bash:
+            self.skipTest("Requires Bash")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.environment = os.environ.copy()
+        self.environment["PATH"] = str(Path(sys.executable).parent) + os.pathsep + self.environment["PATH"]
+
+    def verify(self, platform, archive):
+        return subprocess.run([self.bash, "-c", r'''
+unzip() { echo 'unzip: command not found' >&2; return 127; }
+export -f unzip
+target="$2"
+if command -v cygpath >/dev/null; then
+    target="$(cygpath -au -- "$target")" || exit 1
+fi
+exec bash scripts/verify-kdf-artifacts.sh "$1" "$target"
+''', "verify-kdf", platform, str(archive)], cwd=ROOT, env=self.environment,
+            capture_output=True, text=True, timeout=15)
+
+    def test_windows_portable_archive_finds_root_engine_without_unzip(self):
+        source = self.root / "runtime"
+        source.mkdir()
+        (source / "Stashi Wallet.exe").write_bytes(b"wallet fixture")
+        (source / "kdf.exe").write_bytes(b"engine fixture")
+        archive = self.root / "Stashi Wallet Portable.zip"
+        portable.package_portable(source, archive, 1700000000)
+        result = self.verify("windows", archive)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_windows_portable_archive_requires_the_engine_executable(self):
+        archive = self.root / "portable.zip"
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr("komodo_defi_framework.dll", b"plugin fixture")
+            zipped.writestr("kdf.exe/", b"")
+        result = self.verify("windows", archive)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Missing KDF artifact", result.stderr)
+
+    def test_unreadable_archive_reports_the_zip_error(self):
+        archive = self.root / "invalid.zip"
+        archive.write_bytes(b"not a ZIP file")
+        result = self.verify("windows", archive)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Could not read ZIP archive", result.stderr)
+
+    def test_mobile_archives_keep_their_platform_specific_checks(self):
+        cases = (
+            ("android", "wallet.apk", "lib/arm64-v8a/libkomodo_defi_framework.so", 0),
+            ("android", "wallet.aab", "base/lib/armeabi-v7a/libkdflib_static.so", 0),
+            ("android", "x64.apk", "lib/x86_64/libkdf.so", 1),
+            ("ios", "wallet.ipa", "Payload/Stashi.app/Frameworks/kdf_resources.bundle/kdf", 0),
+        )
+        for platform, name, entry, status in cases:
+            with self.subTest(name=name):
+                archive = self.root / name
+                with zipfile.ZipFile(archive, "w") as zipped:
+                    zipped.writestr(entry, b"KDF fixture")
+                result = self.verify(platform, archive)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+
+
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell packaging checks")
 class WindowsInstallerComponentTest(unittest.TestCase):
     def setUp(self):

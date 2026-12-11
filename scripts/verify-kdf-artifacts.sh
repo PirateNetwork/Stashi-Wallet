@@ -15,16 +15,6 @@ if [[ "$target" != /* ]]; then
   target="$root/$target"
 fi
 
-contains_kdf_in_zip() {
-  local archive="$1"
-  unzip -l "$archive" | grep -Ei '(^|/)(kdf(\.exe)?|kdf\.dll|libkdf\.(so|dylib)|komodo_defi_framework[^/]*|kdf_resources\.bundle)(/|$)' >/dev/null
-}
-
-contains_android_kdf_in_zip() {
-  local archive="$1"
-  unzip -l "$archive" | grep -Ei '[[:space:]](base/)?lib/(arm64-v8a|armeabi-v7a)/(libkomodo_defi_framework\.so|libkdf\.so|libkdflib(_static)?\.so)$' >/dev/null
-}
-
 find_kdf_file() {
   local search_dir="$1"
   [ -d "$search_dir" ] || return 1
@@ -48,20 +38,46 @@ find_kdf_file() {
 verify_zip_artifact() {
   local platform="$1"
   local artifact="$2"
-  if [ "$platform" = "android" ] && contains_android_kdf_in_zip "$artifact"; then
-    echo "KDF artifact found in $artifact"
-    exit 0
+  local python_cmd
+  if [ "$platform" = "windows" ]; then
+    python_cmd="$(command -v python || command -v python3 || true)"
+  else
+    python_cmd="$(command -v python3 || command -v python || true)"
   fi
-  if [ "$platform" = "android" ]; then
-    echo "Missing KDF artifact in $artifact" >&2
-    exit 1
+  if [ -z "$python_cmd" ]; then
+    echo "Python 3 is required to verify KDF in $artifact" >&2
+    return 1
   fi
-  if contains_kdf_in_zip "$artifact"; then
-    echo "KDF artifact found in $artifact"
-    exit 0
-  fi
-  echo "Missing KDF artifact in $artifact" >&2
-  exit 1
+  "$python_cmd" - "$platform" "$artifact" <<'PY'
+import re
+import sys
+import zipfile
+
+platform, artifact = sys.argv[1:]
+if platform == "windows":
+    # The Flutter plugin DLL does not contain the separately launched engine.
+    pattern = r"(?:^|/)kdf\.exe\Z"
+elif platform == "android":
+    pattern = (
+        r"^(?:base/)?lib/(?:arm64-v8a|armeabi-v7a)/"
+        r"(?:libkomodo_defi_framework|libkdf|libkdflib(?:_static)?)\.so\Z"
+    )
+else:
+    pattern = (
+        r"(?:^|/)(?:kdf(?:\.exe)?|kdf\.dll|libkdf\.(?:so|dylib)|"
+        r"komodo_defi_framework[^/]*|kdf_resources\.bundle)(?:/|\Z)"
+    )
+match_entry = re.compile(pattern, re.IGNORECASE).search
+try:
+    with zipfile.ZipFile(artifact) as archive:
+        found = any(not entry.is_dir() and match_entry(entry.filename) for entry in archive.infolist())
+except (OSError, zipfile.BadZipFile) as error:
+    sys.exit(f"Could not read ZIP archive {artifact}: {error}")
+
+if not found:
+    sys.exit(f"Missing KDF artifact in {artifact}")
+print(f"KDF artifact found in {artifact}")
+PY
 }
 
 package_root() {
@@ -95,6 +111,7 @@ if [ -f "$target" ]; then
   case "$target" in
     *.apk|*.aab|*.ipa|*.zip)
       verify_zip_artifact "$platform" "$target"
+      exit 0
       ;;
     *)
       echo "Unsupported KDF artifact verification target: $target" >&2
