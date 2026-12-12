@@ -118,20 +118,22 @@ async fn discover_mainnet_activation_height(
     // blocks. The bounded backward scan below performs the exact transition
     // comparison and tolerates local timestamp reversals around the boundary.
     let mut low = network.sapling_activation_height;
+    // Keep the block establishing the upper bound. At convergence this
+    // is the crossing candidate, including when it is the original bound.
+    let mut crossing_neighborhood = stable_block;
     let mut high = stable_height;
     while low < high {
         let midpoint = low + (high - low) / 2;
-        if get_block_at(client, midpoint).await?.time > timestamp {
+        let block = get_block_at(client, midpoint).await?;
+        if block.time > timestamp {
+            crossing_neighborhood = block;
             high = midpoint;
         } else {
             low = midpoint.saturating_add(1);
         }
     }
 
-    let crossing_neighborhood = get_block_at(client, low).await?;
-    if crossing_neighborhood.time <= timestamp {
-        return Ok(None);
-    }
+    debug_assert_eq!(crossing_neighborhood.height, u64::from(low));
 
     let mut blocks = load_transition_window(client, network, low, timestamp).await?;
     if blocks
@@ -222,7 +224,7 @@ fn derive_activation_from_blocks(
     for pair in blocks.windows(2) {
         let previous = &pair[0];
         let current = &pair[1];
-        if previous.height + 1 != current.height {
+        if previous.height + 1 != current.height || previous.hash != current.prev_hash {
             return Err(Error::Network(format!(
                 "Non-contiguous timestamp transition at heights {} and {}",
                 previous.height, current.height
@@ -304,6 +306,15 @@ mod tests {
             derive_activation_from_blocks(&Network::mainnet(), &blocks).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn rejects_a_crossing_from_another_chain() {
+        let timestamp = MAINNET_IRONWOOD_ACTIVATION_TIMESTAMP;
+        let mut candidate = block(100, timestamp + 1);
+        candidate.prev_hash = vec![0; 32];
+        let blocks = [block(99, timestamp), candidate];
+        assert!(derive_activation_from_blocks(&Network::mainnet(), &blocks).is_err());
     }
 
     #[test]
