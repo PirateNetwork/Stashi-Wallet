@@ -5247,9 +5247,16 @@ impl SyncEngine {
                     .await?;
                 let reached_replay_checkpoint =
                     tree_replay_target.is_some_and(|target| batch_end >= target);
-                // A saved cursor needs all commitments through its height,
-                // including leaves buffered by historical subtree sampling.
-                if batch_end >= end || reached_replay_checkpoint {
+                // A partial subtree can span many batches. We can wait for its
+                // root on the fast path, but a timed or emergency checkpoint
+                // needs the actual leaves through this block in both pools.
+                let flush_interval_elapsed = last_sync_state_flush.elapsed()
+                    >= Duration::from_millis(self.config.sync_state_flush_interval_ms);
+                if batch_end >= end
+                    || reached_replay_checkpoint
+                    || emergency_checkpoint_requested
+                    || flush_interval_elapsed
+                {
                     self.flush_historical_prefill_buffers(
                         &mut historical_prefill_state,
                         &mut warm_trees,
@@ -5654,8 +5661,7 @@ impl SyncEngine {
                 // boundary so later starts can reuse it directly.
                 let periodic_sync_state_flush_due = batch_end >= end
                     || batches_since_sync_state_flush >= self.config.sync_state_flush_every_batches
-                    || last_sync_state_flush.elapsed().as_millis()
-                        >= self.config.sync_state_flush_interval_ms as u128;
+                    || flush_interval_elapsed;
                 if tree_replay_checkpoint_due(
                     tree_replay_target,
                     batch_end,
@@ -8967,14 +8973,20 @@ impl SyncEngine {
             return Ok(());
         };
         let mut pending_batches = Vec::new();
-        merge_emitted_batches(
-            &mut pending_batches,
-            drain_historical_skip_state(&mut state.sapling, append_sapling_leaf),
-        );
-        merge_emitted_batches(
-            &mut pending_batches,
-            drain_historical_skip_state(&mut state.orchard, append_orchard_leaf),
-        );
+        // A pool that is verifying a sample already emitted those leaves.
+        // Keep its accumulator so it can still verify the completed subtree.
+        if !state.sapling_checkpoint_safe() {
+            merge_emitted_batches(
+                &mut pending_batches,
+                drain_historical_skip_state(&mut state.sapling, append_sapling_leaf),
+            );
+        }
+        if !state.orchard_checkpoint_safe() {
+            merge_emitted_batches(
+                &mut pending_batches,
+                drain_historical_skip_state(&mut state.orchard, append_orchard_leaf),
+            );
+        }
         if pending_batches.is_empty() {
             return Ok(());
         }
@@ -12749,7 +12761,7 @@ mod tests {
         );
     }
 
-    fn shardtree_test_database(
+    pub(super) fn shardtree_test_database(
         passphrase: &str,
         salt_byte: u8,
     ) -> (tempfile::NamedTempFile, Database, StorageSink) {

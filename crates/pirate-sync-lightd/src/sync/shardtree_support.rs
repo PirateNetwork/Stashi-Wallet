@@ -4700,6 +4700,127 @@ mod tests {
         assert!(state.passthrough_subtree.is_none());
     }
 
+    #[tokio::test]
+    async fn a_checkpoint_materializes_deferred_leaves_and_preserves_sampling_in_the_other_pool() {
+        let (_file, db, sink) = super::super::tests::shardtree_test_database("deferred", 97);
+        let mut engine = SyncEngine::new("http://127.0.0.1:1".into(), 152_855);
+        engine.storage = Some(sink.clone());
+        let height = 4_000_000;
+        let sapling_root = SaplingNode::empty_root(Level::new(SAPLING_SHARD_HEIGHT));
+        let roots = VerifiedSubtreeRoots {
+            sapling: vec![VerifiedSubtreeRoot {
+                index: 0,
+                end_height: height - 1,
+                root: sapling_root,
+            }],
+            ironwood: vec![],
+        };
+        SyncEngine::persist_shardtree_batches_with_roots_for_storage(
+            Some(&sink),
+            &[ShardtreeBatch::new(height - 1)],
+            Some(height - 1),
+            Some(&db),
+            &roots,
+        )
+        .unwrap();
+
+        // Sapling is partway through a subtree following a verified sample.
+        // Ironwood is still checking its sample and has already emitted its leaf.
+        let mut sapling = HistoricalSubtreeSkipState::new(HashMap::from([(
+            1,
+            HistoricalSubtreeRoot {
+                expected_end_height: height + 100,
+                expected_root: Some(sapling_root),
+                sample_anchor: Some(0),
+                trusted: false,
+            },
+        )]));
+        sapling.verified_samples.insert(0);
+        let orchard = HistoricalSubtreeSkipState::new(HashMap::from([(
+            0,
+            HistoricalSubtreeRoot {
+                expected_end_height: height + 200,
+                expected_root: Some(MerkleHashOrchard::empty_leaf()),
+                sample_anchor: Some(0),
+                trusted: false,
+            },
+        )]));
+        let mut prefill = Some(HistoricalPrefillState {
+            sapling,
+            orchard,
+            sapling_prefetched: 1,
+            orchard_prefetched: 1,
+        });
+        let mut block = ShardtreeBatch::new(height);
+        let mut emitted = Vec::new();
+        let state = prefill.as_mut().unwrap();
+        process_historical_leaf(
+            Some(&mut state.sapling),
+            SHARD_LEAF_COUNT,
+            height,
+            SaplingNode::empty_leaf(),
+            Retention::Ephemeral,
+            HistoricalLeafSink {
+                current_batch: &mut block,
+                shardtree_batches: &mut emitted,
+            },
+            append_sapling_leaf,
+        )
+        .unwrap();
+        process_historical_leaf(
+            Some(&mut state.orchard),
+            0,
+            height,
+            MerkleHashOrchard::empty_leaf(),
+            Retention::Ephemeral,
+            HistoricalLeafSink {
+                current_batch: &mut block,
+                shardtree_batches: &mut emitted,
+            },
+            append_orchard_leaf,
+        )
+        .unwrap();
+        assert!(!state.common_checkpoint_safe());
+        assert!(block.sapling.is_empty());
+        assert_eq!(block.orchard.len(), 1);
+        SyncEngine::persist_shardtree_batches_for_storage(
+            Some(&sink),
+            &[block],
+            Some(height),
+            Some(&db),
+        )
+        .unwrap();
+        engine
+            .flush_historical_prefill_buffers(&mut prefill, &mut None, Some(&db), None)
+            .await
+            .unwrap();
+        let state = prefill.unwrap();
+        assert!(state.common_checkpoint_safe());
+        assert_eq!(state.orchard.current_buffer.unwrap().sample_leaf_count, 1);
+
+        engine
+            .create_checkpoint(height, None, Some(&db), None)
+            .await
+            .unwrap();
+        engine
+            .save_sync_state(height, height + 1, height, &[], false, Some(&db), None)
+            .await
+            .unwrap();
+        drop(db);
+        drop(engine);
+
+        let mut resumed = SyncEngine::new("http://127.0.0.1:1".into(), 152_855);
+        resumed.storage = Some(sink);
+        let next = resumed.background_resume_height().unwrap();
+        assert_eq!(next, height + 1);
+        resumed.initialize_shardtrees_for_sync(next).await.unwrap();
+        assert_eq!(
+            *resumed.sapling_tree_position.read().await,
+            SHARD_LEAF_COUNT + 1
+        );
+        assert_eq!(*resumed.orchard_tree_position.read().await, 1);
+    }
+
     #[test]
     fn checkpoints_wait_for_deferred_subtree_leaves() {
         let mut sapling = HistoricalSubtreeSkipState::new(HashMap::from([(
