@@ -1038,14 +1038,14 @@ impl NetworkBatchAccumulator {
 
     fn push(
         &mut self,
-        mut blocks: Vec<CompactBlockData>,
+        blocks: impl IntoIterator<Item = CompactBlockData>,
         encoded_bytes: u64,
         shielded_work_items: u64,
         network_elapsed: Duration,
         cache_write_elapsed: Duration,
         reservation: PrefetchReservation,
     ) {
-        self.blocks.append(&mut blocks);
+        self.blocks.extend(blocks);
         self.encoded_bytes = self.encoded_bytes.saturating_add(encoded_bytes);
         self.shielded_work_items = self.shielded_work_items.saturating_add(shielded_work_items);
         self.network_elapsed += network_elapsed;
@@ -7063,8 +7063,8 @@ impl SyncEngine {
                         _ = cancel.cancelled() => return Err(Error::Cancelled),
                     } {
                         let DurableBlockSegment {
-                            blocks: mut segment_blocks,
-                            encoded_block_bytes: mut segment_block_bytes,
+                            blocks: segment_blocks,
+                            encoded_block_bytes: segment_block_bytes,
                             encoded_bytes: segment_bytes,
                             network_elapsed,
                             cache_write_elapsed,
@@ -7092,14 +7092,18 @@ impl SyncEngine {
                             segment_block_bytes.iter().copied().sum::<u64>(),
                             segment_bytes
                         );
-                        let mut segment_block_work = block_shielded_work_items(
+                        let segment_block_work = block_shielded_work_items(
                             &segment_blocks,
                             flow.sapling_work_factor,
                             flow.ironwood_work_factor,
                         );
                         let mut attribute_network = Some(network_elapsed);
                         let mut attribute_cache_write = Some(cache_write_elapsed);
-                        while !segment_blocks.is_empty() {
+                        // Consume each block once. Splitting off the remaining
+                        // suffix for each scan batch repeatedly moves dense segments.
+                        let mut blocks = segment_blocks.into_iter();
+                        while !blocks.as_slice().is_empty() {
+                            let offset = segment_block_bytes.len() - blocks.len();
                             let target = (
                                 flow.target_blocks.load(Ordering::Acquire).max(1),
                                 flow.target_bytes
@@ -7108,8 +7112,8 @@ impl SyncEngine {
                                 flow.target_work_items.load(Ordering::Acquire).max(1),
                             );
                             let take = local_batch_prefix_len(
-                                &segment_block_bytes,
-                                &segment_block_work,
+                                &segment_block_bytes[offset..],
+                                &segment_block_work[offset..],
                                 LocalBatchWeight {
                                     blocks: pending.blocks.len() as u64,
                                     encoded_bytes: pending.encoded_bytes,
@@ -7127,20 +7131,11 @@ impl SyncEngine {
                                 continue;
                             }
 
-                            let remaining_blocks = segment_blocks.split_off(take);
-                            let piece_blocks =
-                                std::mem::replace(&mut segment_blocks, remaining_blocks);
-                            let remaining_sizes = segment_block_bytes.split_off(take);
-                            let piece_sizes =
-                                std::mem::replace(&mut segment_block_bytes, remaining_sizes);
-                            let remaining_work = segment_block_work.split_off(take);
-                            let piece_work =
-                                std::mem::replace(&mut segment_block_work, remaining_work);
-                            let piece_bytes = piece_sizes.iter().copied().sum::<u64>();
+                            let range = offset..offset + take;
                             pending.push(
-                                piece_blocks,
-                                piece_bytes,
-                                piece_work.iter().copied().sum(),
+                                blocks.by_ref().take(take),
+                                segment_block_bytes[range.clone()].iter().copied().sum(),
+                                segment_block_work[range].iter().copied().sum(),
                                 attribute_network.take().unwrap_or_default(),
                                 attribute_cache_write.take().unwrap_or_default(),
                                 reservation.clone(),
