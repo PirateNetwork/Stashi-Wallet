@@ -652,12 +652,11 @@ fn cache_path_for_endpoint(endpoint: &str) -> Result<PathBuf> {
 }
 
 fn encode_block(block: &CompactBlockData) -> Result<Vec<u8>> {
-    let cached = CachedCompactBlock::from(block);
     let payload_start = CACHE_RECORD_MAGIC.len() + CACHE_RECORD_CHECKSUM_LEN;
-    let mut encoded = Vec::with_capacity(payload_start + cached.encoded_len());
+    let mut encoded = Vec::with_capacity(payload_start + block.encoded_len());
     encoded.extend_from_slice(CACHE_RECORD_MAGIC);
     encoded.resize(payload_start, 0);
-    cached
+    block
         .encode(&mut encoded)
         .map_err(|e| Error::Storage(e.to_string()))?;
     let checksum = crc32fast::hash(&encoded[payload_start..]);
@@ -683,180 +682,16 @@ fn decode_block(bytes: &[u8]) -> Result<CompactBlockData> {
                 "Compact-block cache record failed its integrity check".to_string(),
             ));
         }
-        return CachedCompactBlock::decode(payload)
-            .map(CompactBlockData::from)
-            .map_err(|e| Error::Storage(e.to_string()));
+        return CompactBlockData::decode(payload).map_err(|e| Error::Storage(e.to_string()));
     }
 
     if let Some(payload) = bytes.strip_prefix(CACHE_RECORD_MAGIC_V1) {
-        return CachedCompactBlock::decode(payload)
-            .map(CompactBlockData::from)
-            .map_err(|e| Error::Storage(e.to_string()));
+        return CompactBlockData::decode(payload).map_err(|e| Error::Storage(e.to_string()));
     }
 
     // Cache files created before the binary codec remain readable. Newly fetched
     // ranges overwrite these rows in the compact representation.
     serde_json::from_slice(bytes).map_err(|e| Error::Storage(e.to_string()))
-}
-
-#[derive(Clone, PartialEq, Message)]
-struct CachedCompactBlock {
-    #[prost(uint32, tag = "1")]
-    proto_version: u32,
-    #[prost(uint64, tag = "2")]
-    height: u64,
-    #[prost(bytes = "vec", tag = "3")]
-    hash: Vec<u8>,
-    #[prost(bytes = "vec", tag = "4")]
-    prev_hash: Vec<u8>,
-    #[prost(uint32, tag = "5")]
-    time: u32,
-    #[prost(bytes = "vec", tag = "6")]
-    header: Vec<u8>,
-    #[prost(message, repeated, tag = "7")]
-    transactions: Vec<CachedCompactTx>,
-}
-
-#[derive(Clone, PartialEq, Message)]
-struct CachedCompactTx {
-    #[prost(uint64, optional, tag = "1")]
-    index: Option<u64>,
-    #[prost(bytes = "vec", tag = "2")]
-    hash: Vec<u8>,
-    #[prost(uint32, optional, tag = "3")]
-    fee: Option<u32>,
-    #[prost(message, repeated, tag = "4")]
-    spends: Vec<CachedSaplingSpend>,
-    #[prost(message, repeated, tag = "5")]
-    outputs: Vec<CachedSaplingOutput>,
-    #[prost(message, repeated, tag = "6")]
-    actions: Vec<CachedIronwoodAction>,
-}
-
-#[derive(Clone, PartialEq, Message)]
-struct CachedSaplingSpend {
-    #[prost(bytes = "vec", tag = "1")]
-    nf: Vec<u8>,
-}
-
-#[derive(Clone, PartialEq, Message)]
-struct CachedSaplingOutput {
-    #[prost(bytes = "vec", tag = "1")]
-    cmu: Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    ephemeral_key: Vec<u8>,
-    #[prost(bytes = "vec", tag = "3")]
-    ciphertext: Vec<u8>,
-}
-
-#[derive(Clone, PartialEq, Message)]
-struct CachedIronwoodAction {
-    #[prost(bytes = "vec", tag = "1")]
-    nullifier: Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    cmx: Vec<u8>,
-    #[prost(bytes = "vec", tag = "3")]
-    ephemeral_key: Vec<u8>,
-    #[prost(bytes = "vec", tag = "4")]
-    enc_ciphertext: Vec<u8>,
-    #[prost(bytes = "vec", tag = "5")]
-    out_ciphertext: Vec<u8>,
-}
-
-impl From<&CompactBlockData> for CachedCompactBlock {
-    fn from(block: &CompactBlockData) -> Self {
-        Self {
-            proto_version: block.proto_version,
-            height: block.height,
-            hash: block.hash.clone(),
-            prev_hash: block.prev_hash.clone(),
-            time: block.time,
-            header: block.header.clone(),
-            transactions: block
-                .transactions
-                .iter()
-                .map(|tx| CachedCompactTx {
-                    index: tx.index,
-                    hash: tx.hash.clone(),
-                    fee: tx.fee,
-                    spends: tx
-                        .spends
-                        .iter()
-                        .map(|spend| CachedSaplingSpend {
-                            nf: spend.nf.clone(),
-                        })
-                        .collect(),
-                    outputs: tx
-                        .outputs
-                        .iter()
-                        .map(|output| CachedSaplingOutput {
-                            cmu: output.cmu.clone(),
-                            ephemeral_key: output.ephemeral_key.clone(),
-                            ciphertext: output.ciphertext.clone(),
-                        })
-                        .collect(),
-                    actions: tx
-                        .actions
-                        .iter()
-                        .map(|action| CachedIronwoodAction {
-                            nullifier: action.nullifier.clone(),
-                            cmx: action.cmx.clone(),
-                            ephemeral_key: action.ephemeral_key.clone(),
-                            enc_ciphertext: action.enc_ciphertext.clone(),
-                            out_ciphertext: action.out_ciphertext.clone(),
-                        })
-                        .collect(),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<CachedCompactBlock> for CompactBlockData {
-    fn from(block: CachedCompactBlock) -> Self {
-        Self {
-            proto_version: block.proto_version,
-            height: block.height,
-            hash: block.hash,
-            prev_hash: block.prev_hash,
-            time: block.time,
-            header: block.header,
-            transactions: block
-                .transactions
-                .into_iter()
-                .map(|tx| crate::client::CompactTx {
-                    index: tx.index,
-                    hash: tx.hash,
-                    fee: tx.fee,
-                    spends: tx
-                        .spends
-                        .into_iter()
-                        .map(|spend| crate::client::CompactSaplingSpend { nf: spend.nf })
-                        .collect(),
-                    outputs: tx
-                        .outputs
-                        .into_iter()
-                        .map(|output| crate::client::CompactSaplingOutput {
-                            cmu: output.cmu,
-                            ephemeral_key: output.ephemeral_key,
-                            ciphertext: output.ciphertext,
-                        })
-                        .collect(),
-                    actions: tx
-                        .actions
-                        .into_iter()
-                        .map(|action| crate::client::CompactIronwoodAction {
-                            nullifier: action.nullifier,
-                            cmx: action.cmx,
-                            ephemeral_key: action.ephemeral_key,
-                            enc_ciphertext: action.enc_ciphertext,
-                            out_ciphertext: action.out_ciphertext,
-                        })
-                        .collect(),
-                })
-                .collect(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -906,11 +741,29 @@ mod tests {
     fn binary_codec_round_trips_all_cached_fields() {
         let block = sample_block();
         let encoded = encode_block(&block).unwrap();
+        // Pin the bytes written by the original v2 cache encoder. A
+        // round trip alone would not detect a change to both codecs.
+        assert_eq!(
+            hex::encode(Sha256::digest(&encoded)),
+            "6c49286f42a5a77d35287fb3ef556d9b0690697715b0ae747aabe733e5973bdc"
+        );
         let decoded = decode_block(&encoded).unwrap();
 
         assert!(encoded.starts_with(CACHE_RECORD_MAGIC));
         assert_same_block(&block, &decoded);
         assert!(encoded.len() < serde_json::to_vec(&block).unwrap().len());
+    }
+
+    #[test]
+    fn cached_transaction_keeps_explicit_zero_indices_and_fees() {
+        let mut block = sample_block();
+        let mut tx = block.transactions[0].clone();
+        tx.index = Some(0);
+        tx.fee = Some(0);
+        block.transactions.push(tx);
+
+        let decoded = decode_block(&encode_block(&block).unwrap()).unwrap();
+        assert_same_block(&block, &decoded);
     }
 
     #[test]
@@ -927,11 +780,9 @@ mod tests {
     #[test]
     fn version_one_binary_rows_remain_readable_and_upgradeable() {
         let block = sample_block();
-        let cached = CachedCompactBlock::from(&block);
-        let mut version_one =
-            Vec::with_capacity(CACHE_RECORD_MAGIC_V1.len() + cached.encoded_len());
+        let mut version_one = Vec::with_capacity(CACHE_RECORD_MAGIC_V1.len() + block.encoded_len());
         version_one.extend_from_slice(CACHE_RECORD_MAGIC_V1);
-        cached.encode(&mut version_one).unwrap();
+        block.encode(&mut version_one).unwrap();
         assert_same_block(&block, &decode_block(&version_one).unwrap());
 
         let dir = tempfile::tempdir().unwrap();
@@ -1036,10 +887,9 @@ mod tests {
         for offset in 0..BLOCK_COUNT {
             let mut block = sample_block();
             block.height = 3_500_000 + offset;
-            let cached = CachedCompactBlock::from(&block);
-            let mut old = Vec::with_capacity(CACHE_RECORD_MAGIC_V1.len() + cached.encoded_len());
+            let mut old = Vec::with_capacity(CACHE_RECORD_MAGIC_V1.len() + block.encoded_len());
             old.extend_from_slice(CACHE_RECORD_MAGIC_V1);
-            cached.encode(&mut old).unwrap();
+            block.encode(&mut old).unwrap();
             version_one.push(old);
             version_two.push(encode_block(&block).unwrap());
         }

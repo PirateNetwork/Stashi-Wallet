@@ -1139,24 +1139,37 @@ pub async fn shutdown_transport() {
 }
 
 /// Compact block data received from lightwalletd
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+///
+/// The protobuf tags here and on the nested types define the on-disk
+/// block cache. Keep the lightwalletd conversion separate: cached records
+/// distinguish absent indices and fees from zero and retain any outgoing
+/// ciphertext supplied by older clients.
+#[derive(Debug, Clone, Message, serde::Serialize, serde::Deserialize)]
+#[prost(skip_debug)]
 pub struct CompactBlock {
     /// Proto version
     #[serde(default)]
+    #[prost(uint32, tag = "1")]
     pub proto_version: u32,
     /// Block height
+    #[prost(uint64, tag = "2")]
     pub height: u64,
     /// Block hash (32 bytes)
+    #[prost(bytes = "vec", tag = "3")]
     pub hash: Vec<u8>,
     /// Previous block hash (32 bytes)
     #[serde(default)]
+    #[prost(bytes = "vec", tag = "4")]
     pub prev_hash: Vec<u8>,
     /// Block timestamp (Unix epoch)
+    #[prost(uint32, tag = "5")]
     pub time: u32,
     /// Block header bytes
     #[serde(default)]
+    #[prost(bytes = "vec", tag = "6")]
     pub header: Vec<u8>,
     /// Compact transactions in this block
+    #[prost(message, repeated, tag = "7")]
     pub transactions: Vec<CompactTx>,
 }
 
@@ -1240,22 +1253,29 @@ impl CompactBlockChunk {
 }
 
 /// Compact transaction
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Message, serde::Serialize, serde::Deserialize)]
+#[prost(skip_debug)]
 pub struct CompactTx {
     /// Transaction index within block
     #[serde(default)]
+    #[prost(uint64, optional, tag = "1")]
     pub index: Option<u64>,
     /// Transaction hash (32 bytes)
+    #[prost(bytes = "vec", tag = "2")]
     pub hash: Vec<u8>,
     /// Transaction fee (arrrtoshis)
     #[serde(default)]
+    #[prost(uint32, optional, tag = "3")]
     pub fee: Option<u32>,
     /// Sapling spends (nullifiers)
     #[serde(default)]
+    #[prost(message, repeated, tag = "4")]
     pub spends: Vec<CompactSaplingSpend>,
     /// Sapling outputs
+    #[prost(message, repeated, tag = "5")]
     pub outputs: Vec<CompactSaplingOutput>,
     /// Ironwood actions
+    #[prost(message, repeated, tag = "6")]
     pub actions: Vec<CompactIronwoodAction>,
 }
 
@@ -1310,9 +1330,11 @@ impl From<CompactTx> for proto::CompactTx {
 }
 
 /// Compact Sapling spend (nullifier only)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Message, serde::Serialize, serde::Deserialize)]
+#[prost(skip_debug)]
 pub struct CompactSaplingSpend {
     /// Nullifier (32 bytes)
+    #[prost(bytes = "vec", tag = "1")]
     pub nf: Vec<u8>,
 }
 
@@ -1329,13 +1351,17 @@ impl From<CompactSaplingSpend> for proto::CompactSaplingSpend {
 }
 
 /// Compact Sapling output (for trial decryption)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Message, serde::Serialize, serde::Deserialize)]
+#[prost(skip_debug)]
 pub struct CompactSaplingOutput {
     /// Note commitment (32 bytes)
+    #[prost(bytes = "vec", tag = "1")]
     pub cmu: Vec<u8>,
     /// Ephemeral public key (32 bytes)
+    #[prost(bytes = "vec", tag = "2")]
     pub ephemeral_key: Vec<u8>,
     /// Encrypted ciphertext (first 52 bytes only)
+    #[prost(bytes = "vec", tag = "3")]
     pub ciphertext: Vec<u8>,
 }
 
@@ -1360,17 +1386,23 @@ impl From<CompactSaplingOutput> for proto::CompactSaplingOutput {
 }
 
 /// Compact Ironwood action (for trial decryption)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Message, serde::Serialize, serde::Deserialize)]
+#[prost(skip_debug)]
 pub struct CompactIronwoodAction {
     /// Nullifier (32 bytes)
+    #[prost(bytes = "vec", tag = "1")]
     pub nullifier: Vec<u8>,
     /// Note commitment (32 bytes)
+    #[prost(bytes = "vec", tag = "2")]
     pub cmx: Vec<u8>,
     /// Ephemeral public key (32 bytes)
+    #[prost(bytes = "vec", tag = "3")]
     pub ephemeral_key: Vec<u8>,
     /// Encrypted ciphertext (for note encryption)
+    #[prost(bytes = "vec", tag = "4")]
     pub enc_ciphertext: Vec<u8>,
     /// Outgoing ciphertext (for OVK recovery)
+    #[prost(bytes = "vec", tag = "5")]
     pub out_ciphertext: Vec<u8>,
 }
 
