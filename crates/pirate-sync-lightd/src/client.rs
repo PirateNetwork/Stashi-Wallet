@@ -3508,12 +3508,14 @@ impl LightClient {
                 )));
             }
 
+            let receive_started = Instant::now();
             let Some(event) = event_receiver.recv().await else {
                 return Err(Error::Network(format!(
                     "historical source workers ended before height {}",
                     assembler.next_height()
                 )));
             };
+            assembler.record_delivery_wait(receive_started.elapsed());
             match event {
                 StripeEvent::Chunk {
                     worker_index,
@@ -3816,7 +3818,9 @@ impl LightClient {
                         idle_timeout
                     ))
                 })??;
-            delivery_elapsed += receive_started.elapsed();
+            let waited = receive_started.elapsed();
+            delivery_elapsed += waited;
+            assembler.record_delivery_wait(waited);
             let Some(proto_block) = message else {
                 break;
             };

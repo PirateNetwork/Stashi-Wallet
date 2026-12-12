@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::client::CompactBlockData;
 use crate::{Error, Result};
 
@@ -34,6 +36,7 @@ pub(crate) struct OrderedBlockAssembler {
     encoded_block_bytes: Vec<u64>,
     encoded_bytes: u64,
     previous_hash: Option<Vec<u8>>,
+    delivery_wait: Duration,
 }
 
 impl OrderedBlockAssembler {
@@ -63,6 +66,7 @@ impl OrderedBlockAssembler {
             encoded_block_bytes: Vec::new(),
             encoded_bytes: 0,
             previous_hash: None,
+            delivery_wait: Duration::ZERO,
         })
     }
 
@@ -79,6 +83,12 @@ impl OrderedBlockAssembler {
         if self.blocks.is_empty() {
             self.max_blocks = max_blocks.max(1);
         }
+    }
+
+    /// Count only time waiting for the source, excluding cache writes
+    /// and backpressure from the scanner.
+    pub(crate) fn record_delivery_wait(&mut self, elapsed: Duration) {
+        self.delivery_wait += elapsed;
     }
 
     pub(crate) fn push(
@@ -134,6 +144,9 @@ impl OrderedBlockAssembler {
             Ok(completed)
         } else if self.blocks.len() as u64 >= self.max_blocks
             || self.encoded_bytes >= self.max_encoded_bytes
+            // Give the scanner a validated prefix on slow links. Fast
+            // sources can still fill the normal block and byte budgets.
+            || self.delivery_wait >= Duration::from_secs(2)
         {
             Ok(self.take_partial())
         } else {
@@ -145,6 +158,7 @@ impl OrderedBlockAssembler {
         if self.blocks.is_empty() {
             return None;
         }
+        self.delivery_wait = Duration::ZERO;
         Some(OrderedBlockChunk {
             blocks: std::mem::take(&mut self.blocks),
             encoded_block_bytes: std::mem::take(&mut self.encoded_block_bytes),
@@ -201,6 +215,28 @@ mod tests {
         assert_eq!(second.end_height(), Some(12));
         assert_eq!(second.encoded_bytes, 100);
         assert!(assembler.finish().unwrap().is_none());
+    }
+
+    #[test]
+    fn slow_delivery_yields_a_prefix_without_resetting_chain_identity() {
+        let mut assembler = OrderedBlockAssembler::new(20, 24, 1_000).unwrap();
+        assembler.record_delivery_wait(Duration::from_millis(1_999));
+        assert!(assembler
+            .push(block(20, vec![0; 32]), 50)
+            .unwrap()
+            .is_none());
+        assembler.record_delivery_wait(Duration::from_millis(1));
+        let prefix = assembler
+            .push(block(21, vec![20; 32]), 50)
+            .unwrap()
+            .unwrap();
+        assert_eq!(prefix.encoded_bytes, 100);
+        assert_eq!(prefix.end_height(), Some(21));
+        assert!(assembler
+            .push(block(22, vec![21; 32]), 50)
+            .unwrap()
+            .is_none());
+        assert!(assembler.push(block(23, vec![99; 32]), 50).is_err());
     }
 
     #[test]
