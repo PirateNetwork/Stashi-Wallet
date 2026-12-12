@@ -17,17 +17,49 @@ void main() {
       String price, {
       bool mine = false,
       String min = '1',
+      String size = '10',
     }) => SwapOrderbookLevel(
       priceLtcPerArrr: Decimal.parse(price),
-      arrrAmount: Decimal.fromInt(10),
+      arrrAmount: Decimal.parse(size),
       orderId: '00000000-0000-0000-0000-00000000000$id',
       raw: {'is_mine': mine, 'base_min_volume': min},
     );
 
-    test('buy rounds the next eligible offer up to a selectable limit', () {
+    test(
+      'the last required offer sets the limit, even for a small second fill',
+      () {
+        final bids = [
+          offer(1, '1'),
+          offer(2, '0.98', size: '1'),
+          offer(3, '0.96399'),
+        ];
+        SwapPlan sell(int amount) => engine.planSellArrrForLtc(
+          arrrAmount: Decimal.fromInt(amount),
+          bids: bids,
+          slippageCap: Decimal.parse('0.01'),
+        );
+        expect(
+          engine.fullAmountLimitPercent(sell(20), bids),
+          Decimal.parse('3.7'),
+        );
+        expect(engine.fullAmountLimitPercent(sell(22), bids), isNull);
+      },
+    );
+
+    test('a wider limit must cover the entire buy budget', () {
+      final asks = [offer(1, '1'), offer(2, '1.02'), offer(3, '1.04101')];
+      final plan = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.fromInt(25),
+        asks: asks,
+        slippageCap: Decimal.parse('0.01'),
+      );
+      expect(engine.fullAmountLimitPercent(plan, asks), Decimal.parse('4.2'));
+    });
+
+    test('buy rounds the full amount limit up to a selectable limit', () {
       final asks = [
-        offer(1, '1'),
-        offer(2, '1.01'),
+        offer(1, '1', min: '10'),
+        offer(2, '1.01', min: '10'),
         offer(3, '1.013', mine: true),
         offer(4, '1.014', min: '10'),
         offer(5, '1.01600001'),
@@ -38,9 +70,45 @@ void main() {
         slippageCap: Decimal.parse('0.01'),
       );
       expect(plan.marketPayAmount, Decimal.parse('20.1'));
-      expect(engine.nextOfferLimitPercent(plan, asks), Decimal.parse('1.7'));
+      expect(engine.fullAmountLimitPercent(plan, asks), Decimal.parse('1.7'));
       expect(plan.slippageCap, Decimal.parse('0.01'));
       expect(plan.hasLimitRemainder, isTrue);
+    });
+
+    test('a buy reserves the last maker minimum in quote-coin atoms', () {
+      final asks = [offer(1, '0.0025'), offer(2, '0.00256')];
+      SwapPlan buy(String cap) => engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.parse('0.025256'),
+        asks: asks,
+        slippageCap: Decimal.parse(cap),
+      );
+      expect(
+        engine.fullAmountLimitPercent(buy('0.01'), asks),
+        Decimal.parse('2.4'),
+      );
+      final plan = engine.withMarketExecutionLegs(buy('0.024'), asks);
+      expect(plan.hasLimitRemainder, isFalse);
+      expect(plan.executionLegs.last.arrrAmount, Decimal.one);
+      expect(plan.executionLegs.first.relAmount, Decimal.parse('0.022696'));
+      expect(plan.marketPayAmount, Decimal.parse('0.025256'));
+    });
+
+    test('two earlier fills can share the cost of a final minimum', () {
+      final bids = [
+        offer(1, '1', min: '9'),
+        offer(2, '1', min: '9'),
+        offer(3, '0.98', min: '3'),
+      ];
+      final request = engine.planSellArrrForLtc(
+        arrrAmount: Decimal.fromInt(21),
+        bids: bids,
+      );
+      final plan = engine.withMarketExecutionLegs(request, bids);
+      expect(
+        plan.executionLegs.map((leg) => leg.arrrAmount),
+        [9, 9, 3].map(Decimal.fromInt),
+      );
+      expect(plan.hasLimitRemainder, isFalse);
     });
 
     test('sell distinguishes worse bids from an exhausted book', () {
@@ -50,13 +118,13 @@ void main() {
         bids: bids,
         slippageCap: Decimal.parse('0.01'),
       );
-      expect(engine.nextOfferLimitPercent(plan, bids), isNull);
+      expect(engine.fullAmountLimitPercent(plan, bids), isNull);
       expect(
-        engine.nextOfferLimitPercent(plan, [...bids, offer(3, '0.75')]),
+        engine.fullAmountLimitPercent(plan, [...bids, offer(3, '0.75')]),
         Decimal.fromInt(25),
       );
       expect(
-        engine.nextOfferLimitPercent(plan, [...bids, offer(3, '0.975')]),
+        engine.fullAmountLimitPercent(plan, [...bids, offer(3, '0.975')]),
         Decimal.parse('2.5'),
       );
     });

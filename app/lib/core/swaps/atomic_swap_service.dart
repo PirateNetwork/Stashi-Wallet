@@ -132,7 +132,7 @@ class AtomicSwapService {
         pair,
         plan,
         null,
-        nextOfferLimitPercent: _planner.nextOfferLimitPercent(plan, offers),
+        fullAmountLimitPercent: _planner.fullAmountLimitPercent(plan, offers),
       );
     }
     Map<String, dynamic>? preimage;
@@ -425,7 +425,7 @@ class AtomicSwapService {
     SwapPair pair,
     SwapPlan plan,
     Map<String, dynamic>? preimage, {
-    Decimal? nextOfferLimitPercent,
+    Decimal? fullAmountLimitPercent,
   }) => SwapQuote.fromJson(
     jsonDecode(
       jsonEncode(
@@ -441,7 +441,7 @@ class AtomicSwapService {
           fees: SwapFeeBreakdown(assessment: plan.feeAssessment),
           createdAt: DateTime.now().toUtc(),
           preimage: preimage,
-          nextOfferLimitPercent: nextOfferLimitPercent,
+          fullAmountLimitPercent: fullAmountLimitPercent,
           minimumReceiveOverride: plan.limitPriceRelPerArrr == null
               ? null
               : (plan.side == SwapSide.buyArrr

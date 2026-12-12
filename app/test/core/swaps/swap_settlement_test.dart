@@ -78,7 +78,7 @@ void main() {
         ltcAmount: d('0.8'),
         slippageCap: d('0.01'),
       );
-      expect(quote.nextOfferLimitPercent, d('2.4'));
+      expect(quote.fullAmountLimitPercent, d('2.4'));
       expect(quote.plan.slippageCap, d('0.01'));
       expect(quote.plan.marketPayAmount, d('0.5'));
       expect(quote.plan.plannedPayAmount, d('0.8'));

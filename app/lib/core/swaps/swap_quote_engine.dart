@@ -1,4 +1,5 @@
 import 'package:decimal/decimal.dart';
+import 'package:rational/rational.dart';
 
 import '../i18n/arb_text_localizer.dart';
 import 'kdf_orderbook_parser.dart';
@@ -14,15 +15,17 @@ class SwapQuoteUnavailableException implements Exception {
   String toString() => message;
 }
 
+typedef _Match = ({String uuid, Rational minimum, SwapMatchAmounts amounts});
+
 class SwapQuoteEngine {
   const SwapQuoteEngine();
 
   static final Decimal defaultSlippageCap = Decimal.parse('0.03');
 
-  /// The first selectable limit that reaches another compatible offer.
-  /// This uses the same snapshot, minimums and exact matching volumes as the
-  /// order planner. It does not imply that the whole order would fill.
-  Decimal? nextOfferLimitPercent(
+  /// The smallest selectable limit covering the requested principal in this
+  /// snapshot. Use the same matching rules as a fresh market quote. Fees and
+  /// the live book still need to be checked before the user can accept it.
+  Decimal? fullAmountLimitPercent(
     SwapPlan plan,
     List<SwapOrderbookLevel> offers,
   ) {
@@ -32,38 +35,25 @@ class SwapQuoteEngine {
         plan.fills.length >= maxSwapTakerLegs) {
       return null;
     }
-    final buy = plan.side == SwapSide.buyArrr;
-    final reference = plan.referencePriceRelPerArrr;
     final SwapPlan wider;
     try {
-      wider = planLimit(
-        side: plan.side,
-        pair: plan.pair,
-        amount: plan.plannedPayAmount,
-        price:
-            reference * (buy ? Decimal.one + maximum : Decimal.one - maximum),
-        offers: offers,
-      );
+      wider = _marketAtLimit(plan, offers, maximum);
     } on SwapQuoteUnavailableException {
-      // An unplannable larger order says nothing about the protected quote.
       return null;
     }
-    if (wider.marketPayAmount <= plan.marketPayAmount) return null;
-    final bound = plan.executionPriceLimit.toRational();
+    if (wider.hasLimitRemainder) return null;
+    final reference = plan.referencePriceRelPerArrr.toRational();
+    final buy = plan.side == SwapSide.buyArrr;
+    var worst = Rational.zero;
     for (final leg in wider.executionLegs) {
-      final amounts = leg.matchAmounts;
-      if (amounts == null) continue;
-      final price = amounts.rel / amounts.arrr;
-      if (buy ? price > bound : price < bound) {
-        // The editor accepts tenths of a percent. Rounding down could leave
-        // this very offer outside the displayed limit.
-        final distance =
-            (price - reference.toRational()).abs() / reference.toRational();
-        final tenths = (distance * Decimal.fromInt(1000).toRational()).ceil();
-        return Decimal.fromBigInt(tenths).shift(-1);
-      }
+      final price = leg.matchAmounts!.price;
+      final distance = buy ? price - reference : reference - price;
+      if (distance > worst) worst = distance;
     }
-    return null;
+    // A rounded-down limit can exclude the very last offer.
+    final tenths = (worst * Rational.fromInt(1000) / reference).ceil();
+    final percent = Decimal.fromBigInt(tenths).shift(-1);
+    return percent > plan.slippageCap.shift(2) ? percent : null;
   }
 
   SwapPlan withMarketExecutionLegs(
@@ -71,61 +61,112 @@ class SwapQuoteEngine {
     List<SwapOrderbookLevel> offers,
   ) {
     if (indicative.fills.length < 2) return indicative;
-    final bound =
-        indicative.referencePriceRelPerArrr *
-        (indicative.side == SwapSide.buyArrr
-            ? Decimal.one + indicative.slippageCap
-            : Decimal.one - indicative.slippageCap);
-    final targeted = planLimit(
+    return _marketAtLimit(indicative, offers, indicative.slippageCap);
+  }
+
+  SwapPlan _marketAtLimit(
+    SwapPlan indicative,
+    List<SwapOrderbookLevel> offers,
+    Decimal cap,
+  ) {
+    final buy = indicative.side == SwapSide.buyArrr;
+    final reference = indicative.referencePriceRelPerArrr;
+    final amount = indicative.plannedPayAmount;
+    final legs = _takeOffers(
       side: indicative.side,
-      pair: indicative.pair,
-      amount: indicative.plannedPayAmount,
-      price: bound,
+      amount: amount,
+      price: reference * (buy ? Decimal.one + cap : Decimal.one - cap),
       offers: offers,
-      keepRelInSwapBalance: indicative.keepRelInSwapBalance,
+      market: true,
     );
-    if (!targeted.hasMarketFill ||
-        targeted.fills.length < indicative.fills.length ||
-        targeted.marketArrrAmount < indicative.marketArrrAmount) {
+    if (legs.isEmpty) {
       throw const SwapQuoteUnavailableException(
         'Some offers cannot fill this amount. Reduce the amount or place a limit order.',
       );
     }
+    final arrr = legs.fold(Decimal.zero, (sum, leg) => sum + leg.arrrAmount);
+    final rel = legs.fold(Decimal.zero, (sum, leg) => sum + leg.relAmount);
+    final average = _divide(rel, arrr, scale: 12);
     return SwapPlan(
       side: indicative.side,
       pair: indicative.pair,
-      referencePriceLtcPerArrr: indicative.referencePriceLtcPerArrr,
-      marketArrrAmount: targeted.marketArrrAmount,
-      marketLtcAmount: targeted.marketRelAmount,
-      remainderLtcAmount: targeted.remainderRelAmount,
-      remainderArrrAmount: targeted.remainderArrrAmount,
-      slippageCap: indicative.slippageCap,
-      realizedSlippage: indicative.realizedSlippage,
-      fills: targeted.fills,
+      referencePriceLtcPerArrr: reference,
+      marketArrrAmount: arrr,
+      marketLtcAmount: rel,
+      remainderLtcAmount: buy ? amount - rel : Decimal.zero,
+      remainderArrrAmount: buy ? Decimal.zero : amount - arrr,
+      slippageCap: cap,
+      realizedSlippage: _divide(
+        buy ? average - reference : reference - average,
+        reference,
+        scale: 8,
+      ),
+      fills: _fills(legs),
       appFeeArrrAmount: Decimal.zero,
-      executionLegs: targeted.executionLegs
-          .where((leg) => !leg.isMaker)
-          .toList(growable: false),
+      executionLegs: legs,
       keepRelInSwapBalance: indicative.keepRelInSwapBalance,
     );
   }
 
-  /// Plan one targeted taker request per compatible offer and one maker
-  /// remainder. KDF cannot combine several makers in a single taker swap.
-  SwapPlan planLimit({
+  List<SwapMarketFill> _fills(List<SwapExecutionLeg> legs) => [
+    for (final leg in legs)
+      SwapMarketFill(
+        priceLtcPerArrr: leg.priceRelPerArrr,
+        arrrAmount: leg.arrrAmount,
+        ltcAmount: leg.relAmount,
+        orderId: leg.orderId,
+      ),
+  ];
+
+  Decimal _ceilToAtom(Rational value) {
+    final floor = kdfAtomicAmount(value);
+    return floor.toRational() == value ? floor : floor + Decimal.one.shift(-8);
+  }
+
+  /// Taking the entire best offer can leave less than the last maker's
+  /// minimum. Release just enough principal, starting at the worst price.
+  /// Keep the original matches intact if their minima prevent a full fill.
+  bool _reserveForLastFill(List<_Match> matches, SwapSide side, Decimal extra) {
+    final buy = side == SwapSide.buyArrr;
+    final replacements = <int, _Match>{};
+    for (var i = matches.length - 1; i >= 0; i--) {
+      final previous = matches[i];
+      final old = previous.amounts;
+      final price = old.price;
+      final paid = kdfAtomicAmount(buy ? old.rel : old.arrr);
+      final minimum = _ceilToAtom(
+        buy ? previous.minimum * price : previous.minimum,
+      );
+      if (paid <= minimum) continue;
+      final release = _minDecimal(paid - minimum, extra);
+      final budget = (paid - release).toRational();
+      final base = buy ? budget / price : budget;
+      if (kdfAtomicAmount(base) <= Decimal.zero ||
+          kdfAtomicAmount(base * price) <= Decimal.zero)
+        continue;
+      replacements[i] = (
+        uuid: previous.uuid,
+        minimum: previous.minimum,
+        amounts: SwapMatchAmounts(arrr: base, rel: base * price),
+      );
+      extra -= release;
+      if (extra == Decimal.zero) {
+        for (final change in replacements.entries) {
+          matches[change.key] = change.value;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  List<SwapExecutionLeg> _takeOffers({
     required SwapSide side,
-    required SwapPair pair,
     required Decimal amount,
     required Decimal price,
     required List<SwapOrderbookLevel> offers,
-    bool keepRelInSwapBalance = false,
+    required bool market,
   }) {
-    _validateQuoteInput(amount, Decimal.zero);
-    if (amount <= Decimal.zero || price <= Decimal.zero) {
-      throw const SwapQuoteUnavailableException(
-        'Enter a positive order amount and price.',
-      );
-    }
     final buy = side == SwapSide.buyArrr;
     final priceLimit = price.toRational();
     final sorted = offers.toList()
@@ -138,10 +179,7 @@ class SwapQuoteEngine {
             : (a.orderId ?? '').compareTo(b.orderId ?? '');
       });
     var remaining = amount;
-    var marketArrr = Decimal.zero;
-    var marketRel = Decimal.zero;
-    final legs = <SwapExecutionLeg>[];
-    final fills = <SwapMarketFill>[];
+    final matches = <_Match>[];
     final seen = <String>{};
     for (final offer in sorted) {
       if (remaining <= Decimal.zero) break;
@@ -178,52 +216,96 @@ class SwapQuoteEngine {
       // Rounding to eight places before matching can put it below a min=max
       // advertisement even though the native builder spends the floored atoms.
       final fullPay = kdfAtomicAmount(buy ? maximum * exactPrice : maximum);
-      final matchingArrr = fullPay <= remaining
-          ? maximum
-          : kdfAtomicAmount(
-              buy
-                  ? remaining.toRational() / exactPrice
-                  : remaining.toRational(),
-            ).toRational();
-      if (matchingArrr <= Decimal.zero.toRational()) continue;
-      final matching = SwapMatchAmounts(
-        arrr: matchingArrr,
-        rel: matchingArrr * exactPrice,
-      );
+      final pay = _minDecimal(remaining, fullPay);
+      if (pay <= Decimal.zero || min > maximum) continue;
+      Rational matchingVolume(Decimal budget) {
+        if (budget == fullPay) return maximum;
+        final volume = buy
+            ? budget.toRational() / exactPrice
+            : budget.toRational();
+        // A targeted market buy specifies its pay budget exactly. Truncating
+        // ARRR before matching could leave one unspendable quote-coin atom.
+        return market ? volume : kdfAtomicAmount(volume).toRational();
+      }
+
+      var volume = matchingVolume(pay);
+      if (market && volume < min) {
+        final minPay = buy ? min * exactPrice : min;
+        final needed = _minDecimal(_ceilToAtom(minPay), fullPay);
+        if (needed <= remaining || needed > amount) continue;
+        volume = matchingVolume(needed);
+        if (volume < min ||
+            volume > maximum ||
+            kdfAtomicAmount(volume) <= Decimal.zero ||
+            kdfAtomicAmount(volume * exactPrice) <= Decimal.zero ||
+            !_reserveForLastFill(matches, side, needed - remaining))
+          continue;
+        remaining = needed;
+      }
+      if (volume < min || volume > maximum || volume <= Rational.zero) continue;
+      final matching = SwapMatchAmounts(arrr: volume, rel: volume * exactPrice);
       final arrr = kdfAtomicAmount(matching.arrr);
       final rel = kdfAtomicAmount(matching.rel);
-      if (matching.arrr < min ||
-          matching.arrr > maximum ||
-          arrr <= Decimal.zero ||
+      if (arrr <= Decimal.zero ||
           rel <= Decimal.zero ||
-          (buy ? rel > remaining : arrr > remaining)) {
+          (buy ? rel > remaining : arrr > remaining))
         continue;
-      }
-      if (legs.length >= maxSwapTakerLegs) {
+      if (matches.length >= maxSwapTakerLegs) {
         throw const SwapQuoteUnavailableException(
           'This order spans too many offers. Reduce the amount and try again.',
         );
       }
-      final leg = SwapExecutionLeg(
-        arrrAmount: arrr,
-        relAmount: rel,
-        priceRelPerArrr: exactPrice.toDecimal(scaleOnInfinitePrecision: 16),
-        orderId: uuid,
-        matchAmounts: matching,
-      );
-      legs.add(leg);
-      fills.add(
-        SwapMarketFill(
-          priceLtcPerArrr: leg.priceRelPerArrr,
-          arrrAmount: arrr,
-          ltcAmount: rel,
-          orderId: uuid,
-        ),
-      );
+      matches.add((uuid: uuid, minimum: min, amounts: matching));
       remaining -= buy ? rel : arrr;
-      marketArrr += arrr;
-      marketRel += rel;
     }
+    return [
+      for (final match in matches)
+        SwapExecutionLeg(
+          arrrAmount: kdfAtomicAmount(match.amounts.arrr),
+          relAmount: kdfAtomicAmount(match.amounts.rel),
+          priceRelPerArrr: match.amounts.price.toDecimal(
+            scaleOnInfinitePrecision: 16,
+          ),
+          orderId: match.uuid,
+          matchAmounts: match.amounts,
+        ),
+    ];
+  }
+
+  /// Plan one targeted taker request per compatible offer and one maker
+  /// remainder. KDF cannot combine several makers in a single taker swap.
+  SwapPlan planLimit({
+    required SwapSide side,
+    required SwapPair pair,
+    required Decimal amount,
+    required Decimal price,
+    required List<SwapOrderbookLevel> offers,
+    bool keepRelInSwapBalance = false,
+  }) {
+    _validateQuoteInput(amount, Decimal.zero);
+    if (amount <= Decimal.zero || price <= Decimal.zero) {
+      throw const SwapQuoteUnavailableException(
+        'Enter a positive order amount and price.',
+      );
+    }
+    final buy = side == SwapSide.buyArrr;
+    final legs = _takeOffers(
+      side: side,
+      amount: amount,
+      price: price,
+      offers: offers,
+      market: false,
+    );
+    final fills = _fills(legs);
+    final marketArrr = legs.fold(
+      Decimal.zero,
+      (sum, leg) => sum + leg.arrrAmount,
+    );
+    final marketRel = legs.fold(
+      Decimal.zero,
+      (sum, leg) => sum + leg.relAmount,
+    );
+    final remaining = amount - (buy ? marketRel : marketArrr);
     final remainderArrr = buy
         ? _divide(remaining, price, scale: 16).floor(scale: 8)
         : remaining;

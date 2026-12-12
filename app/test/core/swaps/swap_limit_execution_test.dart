@@ -1017,6 +1017,32 @@ void main() {
     );
   });
 
+  test('a small tail can meet the final maker minimum without increasing the order', () async {
+    engine.bids = [offer(1, '64.5', '0.0025'), offer(2, '80', '0.00244')];
+    Future<SwapQuote> sell(String limit) => service.quoteSellArrr(
+      walletId: 'wallet',
+      arrrAmount: d('64.6'),
+      slippageCap: d(limit),
+      keepRelInSwapBalance: true,
+    );
+
+    final partial = await sell('0.01');
+    expect(partial.plan.marketPayAmount, d('64.5'));
+    expect(partial.fullAmountLimitPercent, d('2.4'));
+    expect(engine.previews, 0);
+
+    final full = await sell('0.024');
+    expect(full.plan.hasCurrentFeeAssessment, isTrue);
+    expect(full.plan.marketPayAmount, d('64.6'));
+    expect(full.plan.marketRelAmount, d('0.16144'));
+    expect(full.plan.executionLegs.map((leg) => leg.arrrAmount), [d('63.6'), d('1')]);
+    expect(full.plan.executionLegs.any((leg) => leg.isMaker), isFalse);
+    expect(engine.dispatched, isEmpty);
+
+    engine.bids = [offer(1, '64.5', '0.0025', minimum: '64.5'), engine.bids.last];
+    expect((await sell('0.01')).fullAmountLimitPercent, isNull);
+  });
+
   test('market sweep creates one targeted request per maker and never posts a remainder', () async {
     engine.bids = [offer(1, '40', '0.0043'), offer(2, '40', '0.0043')];
     final q = await service.quoteSellArrr(

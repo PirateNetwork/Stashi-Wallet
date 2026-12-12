@@ -43,7 +43,7 @@ typedef SwapQuickAmountPreview = ({
 /// A balance shortcut already selected it. Typed amounts need explicit consent.
 typedef SwapDepthNotice = ({
   Decimal payAmount,
-  Decimal? nextOfferLimitPercent,
+  Decimal? fullAmountLimitPercent,
   int? balancePercent,
 });
 
@@ -51,7 +51,7 @@ typedef _BalancePortionQuote = ({
   SwapQuote quote,
   Decimal fundingFee,
   bool cappedByLiquidity,
-  Decimal? nextOfferLimitPercent,
+  Decimal? fullAmountLimitPercent,
 });
 
 typedef _QuickAmountContext = ({
@@ -2452,7 +2452,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         capNotice: result.cappedByLiquidity
             ? (
                 payAmount: quote.plan.marketPayAmount,
-                nextOfferLimitPercent: result.nextOfferLimitPercent,
+                fullAmountLimitPercent: result.fullAmountLimitPercent,
                 balancePercent: percent,
               )
             : null,
@@ -2687,7 +2687,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     // minimum. Every candidate that changes the principal needs its own fees.
     var principal = budget;
     var marketCeiling = budget;
-    Decimal? nextOfferLimitPercent;
+    Decimal? fullAmountLimitPercent;
     ({SwapQuote quote, Decimal fundingFee})? approved;
     for (var attempt = 0; attempt < 5; attempt++) {
       _requireCurrentPortion(current);
@@ -2728,7 +2728,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         }
         // A market order must not carry a remainder into review.
         marketCeiling = fillable;
-        nextOfferLimitPercent = quote.nextOfferLimitPercent;
+        fullAmountLimitPercent = quote.fullAmountLimitPercent;
         principal = fillable;
         approved = null;
         continue;
@@ -2765,7 +2765,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       quote: approved.quote,
       fundingFee: approved.fundingFee,
       cappedByLiquidity: marketCeiling < budget,
-      nextOfferLimitPercent: nextOfferLimitPercent,
+      fullAmountLimitPercent: fullAmountLimitPercent,
     );
   }
 
@@ -2935,7 +2935,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           isQuoting: false,
           capNotice: (
             payAmount: available,
-            nextOfferLimitPercent: quote.nextOfferLimitPercent,
+            fullAmountLimitPercent: quote.fullAmountLimitPercent,
             balancePercent: null,
           ),
         );

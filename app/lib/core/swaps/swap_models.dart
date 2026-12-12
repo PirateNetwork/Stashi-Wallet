@@ -1040,7 +1040,7 @@ class SwapQuote {
     this.id = '',
     this.validFor = const Duration(seconds: 60),
     this.minimumReceiveOverride,
-    this.nextOfferLimitPercent,
+    this.fullAmountLimitPercent,
   });
 
   factory SwapQuote.fromJson(Map<String, dynamic> json) => SwapQuote(
@@ -1060,9 +1060,9 @@ class SwapQuote {
         : Map<String, dynamic>.from(json['preimage'] as Map),
     id: json['id'] as String? ?? '',
     validFor: Duration(milliseconds: json['validForMs'] as int? ?? 60000),
-    nextOfferLimitPercent: json['nextOfferLimitPercent'] == null
+    fullAmountLimitPercent: json['fullAmountLimitPercent'] == null
         ? null
-        : decimalFromJson(json['nextOfferLimitPercent']),
+        : decimalFromJson(json['fullAmountLimitPercent']),
     minimumReceiveOverride: json['minimumReceiveAmount'] == null
         ? null
         : decimalFromJson(json['minimumReceiveAmount']),
@@ -1082,9 +1082,9 @@ class SwapQuote {
   final Duration validFor;
   final Decimal? minimumReceiveOverride;
 
-  /// An indicative price limit for additional volume in this snapshot.
+  /// An indicative price limit for the entire principal in this snapshot.
   /// Only partial market quotes have this hint. It never changes the plan.
-  final Decimal? nextOfferLimitPercent;
+  final Decimal? fullAmountLimitPercent;
 
   DateTime get expiresAt => createdAt.toUtc().add(validFor);
   bool isExpired(DateTime now) => !now.toUtc().isBefore(expiresAt);
@@ -1105,8 +1105,8 @@ class SwapQuote {
     'id': id,
     'validForMs': validFor.inMilliseconds,
     'minimumReceiveAmount': minimumReceiveAmount.toString(),
-    if (nextOfferLimitPercent != null)
-      'nextOfferLimitPercent': nextOfferLimitPercent.toString(),
+    if (fullAmountLimitPercent != null)
+      'fullAmountLimitPercent': fullAmountLimitPercent.toString(),
   };
 }
 

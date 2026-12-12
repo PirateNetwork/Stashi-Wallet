@@ -822,7 +822,7 @@ class SwapPriceProtection extends StatelessWidget {
       context: context,
       builder: (context) => _PriceProtectionDialog(
         percent: percent,
-        nextOffer: notice?.nextOfferLimitPercent?.toDouble(),
+        nextOffer: notice?.fullAmountLimitPercent?.toDouble(),
       ),
     );
     if (context.mounted && value != null) onChanged(value);
@@ -850,7 +850,7 @@ class SwapPriceProtection extends StatelessWidget {
 
     final colors = AppColors.of(context);
     final amount = formatSwapAmount(depth.payAmount);
-    final next = depth.nextOfferLimitPercent;
+    final next = depth.fullAmountLimitPercent;
     return Container(
       margin: const EdgeInsets.only(top: PSpacing.md),
       padding: const EdgeInsets.all(PSpacing.md),

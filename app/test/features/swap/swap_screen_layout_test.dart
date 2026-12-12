@@ -910,7 +910,7 @@ void main() {
           useSwapReceivingAddress: true,
           capNotice: (
             payAmount: quantity,
-            nextOfferLimitPercent: Decimal.parse('2.4'),
+            fullAmountLimitPercent: Decimal.parse('2.4'),
             balancePercent: null,
           ),
           orderbookBids: [
@@ -989,7 +989,7 @@ void main() {
         receiveAmountText: '',
         capNotice: (
           payAmount: Decimal.parse('0.12345678'),
-          nextOfferLimitPercent: null,
+          fullAmountLimitPercent: null,
           balancePercent: null,
         ),
       );
@@ -2292,7 +2292,7 @@ void main() {
         fundingArrrBalance: Decimal.parse('351.2516'),
         capNotice: (
           payAmount: capacity,
-          nextOfferLimitPercent: null,
+          fullAmountLimitPercent: null,
           balancePercent: 100,
         ),
         receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),

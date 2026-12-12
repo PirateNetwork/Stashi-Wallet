@@ -97,7 +97,7 @@ void main() {
               onChanged: (limit) => applied = limit,
               notice: (
                 payAmount: Decimal.parse('0.25'),
-                nextOfferLimitPercent: Decimal.parse('2.4'),
+                fullAmountLimitPercent: Decimal.parse('2.4'),
                 balancePercent: null,
               ),
             ),
