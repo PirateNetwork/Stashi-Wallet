@@ -2924,8 +2924,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!current()) return;
       if (!limit && quote.plan.hasLimitRemainder) {
         final available = quote.plan.marketPayAmount;
+        // Keep the requested side. The previous estimate no longer describes
+        // a trade we can quote at this price.
+        final payRequested =
+            snapshot.amountInputMode == SwapAmountInputMode.pay;
         state = state.copyWith(
-          quote: null,
+          payAmountText: payRequested ? snapshot.payAmountText : '',
+          receiveAmountText: payRequested ? '' : snapshot.receiveAmountText,
           clearQuote: true,
           isQuoting: false,
           capNotice: (

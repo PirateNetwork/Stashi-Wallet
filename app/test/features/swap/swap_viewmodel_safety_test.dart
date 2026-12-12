@@ -1048,6 +1048,14 @@ void main() {
     await _until(() => harness.state.quote != null);
     expect(harness.state.payAmountText, '100');
     expect(harness.state.slippagePercent, 2);
+    expect(harness.state.receiveAmountText, isNotEmpty);
+
+    // A tighter limit invalidates the previous receive estimate.
+    engine.sellMarketCapacity = Decimal.fromInt(60);
+    harness.vm.updateSlippage(1);
+    await _until(() => harness.state.capNotice != null);
+    expect(harness.state.payAmountText, '100');
+    expect(harness.state.receiveAmountText, isEmpty);
     expect(engine.executeCalls, 0);
   });
 

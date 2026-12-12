@@ -938,6 +938,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('64.5 ARRR within your 1.0% limit'), findsOneWidget);
+        if (!advanced) {
+          expect(
+            tester
+                .widgetList<TextField>(find.byType(TextField))
+                .any((field) => field.decoration?.hintText == '—'),
+            isTrue,
+          );
+        }
         if (advanced && label == 'desktop') {
           await tester.tap(find.text('Depth').first);
           await tester.pumpAndSettle();

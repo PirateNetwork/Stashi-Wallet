@@ -157,6 +157,7 @@ class SwapComposeCard extends StatelessWidget {
     final pending = pendingQuickAmount;
     final grossReceive = pending?.grossReceive;
     final shortfall = balanceShortfall;
+    final partial = capNotice != null && capNotice!.balancePercent == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -177,7 +178,7 @@ class SwapComposeCard extends StatelessWidget {
                     ? payAmount
                     : formatSwapAmount(pending.budget),
                 readOnly: pending != null,
-                hint: '0',
+                hint: partial ? '—' : '0',
                 balanceLabel: isBuy || walletBalance == null
                     ? 'Swap balance'.tr
                     : '$walletBalance ARRR',
@@ -251,7 +252,9 @@ class SwapComposeCard extends StatelessWidget {
                     : grossReceive == null
                     ? receiveAmount
                     : formatSwapAmount(grossReceive),
-                hint: shortfall != null ? '—' : (isQuoting ? '...' : '0'),
+                hint: shortfall != null || partial
+                    ? '—'
+                    : (isQuoting ? '...' : '0'),
                 readOnly: pending != null,
                 balanceLabel: isBuy
                     ? 'To Stashi Wallet'.tr
