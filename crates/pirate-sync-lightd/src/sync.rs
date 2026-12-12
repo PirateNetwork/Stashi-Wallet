@@ -12013,9 +12013,18 @@ struct TrialDecryptBatchInputs<'a> {
 }
 
 struct MeasuredDecrypt<T> {
-    value: T,
+    chunks: Vec<Vec<T>>,
     worker_active: Duration,
     task_count: u64,
+}
+
+impl<T> MeasuredDecrypt<T> {
+    // Result positions correspond to the input order, including misses.
+    // Consume each worker's allocation directly instead of copying every
+    // optional note into another batch-sized vector.
+    fn into_results(self) -> impl Iterator<Item = T> {
+        self.chunks.into_iter().flatten()
+    }
 }
 
 fn try_compact_note_decryption_parallel_measured<D, Output>(
@@ -12024,7 +12033,7 @@ fn try_compact_note_decryption_parallel_measured<D, Output>(
     outputs: &[(D, Output)],
     max_parallel: usize,
     task_multiplier: usize,
-) -> MeasuredDecrypt<Vec<CompactDecryptResult<D>>>
+) -> MeasuredDecrypt<CompactDecryptResult<D>>
 where
     D: zcash_note_encryption::BatchDomain + Sync,
     Output: ShieldedOutput<D, COMPACT_NOTE_SIZE> + Sync,
@@ -12034,7 +12043,7 @@ where
 {
     if ivks.is_empty() {
         return MeasuredDecrypt {
-            value: (0..outputs.len()).map(|_| None).collect(),
+            chunks: vec![(0..outputs.len()).map(|_| None).collect()],
             worker_active: Duration::ZERO,
             task_count: 0,
         };
@@ -12043,37 +12052,25 @@ where
     let outputs_len = outputs.len();
     if outputs_len == 0 {
         return MeasuredDecrypt {
-            value: Vec::new(),
+            chunks: Vec::new(),
             worker_active: Duration::ZERO,
             task_count: 0,
         };
     }
 
     let max_parallel = max_parallel.max(1);
-    if max_parallel == 1 || outputs_len < MIN_PARALLEL_OUTPUTS {
-        let worker_started = Instant::now();
-        let value = note_batch::try_compact_note_decryption(ivks, outputs);
-        return MeasuredDecrypt {
-            value,
-            worker_active: worker_started.elapsed(),
-            task_count: 1,
-        };
-    }
-
     // Lookahead decryption shares this pool with current-batch ShardTree
     // construction. More, shorter ordered tasks give later critical-path tree
     // work scheduling opportunities without adding threads or mutable state.
     let target_tasks = max_parallel.saturating_mul(task_multiplier.max(1));
-    let mut chunk_size = outputs_len.div_ceil(target_tasks);
-    if chunk_size < MIN_PARALLEL_DECRYPT_CHUNK {
-        chunk_size = MIN_PARALLEL_DECRYPT_CHUNK;
-    }
-    let chunk_count = outputs_len.div_ceil(chunk_size);
-    if chunk_count <= 1 {
+    let chunk_size = outputs_len
+        .div_ceil(target_tasks)
+        .max(MIN_PARALLEL_DECRYPT_CHUNK);
+    if max_parallel == 1 || outputs_len < MIN_PARALLEL_OUTPUTS || chunk_size >= outputs_len {
         let worker_started = Instant::now();
         let value = note_batch::try_compact_note_decryption(ivks, outputs);
         return MeasuredDecrypt {
-            value,
+            chunks: vec![value],
             worker_active: worker_started.elapsed(),
             task_count: 1,
         };
@@ -12091,12 +12088,8 @@ where
     });
     let worker_active = chunks.iter().map(|(_, active)| *active).sum::<Duration>();
     let task_count = chunks.len() as u64;
-    let value = chunks
-        .into_iter()
-        .flat_map(|(results, _)| results)
-        .collect();
     MeasuredDecrypt {
-        value,
+        chunks: chunks.into_iter().map(|(results, _)| results).collect(),
         worker_active,
         task_count,
     }
@@ -12116,7 +12109,9 @@ where
     D::Note: Send,
     D::Recipient: Send,
 {
-    try_compact_note_decryption_parallel_measured(pool, ivks, outputs, max_parallel, 1).value
+    try_compact_note_decryption_parallel_measured(pool, ivks, outputs, max_parallel, 1)
+        .into_results()
+        .collect()
 }
 
 fn try_compact_note_decryption_backend<D, Output>(
@@ -12125,7 +12120,10 @@ fn try_compact_note_decryption_backend<D, Output>(
     outputs: &[(D, Output)],
     max_parallel: usize,
     task_multiplier: usize,
-) -> (Vec<CompactDecryptResult<D>>, DecryptBackendTelemetry)
+) -> (
+    impl Iterator<Item = CompactDecryptResult<D>>,
+    DecryptBackendTelemetry,
+)
 where
     D: zcash_note_encryption::BatchDomain + Sync,
     Output: ShieldedOutput<D, COMPACT_NOTE_SIZE> + Sync,
@@ -12146,7 +12144,7 @@ where
         worker_active: measured.worker_active,
         task_count: measured.task_count,
     };
-    (measured.value, telemetry)
+    (measured.into_results(), telemetry)
 }
 
 fn trial_decrypt_batch_impl(
@@ -12299,7 +12297,7 @@ fn trial_decrypt_batch_impl(
         );
         telemetry.merge_stage(&sapling_telemetry, NoteType::Sapling);
 
-        for (idx, result) in sapling_results.into_iter().enumerate() {
+        for (idx, result) in sapling_results.enumerate() {
             if let Some(((note, address), ivk_index)) = result {
                 let meta = &sapling_meta[idx];
                 let (leadbyte, rseed_bytes) = sapling_rseed_to_bytes(&note);
@@ -12342,7 +12340,7 @@ fn trial_decrypt_batch_impl(
         );
         telemetry.merge_stage(&orchard_telemetry, NoteType::Ironwood);
 
-        for (idx, result) in orchard_results.into_iter().enumerate() {
+        for (idx, result) in orchard_results.enumerate() {
             if let Some(((note, address), ivk_index)) = result {
                 let meta = &orchard_meta[idx];
                 let value = note.value().inner();
@@ -14081,7 +14079,7 @@ mod tests {
             decrypt_elapsed,
             tree_elapsed,
             decrypt.task_count,
-            decrypt.value.iter().map(Option::is_some).collect(),
+            decrypt.into_results().map(|note| note.is_some()).collect(),
         )
     }
 
@@ -14155,8 +14153,8 @@ mod tests {
 
         assert!(stage_aware.task_count > baseline.task_count);
         assert_eq!(
-            sapling_decrypt_signatures(stage_aware.value),
-            sapling_decrypt_signatures(baseline.value)
+            sapling_decrypt_signatures(stage_aware.into_results().collect()),
+            sapling_decrypt_signatures(baseline.into_results().collect())
         );
     }
 
