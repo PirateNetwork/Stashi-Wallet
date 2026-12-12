@@ -14,6 +14,7 @@ void main() {
   late bool authenticated;
   late bool foreground;
   late int locks;
+  late MobileLockReason lockReason;
   Future<Object?> Function(MethodCall) query = (_) async => {
     'locked': false,
     'pending': false,
@@ -42,7 +43,8 @@ void main() {
     });
     monitor = MobileAppLock(
       channel: channel,
-      lockApp: () async {
+      lockApp: (reason) async {
+        lockReason = reason;
         authenticated = false;
         locks++;
         await cleanup?.call();
@@ -71,6 +73,7 @@ void main() {
       monitor.handleLifecycle(AppLifecycleState.paused);
       await settle();
       expect(locks, 1);
+      expect(lockReason, MobileLockReason.background);
 
       monitor.handleLifecycle(AppLifecycleState.resumed);
       await settle();
@@ -120,6 +123,7 @@ void main() {
       expect(foreground, isFalse);
       expect(monitor.obscured, isTrue);
       expect(locks, 1);
+      expect(lockReason, MobileLockReason.nativeNotification);
     },
   );
 
@@ -136,6 +140,7 @@ void main() {
       expect(monitor.obscured, isTrue);
       expect(foreground, isFalse);
       expect(locks, 1);
+      expect(lockReason, MobileLockReason.pendingLock);
       cleanupGate.complete();
       await settle();
 
@@ -156,6 +161,7 @@ void main() {
       expect(monitor.obscured, isTrue);
       expect(foreground, isFalse);
       expect(locks, 1);
+      expect(lockReason, MobileLockReason.deviceLocked);
     },
   );
 
@@ -189,6 +195,7 @@ void main() {
     expect(monitor.obscured, isTrue);
     expect(foreground, isFalse);
     expect(locks, 1);
+    expect(lockReason, MobileLockReason.checkFailed);
 
     query = (_) async => {'locked': false, 'pending': false};
     monitor.handleLifecycle(AppLifecycleState.resumed);
@@ -209,6 +216,7 @@ void main() {
       expect(monitor.obscured, isTrue);
       expect(foreground, isFalse);
       expect(locks, 1);
+      expect(lockReason, MobileLockReason.checkFailed);
     },
   );
 }
