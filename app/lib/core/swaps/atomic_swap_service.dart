@@ -1314,42 +1314,81 @@ class AtomicSwapService {
   ) async {
     final fill = await _engine.inspectSwap(uuid);
     final key = SwapIntent.kdfRecoveryKey(uuid);
-    if (!intent.journal.containsKey(key)) return fill;
-    final saved = intent.journal[key];
+    final attempted = intent.journal.containsKey(key);
+    if (!attempted && !fill.needsRecoveryStatus) return fill;
     if (fill.uuid == uuid && fill.phase == KdfSwapPhase.notFound) {
       return fill.withSettlement(phase: KdfSwapPhase.refundPending);
     }
-    if (saved is! Map ||
-        fill.uuid != uuid ||
-        !recoveryMatchesOrder(intent, fill)) {
+    if (fill.uuid != uuid || !recoveryMatchesOrder(intent, fill)) {
+      // Newly discovered children are linked to their leg by the first
+      // observation. Never use a recovery record before that link exists.
+      if (!attempted) return fill.withSettlement(recoveryOffered: false);
       throw StateError(
         'The recovery observation does not match the saved fill.',
       );
     }
-    final KdfRecoveryReceipt receipt;
-    if (saved.isEmpty) {
-      // With no acknowledgement, accept a confirmed outcome already tied to
-      // this fill by KDF. Other terminal events cannot settle this attempt.
-      return fill.refundConfirmed ||
-              (fill.isSuccessful && fill.receiveConfirmed)
-          ? fill
-          : fill.withSettlement(phase: KdfSwapPhase.refundPending);
+    if (fill.refundConfirmed || (fill.isSuccessful && fill.receiveConfirmed)) {
+      return fill.withSettlement(recoveryOffered: false);
     }
-    try {
-      receipt = KdfRecoveryReceipt.fromJson(Map<String, dynamic>.from(saved));
-    } on FormatException {
-      return fill.withSettlement(phase: KdfSwapPhase.refundPending);
+
+    final saved = intent.journal[key];
+    if (attempted && saved is! Map) {
+      throw StateError('Invalid saved recovery attempt.');
+    }
+    final receipt = saved is Map && saved.isNotEmpty
+        ? KdfRecoveryReceipt.fromJson(Map<String, dynamic>.from(saved))
+        : null;
+    // A saved receipt can still be checked if KDF lost its recovery record.
+    if (receipt != null) {
+      final confirmed = await _confirmedRecovery(fill, receipt);
+      if (confirmed != null) return confirmed;
+    }
+    final status = await _engine.recoveryStatus(fill);
+    final seen = <String>{if (receipt != null) receipt.txHash};
+    for (final candidate in status.receipts) {
+      if (!seen.add(candidate.txHash)) continue;
+      final confirmed = await _confirmedRecovery(fill, candidate);
+      if (confirmed != null) {
+        await journal.patch(intent, key, candidate.toJson());
+        return confirmed;
+      }
+    }
+    // An accepted broadcast is a receipt, never a confirmation. Retain it
+    // even if the original RPC reply was lost before Stashi could save it.
+    if (receipt == null && status.accepted != null) {
+      await journal.patch(intent, key, status.accepted!.toJson());
+    }
+    if (!attempted && !status.recoverable && status.receipts.isEmpty) {
+      return fill.withSettlement(recoveryOffered: false);
+    }
+    return fill.withSettlement(
+      phase: KdfSwapPhase.refundPending,
+      recoveryOffered:
+          fill.needsRecoveryStatus &&
+          status.canRecover &&
+          receipt == null &&
+          (!attempted || status.hasAttempt),
+      refundAvailableAt: status.refundNotBefore,
+    );
+  }
+
+  Future<KdfSwapExecution?> _confirmedRecovery(
+    KdfSwapExecution fill,
+    KdfRecoveryReceipt receipt,
+  ) async {
+    if (receipt.coin != receipt.action.coinFor(fill)) {
+      throw const FormatException('Unexpected recovery asset.');
     }
     final observed = await _engine.observeRecoveredFill(fill, receipt);
     return switch (receipt.action) {
       KdfRecoveryAction.refundedMyPayment when observed.refundConfirmed =>
-        observed,
+        observed.withSettlement(recoveryOffered: false),
       KdfRecoveryAction.spentOtherPayment
           when observed.isSuccessful &&
               observed.receiveConfirmed &&
               observed.receiveTxHash == receipt.txHash =>
-        observed,
-      _ => fill.withSettlement(phase: KdfSwapPhase.refundPending),
+        observed.withSettlement(recoveryOffered: false),
+      _ => null,
     };
   }
 
@@ -1368,15 +1407,31 @@ class AtomicSwapService {
       await activateIntent(intent);
       final fill = await _engine.inspectSwap(uuid);
       if (fill.uuid != uuid ||
-          !fill.recoveryOffered ||
+          !fill.needsRecoveryStatus ||
           !recoveryMatchesOrder(intent, fill)) {
         return;
       }
-      final waitUntil = fill.refundAvailableAt;
-      if (waitUntil != null && DateTime.now().isBefore(waitUntil)) {
+      final key = SwapIntent.kdfRecoveryKey(uuid);
+      // The preview checks the chain, unlike the saved 'recoverable' flag.
+      // KDF repeats that check at execution and decides which side to spend.
+      final status = await _engine.recoveryStatus(fill, preview: true);
+      if (!status.canRecover ||
+          (intent.journal.containsKey(key) && !status.hasAttempt)) {
+        return;
+      }
+      final waitUntil = status.refundNotBefore ?? fill.refundAvailableAt;
+      if (status.preview != KdfRecoveryAction.spentOtherPayment &&
+          waitUntil != null &&
+          DateTime.now().isBefore(waitUntil)) {
         throw const SwapRecoveryNotReady();
       }
-      final key = SwapIntent.kdfRecoveryKey(uuid);
+      if (status.preview == null) {
+        throw StateError('Recovery is not available for this fill.');
+      }
+      for (final receipt in status.receipts) {
+        if (await _confirmedRecovery(fill, receipt) != null) return;
+      }
+      final previous = intent.journal[key];
       var recordedAttempt = false;
       intent = await update(intent, (latest) {
         if (!isAuthorized() || !latest.recoverableFillUuids.contains(uuid)) {
@@ -1384,7 +1439,14 @@ class AtomicSwapService {
         }
         recordedAttempt = true;
         return latest.copyWith(
-          journal: {...latest.journal, key: <String, dynamic>{}},
+          journal: {
+            ...latest.journal,
+            key: <String, dynamic>{},
+            SwapIntent.kdfRecoveryCandidatesKey: [
+              for (final candidate in latest.recoverableFillUuids)
+                if (candidate != uuid) candidate,
+            ],
+          },
         );
       });
       if (!recordedAttempt) return;
@@ -1393,7 +1455,8 @@ class AtomicSwapService {
       // still prove no RPC was issued.
       if (!isAuthorized()) {
         await update(intent, (latest) {
-          final journal = {...latest.journal}..remove(key);
+          final journal = {...latest.journal};
+          if (previous == null) journal.remove(key);
           return latest.copyWith(journal: journal);
         });
         return;
@@ -1406,10 +1469,7 @@ class AtomicSwapService {
         // prove KDF stopped before broadcast. Keep the marker for verification.
         return;
       }
-      final expectedCoin = receipt.action == KdfRecoveryAction.refundedMyPayment
-          ? fill.myCoin
-          : fill.otherCoin;
-      if (receipt.coin != expectedCoin) return;
+      if (receipt.coin != receipt.action.coinFor(fill)) return;
       await journal.patch(intent, key, receipt.toJson());
     }),
   );

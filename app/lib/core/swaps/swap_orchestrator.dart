@@ -795,8 +795,7 @@ class SwapOrchestrator {
         var failed = false;
         var unresolvedFailure = false;
         var refundPending = false;
-        var recoverySent = false;
-        var recoveryUnknown = false;
+        final pendingRecoveries = <String>[];
         final recoverable = <String>[];
         DateTime? refundAvailableAt;
         KdfSwapExecution? standaloneFill;
@@ -837,11 +836,7 @@ class SwapOrchestrator {
           if (fill.phase == KdfSwapPhase.refundPending ||
               fill.phase == KdfSwapPhase.refunded && !fill.refundConfirmed) {
             refundPending = pending = true;
-            if (intent.journal[SwapIntent.kdfRecoveryKey(child)]
-                case final Map<Object?, Object?> attempt) {
-              recoverySent |= attempt.isNotEmpty;
-              recoveryUnknown |= attempt.isEmpty;
-            }
+            pendingRecoveries.add(SwapIntent.kdfRecoveryKey(child));
             refundAvailableAt = fill.refundAvailableAt ?? refundAvailableAt;
           } else if (fill.phase == KdfSwapPhase.refunded) {
             refunded = true;
@@ -886,6 +881,11 @@ class SwapOrchestrator {
         // terminate. This avoids multiplying fixed delivery costs per fill.
         // Confirmed matched proceeds remain in the user's swap balance meanwhile.
         if (!closed || pending) {
+          final attempts = pendingRecoveries
+              .map((key) => intent.journal[key])
+              .whereType<Map>();
+          final recoveryUnknown = attempts.any((attempt) => attempt.isEmpty);
+          final recoverySent = attempts.any((attempt) => attempt.isNotEmpty);
           await _service.update(
             intent,
             (latest) => latest.copyWith(

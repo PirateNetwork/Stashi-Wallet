@@ -1193,12 +1193,16 @@ class SwapIntent {
     if (status.isTerminal || isRecoveryWithdrawal || candidates is! List) {
       return const [];
     }
-    return [
-      for (final uuid in childSwapUuids)
-        if (candidates.contains(uuid) &&
-            !journal.containsKey(kdfRecoveryKey(uuid)))
-          uuid,
-    ];
+    // A retry requires a fresh candidate from KDF. An acknowledged send
+    // remains reserved until we verify the credit.
+    return childSwapUuids
+        .where((uuid) {
+          final key = kdfRecoveryKey(uuid);
+          final attempt = journal[key];
+          return candidates.contains(uuid) &&
+              (!journal.containsKey(key) || attempt is Map && attempt.isEmpty);
+        })
+        .toList(growable: false);
   }
 
   /// Version 2 never broadcasts a recovery withdrawal until the signed

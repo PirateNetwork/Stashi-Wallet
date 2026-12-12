@@ -37,6 +37,7 @@ class KdfSwapExecution {
     this.receiveConfirmed = false,
     this.recoverable = false,
     this.recoveryOffered = false,
+    this.finishedLegacy = false,
     this.startedAt,
     this.refundAvailableAt,
     this.orderUuid,
@@ -67,6 +68,17 @@ class KdfSwapExecution {
   /// Reloaded's explicit indication for a finished swap. This is only a hint
   /// to offer recovery. KDF checks current chain state before acting.
   final bool recoveryOffered;
+  final bool finishedLegacy;
+
+  // The versioned my_swap_status response omits the legacy recoverable flag.
+  // Ask KDF about unresolved V1 records before offering any action.
+  bool get needsRecoveryStatus =>
+      recoveryOffered ||
+      (finishedLegacy &&
+          !isSuccessful &&
+          phase != KdfSwapPhase.refunded &&
+          !failedBeforeFunding);
+
   final DateTime? startedAt;
   final DateTime? refundAvailableAt;
   final String? orderUuid;
@@ -97,6 +109,8 @@ class KdfSwapExecution {
     String? receiveTxHash,
     bool? receiveConfirmed,
     bool? refundConfirmed,
+    bool? recoveryOffered,
+    DateTime? refundAvailableAt,
   }) => KdfSwapExecution(
     uuid: uuid,
     phase: phase ?? this.phase,
@@ -114,9 +128,10 @@ class KdfSwapExecution {
     receiveNetworkFee: receiveNetworkFee ?? this.receiveNetworkFee,
     receiveConfirmed: receiveConfirmed ?? this.receiveConfirmed,
     recoverable: recoverable,
-    recoveryOffered: recoveryOffered,
+    recoveryOffered: recoveryOffered ?? this.recoveryOffered,
+    finishedLegacy: finishedLegacy,
     startedAt: startedAt,
-    refundAvailableAt: refundAvailableAt,
+    refundAvailableAt: refundAvailableAt ?? this.refundAvailableAt,
     orderUuid: orderUuid,
     refundTxHash: refundTxHash,
     refundConfirmed: refundConfirmed ?? this.refundConfirmed,
@@ -323,6 +338,9 @@ class KdfSwapExecution {
       // its timelock, so keep it nonterminal until a refund/redemption exists.
       recoverable:
           !refunded && (fundedFailure || result['recoverable'] == true),
+      finishedLegacy:
+          const {'TakerV1', 'MakerV1', 'Taker', 'Maker'}.contains(type) &&
+          names.lastOrNull == 'Finished',
       recoveryOffered:
           !v2 &&
           finished &&

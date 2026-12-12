@@ -164,6 +164,184 @@ void main() {
     expect(engine.recoveryCalls, 1);
   });
 
+  for (final broadcast in [
+    'accepted',
+    'found',
+    'unknown',
+    'sending',
+    'refused',
+  ]) {
+    test(
+      'a lost $broadcast receipt requires a confirmed credit after restart',
+      () async {
+        final intent = await started();
+        engine.fills['fill'] = recoverableFill;
+        final pending = await orchestrator.reconcile(intent);
+        engine.onRecover = (_) async => throw TimeoutException('no reply');
+        final saved = await orchestrator.recoverFill(
+          pending,
+          'fill',
+          isAuthorized: () => true,
+        );
+        engine.attempts = [
+          {
+            'broadcast': broadcast,
+            'coin': 'LTC',
+            'action': 'RefundedMyPayment',
+            'tx_hash': 'a' * 64,
+            'tx_hex': 'private transaction',
+            'error': 'private server text',
+          },
+        ];
+        final reopened = InMemorySwapIntentStore();
+        await reopened.upsert(SwapIntent.fromJson(saved.toJson()));
+        final restarted = SwapOrchestrator(
+          service: AtomicSwapService(engine: engine, intentStore: reopened),
+        );
+        addTearDown(restarted.dispose);
+        final waiting = await restarted.reconcile(saved);
+        expect(waiting.status, SwapIntentStatus.refundPending);
+        if (broadcast == 'accepted' || broadcast == 'found') {
+          expect(waiting.recoverableFillUuids, isEmpty);
+          expect(waiting.lastError, contains('Recovery sent'));
+        }
+        engine.confirmedHash = 'a' * 64;
+        final settled = await restarted.reconcile(saved);
+        expect(settled.status, SwapIntentStatus.refunded);
+        expect(settled.journal.toString(), isNot(contains('private')));
+        expect(engine.recoveryCalls, 1);
+        expect(engine.previews, 1);
+        expect(engine.broadcasts, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a finished V1 fill obtains its recovery hint from the separate RPC',
+    () async {
+      final intent = await started();
+      engine.fills['fill'] = KdfSwapExecution.fromResponse({
+        'result': {
+          'swap_type': 'TakerV1',
+          'swap_data': {
+            'uuid': 'fill',
+            'my_order_uuid': 'order',
+            'maker_coin': 'ARRR',
+            'taker_coin': 'LTC',
+            'events': [
+              for (final event in [
+                'Started',
+                'TakerPaymentSent',
+                'TakerPaymentRefundFailed',
+                'Finished',
+              ])
+                {
+                  'event': {'type': event},
+                },
+            ],
+          },
+        },
+      }, uuid: 'fill');
+      expect(engine.fills['fill']!.recoveryOffered, isFalse);
+      final pending = await orchestrator.reconcile(intent);
+      expect(pending.recoverableFillUuids, ['fill']);
+      expect(engine.recoveryCalls, 0);
+      engine.onRecover = (_) async => KdfRecoveryReceipt(
+        action: KdfRecoveryAction.refundedMyPayment,
+        coin: 'LTC',
+        txHash: 'a' * 64,
+      );
+      final sent = await orchestrator.recoverFill(
+        pending,
+        'fill',
+        isAuthorized: () => true,
+      );
+      expect(sent.recoverableFillUuids, isEmpty);
+      expect(engine.recoveryCalls, 1);
+    },
+  );
+
+  test('a running recovery or a refused preview cannot dispatch', () async {
+    final intent = await started();
+    engine.fills['fill'] = recoverableFill;
+    engine.running = true;
+    expect(
+      (await orchestrator.reconcile(intent)).recoverableFillUuids,
+      isEmpty,
+    );
+    engine.running = false;
+    engine.wouldRefuse = true;
+    final pending = await orchestrator.reconcile(intent);
+    await expectLater(
+      orchestrator.recoverFill(pending, 'fill', isAuthorized: () => true),
+      throwsStateError,
+    );
+    expect(engine.recoveryCalls, 0);
+    expect(
+      (await orchestrator.reload(intent)).journal,
+      isNot(contains(SwapIntent.kdfRecoveryKey('fill'))),
+    );
+  });
+
+  test(
+    'a refund deadline does not block a claim of the other payment',
+    () async {
+      final intent = await started();
+      engine.fills['fill'] = recoverableFill.withSettlement(
+        refundAvailableAt: DateTime.utc(2100),
+      );
+      engine.claim = true;
+      engine.onRecover = (_) async => KdfRecoveryReceipt(
+        action: KdfRecoveryAction.spentOtherPayment,
+        coin: 'ARRR',
+        txHash: 'd' * 64,
+      );
+      final pending = await orchestrator.reconcile(intent);
+      final sent = await orchestrator.recoverFill(
+        pending,
+        'fill',
+        isAuthorized: () => true,
+      );
+      expect(engine.recoveryCalls, 1);
+      expect(sent.status, SwapIntentStatus.refundPending);
+      expect(sent.recoverableFillUuids, isEmpty);
+    },
+  );
+
+  test('a recorded non-send permits a new explicit request only', () async {
+    final intent = await started();
+    engine.fills['fill'] = recoverableFill;
+    engine.onRecover = (_) async {
+      engine.attempts = [
+        {'broadcast': 'none'},
+      ];
+      throw TimeoutException('no reply');
+    };
+    final pending = await orchestrator.reconcile(intent);
+    final retry = await orchestrator.recoverFill(
+      pending,
+      'fill',
+      isAuthorized: () => true,
+    );
+    expect((await orchestrator.reconcile(retry)).recoverableFillUuids, [
+      'fill',
+    ]);
+    expect(engine.recoveryCalls, 1);
+    engine.onRecover = (_) async => KdfRecoveryReceipt(
+      action: KdfRecoveryAction.refundedMyPayment,
+      coin: 'LTC',
+      txHash: 'a' * 64,
+    );
+    final sent = await orchestrator.recoverFill(
+      retry,
+      'fill',
+      isAuthorized: () => true,
+    );
+    expect(sent.recoverableFillUuids, isEmpty);
+    expect(engine.recoveryCalls, 2);
+    expect(engine.previews, 2);
+  });
+
   test(
     'a future refund deadline and an unauthorized request never send',
     () async {
@@ -1212,6 +1390,38 @@ class _Engine extends KdfSwapEngine {
   Future<KdfRecoveryReceipt> Function(String)? onRecover;
   bool recoveryCreditConfirmed = false;
   int recoveryCalls = 0;
+  List<Map<String, dynamic>> attempts = [];
+  bool running = false;
+  bool wouldRefuse = false;
+  bool claim = false;
+  int previews = 0;
+  String? confirmedHash;
+
+  @override
+  Future<KdfRecoveryStatus> recoveryStatus(
+    KdfSwapExecution fill, {
+    bool preview = false,
+  }) async {
+    if (preview) previews++;
+    return KdfRecoveryStatus.fromJson({
+      'uuid': fill.uuid,
+      'role': fill.role,
+      'version': 'legacy',
+      'finished': true,
+      'recoverable': true,
+      'recorded_by_swap': [],
+      'recovery_running': running,
+      'attempts': attempts,
+      if (preview)
+        'recovery_preview': wouldRefuse
+            ? {'outcome': 'would_refuse', 'error': 'untrusted server text'}
+            : {
+                'outcome': 'would_send',
+                'action': claim ? 'SpentOtherPayment' : 'RefundedMyPayment',
+                'coin': claim ? fill.otherCoin : fill.myCoin,
+              },
+    }, fill);
+  }
 
   @override
   Future<KdfRecoveryReceipt> recoverFunds(String uuid) {
@@ -1223,7 +1433,7 @@ class _Engine extends KdfSwapEngine {
   Future<KdfSwapExecution> observeRecoveredFill(
     KdfSwapExecution fill,
     KdfRecoveryReceipt receipt,
-  ) async => recoveryCreditConfirmed
+  ) async => recoveryCreditConfirmed || receipt.txHash == confirmedHash
       ? fill.withSettlement(phase: KdfSwapPhase.refunded, refundConfirmed: true)
       : fill;
 
