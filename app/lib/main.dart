@@ -18,7 +18,6 @@ import 'core/desktop/single_instance.dart';
 import 'core/desktop/desktop_update_prompt_host.dart';
 import 'core/desktop/windows_version.dart';
 import 'core/i18n/arb_text_localizer.dart';
-import 'core/logging/debug_event_log.dart';
 import 'core/logging/debug_log_controller.dart';
 import 'core/logging/debug_log_writer.dart';
 import 'core/providers/price_providers.dart';
@@ -244,15 +243,8 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
     if (Platform.isAndroid || Platform.isIOS) {
       final session = ref.read(appUnlockedProvider.notifier);
       final appLock = MobileAppLock(
-        lockApp: (reason) {
+        lockApp: () {
           final cleanup = session.lock();
-          unawaited(
-            appendDebugEvent(
-              id: 'log_mobile_lock',
-              message: 'Mobile app lock requested',
-              fields: {'reason': reason.name},
-            ),
-          );
           // Also refresh if a native lock arrives while already on a locked
           // state (for example, onboarding or a pending authentication).
           ref.read(appRouterProvider).refresh();

@@ -14,7 +14,6 @@ void main() {
   late bool authenticated;
   late bool foreground;
   late int locks;
-  late MobileLockReason lockReason;
   Future<Object?> Function(MethodCall) query = (_) async => {
     'locked': false,
     'pending': false,
@@ -43,8 +42,7 @@ void main() {
     });
     monitor = MobileAppLock(
       channel: channel,
-      lockApp: (reason) async {
-        lockReason = reason;
+      lockApp: () async {
         authenticated = false;
         locks++;
         await cleanup?.call();
@@ -73,7 +71,6 @@ void main() {
       monitor.handleLifecycle(AppLifecycleState.paused);
       await settle();
       expect(locks, 1);
-      expect(lockReason, MobileLockReason.background);
 
       monitor.handleLifecycle(AppLifecycleState.resumed);
       await settle();
@@ -123,7 +120,6 @@ void main() {
       expect(foreground, isFalse);
       expect(monitor.obscured, isTrue);
       expect(locks, 1);
-      expect(lockReason, MobileLockReason.nativeNotification);
     },
   );
 
@@ -140,7 +136,6 @@ void main() {
       expect(monitor.obscured, isTrue);
       expect(foreground, isFalse);
       expect(locks, 1);
-      expect(lockReason, MobileLockReason.pendingLock);
       cleanupGate.complete();
       await settle();
 
@@ -161,7 +156,6 @@ void main() {
       expect(monitor.obscured, isTrue);
       expect(foreground, isFalse);
       expect(locks, 1);
-      expect(lockReason, MobileLockReason.deviceLocked);
     },
   );
 
@@ -195,7 +189,6 @@ void main() {
     expect(monitor.obscured, isTrue);
     expect(foreground, isFalse);
     expect(locks, 1);
-    expect(lockReason, MobileLockReason.checkFailed);
 
     query = (_) async => {'locked': false, 'pending': false};
     monitor.handleLifecycle(AppLifecycleState.resumed);
@@ -205,18 +198,22 @@ void main() {
     expect(authenticated, isFalse);
   });
 
-  test(
-    'an unavailable initial device state cannot expose an existing session',
-    () async {
-      query = (_) async => null;
-      monitor.initialize(AppLifecycleState.resumed);
-      await settle();
+  for (final state in [
+    null,
+    {'pending': false},
+  ]) {
+    test(
+      'a device response of $state keeps an existing session covered',
+      () async {
+        query = (_) async => state;
+        monitor.initialize(AppLifecycleState.resumed);
+        await settle();
 
-      expect(authenticated, isFalse);
-      expect(monitor.obscured, isTrue);
-      expect(foreground, isFalse);
-      expect(locks, 1);
-      expect(lockReason, MobileLockReason.checkFailed);
-    },
-  );
+        expect(authenticated, isFalse);
+        expect(monitor.obscured, isTrue);
+        expect(foreground, isFalse);
+        expect(locks, 1);
+      },
+    );
+  }
 }

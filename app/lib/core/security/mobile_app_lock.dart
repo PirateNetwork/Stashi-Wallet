@@ -3,16 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// The signal that requested a lock. A native notification can also mean
-/// that iOS moved the app to the background.
-enum MobileLockReason {
-  background,
-  nativeNotification,
-  deviceLocked,
-  pendingLock,
-  checkFailed,
-}
-
 /// Bridges real background/device-lock transitions to the app's auth session.
 /// Transient inactive events include the keyboard and biometric system prompts.
 class MobileAppLock extends ChangeNotifier {
@@ -22,7 +12,7 @@ class MobileAppLock extends ChangeNotifier {
     this.channel = const MethodChannel('com.pirate.wallet/security'),
   });
 
-  final Future<void> Function(MobileLockReason reason) lockApp;
+  final Future<void> Function() lockApp;
   final ValueChanged<bool> setForeground;
   final MethodChannel channel;
   bool _obscured = true;
@@ -39,7 +29,7 @@ class MobileAppLock extends ChangeNotifier {
         _checkGeneration++;
         setForeground(false);
         _setObscured(true);
-        await _lock(MobileLockReason.nativeNotification);
+        await _lock();
       }
     });
     handleLifecycle(state ?? AppLifecycleState.resumed);
@@ -64,9 +54,7 @@ class MobileAppLock extends ChangeNotifier {
         _checkGeneration++;
         setForeground(false);
         _setObscured(true);
-        if (leavingForeground) {
-          unawaited(_lock(MobileLockReason.background));
-        }
+        if (leavingForeground) unawaited(_lock());
       case AppLifecycleState.inactive:
         // Do not revoke a biometric prompt merely because it owns focus.
         break;
@@ -81,25 +69,21 @@ class MobileAppLock extends ChangeNotifier {
       if (_disposed || !_resumed || generation != _checkGeneration) return;
       final locked = result?['locked'];
       if (locked == null) throw StateError('Device lock state unavailable');
-      if (locked) {
-        await _lock(MobileLockReason.deviceLocked);
-      } else if (result?['pending'] == true) {
-        await _lock(MobileLockReason.pendingLock);
-      }
+      if (locked || result?['pending'] == true) await _lock();
       if (_disposed || !_resumed || generation != _checkGeneration) return;
       setForeground(!locked);
       _setObscured(locked);
     } catch (_) {
       // A failed native check must never reveal the previous unlocked screen.
       if (_disposed || generation != _checkGeneration) return;
-      await _lock(MobileLockReason.checkFailed);
+      await _lock();
       // Keep the app covered until a subsequent foreground check succeeds.
     }
   }
 
-  Future<void> _lock(MobileLockReason reason) async {
+  Future<void> _lock() async {
     try {
-      await lockApp(reason);
+      await lockApp();
     } catch (_) {
       // The UI/session is revoked synchronously even if backend cleanup fails.
     }
