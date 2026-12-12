@@ -167,6 +167,43 @@ async fn resume_rewinds_ahead_trees_before_assigning_note_positions() {
 }
 
 #[tokio::test]
+async fn reopening_a_wallet_preserves_scan_progress_at_the_common_checkpoint() {
+    let (_file, db, sink) = shardtree_test_database("resume-progress", 96);
+    // Including the birthday block, the checkpoint covers 49 of 98 blocks.
+    let height = 152_903;
+    let tip = 152_952;
+    SyncEngine::persist_shardtree_batches_for_storage(
+        Some(&sink),
+        &checkpoint_batches(4),
+        Some(height),
+        Some(&db),
+    )
+    .unwrap();
+    SyncEngine::save_sync_state_with_db(&sink, 152_855, height, tip, height, &[], true, &db)
+        .unwrap();
+    drop(db);
+
+    let mut engine = engine_with_storage(sink);
+    let next = engine.background_resume_height().unwrap();
+    assert_eq!(next, height + 1);
+    assert_eq!(
+        engine
+            .align_durable_resume(next, ResumeChainPolicy::RepairMetadataGap)
+            .await
+            .unwrap(),
+        next
+    );
+    engine
+        .finish_background_sync_preparation(next, tip)
+        .await
+        .unwrap();
+    let progress = engine.progress.read().await;
+    assert_eq!(progress.current_height(), height);
+    assert_eq!(progress.percentage(), 50.0);
+    assert!(!progress.is_complete());
+}
+
+#[tokio::test]
 async fn aligned_resume_keeps_the_next_block_and_witness() {
     let (_file, db, sink) = shardtree_test_database("resume-aligned", 123);
     SyncEngine::persist_shardtree_batches_for_storage(

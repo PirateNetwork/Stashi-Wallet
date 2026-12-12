@@ -2174,12 +2174,11 @@ impl SyncEngine {
         start_height: u64,
         verified_tip_height: u64,
     ) -> Result<(u64, u64)> {
-        {
-            let progress = self.progress.write().await;
-            progress.set_current(start_height.saturating_sub(1));
-            progress.set_target(verified_tip_height);
-            progress.set_stage(SyncStage::Preparing);
-        }
+        self.progress.write().await.prepare_scan(
+            u64::from(self.birthday_height),
+            start_height,
+            verified_tip_height,
+        );
         // Record the tip here rather than leaving it to `sync_range`.
         // `BackgroundSyncOrchestrator::execute_sync` returns as soon as
         // `target_height <= start_height`, so a wallet that is already current
@@ -2660,15 +2659,17 @@ impl SyncEngine {
             info.block_height
         );
 
-        // Publish progress from the same validated server snapshot used to
-        // select this run's target height.
-        {
-            let progress = self.progress.write().await;
-            progress.set_target(end);
-            progress.set_current(start_height.saturating_sub(1));
-            progress.set_stage(SyncStage::Preparing);
-            progress.start();
-        }
+        // A wallet following the tip may already have scanned part of its
+        // history. Explicit rescans and bounded requests have their own range.
+        let first_height = if follow_tip && self.storage.is_some() {
+            u64::from(self.birthday_height)
+        } else {
+            start_height
+        };
+        self.progress
+            .write()
+            .await
+            .prepare_scan(first_height, start_height, end);
         // Validate end height.
         //
         // In follow-tip mode we cannot early-return when local resume height is ahead of
@@ -2713,13 +2714,10 @@ impl SyncEngine {
         // Initialize progress
         {
             let progress = self.progress.write().await;
-            progress.set_target(end);
-            progress.set_current(effective_start_height.saturating_sub(1));
-            progress.set_stage(SyncStage::Preparing);
+            progress.prepare_scan(first_height, effective_start_height, end);
             if effective_start_height < start_height {
                 progress.set_repairing();
             }
-            progress.start();
             progress.record_verified_tip_observation(tip_request_started_at, info.block_height);
             tracing::debug!(
                 "Progress initialized: current={}, target={}, stage={:?}",
@@ -6171,11 +6169,13 @@ impl SyncEngine {
                         previous_processed_hash = None;
                         {
                             let progress = self.progress.write().await;
-                            progress.set_current(last_checkpoint_height);
+                            progress.prepare_scan(
+                                u64::from(self.birthday_height),
+                                validated_start,
+                                end,
+                            );
                             progress.set_checkpoint(last_checkpoint_height);
-                            progress.set_target(end);
                             progress.set_stage(SyncStage::Headers);
-                            progress.start();
                             progress.record_verified_tip_observation(
                                 tip_request_started_at,
                                 latest_height,

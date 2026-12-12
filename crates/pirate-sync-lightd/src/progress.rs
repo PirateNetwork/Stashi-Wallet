@@ -67,7 +67,8 @@ pub struct SyncProgress {
 struct ProgressInner {
     current_height: u64,
     target_height: u64,
-    start_height: u64,
+    /// Height immediately before the first block in the scan.
+    base_height: u64,
     stage: SyncStage,
     repairing: bool,
     start_time: Option<Instant>,
@@ -88,6 +89,42 @@ struct ProgressInner {
     verified_tip_request_started_at: Option<Instant>,
 }
 
+impl ProgressInner {
+    fn start(&mut self, base_height: u64) {
+        let now = Instant::now();
+        self.start_time = Some(now);
+        self.last_update = Some(now);
+        self.eta_last_update = Some(now);
+        self.base_height = base_height;
+        self.eta_last_height = self.current_height;
+        self.eta_seconds = None;
+        self.blocks_per_second = 0.0;
+        // Reset perf counters
+        self.notes_decrypted = 0;
+        self.last_batch_ms = 0;
+        self.total_batch_ms = 0;
+        self.batch_count = 0;
+        self.commitments_applied = 0;
+    }
+
+    fn percentage(&self) -> f64 {
+        if self.target_height == 0 {
+            return 0.0;
+        }
+        if self.current_height >= self.target_height {
+            return 100.0;
+        }
+        if self.target_height <= self.base_height {
+            return 0.0;
+        }
+
+        let total = self.target_height - self.base_height;
+        let done = self.current_height.saturating_sub(self.base_height);
+
+        (done as f64 / total as f64) * 100.0
+    }
+}
+
 impl SyncProgress {
     /// Create new progress tracker
     pub fn new() -> Self {
@@ -95,7 +132,7 @@ impl SyncProgress {
             inner: Arc::new(RwLock::new(ProgressInner {
                 current_height: 0,
                 target_height: 0,
-                start_height: 0,
+                base_height: 0,
                 stage: SyncStage::Headers,
                 repairing: false,
                 start_time: None,
@@ -116,23 +153,24 @@ impl SyncProgress {
         }
     }
 
-    /// Start tracking
+    /// Start a new range immediately after the current height.
     pub fn start(&self) {
         let mut inner = self.inner.write();
-        let now = Instant::now();
-        inner.start_time = Some(now);
-        inner.last_update = Some(now);
-        inner.eta_last_update = Some(now);
-        inner.start_height = inner.current_height;
-        inner.eta_last_height = inner.current_height;
-        inner.eta_seconds = None;
-        inner.blocks_per_second = 0.0;
-        // Reset perf counters
-        inner.notes_decrypted = 0;
-        inner.last_batch_ms = 0;
-        inner.total_batch_ms = 0;
-        inner.batch_count = 0;
-        inner.commitments_applied = 0;
+        let base_height = inner.current_height;
+        inner.start(base_height);
+    }
+
+    /// Publish the inclusive scan bounds and the first block still to scan.
+    ///
+    /// Blocks scanned by an earlier session count towards the percentage, but
+    /// only blocks processed in this session contribute to the rate and ETA.
+    pub(crate) fn prepare_scan(&self, first_height: u64, next_height: u64, target_height: u64) {
+        let mut inner = self.inner.write();
+        inner.current_height = next_height.saturating_sub(1);
+        inner.target_height = target_height;
+        inner.stage = SyncStage::Preparing;
+        // A repair can require history preceding the wallet birthday.
+        inner.start(first_height.min(next_height).saturating_sub(1));
     }
 
     /// Update current height
@@ -264,21 +302,7 @@ impl SyncProgress {
 
     /// Get progress percentage
     pub fn percentage(&self) -> f64 {
-        let inner = self.inner.read();
-        if inner.target_height == 0 {
-            return 0.0;
-        }
-        if inner.current_height >= inner.target_height {
-            return 100.0;
-        }
-        if inner.target_height <= inner.start_height {
-            return 0.0;
-        }
-
-        let total = inner.target_height - inner.start_height;
-        let done = inner.current_height.saturating_sub(inner.start_height);
-
-        (done as f64 / total as f64) * 100.0
+        self.inner.read().percentage()
     }
 
     /// Get current height
@@ -394,12 +418,6 @@ impl SyncProgress {
     pub fn summary(&self) -> String {
         let inner = self.inner.read();
 
-        let progress_pct = if inner.target_height > 0 {
-            (inner.current_height as f64 / inner.target_height as f64) * 100.0
-        } else {
-            0.0
-        };
-
         let eta_str = match inner.eta_seconds {
             Some(secs) if secs > 0 => format!("ETA: {}m {}s", secs / 60, secs % 60),
             _ => "ETA: calculating...".to_string(),
@@ -410,7 +428,7 @@ impl SyncProgress {
             inner.stage.name(),
             inner.current_height,
             inner.target_height,
-            progress_pct,
+            inner.percentage(),
             inner.blocks_per_second,
             eta_str
         )
@@ -500,15 +518,37 @@ mod tests {
     }
 
     #[test]
-    fn test_progress_percentage() {
+    fn resuming_a_scan_keeps_its_range_and_restarts_rate_measurement() {
         let progress = SyncProgress::new();
-        progress.set_target(100);
-        progress.set_current(50);
+        progress.prepare_scan(101, 101, 1_000);
+        assert_eq!(progress.percentage(), 0.0);
+        progress.set_current(550);
+        assert_eq!(progress.percentage(), 50.0);
 
-        // Need to set start height for accurate percentage
+        progress.prepare_scan(101, 551, 1_000);
+        assert_eq!(progress.percentage(), 50.0);
+        assert!(progress.summary().contains("(50.0%)"));
+        assert_eq!(progress.inner.read().eta_last_height, 550);
+        assert_eq!(progress.eta_seconds(), None);
+        assert!(!progress.is_complete());
+
+        progress.set_target(1_100);
+        assert_eq!(progress.percentage(), 45.0);
+        progress.set_current(500);
+        assert_eq!(progress.percentage(), 40.0);
+
+        // A new range beginning here has no work in common with the old one.
         progress.start();
+        assert_eq!(progress.percentage(), 0.0);
+    }
 
-        assert!(progress.percentage() >= 0.0 && progress.percentage() <= 100.0);
+    #[test]
+    fn a_replay_before_the_birthday_counts_the_earlier_work() {
+        let progress = SyncProgress::new();
+        progress.prepare_scan(501, 101, 900);
+        assert_eq!(progress.percentage(), 0.0);
+        progress.set_current(300);
+        assert_eq!(progress.percentage(), 25.0);
     }
 
     #[test]
