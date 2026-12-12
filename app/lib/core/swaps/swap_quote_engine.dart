@@ -128,6 +128,7 @@ class SwapQuoteEngine {
   /// Keep the original matches intact if their minima prevent a full fill.
   bool _reserveForLastFill(List<_Match> matches, SwapSide side, Decimal extra) {
     final buy = side == SwapSide.buyArrr;
+    var needed = extra;
     final replacements = <int, _Match>{};
     for (var i = matches.length - 1; i >= 0; i--) {
       final previous = matches[i];
@@ -138,19 +139,20 @@ class SwapQuoteEngine {
         buy ? previous.minimum * price : previous.minimum,
       );
       if (paid <= minimum) continue;
-      final release = _minDecimal(paid - minimum, extra);
+      final release = _minDecimal(paid - minimum, needed);
       final budget = (paid - release).toRational();
       final base = buy ? budget / price : budget;
       if (kdfAtomicAmount(base) <= Decimal.zero ||
-          kdfAtomicAmount(base * price) <= Decimal.zero)
+          kdfAtomicAmount(base * price) <= Decimal.zero) {
         continue;
+      }
       replacements[i] = (
         uuid: previous.uuid,
         minimum: previous.minimum,
         amounts: SwapMatchAmounts(arrr: base, rel: base * price),
       );
-      extra -= release;
-      if (extra == Decimal.zero) {
+      needed -= release;
+      if (needed == Decimal.zero) {
         for (final change in replacements.entries) {
           matches[change.key] = change.value;
         }
@@ -238,8 +240,9 @@ class SwapQuoteEngine {
             volume > maximum ||
             kdfAtomicAmount(volume) <= Decimal.zero ||
             kdfAtomicAmount(volume * exactPrice) <= Decimal.zero ||
-            !_reserveForLastFill(matches, side, needed - remaining))
+            !_reserveForLastFill(matches, side, needed - remaining)) {
           continue;
+        }
         remaining = needed;
       }
       if (volume < min || volume > maximum || volume <= Rational.zero) continue;
@@ -248,8 +251,9 @@ class SwapQuoteEngine {
       final rel = kdfAtomicAmount(matching.rel);
       if (arrr <= Decimal.zero ||
           rel <= Decimal.zero ||
-          (buy ? rel > remaining : arrr > remaining))
+          (buy ? rel > remaining : arrr > remaining)) {
         continue;
+      }
       if (matches.length >= maxSwapTakerLegs) {
         throw const SwapQuoteUnavailableException(
           'This order spans too many offers. Reduce the amount and try again.',
