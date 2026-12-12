@@ -1100,7 +1100,24 @@ void main() {
             );
           }
           expect(find.text('Refund pending'), findsNothing);
-          final recover = find.widgetWithText(PButton, 'Recover funds').first;
+          expect(
+            find.textContaining('Network fees may apply.'),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('Funds may still be locked'),
+            findsNothing,
+          );
+          expect(find.text('Done'), findsNothing);
+          expect(find.text('Recover funds'), findsNothing);
+          expect(find.text('Cancel unfilled order'), findsNothing);
+          final recover = find.widgetWithText(PButton, 'Review recovery');
+          if (targeted) {
+            expect(
+              tester.getTopLeft(recover).dy,
+              lessThan(tester.getTopLeft(find.text('Order progress')).dy),
+            );
+          }
           await tester.ensureVisible(recover);
           await _capture(tester, 'swap-manual-recovery-$variant-$label');
           await tester.tap(recover);

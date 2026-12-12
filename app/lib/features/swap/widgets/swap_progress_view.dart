@@ -11,6 +11,8 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
 import 'swap_order_progress_details.dart';
 
+enum _OrderAction { back, cancelUnfilled }
+
 class SwapProgressView extends StatelessWidget {
   const SwapProgressView({
     required this.stage,
@@ -80,7 +82,10 @@ class SwapProgressView extends StatelessWidget {
     final steps = _stepsForStage(stage, isError, isComplete);
     final details = orderProgress;
     final fillsSettled = details?.fillsSettled ?? false;
+    final canRetry = needsAttention && onRetry != null;
+    final canReview = canRetry && (onRecoverFunds != null || isRecoveringFunds);
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
+    final recovery = canReview ? _reviewRecovery(context) : null;
     final title = switch (intentStatus) {
       SwapIntentStatus.refundPending
           when manualRecoveryPending || onRecoverFunds != null =>
@@ -113,7 +118,8 @@ class SwapProgressView extends StatelessWidget {
                   ? title
                   : null,
               receiveTicker: _isBuy ? pair.baseTicker : pair.relTicker,
-              message: message,
+              message: canReview ? null : message,
+              recovery: recovery,
             )
           else
             Row(
@@ -160,7 +166,7 @@ class SwapProgressView extends StatelessWidget {
                               : colors.textPrimary,
                         ),
                       ),
-                      if (message != null) ...[
+                      if (!canReview && message != null) ...[
                         const SizedBox(height: PSpacing.xs),
                         Text(
                           message!,
@@ -174,6 +180,10 @@ class SwapProgressView extends StatelessWidget {
                 ),
               ],
             ),
+          if (details == null && recovery != null) ...[
+            const SizedBox(height: PSpacing.lg),
+            recovery,
+          ],
           if (isOpenOrder &&
               (requestedPayAmount != null || limitPrice != null)) ...[
             const SizedBox(height: PSpacing.lg),
@@ -363,60 +373,58 @@ class SwapProgressView extends StatelessWidget {
               ],
             ),
           ],
-          if (intentStatus == SwapIntentStatus.refundPending ||
-              intentStatus == SwapIntentStatus.refunded ||
-              (!isRecoveryWithdrawal &&
-                  intentStatus == SwapIntentStatus.recoveryRequired &&
-                  !fillsSettled)) ...[
+          if (isRefunded ||
+              (!canReview &&
+                  (intentStatus == SwapIntentStatus.refundPending ||
+                      (!isRecoveryWithdrawal &&
+                          intentStatus == SwapIntentStatus.recoveryRequired &&
+                          !fillsSettled)))) ...[
             const SizedBox(height: PSpacing.lg),
             Text(
-              intentStatus == SwapIntentStatus.refunded
+              isRefunded
                   ? 'The swap did not complete. Refunded funds are available in your swap balance. Network fees already spent are not returned.'
                         .tr
-                  : 'Funds may still be locked on-chain. A timeout does not mean they are lost or that a refund has completed. Check the recovery details before starting another swap.'
+                  : 'Funds may still be locked. A timeout does not confirm a refund.'
                         .tr,
               style: PTypography.bodyMedium(color: colors.textSecondary),
             ),
           ],
-          if (isComplete ||
-              isCancelled ||
-              isError ||
-              intentStatus == SwapIntentStatus.refunded) ...[
-            const SizedBox(height: PSpacing.xl),
-            if (needsAttention && onRetry != null) ...[
-              if (onRecoverFunds != null || isRecoveringFunds) ...[
-                PButton(
-                  text: 'Recover funds'.tr,
-                  fullWidth: true,
-                  loading: isRecoveringFunds,
-                  onPressed: isCheckingRecovery || isRecoveringFunds
-                      ? null
-                      : onRecoverFunds,
-                ),
-                const SizedBox(height: PSpacing.sm),
+          if (canRetry && !canReview) ...[
+            const SizedBox(height: PSpacing.lg),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: PSpacing.sm,
+              runSpacing: PSpacing.sm,
+              children: [
+                if (intentStatus == null) ...[
+                  PButton(
+                    text: backLabel ?? 'Back'.tr,
+                    variant: PButtonVariant.ghost,
+                    onPressed: onDone,
+                  ),
+                  PButton(text: 'Retry'.tr, onPressed: onRetry),
+                ] else ...[
+                  _help(
+                    'Check for updates and continue previously approved transfers.'
+                        .tr,
+                    PButton(
+                      text: isCheckingRecovery
+                          ? 'Checking status'.tr
+                          : 'Check recovery'.tr,
+                      icon: const PIcon(Icons.refresh),
+                      loading: isCheckingRecovery,
+                      onPressed: _busy ? null : onRetry,
+                    ),
+                  ),
+                  _orderMenu(context),
+                ],
               ],
-              PButton(
-                text: isCheckingRecovery
-                    ? 'Checking status'.tr
-                    : 'Check recovery'.tr,
-                fullWidth: true,
-                loading: isCheckingRecovery,
-                variant: onRecoverFunds == null && !isRecoveringFunds
-                    ? PButtonVariant.primary
-                    : PButtonVariant.outline,
-                onPressed: isCheckingRecovery || isRecoveringFunds
-                    ? null
-                    : onRetry,
-              ),
-              const SizedBox(height: PSpacing.sm),
-              PButton(
-                text: 'Done'.tr,
-                variant: PButtonVariant.ghost,
-                fullWidth: true,
-                onPressed: onDone,
-              ),
-            ] else
-              PButton(text: 'Done'.tr, fullWidth: true, onPressed: onDone),
+            ),
+          ] else if (!canRetry &&
+              (isComplete || isCancelled || isError || isRefunded)) ...[
+            const SizedBox(height: PSpacing.xl),
+            PButton(text: 'Done'.tr, fullWidth: true, onPressed: onDone),
           ],
           if (details != null &&
               !isComplete &&
@@ -434,7 +442,7 @@ class SwapProgressView extends StatelessWidget {
                   PButton(text: backLabel ?? 'Back'.tr, onPressed: onBack),
               ],
             ),
-          ] else if (showCancel) ...[
+          ] else if (showCancel && !canRetry) ...[
             const SizedBox(height: PSpacing.lg),
             _cancelButton(fullWidth: true),
           ],
@@ -465,6 +473,144 @@ class SwapProgressView extends StatelessWidget {
           );
   }
 
+  bool get _busy => isCancelling || isCheckingRecovery || isRecoveringFunds;
+
+  Widget _help(String message, Widget child) => Tooltip(
+    message: message,
+    preferBelow: false,
+    triggerMode: TooltipTriggerMode.longPress,
+    waitDuration: const Duration(milliseconds: 400),
+    showDuration: const Duration(seconds: 4),
+    constraints: const BoxConstraints(maxWidth: 300),
+    child: child,
+  );
+
+  Widget _reviewRecovery(BuildContext context) {
+    final colors = AppColors.of(context);
+    final review = _help(
+      'Review the claim or refund before you decide. Nothing is sent yet.'.tr,
+      PButton(
+        text: 'Review recovery'.tr,
+        loading: isRecoveringFunds,
+        onPressed: _busy ? null : onRecoverFunds,
+      ),
+    );
+    final tools = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _help(
+          isCheckingRecovery
+              ? 'Checking status'.tr
+              : 'Check for updates and continue previously approved transfers.'
+                    .tr,
+          PIconButton(
+            shape: PIconButtonShape.circle,
+            icon: isCheckingRecovery
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const PIcon(Icons.refresh),
+            onPressed: _busy ? null : onRetry,
+          ),
+        ),
+        const SizedBox(width: PSpacing.xs),
+        _orderMenu(context),
+      ],
+    );
+    final description = Text(
+      message ??
+          'Stashi will ask before sending a claim or refund. Network fees may apply.'
+              .tr,
+      style: PTypography.bodyMedium(color: colors.textPrimary),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scale = MediaQuery.textScalerOf(context);
+        if (width >= scale.scale(680)) {
+          return Row(
+            children: [
+              Expanded(child: description),
+              const SizedBox(width: PSpacing.xl),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width * 0.38),
+                child: review,
+              ),
+              const SizedBox(width: PSpacing.sm),
+              tools,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            description,
+            const SizedBox(height: PSpacing.md),
+            if (width >= scale.scale(290))
+              Row(
+                children: [
+                  Expanded(child: review),
+                  const SizedBox(width: PSpacing.sm),
+                  tools,
+                ],
+              )
+            else ...[
+              review,
+              const SizedBox(height: PSpacing.xs),
+              Align(alignment: AlignmentDirectional.centerEnd, child: tools),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _orderMenu(BuildContext context) {
+    final colors = AppColors.of(context);
+    return PopupMenuButton<_OrderAction>(
+      tooltip: 'More actions'.tr,
+      icon: isCancelling
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const PIcon(Icons.more_horiz),
+      enabled: !isCancelling,
+      style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+      color: colors.backgroundElevated,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+        side: BorderSide(color: colors.borderSubtle),
+      ),
+      onSelected: (action) {
+        switch (action) {
+          case _OrderAction.back:
+            onDone();
+          case _OrderAction.cancelUnfilled:
+            if (!_busy && !noUnfilledOrders) onCancelUnfilled?.call();
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: _OrderAction.back,
+          child: Text(backLabel ?? 'Back'.tr),
+        ),
+        if (onCancelUnfilled != null || noUnfilledOrders)
+          PopupMenuItem(
+            value: _OrderAction.cancelUnfilled,
+            enabled: !_busy && !noUnfilledOrders,
+            child: Text(
+              noUnfilledOrders
+                  ? 'No unfilled orders to cancel.'.tr
+                  : 'Cancel unfilled order'.tr,
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _cancelButton({bool fullWidth = false}) => PButton(
     text: 'Cancel unfilled order'.tr,
     variant: PButtonVariant.outline,
@@ -473,7 +619,7 @@ class SwapProgressView extends StatelessWidget {
     disabledTooltip: noUnfilledOrders
         ? 'No unfilled orders to cancel.'.tr
         : null,
-    onPressed: isCancelling || noUnfilledOrders ? null : onCancelUnfilled,
+    onPressed: _busy || noUnfilledOrders ? null : onCancelUnfilled,
   );
 
   bool get _hasSummary =>

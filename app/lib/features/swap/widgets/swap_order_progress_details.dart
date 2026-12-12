@@ -17,6 +17,7 @@ class SwapOrderProgressDetails extends StatefulWidget {
     required this.status,
     required this.receiveTicker,
     required this.message,
+    this.recovery,
     super.key,
   });
 
@@ -25,6 +26,7 @@ class SwapOrderProgressDetails extends StatefulWidget {
   final String? status;
   final String receiveTicker;
   final String? message;
+  final Widget? recovery;
 
   @override
   State<SwapOrderProgressDetails> createState() =>
@@ -182,6 +184,10 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
           ],
         ),
         const SizedBox(height: PSpacing.md),
+        if (widget.recovery case final recovery?) ...[
+          recovery,
+          const SizedBox(height: PSpacing.lg),
+        ],
         Divider(height: 1, color: colors.borderSubtle),
         const SizedBox(height: PSpacing.md),
         Wrap(
@@ -210,53 +216,68 @@ class _SwapOrderProgressDetailsState extends State<SwapOrderProgressDetails> {
           color: colors.success,
         ),
         const SizedBox(height: PSpacing.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = MediaQuery.textScalerOf(context).scale(1);
-            final columns = constraints.maxWidth >= 640 * scale
-                ? 4
-                : constraints.maxWidth >= 210 * scale
-                ? 2
-                : 1;
-            final width =
-                (constraints.maxWidth - (columns - 1) * PSpacing.sm) / columns;
-            return Wrap(
-              spacing: PSpacing.sm,
-              runSpacing: PSpacing.sm,
-              children: [
-                for (final stage in shown)
-                  SizedBox(
-                    width: width,
-                    child: DecoratedBox(
-                      decoration: _decoration(colors, colors.backgroundBase),
-                      child: Padding(
-                        padding: const EdgeInsets.all(PSpacing.sm),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              locale.formatDecimal(counts[stage] ?? 0),
-                              style: PTypography.heading5(
-                                color: stage == SwapFillStage.settled
-                                    ? colors.success
-                                    : colors.textPrimary,
+        if (widget.recovery != null)
+          Wrap(
+            spacing: PSpacing.md,
+            runSpacing: PSpacing.xs,
+            children: [
+              for (final stage in shown)
+                if (counts[stage] case final count?)
+                  Text(
+                    '${locale.formatDecimal(count)} ${_label(stage)}',
+                    style: PTypography.bodySmall(color: colors.textSecondary),
+                  ),
+            ],
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(1);
+              final columns = constraints.maxWidth >= 640 * scale
+                  ? 4
+                  : constraints.maxWidth >= 210 * scale
+                  ? 2
+                  : 1;
+              final width =
+                  (constraints.maxWidth - (columns - 1) * PSpacing.sm) /
+                  columns;
+              return Wrap(
+                spacing: PSpacing.sm,
+                runSpacing: PSpacing.sm,
+                children: [
+                  for (final stage in shown)
+                    SizedBox(
+                      width: width,
+                      child: DecoratedBox(
+                        decoration: _decoration(colors, colors.backgroundBase),
+                        child: Padding(
+                          padding: const EdgeInsets.all(PSpacing.sm),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                locale.formatDecimal(counts[stage] ?? 0),
+                                style: PTypography.heading5(
+                                  color: stage == SwapFillStage.settled
+                                      ? colors.success
+                                      : colors.textPrimary,
+                                ),
                               ),
-                            ),
-                            Text(
-                              _label(stage),
-                              style: PTypography.labelSmall(
-                                color: colors.textSecondary,
+                              Text(
+                                _label(stage),
+                                style: PTypography.labelSmall(
+                                  color: colors.textSecondary,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          },
-        ),
+                ],
+              );
+            },
+          ),
         for (final (index, fill) in visible)
           Padding(
             key: ValueKey(index),
