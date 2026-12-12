@@ -71,6 +71,7 @@ class SwapProgressView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final isRefunded = intentStatus == SwapIntentStatus.refunded;
     final isCancelled = intentStatus == SwapIntentStatus.cancelled;
     final isOpenOrder = intentStatus == SwapIntentStatus.limitOrderPlaced;
@@ -81,7 +82,8 @@ class SwapProgressView extends StatelessWidget {
     final fillsSettled = details?.fillsSettled ?? false;
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final title = switch (intentStatus) {
-      SwapIntentStatus.refundPending when manualRecoveryPending =>
+      SwapIntentStatus.refundPending
+          when manualRecoveryPending || onRecoverFunds != null =>
         'Recovery'.tr,
       SwapIntentStatus.refundPending => 'Refund pending'.tr,
       SwapIntentStatus.refunded => 'Swap refunded'.tr,
@@ -120,10 +122,10 @@ class SwapProgressView extends StatelessWidget {
                   padding: const EdgeInsets.all(PSpacing.sm),
                   decoration: BoxDecoration(
                     color: needsAttention
-                        ? AppColors.error.withValues(alpha: 0.1)
+                        ? colors.error.withValues(alpha: 0.1)
                         : isComplete || isRefunded
-                        ? AppColors.success.withValues(alpha: 0.1)
-                        : AppColors.accentPrimary.withValues(alpha: 0.1),
+                        ? colors.success.withValues(alpha: 0.1)
+                        : colors.gradientAStart.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: PIcon(
@@ -137,10 +139,10 @@ class SwapProgressView extends StatelessWidget {
                         ? Icons.cancel_outlined
                         : Icons.sync_rounded,
                     color: needsAttention
-                        ? AppColors.error
+                        ? colors.error
                         : isComplete || isRefunded
-                        ? AppColors.success
-                        : AppColors.accentPrimary,
+                        ? colors.success
+                        : colors.gradientAStart,
                   ),
                 ),
                 const SizedBox(width: PSpacing.md),
@@ -152,10 +154,10 @@ class SwapProgressView extends StatelessWidget {
                         title,
                         style: PTypography.heading5(
                           color: needsAttention
-                              ? AppColors.error
+                              ? colors.error
                               : isComplete || isRefunded
-                              ? AppColors.success
-                              : AppColors.textPrimary,
+                              ? colors.success
+                              : colors.textPrimary,
                         ),
                       ),
                       if (message != null) ...[
@@ -163,7 +165,7 @@ class SwapProgressView extends StatelessWidget {
                         Text(
                           message!,
                           style: PTypography.bodySmall(
-                            color: AppColors.textSecondary,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ],
@@ -182,16 +184,12 @@ class SwapProgressView extends StatelessWidget {
                 if (requestedPayAmount != null)
                   Text(
                     '${'Trade amount'.tr} · $requestedPayAmount ${_isBuy ? pair.relTicker : 'ARRR'}',
-                    style: PTypography.bodyMedium(
-                      color: AppColors.textSecondary,
-                    ),
+                    style: PTypography.bodyMedium(color: colors.textSecondary),
                   ),
                 if (limitPrice != null)
                   Text(
                     '${'Limit price'.tr} · $limitPrice ${pair.relTicker} / ARRR',
-                    style: PTypography.bodyMedium(
-                      color: AppColors.textSecondary,
-                    ),
+                    style: PTypography.bodyMedium(color: colors.textSecondary),
                   ),
               ],
             ),
@@ -206,9 +204,9 @@ class SwapProgressView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(PSpacing.lg),
               decoration: BoxDecoration(
-                color: AppColors.backgroundElevated,
+                color: colors.backgroundElevated,
                 borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-                border: Border.all(color: AppColors.borderSubtle),
+                border: Border.all(color: colors.borderSubtle),
               ),
               child: Column(
                 children: List.generate(steps.length, (index) {
@@ -225,16 +223,16 @@ class SwapProgressView extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: step.done
-                                  ? AppColors.success
+                                  ? colors.success
                                   : step.active
-                                  ? AppColors.accentPrimary
-                                  : AppColors.backgroundSurface,
+                                  ? colors.gradientAStart
+                                  : colors.backgroundSurface,
                               border: Border.all(
                                 color: step.done
-                                    ? AppColors.success
+                                    ? colors.success
                                     : step.active
-                                    ? AppColors.accentPrimary
-                                    : AppColors.borderStrong,
+                                    ? colors.gradientAStart
+                                    : colors.borderStrong,
                                 width: 2,
                               ),
                             ),
@@ -262,8 +260,8 @@ class SwapProgressView extends StatelessWidget {
                               width: 2,
                               height: 24,
                               color: step.done
-                                  ? AppColors.success
-                                  : AppColors.borderStrong,
+                                  ? colors.success
+                                  : colors.borderStrong,
                             ),
                         ],
                       ),
@@ -276,8 +274,8 @@ class SwapProgressView extends StatelessWidget {
                             style:
                                 PTypography.bodyMedium(
                                   color: step.active || step.done
-                                      ? AppColors.textPrimary
-                                      : AppColors.textSecondary,
+                                      ? colors.textPrimary
+                                      : colors.textSecondary,
                                 ).copyWith(
                                   fontWeight: step.active
                                       ? FontWeight.bold
@@ -297,16 +295,14 @@ class SwapProgressView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(PSpacing.md),
               decoration: BoxDecoration(
-                color: AppColors.info.withValues(alpha: 0.1),
+                color: colors.info.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-                border: Border.all(
-                  color: AppColors.info.withValues(alpha: 0.2),
-                ),
+                border: Border.all(color: colors.info.withValues(alpha: 0.2)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  PIcon(Icons.info_outline, size: 18, color: AppColors.info),
+                  PIcon(Icons.info_outline, size: 18, color: colors.info),
                   const SizedBox(width: PSpacing.sm),
                   Expanded(
                     child: Text(
@@ -315,7 +311,7 @@ class SwapProgressView extends StatelessWidget {
                                 .tr
                           : 'Keep Stashi open and online. Follow this order from {section}.'
                                 .trArgs({'section': 'Orders & settlement'.tr}),
-                      style: PTypography.bodySmall(color: AppColors.info),
+                      style: PTypography.bodySmall(color: colors.info),
                     ),
                   ),
                 ],
@@ -339,7 +335,7 @@ class SwapProgressView extends StatelessWidget {
               tilePadding: EdgeInsets.zero,
               title: Text(
                 'Transaction receipts'.tr,
-                style: PTypography.titleSmall(color: AppColors.textPrimary),
+                style: PTypography.titleSmall(color: colors.textPrimary),
               ),
               children: [
                 for (final receipt in transactionIds.entries)
@@ -351,14 +347,14 @@ class SwapProgressView extends StatelessWidget {
                         Text(
                           receipt.key,
                           style: PTypography.bodySmall(
-                            color: AppColors.textSecondary,
+                            color: colors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 4),
                         SelectableText(
                           receipt.value,
                           style: PTypography.bodySmall(
-                            color: AppColors.textPrimary,
+                            color: colors.textPrimary,
                           ).copyWith(fontFamily: 'monospace'),
                         ),
                       ],
@@ -379,7 +375,7 @@ class SwapProgressView extends StatelessWidget {
                         .tr
                   : 'Funds may still be locked on-chain. A timeout does not mean they are lost or that a refund has completed. Check the recovery details before starting another swap.'
                         .tr,
-              style: PTypography.bodyMedium(color: AppColors.textSecondary),
+              style: PTypography.bodyMedium(color: colors.textSecondary),
             ),
           ],
           if (isComplete ||
@@ -524,24 +520,25 @@ class _SummaryBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(PSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.backgroundElevated,
+        color: colors.backgroundElevated,
         borderRadius: BorderRadius.circular(PSpacing.radiusLG),
-        border: Border.all(color: AppColors.borderSubtle),
+        border: Border.all(color: colors.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             payLabel,
-            style: PTypography.bodyMedium(color: AppColors.textSecondary),
+            style: PTypography.bodyMedium(color: colors.textSecondary),
           ),
           const SizedBox(height: PSpacing.xs),
           Text(
             receiveLabel,
-            style: PTypography.titleMedium(color: AppColors.success),
+            style: PTypography.titleMedium(color: colors.success),
           ),
         ],
       ),

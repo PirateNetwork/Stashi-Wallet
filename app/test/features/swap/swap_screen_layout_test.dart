@@ -1037,6 +1037,7 @@ void main() {
             step: SwapUiStep.error,
             activeIntent: intent,
             progress: SwapProgressStage.failed,
+            executionError: 'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.',
           ),
           advanced: false,
           brightness: brightness,
@@ -1045,6 +1046,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final heading = find.text('Recovery');
+      expect(heading, findsOneWidget);
+      expect(
+        tester.widget<Text>(heading).style?.color,
+        AppColors.of(tester.element(heading)).error,
+      );
+      expect(find.text('Refund pending'), findsNothing);
       final recover = find.widgetWithText(PButton, 'Recover funds').first;
       await tester.ensureVisible(recover);
       await _capture(tester, 'swap-manual-recovery-$label');

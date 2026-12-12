@@ -398,6 +398,7 @@ void main() {
       final pending = await orchestrator.reconcile(intent);
       expect(pending.recoverableFillUuids, ['fill']);
       expect(engine.recoveryCalls, 0);
+      expect(pending.lastError, contains('claim or refund'));
 
       // The preview changed after the user opened the confirmation dialog.
       engine.claim = false;

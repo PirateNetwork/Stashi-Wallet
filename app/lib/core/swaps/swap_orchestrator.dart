@@ -899,7 +899,10 @@ class SwapOrchestrator {
                 if (refundAvailableAt != null)
                   'refundAvailableAt': refundAvailableAt.toIso8601String(),
               },
-              lastError: recoveryUnknown
+              lastError: recoverable.isNotEmpty
+                  ? 'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.'
+                        .tr
+                  : recoveryUnknown
                   ? 'The recovery result is unknown. Check recovery to verify whether it was sent.'
                         .tr
                   : recoverySent
