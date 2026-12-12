@@ -1015,85 +1015,157 @@ void main() {
       expect(find.text('Use available amount'), findsOneWidget);
     });
 
-    testWidgets('manual recovery confirms the selected fill on $label', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.reset);
-      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
-      final now = DateTime.now().toUtc();
-      final intent = SwapIntent(
-        id: 'manual-recovery',
-        walletId: quote.walletId,
-        side: quote.side,
-        pair: quote.pair,
-        status: SwapIntentStatus.refundPending,
-        createdAt: now,
-        updatedAt: now,
-        plan: quote.plan,
-        marketSwapUuid: 'saved-order',
-        childSwapUuids: const ['fill-a', 'fill-b'],
-        journal: const {
-          SwapIntent.kdfRecoveryCandidatesKey: ['fill-a', 'fill-b'],
+    for (final targeted in [false, true]) {
+      final variant = targeted ? 'targeted' : 'standalone';
+      testWidgets(
+        'manual recovery confirms the selected $variant fill on $label',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = size;
+          addTearDown(tester.view.reset);
+          final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+          final now = DateTime.now().toUtc();
+          final intent = SwapIntent(
+            id: 'manual-recovery',
+            walletId: quote.walletId,
+            side: quote.side,
+            pair: quote.pair,
+            status: SwapIntentStatus.refundPending,
+            createdAt: now,
+            updatedAt: now,
+            plan: !targeted
+                ? quote.plan
+                : quote.plan.withExecutionLegs([
+                    SwapExecutionLeg(
+                      arrrAmount: Decimal.fromInt(90),
+                      relAmount: Decimal.parse('0.387'),
+                      priceRelPerArrr: Decimal.parse('0.0043'),
+                      orderId: 'first',
+                    ),
+                    SwapExecutionLeg(
+                      arrrAmount: Decimal.fromInt(10),
+                      relAmount: Decimal.parse('0.043'),
+                      priceRelPerArrr: Decimal.parse('0.0043'),
+                      orderId: 'offer',
+                    ),
+                  ]),
+            marketSwapUuid: 'saved-order',
+            // Discovery can run in the opposite order to the fill timeline.
+            childSwapUuids: targeted
+                ? const ['fill-b', 'fill-a']
+                : const ['fill-a', 'fill-b'],
+            journal: {
+              SwapIntent.kdfRecoveryCandidatesKey: ['fill-a', 'fill-b'],
+              if (targeted) ...{
+                SwapExecutionJournal.legKey(0): {
+                  'uuid': 'first',
+                  'children': ['fill-a'],
+                },
+                SwapExecutionJournal.legKey(1): {
+                  'uuid': 'second',
+                  'children': ['fill-b'],
+                },
+              },
+            },
+          );
+          final requests = <String>[];
+          await tester.pumpWidget(
+            _app(
+              _fundedState(quote).copyWith(
+                step: SwapUiStep.error,
+                activeIntent: intent,
+                progress: SwapProgressStage.failed,
+                executionError: 'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.',
+              ),
+              advanced: false,
+              brightness: brightness,
+              usePreviewWallet: true,
+              onRecoverFill: requests.add,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final heading = find.text('Recovery');
+          expect(heading, findsOneWidget);
+          if (!targeted) {
+            expect(
+              tester.widget<Text>(heading).style?.color,
+              AppColors.of(tester.element(heading)).error,
+            );
+          }
+          expect(find.text('Refund pending'), findsNothing);
+          final recover = find.widgetWithText(PButton, 'Recover funds').first;
+          await tester.ensureVisible(recover);
+          await _capture(tester, 'swap-manual-recovery-$variant-$label');
+          await tester.tap(recover);
+          await tester.pumpAndSettle();
+          await _capture(tester, 'swap-manual-recovery-select-$variant-$label');
+          await tester.tap(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Fill 2'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final confirmation = find.byType(AlertDialog);
+          expect(
+            find.descendant(of: confirmation, matching: find.text('Fill 2')),
+            findsOneWidget,
+          );
+          expect(requests, isEmpty);
+          expect(
+            find.descendant(
+              of: confirmation,
+              matching: find.text(
+                quote.side == SwapSide.buyArrr
+                    ? 'Buy ARRR with LTC'
+                    : 'Sell ARRR for LTC',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: confirmation,
+              matching: find.textContaining('Started at'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: confirmation,
+              matching: find.text('Trade amount · 0.043 LTC'),
+            ),
+            targeted ? findsOneWidget : findsNothing,
+          );
+          await _capture(
+            tester,
+            'swap-manual-recovery-confirm-$variant-$label',
+          );
+          await tester.tap(find.widgetWithText(PButton, 'Cancel'));
+          await tester.pumpAndSettle();
+          expect(requests, isEmpty);
+
+          await tester.tap(recover);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Fill 2'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.descendant(
+              of: confirmation,
+              matching: find.widgetWithText(PButton, 'Recover funds'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(requests, ['fill-b']);
+          expect(tester.takeException(), isNull);
         },
       );
-      final requests = <String>[];
-      await tester.pumpWidget(
-        _app(
-          _fundedState(quote).copyWith(
-            step: SwapUiStep.error,
-            activeIntent: intent,
-            progress: SwapProgressStage.failed,
-            executionError: 'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.',
-          ),
-          advanced: false,
-          brightness: brightness,
-          usePreviewWallet: true,
-          onRecoverFill: requests.add,
-        ),
-      );
-      await tester.pumpAndSettle();
-      final heading = find.text('Recovery');
-      expect(heading, findsOneWidget);
-      expect(
-        tester.widget<Text>(heading).style?.color,
-        AppColors.of(tester.element(heading)).error,
-      );
-      expect(find.text('Refund pending'), findsNothing);
-      final recover = find.widgetWithText(PButton, 'Recover funds').first;
-      await tester.ensureVisible(recover);
-      await _capture(tester, 'swap-manual-recovery-$label');
-      await tester.tap(recover);
-      await tester.pumpAndSettle();
-      await _capture(tester, 'swap-manual-recovery-select-$label');
-      await tester.tap(find.text('Fill 2'));
-      await tester.pumpAndSettle();
-      final confirmation = find.byType(AlertDialog);
-      expect(
-        find.descendant(of: confirmation, matching: find.text('Fill 2')),
-        findsOneWidget,
-      );
-      expect(requests, isEmpty);
-      await _capture(tester, 'swap-manual-recovery-confirm-$label');
-      await tester.tap(find.widgetWithText(PButton, 'Cancel'));
-      await tester.pumpAndSettle();
-      expect(requests, isEmpty);
-
-      await tester.tap(recover);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Fill 2'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: confirmation,
-          matching: find.widgetWithText(PButton, 'Recover funds'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(requests, ['fill-b']);
-      expect(tester.takeException(), isNull);
-    });
+    }
   }
 
   testWidgets('recovery checks delivery after a confirmed fill', (

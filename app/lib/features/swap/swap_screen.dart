@@ -32,6 +32,7 @@ import 'widgets/swap_asset_icon.dart';
 import 'widgets/swap_dropdown.dart';
 import 'widgets/swap_compose_card.dart';
 import 'widgets/swap_deposit_panel.dart';
+import 'widgets/swap_fill_timeline.dart';
 import 'widgets/swap_funding_balance_card.dart';
 import 'widgets/swap_open_orders.dart';
 import 'widgets/swap_progress_view.dart';
@@ -714,12 +715,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
   Map<String, String> _transactionReceipts(SwapIntent? intent) {
     final receipts = <String, String>{};
     if (intent == null) return receipts;
-    for (final (index, uuid) in intent.childSwapUuids.indexed) {
+    late final fills = SwapOrderProgress.recoveryFills(intent);
+    for (final uuid in intent.childSwapUuids) {
       final attempt = intent.journal[SwapIntent.kdfRecoveryKey(uuid)];
       final hash = attempt is Map ? attempt['tx_hash'] : null;
       if (hash is String && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
-        receipts['${'Recovery'.tr} · ${'Fill {number}'.trArgs({'number': (index + 1).toString()})}'] =
-            hash;
+        final fill = _fillLabel(fills[uuid]!.number);
+        receipts['${'Recovery'.tr} · $fill'] = hash;
       }
     }
     for (final entry in intent.journal.entries) {
@@ -1089,27 +1091,98 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         getAddress: () => vm.getFundingDepositAddress(state.payAsset),
       );
 
+  String _fillLabel(int number) => 'Fill {number}'.trArgs({
+    'number': MaterialLocalizations.of(context).formatDecimal(number),
+  });
+
   Future<void> _confirmRecoverFunds(
     SwapViewModel vm,
     SwapIntent original,
   ) async {
-    final candidates = original.recoverableFillUuids;
-    if (candidates.isEmpty) return;
-    String label(String uuid) => 'Fill {number}'.trArgs({
-      'number': (original.childSwapUuids.indexOf(uuid) + 1).toString(),
-    });
+    final eligible = original.recoverableFillUuids.toSet();
+    if (eligible.isEmpty) return;
+    final fills = SwapOrderProgress.recoveryFills(original);
+    final candidates = fills.keys.where(eligible.contains).toList();
+    String label(String uuid) => _fillLabel(fills[uuid]!.number);
+    final asset = original.side == SwapSide.buyArrr
+        ? original.pair.relTicker
+        : original.pair.baseTicker;
+    final amounts = <String, String>{
+      for (final uuid in candidates)
+        if (fills[uuid]?.payAmount case final amount?)
+          uuid: '${formatSwapAmount(amount)} $asset',
+    };
+    final direction = original.side == SwapSide.buyArrr
+        ? 'Buy ARRR with {ticker}'.trArgs({'ticker': original.pair.relTicker})
+        : 'Sell ARRR for {ticker}'.trArgs({'ticker': original.pair.relTicker});
+    final started = SwapOrderProgress.fromIntent(original).startedAt;
+    Widget orderSummary(BuildContext context) {
+      final colors = AppColors.of(context);
+      return Row(
+        children: [
+          SwapPairIcons(pair: original.pair, size: 26),
+          const SizedBox(width: PSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(direction, style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  'Started at {time}'.trArgs({
+                    'time': formatSwapProgressTime(
+                      context,
+                      started,
+                      DateTime.now(),
+                    ),
+                  }),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     final uuid = candidates.length == 1
         ? candidates.single
         : await showDialog<String>(
             context: context,
-            builder: (context) => SimpleDialog(
+            barrierColor: AppColors.of(context).backgroundOverlay,
+            builder: (context) => AlertDialog(
+              constraints: const BoxConstraints(maxWidth: 428),
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 24,
+              ),
               title: Text('Recover funds'.tr),
-              children: [
-                for (final candidate in candidates)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(context, candidate),
-                    child: Text(label(candidate)),
-                  ),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  orderSummary(context),
+                  const SizedBox(height: PSpacing.md),
+                  for (final candidate in candidates)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      trailing: const PIcon(Icons.chevron_right, size: 18),
+                      onTap: () => Navigator.pop(context, candidate),
+                      title: Text(label(candidate)),
+                      subtitle: amounts[candidate] == null
+                          ? null
+                          : Text(amounts[candidate]!),
+                    ),
+                ],
+              ),
+              actions: [
+                PButton(
+                  size: PButtonSize.small,
+                  variant: PButtonVariant.ghost,
+                  onPressed: () => Navigator.pop(context),
+                  text: 'Cancel'.tr,
+                ),
               ],
             ),
           );
@@ -1118,7 +1191,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       context: context,
       barrierColor: AppColors.of(context).backgroundOverlay,
       builder: (context) => AlertDialog(
-        constraints: const BoxConstraints(maxWidth: 460),
+        constraints: const BoxConstraints(maxWidth: 428),
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Text('Recover funds'.tr),
         scrollable: true,
@@ -1126,8 +1199,34 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label(uuid)),
-            const SizedBox(height: PSpacing.sm),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.of(context).selectedBackground,
+                borderRadius: BorderRadius.circular(PSpacing.radiusMD),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(PSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    orderSummary(context),
+                    const Divider(height: PSpacing.lg),
+                    Text(
+                      label(uuid),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    if (amounts[uuid] case final amount?) ...[
+                      const SizedBox(height: PSpacing.xxs),
+                      Text(
+                        '${'Trade amount'.tr} · $amount',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: PSpacing.md),
             Text(
               'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.'
                   .tr,
@@ -1151,8 +1250,11 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     );
     if (confirmed != true || !mounted) return;
     final current = ref.read(swapViewModelProvider).activeIntent;
-    if (current?.id == original.id && current?.walletId == original.walletId) {
-      await vm.recoverFill(original, uuid);
+    if (current != null &&
+        current.id == original.id &&
+        current.walletId == original.walletId &&
+        current.recoverableFillUuids.contains(uuid)) {
+      await vm.recoverFill(current, uuid);
     }
   }
 
