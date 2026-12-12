@@ -9,8 +9,6 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/themes/wallet_palette.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
-import '../../../ui/atoms/p_button.dart';
-import '../../../ui/atoms/p_icon.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../swap_viewmodel.dart';
 
@@ -566,8 +564,8 @@ class _TradeForm extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: 8),
             if (!isLimit && state.capNotice != null) protection,
+            const SizedBox(height: 8),
             if (isLimit && state.quote != null) ...[
               SwapExecutionSummary(plan: state.quote!.plan),
               const SizedBox(height: 8),
