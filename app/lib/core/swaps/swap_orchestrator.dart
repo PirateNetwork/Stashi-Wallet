@@ -883,7 +883,7 @@ class SwapOrchestrator {
         if (!closed || pending) {
           final attempts = pendingRecoveries
               .map((key) => intent.journal[key])
-              .whereType<Map>();
+              .whereType<Map<Object?, Object?>>();
           final recoveryUnknown = attempts.any((attempt) => attempt.isEmpty);
           final recoverySent = attempts.any((attempt) => attempt.isNotEmpty);
           await _service.update(

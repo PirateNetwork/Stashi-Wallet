@@ -1442,7 +1442,7 @@ class _Engine extends KdfSwapEngine {
       'version': 'legacy',
       'finished': true,
       'recoverable': true,
-      'recorded_by_swap': [],
+      'recorded_by_swap': <Object?>[],
       'recovery_running': running,
       'attempts': attempts,
       if (preview)

@@ -89,8 +89,8 @@ final class KdfRecoveryStatus {
         result['finished'] is! bool ||
         result['recoverable'] is! bool ||
         result['recovery_running'] is! bool ||
-        result['attempts'] is! List ||
-        result['recorded_by_swap'] is! List) {
+        result['attempts'] is! List<Object?> ||
+        result['recorded_by_swap'] is! List<Object?>) {
       throw const FormatException('Invalid swap recovery status.');
     }
 
@@ -115,7 +115,7 @@ final class KdfRecoveryStatus {
     KdfRecoveryReceipt? accepted;
     var hasAttempt = false;
     var incomplete = false;
-    for (final entry in (result['attempts'] as List).reversed) {
+    for (final entry in (result['attempts'] as List<Object?>).reversed) {
       if (entry is! Map<String, dynamic> ||
           !const {null, 'swap', 'recovery'}.contains(entry['origin'])) {
         throw const FormatException('Invalid recovery attempt.');
@@ -151,7 +151,7 @@ final class KdfRecoveryStatus {
       }
       // A server can refuse a transaction it already has. The first fee
       // attempt may therefore confirm instead of the replacement.
-      final previous = entry['refused_before'] ?? const [];
+      final previous = entry['refused_before'] ?? const <Object?>[];
       if (previous is! List) {
         throw const FormatException('Invalid recovery history.');
       }
@@ -160,25 +160,26 @@ final class KdfRecoveryStatus {
         receipt({...entry, 'tx_hash': prior['tx_hash']});
       }
     }
-    for (final tx in result['recorded_by_swap'] as List) {
-      receipt(tx);
-    }
+    (result['recorded_by_swap'] as List<Object?>).forEach(receipt);
 
     KdfRecoveryAction? preview;
-    switch (result['recovery_preview']) {
-      case null || {'outcome': 'would_refuse'}:
-        break;
-      case {
-        'outcome': 'would_send',
-        'action': final value,
-        'coin': String coin,
-      }:
-        preview = KdfRecoveryAction.parse(value);
-        if (preview.coinFor(fill) != coin) {
-          throw const FormatException('Unexpected recovery asset.');
-        }
-      default:
+    final proposal = result['recovery_preview'];
+    if (proposal != null) {
+      if (proposal is! Map<String, dynamic>) {
         throw const FormatException('Invalid recovery preview.');
+      }
+      switch (proposal['outcome']) {
+        case 'would_refuse':
+          break;
+        case 'would_send':
+          preview = KdfRecoveryAction.parse(proposal['action']);
+          final coin = proposal['coin'];
+          if (coin is! String || preview.coinFor(fill) != coin) {
+            throw const FormatException('Unexpected recovery asset.');
+          }
+        default:
+          throw const FormatException('Invalid recovery preview.');
+      }
     }
     return KdfRecoveryStatus._(
       receipts: List.unmodifiable(receipts),
