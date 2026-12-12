@@ -14,7 +14,6 @@ import 'core/desktop/adaptive_window.dart';
 import 'core/desktop/desktop_shutdown.dart';
 import 'core/desktop/desktop_menu_bridge.dart';
 import 'core/ffi/ffi_bridge.dart';
-import 'core/ffi/generated/models.dart' show SyncMode;
 import 'core/desktop/single_instance.dart';
 import 'core/desktop/desktop_update_prompt_host.dart';
 import 'core/desktop/windows_version.dart';
@@ -357,12 +356,18 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   }
 
   Future<void> _ensureForegroundSyncRunning() async {
+    // A mobile resume can precede authentication. Unlocking reloads the
+    // active wallet and starts its session without a second lifecycle event.
+    if (!ref.read(appUnlockedProvider) || ref.read(decoyModeProvider)) return;
+    final walletId = ref.read(activeWalletProvider);
+    if (walletId == null) return;
+
     try {
-      final walletId = await FfiBridge.getActiveWallet();
-      if (walletId == null) return;
-      await FfiBridge.startSync(walletId, SyncMode.compact);
+      await ref
+          .read(activeWalletProvider.notifier)
+          .restartSyncIfActive(walletId);
     } catch (_) {
-      // Best-effort.
+      // The sync status poller retries a stopped scanner with backoff.
     }
   }
 

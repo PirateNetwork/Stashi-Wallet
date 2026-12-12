@@ -10,6 +10,7 @@ import 'package:pirate_wallet/core/desktop/desktop_menu_bridge.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/rust_init_provider.dart';
+import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/design/themes/theme_registry.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
@@ -22,6 +23,14 @@ import 'package:pirate_wallet/ui/organisms/p_app_bar.dart';
 
 import '../../support/tooltip_finder.dart';
 
+Future<void> _resumeFromBackground(WidgetTester tester) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pump();
+}
+
 void main() {
   testWidgets('desktop hidden resume renews sync, ordinary focus does not', (
     tester,
@@ -29,24 +38,39 @@ void main() {
     final api = _ForegroundSyncApi();
     RustLib.initMock(api: api);
     addTearDown(RustLib.dispose);
-    await _pumpApp(tester);
+    final fixture = await _pumpApp(tester);
+    fixture.container.read(appUnlockedProvider.notifier).unlocked = true;
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(api.starts, 0);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
+    await _resumeFromBackground(tester);
     expect(api.starts, 1);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(api.starts, 1);
+  });
+
+  testWidgets('resuming a locked or decoy session leaves wallet sync alone', (
+    tester,
+  ) async {
+    final api = _ForegroundSyncApi();
+    RustLib.initMock(api: api);
+    addTearDown(RustLib.dispose);
+    final fixture = await _pumpApp(tester);
+
+    await _resumeFromBackground(tester);
+    expect(api.starts, 0);
+
+    fixture.container.read(decoyModeProvider.notifier).enabled = true;
+    fixture.container.read(appUnlockedProvider.notifier).unlocked = true;
+    await _resumeFromBackground(tester);
+    expect(api.starts, 0);
+    expect(api.walletLookups, 0);
   });
 
   testWidgets('phone Settings returns home after changing the wallet theme', (
@@ -191,11 +215,20 @@ void main() {
   );
 }
 
+class _ActiveWallet extends ActiveWalletNotifier {
+  @override
+  String? build() => 'wallet';
+}
+
 class _ForegroundSyncApi extends Fake implements RustLibApi {
   int starts = 0;
+  int walletLookups = 0;
 
   @override
-  Future<String?> crateApiGetActiveWallet() async => 'wallet';
+  Future<String?> crateApiGetActiveWallet() async {
+    walletLookups++;
+    return 'wallet';
+  }
 
   @override
   Future<void> crateApiStartSync({
@@ -265,6 +298,7 @@ Future<_Fixture> _pumpApp(
     ProviderScope(
       overrides: [
         appRouterProvider.overrideWithValue(router),
+        activeWalletProvider.overrideWith(_ActiveWallet.new),
         appThemeModeProvider.overrideWith(_MemoryMode.new),
         walletThemeProvider.overrideWith(_MemoryTheme.new),
         localeProvider.overrideWithValue(const Locale('en')),
