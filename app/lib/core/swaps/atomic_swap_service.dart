@@ -1305,18 +1305,10 @@ class AtomicSwapService {
           (fill.orderUuid == null || fill.orderUuid == order) &&
           fill.role == (intent.limitOrderUuid == null ? 'taker' : 'maker');
     }
-    final owners = [
-      for (final (index, leg) in intent.plan.executionLegs.indexed)
-        if (intent.journal[SwapExecutionJournal.legKey(index)] case {
-          'children': final List<Object?> children,
-          'uuid': final String orderUuid,
-        })
-          if (children.contains(fill.uuid))
-            (uuid: orderUuid, role: leg.isMaker ? 'maker' : 'taker'),
-    ];
-    return owners.length == 1 &&
-        (fill.orderUuid == null || fill.orderUuid == owners.single.uuid) &&
-        fill.role == owners.single.role;
+    final order = SwapExecutionJournal.orderForFill(intent, fill.uuid);
+    return order != null &&
+        (fill.orderUuid == null || fill.orderUuid == order.uuid) &&
+        fill.role == (order.leg.isMaker ? 'maker' : 'taker');
   }
 
   Future<KdfSwapExecution> inspectIntentFill(

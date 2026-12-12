@@ -91,6 +91,39 @@ void main() {
     expect(q.plan.expectedReceiveAmount, d('0.352'));
   });
 
+  test('a skipped leg keeps its place in recovery and maker fills have no assumed amount', () async {
+    final intent = await accept(await quote());
+    final saved = intent.copyWith(
+      childSwapUuids: ['maker-a', 'second', 'maker-b'],
+      journal: {
+        SwapExecutionJournal.legKey(0): {'skipped': true},
+        SwapExecutionJournal.legKey(1): {
+          'uuid': 'taker',
+          'children': ['second'],
+        },
+        SwapExecutionJournal.legKey(2): {
+          'uuid': 'maker',
+          'children': ['maker-a', 'maker-b'],
+        },
+      },
+    );
+    final fills = SwapOrderProgress.recoveryFills(saved);
+    expect(fills.keys, ['second', 'maker-a', 'maker-b']);
+    expect(fills['second'], (number: 2, payAmount: intent.plan.executionLegs[1].arrrAmount));
+    expect(fills['maker-a'], (number: 3, payAmount: null));
+    expect(fills['maker-b'], (number: 4, payAmount: null));
+    final ambiguous = saved.copyWith(
+      journal: {
+        ...saved.journal,
+        SwapExecutionJournal.legKey(0): {
+          'uuid': 'another',
+          'children': ['second'],
+        },
+      },
+    );
+    expect(SwapOrderProgress.recoveryFills(ambiguous)['second']!.payAmount, isNull);
+  });
+
   test('one full matching maker produces taker fees rather than a zero-fee maker label', () async {
     engine.bids = [offer(1, '124', '0.0043')];
     final q = await quote();

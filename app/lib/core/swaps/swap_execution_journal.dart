@@ -68,6 +68,23 @@ class SwapExecutionJournal {
   static const legKeyPrefix = 'execution-leg-';
   static String legKey(int index) => '$legKeyPrefix$index';
 
+  /// Child discovery order is independent of the order in which legs were
+  /// planned. An ambiguous link cannot identify the order for recovery.
+  static ({String uuid, SwapExecutionLeg leg})? orderForFill(
+    SwapIntent intent,
+    String fillUuid,
+  ) {
+    final owners = [
+      for (final (index, leg) in intent.plan.executionLegs.indexed)
+        if (intent.journal[legKey(index)] case {
+          'children': final List<Object?> children,
+          'uuid': final String orderUuid,
+        })
+          if (children.contains(fillUuid)) (uuid: orderUuid, leg: leg),
+    ];
+    return owners.length == 1 ? owners.single : null;
+  }
+
   Future<SwapIntent> patch(SwapIntent intent, String key, Object value) =>
       store.update(
         intent.walletId,

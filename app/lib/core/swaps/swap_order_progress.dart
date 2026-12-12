@@ -203,6 +203,37 @@ class SwapOrderProgress {
       fills.isNotEmpty &&
       fills.every((fill) => fill.stage == SwapFillStage.settled);
 
+  /// Use the same numbers as the timeline, including skipped legs. Maker
+  /// orders and older records have no one-to-one mapping, so number those
+  /// children separately in their saved order without guessing an amount.
+  static Map<String, ({int number, Decimal? payAmount})> recoveryFills(
+    SwapIntent intent,
+  ) {
+    final fills = <String, ({int number, Decimal? payAmount})>{};
+    var number = 0;
+    for (final (index, leg) in intent.plan.executionLegs.indexed) {
+      if (leg.isMaker) continue;
+      number++;
+      if (intent.journal[SwapExecutionJournal.legKey(index)] case {
+        'children': [final String child],
+        'uuid': String(),
+      }) {
+        if (SwapExecutionJournal.orderForFill(intent, child) != null) {
+          fills[child] = (
+            number: number,
+            payAmount: leg.payAmount(intent.side),
+          );
+        }
+      }
+    }
+    for (final child in intent.childSwapUuids) {
+      if (!fills.containsKey(child)) {
+        fills[child] = (number: ++number, payAmount: null);
+      }
+    }
+    return fills;
+  }
+
   static SwapFillProgress? _readStandaloneFill(SwapIntent intent) {
     if (intent.childSwapUuids.length > 1) return null;
     if (intent.journal[standaloneFillKey]
