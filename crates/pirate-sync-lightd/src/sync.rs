@@ -6864,19 +6864,6 @@ impl SyncEngine {
             return Ok((Vec::new(), TrialDecryptTelemetry::default()));
         }
 
-        let mut orchard_actions_total = 0usize;
-        let mut sapling_outputs_total = 0usize;
-        let mut min_height: Option<u64> = None;
-        let mut max_height: u64 = 0;
-        for block in blocks {
-            let height = block.height;
-            min_height = Some(min_height.map_or(height, |current| current.min(height)));
-            max_height = max_height.max(height);
-            for tx in &block.transactions {
-                orchard_actions_total += tx.actions.len();
-                sapling_outputs_total += tx.outputs.len();
-            }
-        }
         let decrypt_result = trial_decrypt_batch_impl(TrialDecryptBatchInputs {
             blocks,
             sapling_ivks: &decrypt_keys.sapling_ivks,
@@ -6892,7 +6879,22 @@ impl SyncEngine {
         })?;
         let all_notes = decrypt_result.notes;
 
-        if verbose_sync_batch_logging_enabled() || !all_notes.is_empty() {
+        if verbose_sync_batch_logging_enabled()
+            || (!all_notes.is_empty() && pirate_core::debug_log::is_enabled())
+        {
+            let mut orchard_actions_total = 0usize;
+            let mut sapling_outputs_total = 0usize;
+            let mut min_height: Option<u64> = None;
+            let mut max_height: u64 = 0;
+            for block in blocks {
+                let height = block.height;
+                min_height = Some(min_height.map_or(height, |current| current.min(height)));
+                max_height = max_height.max(height);
+                for tx in &block.transactions {
+                    orchard_actions_total += tx.actions.len();
+                    sapling_outputs_total += tx.outputs.len();
+                }
+            }
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
