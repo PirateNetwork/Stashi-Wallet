@@ -58,6 +58,39 @@ void main() {
     return active;
   }
 
+  test(
+    'a partial market quote describes price depth without authorizing a fill',
+    () async {
+      engine.book = KdfOrderbook(
+        asks: [
+          for (final (id, price) in [(1, '0.01'), (2, '0.01024')])
+            SwapOrderbookLevel(
+              orderId: '00000000-0000-0000-0000-00000000000$id',
+              priceLtcPerArrr: d(price),
+              arrrAmount: d('50'),
+              raw: const {'base_min_volume': '1'},
+            ),
+        ],
+        bids: const [],
+      );
+      final quote = await service.quoteBuyArrr(
+        walletId: 'wallet',
+        ltcAmount: d('0.8'),
+        slippageCap: d('0.01'),
+      );
+      expect(quote.nextOfferLimitPercent, d('2.4'));
+      expect(quote.plan.slippageCap, d('0.01'));
+      expect(quote.plan.marketPayAmount, d('0.5'));
+      expect(quote.plan.plannedPayAmount, d('0.8'));
+      expect(quote.plan.hasCurrentFeeAssessment, isFalse);
+      await expectLater(
+        service.prepareAcceptedQuote(quote: quote, source: 'swapBalance'),
+        throwsStateError,
+      );
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
   const recoverableFill = KdfSwapExecution(
     uuid: 'fill',
     role: 'taker',
@@ -1459,11 +1492,19 @@ class _Engine extends KdfSwapEngine {
     return 'order';
   }
 
+  KdfOrderbook? book;
+
   @override
-  Future<KdfOrderbook> loadOrderbook(SwapPair pair) async => KdfOrderbook(
-    asks: [SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000'))],
-    bids: [SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000'))],
-  );
+  Future<KdfOrderbook> loadOrderbook(SwapPair pair) async =>
+      book ??
+      KdfOrderbook(
+        asks: [
+          SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000')),
+        ],
+        bids: [
+          SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: d('1000')),
+        ],
+      );
   @override
   Future<Map<String, dynamic>> tradePreimageForPlan(
     SwapPlan plan, {

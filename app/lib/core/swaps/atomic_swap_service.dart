@@ -122,10 +122,19 @@ class AtomicSwapService {
             slippageCap: slippage,
             keepRelInSwapBalance: keepRelInSwapBalance,
           );
-    plan = _planner.withMarketExecutionLegs(
-      plan,
-      side == SwapSide.buyArrr ? book.asks : book.bids,
-    );
+    final offers = side == SwapSide.buyArrr ? book.asks : book.bids;
+    plan = _planner.withMarketExecutionLegs(plan, offers);
+    if (plan.hasLimitRemainder) {
+      // Partial market quotes cannot be accepted. Estimate fees only after
+      // the user selects a fillable amount or changes the price limit.
+      return _newQuote(
+        walletId,
+        pair,
+        plan,
+        null,
+        nextOfferLimitPercent: _planner.nextOfferLimitPercent(plan, offers),
+      );
+    }
     Map<String, dynamic>? preimage;
     if (plan.hasMarketFill) {
       try {
@@ -415,8 +424,9 @@ class AtomicSwapService {
     String walletId,
     SwapPair pair,
     SwapPlan plan,
-    Map<String, dynamic>? preimage,
-  ) => SwapQuote.fromJson(
+    Map<String, dynamic>? preimage, {
+    Decimal? nextOfferLimitPercent,
+  }) => SwapQuote.fromJson(
     jsonDecode(
       jsonEncode(
         SwapQuote(
@@ -431,6 +441,7 @@ class AtomicSwapService {
           fees: SwapFeeBreakdown(assessment: plan.feeAssessment),
           createdAt: DateTime.now().toUtc(),
           preimage: preimage,
+          nextOfferLimitPercent: nextOfferLimitPercent,
           minimumReceiveOverride: plan.limitPriceRelPerArrr == null
               ? null
               : (plan.side == SwapSide.buyArrr

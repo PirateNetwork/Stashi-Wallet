@@ -11,6 +11,57 @@ void main() {
     arrrAmount: Decimal.parse(amount),
   );
 
+  group('additional depth beyond the selected price limit', () {
+    SwapOrderbookLevel offer(
+      int id,
+      String price, {
+      bool mine = false,
+      String min = '1',
+    }) => SwapOrderbookLevel(
+      priceLtcPerArrr: Decimal.parse(price),
+      arrrAmount: Decimal.fromInt(10),
+      orderId: '00000000-0000-0000-0000-00000000000$id',
+      raw: {'is_mine': mine, 'base_min_volume': min},
+    );
+
+    test('buy rounds the next eligible offer up to a selectable limit', () {
+      final asks = [
+        offer(1, '1'),
+        offer(2, '1.01'),
+        offer(3, '1.013', mine: true),
+        offer(4, '1.014', min: '10'),
+        offer(5, '1.01600001'),
+      ];
+      final plan = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.fromInt(25),
+        asks: asks,
+        slippageCap: Decimal.parse('0.01'),
+      );
+      expect(plan.marketPayAmount, Decimal.parse('20.1'));
+      expect(engine.nextOfferLimitPercent(plan, asks), Decimal.parse('1.7'));
+      expect(plan.slippageCap, Decimal.parse('0.01'));
+      expect(plan.hasLimitRemainder, isTrue);
+    });
+
+    test('sell distinguishes worse bids from an exhausted book', () {
+      final bids = [offer(1, '1'), offer(2, '0.7499')];
+      final plan = engine.planSellArrrForLtc(
+        arrrAmount: Decimal.fromInt(20),
+        bids: bids,
+        slippageCap: Decimal.parse('0.01'),
+      );
+      expect(engine.nextOfferLimitPercent(plan, bids), isNull);
+      expect(
+        engine.nextOfferLimitPercent(plan, [...bids, offer(3, '0.75')]),
+        Decimal.fromInt(25),
+      );
+      expect(
+        engine.nextOfferLimitPercent(plan, [...bids, offer(3, '0.975')]),
+        Decimal.parse('2.5'),
+      );
+    });
+  });
+
   test('buy depth keeps principal and receive amount separate from fees', () {
     final plan = engine.planBuyArrrWithLtc(
       ltcAmount: Decimal.one,

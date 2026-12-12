@@ -6,6 +6,7 @@ import 'kdf_trade_numbers.dart';
 // A bounded number of separately funded swaps. The live market's
 // first grouped price level contains forty individual maker advertisements.
 const maxSwapTakerLegs = 128;
+const maxSwapSlippagePercent = 25;
 
 Decimal _nonnegativeReceive(Decimal amount) =>
     amount > Decimal.zero ? amount : Decimal.zero;
@@ -1039,6 +1040,7 @@ class SwapQuote {
     this.id = '',
     this.validFor = const Duration(seconds: 60),
     this.minimumReceiveOverride,
+    this.nextOfferLimitPercent,
   });
 
   factory SwapQuote.fromJson(Map<String, dynamic> json) => SwapQuote(
@@ -1058,6 +1060,9 @@ class SwapQuote {
         : Map<String, dynamic>.from(json['preimage'] as Map),
     id: json['id'] as String? ?? '',
     validFor: Duration(milliseconds: json['validForMs'] as int? ?? 60000),
+    nextOfferLimitPercent: json['nextOfferLimitPercent'] == null
+        ? null
+        : decimalFromJson(json['nextOfferLimitPercent']),
     minimumReceiveOverride: json['minimumReceiveAmount'] == null
         ? null
         : decimalFromJson(json['minimumReceiveAmount']),
@@ -1076,6 +1081,10 @@ class SwapQuote {
   final String id;
   final Duration validFor;
   final Decimal? minimumReceiveOverride;
+
+  /// An indicative price limit for additional volume in this snapshot.
+  /// Only partial market quotes have this hint. It never changes the plan.
+  final Decimal? nextOfferLimitPercent;
 
   DateTime get expiresAt => createdAt.toUtc().add(validFor);
   bool isExpired(DateTime now) => !now.toUtc().isBefore(expiresAt);
@@ -1096,6 +1105,8 @@ class SwapQuote {
     'id': id,
     'validForMs': validFor.inMilliseconds,
     'minimumReceiveAmount': minimumReceiveAmount.toString(),
+    if (nextOfferLimitPercent != null)
+      'nextOfferLimitPercent': nextOfferLimitPercent.toString(),
   };
 }
 

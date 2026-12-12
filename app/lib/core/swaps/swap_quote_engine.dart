@@ -19,6 +19,53 @@ class SwapQuoteEngine {
 
   static final Decimal defaultSlippageCap = Decimal.parse('0.03');
 
+  /// The first selectable limit that reaches another compatible offer.
+  /// This uses the same snapshot, minimums and exact matching volumes as the
+  /// order planner. It does not imply that the whole order would fill.
+  Decimal? nextOfferLimitPercent(
+    SwapPlan plan,
+    List<SwapOrderbookLevel> offers,
+  ) {
+    final maximum = Decimal.fromInt(maxSwapSlippagePercent).shift(-2);
+    if (!plan.hasLimitRemainder ||
+        plan.slippageCap >= maximum ||
+        plan.fills.length >= maxSwapTakerLegs) {
+      return null;
+    }
+    final buy = plan.side == SwapSide.buyArrr;
+    final reference = plan.referencePriceRelPerArrr;
+    final SwapPlan wider;
+    try {
+      wider = planLimit(
+        side: plan.side,
+        pair: plan.pair,
+        amount: plan.plannedPayAmount,
+        price:
+            reference * (buy ? Decimal.one + maximum : Decimal.one - maximum),
+        offers: offers,
+      );
+    } on SwapQuoteUnavailableException {
+      // An unplannable larger order says nothing about the protected quote.
+      return null;
+    }
+    if (wider.marketPayAmount <= plan.marketPayAmount) return null;
+    final bound = plan.executionPriceLimit.toRational();
+    for (final leg in wider.executionLegs) {
+      final amounts = leg.matchAmounts;
+      if (amounts == null) continue;
+      final price = amounts.rel / amounts.arrr;
+      if (buy ? price > bound : price < bound) {
+        // The editor accepts tenths of a percent. Rounding down could leave
+        // this very offer outside the displayed limit.
+        final distance =
+            (price - reference.toRational()).abs() / reference.toRational();
+        final tenths = (distance * Decimal.fromInt(1000).toRational()).ceil();
+        return Decimal.fromBigInt(tenths).shift(-1);
+      }
+    }
+    return null;
+  }
+
   SwapPlan withMarketExecutionLegs(
     SwapPlan indicative,
     List<SwapOrderbookLevel> offers,
