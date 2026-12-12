@@ -335,7 +335,7 @@ void main() {
         },
         rpcForTesting: (request) async {
           if (request['method'] == 'version') {
-            return {'result': 'R0.5.1-beta.1-03be255'};
+            return {'result': 'R0.5.2-beta.1-58113f7'};
           }
           if (request['method'] == 'orderbook') {
             return {
