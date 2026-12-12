@@ -393,8 +393,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               : null,
           noUnfilledOrders:
               cancellation == SwapUnfilledCancellation.noneRemaining,
-          onCancelUnfilled: cancellation == SwapUnfilledCancellation.available
-              ? () => _confirmCancelUnfilled(vm)
+          onCancelUnfilled:
+              intent != null &&
+                  cancellation == SwapUnfilledCancellation.available
+              ? () => _confirmCancelUnfilled(vm, intent)
               : null,
           onDone: vm.resetAfterComplete,
           onBack: vm.backToCompose,
@@ -1258,12 +1260,28 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     }
   }
 
-  Future<void> _confirmCancelUnfilled(SwapViewModel vm) async {
-    final original = ref.read(swapViewModelProvider).activeIntent;
-    if (original == null) return;
+  Future<void> _confirmCancelUnfilled(
+    SwapViewModel vm,
+    SwapIntent original,
+  ) async {
+    bool canCancel() {
+      final state = ref.read(swapViewModelProvider);
+      final current = state.activeIntent;
+      return current != null &&
+          current.id == original.id &&
+          current.walletId == original.walletId &&
+          !state.isCancelling &&
+          !state.isCheckingRecovery &&
+          !state.isRecoveringFunds &&
+          SwapUnfilledCancellation.forIntent(current) ==
+              SwapUnfilledCancellation.available;
+    }
+
+    if (!canCancel()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Cancel unfilled order?'.tr),
         content: Text(
           'Only the unfilled portion can be cancelled. Any matched swaps will continue settling. Unused funds remain in your swap balance.'
@@ -1281,9 +1299,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final current = ref.read(swapViewModelProvider).activeIntent;
-    if (current?.id == original.id && current?.walletId == original.walletId) {
+    if (confirmed == true && mounted && canCancel()) {
       await vm.cancelUnfilledOrders();
     }
   }

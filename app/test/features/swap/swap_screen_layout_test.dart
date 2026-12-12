@@ -148,6 +148,13 @@ class _PreviewSwap extends SwapViewModel {
   final ValueChanged<String>? onRecoverFill;
   final balancePortions = <int>[];
   int reviewRefreshes = 0;
+  int cancellations = 0;
+
+  @override
+  Future<void> cancelUnfilledOrders() async {
+    cancellations++;
+  }
+
   // This fixture has no live quoting service.
   @override
   void updatePayAmount(String value) {
@@ -1167,6 +1174,51 @@ void main() {
       );
     }
   }
+
+  testWidgets('an order can finish while cancellation is being confirmed', (
+    tester,
+  ) async {
+    final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+    final now = DateTime.now().toUtc();
+    final order = SwapIntent(
+      id: 'open-order',
+      walletId: quote.walletId,
+      side: quote.side,
+      pair: quote.pair,
+      status: SwapIntentStatus.limitOrderPlaced,
+      createdAt: now,
+      updatedAt: now,
+      plan: quote.plan,
+      limitOrderUuid: 'maker-order',
+    );
+    await tester.pumpWidget(
+      _app(
+        _fundedState(quote).copyWith(
+          activeIntent: order,
+          step: SwapUiStep.executing,
+          progress: SwapProgressStage.placingLimitRemainder,
+        ),
+        advanced: true,
+        usePreviewWallet: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final model = ProviderScope.containerOf(
+      tester.element(find.byType(SwapScreen)),
+      listen: false,
+    ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+    final cancel = find.text('Cancel unfilled order');
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel unfilled order?'), findsOneWidget);
+    model.displayIntent(order.copyWith(status: SwapIntentStatus.completed));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel order'));
+    await tester.pumpAndSettle();
+    expect(model.cancellations, 0);
+    expect(find.text('Swap complete'), findsOneWidget);
+  });
 
   testWidgets('recovery checks delivery after a confirmed fill', (
     tester,
