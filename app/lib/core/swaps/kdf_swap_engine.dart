@@ -39,6 +39,7 @@ import 'kdf_arrr_activation_progress.dart';
 import 'kdf_local_read_rpc.dart';
 import 'kdf_network.dart';
 import 'kdf_orderbook_parser.dart';
+import 'kdf_recovery.dart';
 import 'kdf_reloaded_arrr_scan.dart';
 import 'kdf_seed_nodes.dart';
 import 'kdf_swap_payloads.dart';
@@ -49,6 +50,7 @@ import 'swap_keychain_access.dart';
 import 'swap_models.dart';
 import 'windows_legacy_swap_storage.dart';
 
+export 'kdf_recovery.dart';
 export 'swap_execution_status.dart';
 
 class KdfSwapEngineException implements Exception {
@@ -59,52 +61,6 @@ class KdfSwapEngineException implements Exception {
 
   @override
   String toString() => message;
-}
-
-enum KdfRecoveryAction { refundedMyPayment, spentOtherPayment }
-
-/// The identifying fields returned by the engine after a recovery send.
-/// The RPC also returns signed bytes, which this receipt does not retain.
-class KdfRecoveryReceipt {
-  const KdfRecoveryReceipt({
-    required this.action,
-    required this.coin,
-    required this.txHash,
-  });
-
-  final KdfRecoveryAction action;
-  final String coin;
-  final String txHash;
-
-  factory KdfRecoveryReceipt.fromJson(Map<String, dynamic> json) {
-    final action = switch (json['action']) {
-      'RefundedMyPayment' => KdfRecoveryAction.refundedMyPayment,
-      'SpentOtherPayment' => KdfRecoveryAction.spentOtherPayment,
-      _ => throw const FormatException('Invalid swap recovery action.'),
-    };
-    final coin = json['coin'];
-    final hash = json['tx_hash'];
-    if (coin is! String ||
-        !SwapAsset.values.any((asset) => asset.ticker == coin) ||
-        hash is! String ||
-        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
-      throw const FormatException('Invalid swap recovery transaction.');
-    }
-    return KdfRecoveryReceipt(
-      action: action,
-      coin: coin,
-      txHash: hash.toLowerCase(),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'action': switch (action) {
-      KdfRecoveryAction.refundedMyPayment => 'RefundedMyPayment',
-      KdfRecoveryAction.spentOtherPayment => 'SpentOtherPayment',
-    },
-    'coin': coin,
-    'tx_hash': txHash,
-  };
 }
 
 typedef KdfSwapNetworkPolicyReader = KdfSwapNetworkPolicy Function();
@@ -1244,6 +1200,24 @@ class KdfSwapEngine {
       }
       rethrow;
     }
+  }
+
+  Future<KdfRecoveryStatus> recoveryStatus(
+    KdfSwapExecution fill, {
+    bool preview = false,
+  }) async {
+    final response = await _rpc(
+      KdfSwapPayloads.recoveryStatus(
+        rpcPass: _requireRpcPass(),
+        uuid: fill.uuid,
+        preview: preview,
+      ),
+    ).timeout(Duration(seconds: preview ? 90 : 10));
+    final result = response['result'];
+    if (result is! Map<String, dynamic>) {
+      throw const FormatException('Missing swap recovery status.');
+    }
+    return KdfRecoveryStatus.fromJson(result, fill);
   }
 
   Future<KdfRecoveryReceipt> recoverFunds(String uuid) async {

@@ -160,6 +160,17 @@ class KdfSwapPayloads {
     'params': {'uuid': uuid},
   };
 
+  static Map<String, dynamic> recoveryStatus({
+    required String rpcPass,
+    required String uuid,
+    bool preview = false,
+  }) => {
+    'method': 'my_swap_recovery_status',
+    'mmrpc': '2.0',
+    'userpass': rpcPass,
+    'params': {'uuid': uuid, if (preview) 'include_recovery_preview': true},
+  };
+
   // Reloaded registers this method in the legacy dispatcher, with nested
   // parameters. Adding an mmrpc version routes it to a different dispatcher.
   static Map<String, dynamic> recoverFunds({
@@ -168,7 +179,7 @@ class KdfSwapPayloads {
   }) => {
     'method': 'recover_funds_of_swap',
     'userpass': rpcPass,
-    'params': {'uuid': uuid},
+    'params': {'uuid': uuid, 'use_recorded_tx': true},
   };
 
   static Map<String, dynamic> withdraw({

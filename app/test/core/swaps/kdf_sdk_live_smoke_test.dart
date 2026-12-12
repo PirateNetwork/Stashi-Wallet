@@ -216,7 +216,9 @@ void main() {
             if (!missingSwap.toString().contains('swap data is not found')) {
               throw StateError('Missing swap did not reach the recovery RPC.');
             }
-            Zone.root.print('SDK smoke: recovery RPC dispatch verified');
+            phase = 'recovery status and preview';
+            await _verifyRecoveryRecord(sdk, workspace, rpcPassword);
+            Zone.root.print('SDK smoke: recovery record and preview verified');
             if (checkPublicBook) {
               phase = 'market connectivity';
               for (final pair in SwapPair.values) {
@@ -349,6 +351,103 @@ void main() {
         params == null ||
         birthday == null,
   );
+}
+
+// Use a finished synthetic swap in this test's disposable database. With
+// neither coin activated, KDF must refuse recovery without building a payment.
+Future<void> _verifyRecoveryRecord(
+  KomodoDefiSdk sdk,
+  Directory workspace,
+  String password,
+) async {
+  const uuid = 'c7cb764e-8fb0-4397-8590-92653b78d820';
+  // KDF also creates an all-zero database before wallet sign-in.
+  final folders = await Directory('${workspace.path}/.kdf')
+      .list(followLinks: false)
+      .where(
+        (item) =>
+            item is Directory &&
+            !item.path.endsWith('0' * 40) &&
+            Directory('${item.path}/SWAPS/MY').existsSync(),
+      )
+      .toList();
+  final file = File('${folders.single.path}/SWAPS/MY/$uuid.json');
+  await file.writeAsString(
+    jsonEncode({
+      'type': 'Taker',
+      'uuid': uuid,
+      'my_order_uuid': uuid,
+      'success_events': ['Started', 'Finished'],
+      'error_events': <String>[],
+      'events': [
+        {
+          'timestamp': 1699990000000,
+          'event': {
+            'type': 'Started',
+            'data': {
+              'uuid': uuid,
+              'maker_coin': 'ARRR',
+              'taker_coin': 'LTC',
+              'maker': '00' * 32,
+              'my_persistent_pub': '00' * 33,
+              'maker_amount': '1.25',
+              'taker_amount': '0.01',
+              'maker_payment_confirmations': 1,
+              'taker_payment_confirmations': 2,
+              'lock_duration': 7800,
+              'started_at': 1699990000,
+              'maker_payment_wait': 1699995000,
+              'taker_payment_lock': 1700000000,
+              'maker_coin_start_block': 11,
+              'taker_coin_start_block': 12,
+            },
+          },
+        },
+        {
+          'timestamp': 1700000010000,
+          'event': {'type': 'Finished'},
+        },
+      ],
+    }),
+  );
+  final engine = KdfSwapEngine(
+    rpcForTesting: (payload) async =>
+        sdk.client.executeRpc({...payload, 'userpass': password}),
+  );
+  try {
+    // This synthetic record has no row in KDF's swap index. The legacy
+    // status reader and the two recovery methods read the saved file directly.
+    final response = await sdk.client.executeRpc(
+      KdfSwapPayloads.swapStatus(rpcPass: password, uuid: uuid)
+        ..remove('mmrpc'),
+    );
+    final fill = KdfSwapExecution.fromResponse(response, uuid: uuid);
+    if (!fill.recoveryOffered ||
+        fill.myCoin != 'LTC' ||
+        fill.otherCoin != 'ARRR') {
+      throw StateError('Expected the finished test swap.');
+    }
+    final preview = await engine.recoveryStatus(fill, preview: true);
+    if (preview.preview != null ||
+        preview.hasAttempt ||
+        preview.refundNotBefore?.millisecondsSinceEpoch != 1700003700000) {
+      throw StateError('Expected a read-only refusal.');
+    }
+    try {
+      await engine.recoverFunds(uuid);
+      throw StateError('Inactive coins must prevent recovery.');
+    } on KdfSwapEngineException {
+      final record = await engine.recoveryStatus(fill);
+      if (!record.hasAttempt ||
+          record.receipts.isNotEmpty ||
+          !record.canRecover) {
+        throw StateError('Expected a recorded refusal without a send.');
+      }
+    }
+  } finally {
+    await engine.dispose();
+    await file.delete();
+  }
 }
 
 class _LiveHttpOverrides extends HttpOverrides {}

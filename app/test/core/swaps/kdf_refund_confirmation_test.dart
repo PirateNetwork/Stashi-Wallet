@@ -47,12 +47,143 @@ void main() {
     'confirmations': 11,
   };
 
+  group('legacy recovery status', () {
+    const fill = KdfSwapExecution(
+      uuid: 'swap',
+      role: 'taker',
+      myCoin: 'ARRR',
+      otherCoin: 'LTC',
+      phase: KdfSwapPhase.refundPending,
+    );
+    final refund = {
+      'action': 'RefundedMyPayment',
+      'coin': 'ARRR',
+      'tx_hash': refundHash,
+    };
+    final claim = {
+      'action': 'SpentOtherPayment',
+      'coin': 'LTC',
+      'tx_hash': 'c' * 64,
+    };
+    final status = <String, dynamic>{
+      'uuid': 'swap',
+      'role': 'taker',
+      'version': 'legacy',
+      'recoverable': true,
+      'finished': true,
+      'recovery_running': false,
+      'attempts': <Object>[],
+      'recorded_by_swap': <Object>[],
+    };
+
+    test(
+      'a preview binds the action and asset to the requested fill',
+      () async {
+        final engine = KdfSwapEngine(
+          rpcForTesting: (request) async {
+            expect(request['method'], 'my_swap_recovery_status');
+            expect(request['mmrpc'], '2.0');
+            expect(request['params'], {
+              'uuid': 'swap',
+              'include_recovery_preview': true,
+            });
+            return {
+              'result': {
+                ...status,
+                'refund_not_before': 1700003700,
+                'recovery_preview': {'outcome': 'would_send', ...claim},
+              },
+            };
+          },
+        );
+        addTearDown(engine.dispose);
+        final preview = await engine.recoveryStatus(fill, preview: true);
+        expect(preview.preview, KdfRecoveryAction.spentOtherPayment);
+        expect(preview.refundNotBefore?.millisecondsSinceEpoch, 1700003700000);
+        expect(preview.receipts, isEmpty);
+      },
+    );
+
+    test('watcher, swap, and replaced transactions remain observable', () {
+      final record = KdfRecoveryStatus.fromJson({
+        ...status,
+        'attempts': [
+          {
+            ...refund,
+            'origin': 'swap',
+            'broadcast': 'unknown',
+            'refused_before': [
+              {'tx_hash': 'a' * 64, 'error': 'discard', 'tx_hex': 'discard'},
+            ],
+          },
+        ],
+        'recorded_by_swap': [
+          {...claim, 'source': 'watcher'},
+        ],
+      }, fill);
+      expect(record.receipts.map((r) => r.txHash), [
+        refundHash,
+        'a' * 64,
+        'c' * 64,
+      ]);
+      expect(record.hasAttempt, isFalse);
+      expect(record.accepted, isNull);
+    });
+
+    test('missing broadcast evidence cannot authorize a replay', () {
+      final record = KdfRecoveryStatus.fromJson({
+        ...status,
+        'attempts': [
+          {'broadcast': 'unknown'},
+        ],
+      }, fill);
+      expect(record.canRecover, isFalse);
+      expect(record.receipts, isEmpty);
+    });
+
+    test('rejects unrelated, inconsistent and unknown evidence', () {
+      for (final change in <Map<String, dynamic>>[
+        {'uuid': 'another'},
+        {'version': 'v2'},
+        {'role': 'maker'},
+        {'refund_not_before': -1},
+        {
+          'attempts': [
+            {'broadcast': 'unexpected'},
+          ],
+        },
+        {
+          'attempts': [
+            {'broadcast': 'accepted'},
+          ],
+        },
+        {
+          'recorded_by_swap': [
+            {...refund, 'coin': 'LTC'},
+          ],
+        },
+        {
+          'recovery_preview': {
+            ...claim,
+            'outcome': 'would_send',
+            'coin': 'ARRR',
+          },
+        },
+      ]) {
+        expect(
+          () => KdfRecoveryStatus.fromJson({...status, ...change}, fill),
+          throwsFormatException,
+        );
+      }
+    });
+  });
+
   test('recovery uses the legacy RPC and discards the signed bytes', () async {
     final engine = KdfSwapEngine(
       rpcForTesting: (request) async {
         expect(request['method'], 'recover_funds_of_swap');
         expect(request.containsKey('mmrpc'), isFalse);
-        expect(request['params'], {'uuid': 'swap'});
+        expect(request['params'], {'uuid': 'swap', 'use_recorded_tx': true});
         return {
           'result': {
             'action': 'RefundedMyPayment',
