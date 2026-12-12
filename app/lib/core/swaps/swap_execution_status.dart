@@ -70,10 +70,22 @@ class KdfSwapExecution {
   final bool recoveryOffered;
   final bool finishedLegacy;
 
+  // Older takers finished after broadcasting a claim, before checking that
+  // it confirmed. A missing wallet credit alone says nothing about the HTLC.
+  bool get hasUnconfirmedLegacyClaim =>
+      finishedLegacy &&
+      role == 'taker' &&
+      isSuccessful &&
+      !receiveConfirmed &&
+      receiveTxHash != null &&
+      events.contains('MakerPaymentSpent') &&
+      !events.contains('MakerPaymentSpendConfirmed');
+
   // The versioned my_swap_status response omits the legacy recoverable flag.
   // Ask KDF about unresolved V1 records before offering any action.
   bool get needsRecoveryStatus =>
       recoveryOffered ||
+      hasUnconfirmedLegacyClaim ||
       (finishedLegacy &&
           !isSuccessful &&
           phase != KdfSwapPhase.refunded &&

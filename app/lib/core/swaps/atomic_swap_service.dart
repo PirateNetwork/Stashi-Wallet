@@ -1354,8 +1354,15 @@ class AtomicSwapService {
       final confirmed = await _confirmedRecovery(fill, receipt);
       if (confirmed != null) return confirmed;
     }
-    final status = await _engine.recoveryStatus(fill);
-    final seen = <String>{if (receipt != null) receipt.txHash};
+    final status = await _engine.recoveryStatus(
+      fill,
+      preview: fill.hasUnconfirmedLegacyClaim && receipt == null,
+    );
+    final seen = <String>{
+      if (receipt != null) receipt.txHash,
+      // inspectSwap already looked up this claim in wallet history.
+      if (fill.hasUnconfirmedLegacyClaim) fill.receiveTxHash!,
+    };
     for (final candidate in status.receipts) {
       if (!seen.add(candidate.txHash)) continue;
       final confirmed = await _confirmedRecovery(fill, candidate);
@@ -1369,7 +1376,11 @@ class AtomicSwapService {
     if (receipt == null && status.accepted != null) {
       await journal.patch(intent, key, status.accepted!.toJson());
     }
-    if (!attempted && !status.recoverable && status.receipts.isEmpty) {
+    if (!attempted &&
+        !status.hasAttempt &&
+        !status.canRecover &&
+        (fill.hasUnconfirmedLegacyClaim ||
+            !status.recoverable && status.receipts.isEmpty)) {
       return fill.withSettlement(recoveryOffered: false);
     }
     return fill.withSettlement(

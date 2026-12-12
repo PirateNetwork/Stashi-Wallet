@@ -160,7 +160,14 @@ final class KdfRecoveryStatus {
         receipt({...entry, 'tx_hash': prior['tx_hash']});
       }
     }
-    (result['recorded_by_swap'] as List<Object?>).forEach(receipt);
+    var recordedClaim = false;
+    for (final entry in result['recorded_by_swap'] as List<Object?>) {
+      final tx = receipt(entry);
+      if (tx.action == KdfRecoveryAction.spentOtherPayment &&
+          tx.txHash == fill.receiveTxHash) {
+        recordedClaim = true;
+      }
+    }
 
     KdfRecoveryAction? preview;
     final proposal = result['recovery_preview'];
@@ -188,7 +195,11 @@ final class KdfRecoveryStatus {
       recoverable: result['recoverable'] == true,
       canRecover:
           result['finished'] == true &&
-          result['recoverable'] == true &&
+          // An old taker can have a recorded claim and recoverable=false.
+          // Only KDF's chain preview can establish that it can be claimed again.
+          (fill.hasUnconfirmedLegacyClaim
+              ? recordedClaim && preview == KdfRecoveryAction.spentOtherPayment
+              : result['recoverable'] == true) &&
           result['recovery_running'] == false &&
           !incomplete &&
           accepted == null,

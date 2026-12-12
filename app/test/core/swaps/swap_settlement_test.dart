@@ -341,6 +341,86 @@ void main() {
     },
   );
 
+  test(
+    'a legacy taker claim needs a matching record and a fresh chain preview',
+    () async {
+      final intent = await started();
+      final hash = 'a' * 64;
+      KdfSwapExecution fill({bool confirmed = false}) =>
+          KdfSwapExecution.fromResponse({
+            'result': {
+              'swap_type': 'TakerV1',
+              'swap_data': {
+                'uuid': 'fill',
+                'my_order_uuid': 'order',
+                'maker_coin': 'ARRR',
+                'taker_coin': 'LTC',
+                'events': [
+                  'Started',
+                  'TakerPaymentSent',
+                  'TakerPaymentSpent',
+                  {
+                    'type': 'MakerPaymentSpent',
+                    'data': {'tx_hash': hash},
+                  },
+                  if (confirmed) 'MakerPaymentSpendConfirmed',
+                  'Finished',
+                ],
+              },
+            },
+          }, uuid: 'fill');
+
+      engine.recoverable = false;
+      engine.claim = true;
+      engine.fills['fill'] = fill(confirmed: true);
+      expect(
+        (await orchestrator.reconcile(intent)).recoverableFillUuids,
+        isEmpty,
+      );
+      expect(engine.previews, 0);
+
+      engine.fills['fill'] = fill();
+      expect(engine.fills['fill']!.isSuccessful, isTrue);
+      engine.recordedBySwap = [
+        {'action': 'SpentOtherPayment', 'coin': 'ARRR', 'tx_hash': 'b' * 64},
+      ];
+      expect(
+        (await orchestrator.reconcile(intent)).recoverableFillUuids,
+        isEmpty,
+      );
+      engine.recordedBySwap.single['tx_hash'] = hash;
+      engine.wouldRefuse = true;
+      expect(
+        (await orchestrator.reconcile(intent)).recoverableFillUuids,
+        isEmpty,
+      );
+      engine.wouldRefuse = false;
+      final pending = await orchestrator.reconcile(intent);
+      expect(pending.recoverableFillUuids, ['fill']);
+      expect(engine.recoveryCalls, 0);
+
+      // The preview changed after the user opened the confirmation dialog.
+      engine.claim = false;
+      await orchestrator.recoverFill(pending, 'fill', isAuthorized: () => true);
+      expect(engine.recoveryCalls, 0);
+      engine.claim = true;
+      engine.onRecover = (_) async => KdfRecoveryReceipt(
+        action: KdfRecoveryAction.spentOtherPayment,
+        coin: 'ARRR',
+        txHash: 'c' * 64,
+      );
+      final retry = await orchestrator.reconcile(intent);
+      final sent = await orchestrator.recoverFill(
+        retry,
+        'fill',
+        isAuthorized: () => true,
+      );
+      expect(engine.recoveryCalls, 1);
+      expect(sent.recoverableFillUuids, isEmpty);
+      expect(sent.lastError, contains('Recovery sent'));
+    },
+  );
+
   test('a recorded non-send permits a new explicit request only', () async {
     final intent = await started();
     engine.fills['fill'] = recoverableFill;
@@ -1427,6 +1507,8 @@ class _Engine extends KdfSwapEngine {
   bool running = false;
   bool wouldRefuse = false;
   bool claim = false;
+  bool recoverable = true;
+  List<Map<String, dynamic>> recordedBySwap = [];
   int previews = 0;
   String? confirmedHash;
 
@@ -1441,8 +1523,8 @@ class _Engine extends KdfSwapEngine {
       'role': fill.role,
       'version': 'legacy',
       'finished': true,
-      'recoverable': true,
-      'recorded_by_swap': <Object?>[],
+      'recoverable': recoverable,
+      'recorded_by_swap': recordedBySwap,
       'recovery_running': running,
       'attempts': attempts,
       if (preview)
