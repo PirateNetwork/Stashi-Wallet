@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "上限 {percent}% で交換可能な数量は {amount} です",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "次の注文には {percent}% の上限が必要です。上限を引き上げると、価格が不利になる場合があります。",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "現在の注文では全額を交換できません。数量を減らすか、指値注文をお試しください。",
+  "Adjust limit": "上限を調整",
   "Recover funds": "資金を回収",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "回収では、この約定の受け取りまたは払い戻しのためにブロックチェーン取引を送信する場合があります。ネットワーク手数料がかかることがあります。",
   "The refund is not available yet. Check recovery and try again later.": "払い戻しはまだできません。回収状況を確認し、時間をおいて再試行してください。",

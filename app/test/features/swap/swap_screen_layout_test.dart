@@ -148,6 +148,16 @@ class _PreviewSwap extends SwapViewModel {
   final ValueChanged<String>? onRecoverFill;
   final balancePortions = <int>[];
   int reviewRefreshes = 0;
+  // This fixture has no live quoting service.
+  @override
+  void updatePayAmount(String value) {
+    state = state.copyWith(
+      payAmountText: value,
+      clearQuote: true,
+      clearCapNotice: true,
+    );
+  }
+
   @override
   SwapViewModelState build() => initial;
   @override
@@ -877,6 +887,126 @@ void main() {
     ('desktop', const Size(1280, 920), Brightness.dark),
     ('phone', const Size(390, 844), Brightness.light),
   ]) {
+    for (final advanced in [false, true]) {
+      final mode = advanced ? 'trade' : 'swap';
+      testWidgets('protected depth in $mode on $label', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = label == 'desktop'
+            ? const Size(1440, 1180)
+            : const Size(390, 884);
+        addTearDown(tester.view.reset);
+        final price = Decimal.parse('0.0025');
+        final quantity = Decimal.parse('64.5');
+        final quote = _fundedQuote(
+          SwapPair.arrrLtc,
+          price,
+          side: SwapSide.sellArrr,
+          arrrAmount: quantity,
+        );
+        final state = _fundedState(quote).copyWith(
+          clearQuote: true,
+          payAmountText: '100',
+          receiveAmountText: '',
+          useSwapReceivingAddress: true,
+          capNotice: (
+            payAmount: quantity,
+            nextOfferLimitPercent: Decimal.parse('2.4'),
+            balancePercent: null,
+          ),
+          orderbookBids: [
+            SwapOrderbookLevel(priceLtcPerArrr: price, arrrAmount: quantity),
+            SwapOrderbookLevel(
+              priceLtcPerArrr: Decimal.parse('0.00244'),
+              arrrAmount: Decimal.fromInt(80),
+            ),
+          ],
+          orderbookAsks: [
+            SwapOrderbookLevel(
+              priceLtcPerArrr: Decimal.parse('0.00256'),
+              arrrAmount: Decimal.fromInt(110),
+            ),
+          ],
+          orderbookUpdatedAt: DateTime.now().toUtc(),
+        );
+        await tester.pumpWidget(
+          _app(
+            state,
+            advanced: advanced,
+            brightness: brightness,
+            usePreviewWallet: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('64.5 ARRR within your 1.0% limit'), findsOneWidget);
+        if (advanced && label == 'desktop') {
+          await tester.tap(find.text('Depth').first);
+          await tester.pumpAndSettle();
+        }
+        final adjust = find.text('Adjust limit');
+        if (adjust.hitTestable().evaluate().isEmpty) {
+          await Scrollable.ensureVisible(
+            tester.element(adjust),
+            alignment: 0.86,
+          );
+        }
+        await tester.pumpAndSettle();
+        await _capture(tester, 'depth-$mode-$label');
+        await tester.tap(adjust);
+        await tester.pumpAndSettle();
+        expect(find.text('Current limit: 1.0%'), findsOneWidget);
+        if (!advanced) await _capture(tester, 'depth-limit-$label');
+        await tester.tap(find.text('2.4%'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('64.5 ARRR within your 1.0% limit'), findsOneWidget);
+        final use = find.text('Use available amount');
+        await tester.ensureVisible(use);
+        await tester.tap(use);
+        await tester.pump();
+        expect(find.text('Adjust limit'), findsNothing);
+        expect(find.text('64.5'), findsWidgets);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('limited book depth on $label', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0025'));
+      final state = _fundedState(quote).copyWith(
+        clearQuote: true,
+        payAmountText: '1',
+        receiveAmountText: '',
+        capNotice: (
+          payAmount: Decimal.parse('0.12345678'),
+          nextOfferLimitPercent: null,
+          balancePercent: null,
+        ),
+      );
+      await tester.pumpWidget(
+        _app(
+          state,
+          advanced: false,
+          brightness: brightness,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Current offers cannot fill'), findsOneWidget);
+      expect(find.textContaining('The next offer'), findsNothing);
+      await _capture(tester, 'depth-thin-$label');
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.view.physicalSize = const Size(320, 680);
+      await tester.pumpWidget(
+        _app(state, advanced: true, scale: 2, usePreviewWallet: true),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Use available amount'), findsOneWidget);
+    });
+
     testWidgets('manual recovery confirms the selected fill on $label', (
       tester,
     ) async {
@@ -2144,7 +2274,11 @@ void main() {
       );
       final ticket = _fundedState(quote).copyWith(
         fundingArrrBalance: Decimal.parse('351.2516'),
-        capNotice: capNotice,
+        capNotice: (
+          payAmount: capacity,
+          nextOfferLimitPercent: null,
+          balancePercent: 100,
+        ),
         receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
         orderbookBids: [
           SwapOrderbookLevel(priceLtcPerArrr: bestBid, arrrAmount: capacity),

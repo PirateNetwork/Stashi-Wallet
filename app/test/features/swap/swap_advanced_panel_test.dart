@@ -61,6 +61,8 @@ void main() {
         theme: PTheme.dark(),
         home: Scaffold(
           body: SwapPriceProtection(
+            payAsset: 'ARRR',
+            onPayAmountChanged: (_) {},
             percent: 1,
             onChanged: (value) => applied = value,
           ),
@@ -78,6 +80,40 @@ void main() {
     expect(applied, 2);
     expect(find.text('Apply limit'), findsNothing);
   });
+
+  testWidgets(
+    'additional depth offers the next limit once and waits for approval',
+    (tester) async {
+      double? applied;
+      await _pump(
+        tester,
+        MaterialApp(
+          theme: PTheme.light(),
+          home: Scaffold(
+            body: SwapPriceProtection(
+              percent: 1,
+              payAsset: 'LTC',
+              onPayAmountChanged: (_) => fail('Unexpected size change'),
+              onChanged: (limit) => applied = limit,
+              notice: (
+                payAmount: Decimal.parse('0.25'),
+                nextOfferLimitPercent: Decimal.parse('2.4'),
+                balancePercent: null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Adjust limit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2.4%'));
+      await tester.pump();
+      expect(applied, isNull);
+      await tester.tap(find.text('Apply limit'));
+      await tester.pumpAndSettle();
+      expect(applied, 2.4);
+    },
+  );
 
   testWidgets('balance shortcuts request a budget without UI arithmetic', (
     tester,

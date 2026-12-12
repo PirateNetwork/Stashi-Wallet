@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "آپ کی {percent}٪ حد کے اندر {amount}",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "اگلی پیشکش کے لیے {percent}٪ کی حد درکار ہے۔ حد بڑھانے سے آپ کو کم سازگار قیمت مل سکتی ہے۔",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "موجودہ پیشکشیں پوری رقم کے لیے کافی نہیں ہیں۔ کم رقم کا تبادلہ کریں یا لمٹ آرڈر دیں۔",
+  "Adjust limit": "حد تبدیل کریں",
   "Recover funds": "فنڈز بازیافت کریں",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "اس سودے کی رقم حاصل یا واپس کرنے کے لیے ایک بلاک چین ٹرانزیکشن بھیجی جا سکتی ہے۔ نیٹ ورک فیس لاگو ہو سکتی ہے۔",
   "The refund is not available yet. Check recovery and try again later.": "رقم کی واپسی ابھی ممکن نہیں۔ بازیافت کی حیثیت دیکھیں اور بعد میں دوبارہ کوشش کریں۔",

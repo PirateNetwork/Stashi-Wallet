@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "{amount} ضمن حدّك البالغ {percent}٪",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "يتطلب العرض التالي حدًا قدره {percent}٪. قد يؤدي رفع الحد إلى سعر أسوأ.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "العروض الحالية لا تغطي المبلغ بالكامل. جرّب مبادلة مبلغ أقل أو تقديم أمر محدد السعر.",
+  "Adjust limit": "تعديل الحد",
   "Recover funds": "استرداد الأموال",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "قد يرسل الاسترداد معاملة على السلسلة للمطالبة بأموال هذا التنفيذ أو ردّها. قد تُطبق رسوم الشبكة.",
   "The refund is not available yet. Check recovery and try again later.": "ردّ الأموال غير متاح بعد. تحقق من حالة الاسترداد وحاول لاحقًا.",

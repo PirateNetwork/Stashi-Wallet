@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "В пределах лимита {percent}% доступно {amount}",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "Для следующего предложения нужен лимит {percent}%. При повышении лимита цена может быть менее выгодной.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "Текущих предложений недостаточно для обмена всей суммы. Уменьшите сумму или создайте лимитный ордер.",
+  "Adjust limit": "Изменить лимит",
   "Recover funds": "Восстановить средства",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "При восстановлении может быть отправлена транзакция для получения или возврата средств по этой сделке. Возможна сетевая комиссия.",
   "The refund is not available yet. Check recovery and try again later.": "Возврат пока недоступен. Проверьте статус восстановления и повторите попытку позже.",

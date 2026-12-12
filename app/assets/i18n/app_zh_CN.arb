@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "在 {percent}% 的限制内可兑换 {amount}",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "下一笔报价需要将限额设为 {percent}%。提高限额可能会使成交价格更差。",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "当前报价不足以兑换全部金额。请减少兑换金额或使用限价单。",
+  "Adjust limit": "调整限额",
   "Recover funds": "找回资金",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "找回资金时可能会发送链上交易，以领取或退回这笔成交的资金。可能产生网络手续费。",
   "The refund is not available yet. Check recovery and try again later.": "暂时无法退款。请检查恢复状态，稍后重试。",

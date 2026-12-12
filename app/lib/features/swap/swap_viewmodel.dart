@@ -39,10 +39,19 @@ typedef SwapQuickAmountPreview = ({
   Decimal? grossReceive,
 });
 
+/// An amount the order book can cover at the selected price limit.
+/// A balance shortcut already selected it. Typed amounts need explicit consent.
+typedef SwapDepthNotice = ({
+  Decimal payAmount,
+  Decimal? nextOfferLimitPercent,
+  int? balancePercent,
+});
+
 typedef _BalancePortionQuote = ({
   SwapQuote quote,
   Decimal fundingFee,
   bool cappedByLiquidity,
+  Decimal? nextOfferLimitPercent,
 });
 
 typedef _QuickAmountContext = ({
@@ -158,7 +167,6 @@ class SwapViewModelState {
     this.reviewRefreshError,
     this.updatedReviewFields = const {},
     this.minReceiveAmountText,
-    this.availablePayAmount,
     this.fundingNetworkFee,
     this.arrReceivingAddress,
   });
@@ -181,7 +189,6 @@ class SwapViewModelState {
   final String? reviewRefreshError;
   final Set<SwapReviewField> updatedReviewFields;
   final String? minReceiveAmountText;
-  final Decimal? availablePayAmount;
   final Decimal? fundingNetworkFee;
   final String? arrReceivingAddress;
   final SwapAdvancedOrderType advancedOrderType;
@@ -215,7 +222,7 @@ class SwapViewModelState {
   final bool isAdvanced;
 
   /// Informational notice (not an error) - e.g. amount auto-capped by slippage.
-  final String? capNotice;
+  final SwapDepthNotice? capNotice;
 
   /// Validation message for the limit-price field (advanced limit orders).
   final String? limitPriceError;
@@ -288,7 +295,6 @@ class SwapViewModelState {
     String? reviewRefreshError,
     Set<SwapReviewField>? updatedReviewFields,
     String? minReceiveAmountText,
-    Decimal? availablePayAmount,
     Decimal? fundingNetworkFee,
     String? arrReceivingAddress,
     SwapAdvancedOrderType? advancedOrderType,
@@ -318,7 +324,7 @@ class SwapViewModelState {
     List<SwapIntent>? incompleteIntents,
     List<SwapIntent>? history,
     bool? isAdvanced,
-    String? capNotice,
+    SwapDepthNotice? capNotice,
     String? limitPriceError,
     bool? depositDetected,
     bool clearQuote = false,
@@ -370,9 +376,6 @@ class SwapViewModelState {
       minReceiveAmountText: clearQuote
           ? null
           : minReceiveAmountText ?? this.minReceiveAmountText,
-      availablePayAmount: clearCapNotice
-          ? null
-          : availablePayAmount ?? this.availablePayAmount,
       fundingNetworkFee: clearQuote
           ? null
           : fundingNetworkFee ?? this.fundingNetworkFee,
@@ -805,12 +808,6 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     state = state.copyWith(fundingSource: SwapFundingSource.swapBalance);
   }
 
-  void useAvailableLiquidity() {
-    final available = state.availablePayAmount;
-    if (available == null || available <= Decimal.zero) return;
-    updatePayAmount(formatSwapAmount(available));
-  }
-
   void selectSimpleAsset({required bool isPayRow, required SwapAsset asset}) {
     final currentPay = state.payAsset;
     final currentReceive = state.receiveAsset;
@@ -989,7 +986,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   }
 
   void updateSlippage(double value) {
-    if (!value.isFinite || value < 0.1 || value > 25) return;
+    if (!value.isFinite || value < 0.5 || value > maxSwapSlippagePercent) {
+      return;
+    }
+    final portion = state.capNotice?.balancePercent;
     _invalidateQuote();
     state = state.copyWith(
       slippagePercent: value,
@@ -997,7 +997,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       clearCapNotice: true,
       clearQuote: true,
     );
-    _scheduleQuote();
+    // Preserve the input that the user actually selected. A capped Max
+    // still asks for a fee-aware maximum, not the previous partial amount.
+    if (portion != null) {
+      unawaited(usePayBalancePortion(portion));
+    } else {
+      _scheduleQuote();
+    }
   }
 
   void updateLimitPrice(String value) {
@@ -2444,8 +2450,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
         fundingNetworkFee: result.fundingFee,
         capNotice: result.cappedByLiquidity
-            ? 'Amount reduced to what the order book can fill within your slippage limit.'
-                  .tr
+            ? (
+                payAmount: quote.plan.marketPayAmount,
+                nextOfferLimitPercent: result.nextOfferLimitPercent,
+                balancePercent: percent,
+              )
             : null,
       );
       if (batch != null) unawaited(_warmQuickAmounts(batch, percent, snapshot));
@@ -2678,6 +2687,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     // minimum. Every candidate that changes the principal needs its own fees.
     var principal = budget;
     var marketCeiling = budget;
+    Decimal? nextOfferLimitPercent;
     ({SwapQuote quote, Decimal fundingFee})? approved;
     for (var attempt = 0; attempt < 5; attempt++) {
       _requireCurrentPortion(current);
@@ -2718,6 +2728,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         }
         // A market order must not carry a remainder into review.
         marketCeiling = fillable;
+        nextOfferLimitPercent = quote.nextOfferLimitPercent;
         principal = fillable;
         approved = null;
         continue;
@@ -2754,6 +2765,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       quote: approved.quote,
       fundingFee: approved.fundingFee,
       cappedByLiquidity: marketCeiling < budget,
+      nextOfferLimitPercent: nextOfferLimitPercent,
     );
   }
 
@@ -2916,9 +2928,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           quote: null,
           clearQuote: true,
           isQuoting: false,
-          availablePayAmount: available,
-          capNotice:
-              'Only ${formatSwapAmount(available)} ${snapshot.payAsset.ticker} is available within your price limit. Choose this smaller trade or place a limit order.',
+          capNotice: (
+            payAmount: available,
+            nextOfferLimitPercent: quote.nextOfferLimitPercent,
+            balancePercent: null,
+          ),
         );
         return;
       }

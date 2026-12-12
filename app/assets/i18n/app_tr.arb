@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "%{percent} sınırınız dahilinde {amount}",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "Sonraki teklif için %{percent} sınırı gerekiyor. Sınırı yükseltmek daha kötü bir fiyata yol açabilir.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "Mevcut teklifler tutarın tamamını karşılamıyor. Daha küçük bir tutar deneyin veya limit emri verin.",
+  "Adjust limit": "Sınırı ayarla",
   "Recover funds": "Fonları kurtar",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Kurtarma, bu işlemin fonlarını almak veya iade etmek için bir blok zinciri işlemi gönderebilir. Ağ ücreti uygulanabilir.",
   "The refund is not available yet. Check recovery and try again later.": "İade henüz mümkün değil. Kurtarma durumunu kontrol edip daha sonra tekrar deneyin.",

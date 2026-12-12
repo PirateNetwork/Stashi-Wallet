@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "{amount} within your {percent}% limit",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "The next offer needs a {percent}% limit. A higher limit can mean a worse price.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "Current offers cannot fill the full amount. Try a smaller swap or a limit order.",
+  "Adjust limit": "Adjust limit",
   "Recover funds": "Recover funds",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.",
   "The refund is not available yet. Check recovery and try again later.": "The refund is not available yet. Check recovery and try again later.",

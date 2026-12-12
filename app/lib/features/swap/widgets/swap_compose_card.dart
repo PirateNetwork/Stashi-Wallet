@@ -9,7 +9,7 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../swap_viewmodel.dart'
-    show SwapBalanceShortfall, SwapQuickAmountPreview;
+    show SwapBalanceShortfall, SwapDepthNotice, SwapQuickAmountPreview;
 import 'swap_advanced_panel.dart';
 import 'swap_asset_icon.dart';
 import 'swap_balance_portion.dart';
@@ -46,7 +46,6 @@ class SwapComposeCard extends StatelessWidget {
     this.feeLabel,
     this.rateLabel,
     this.minimumReceiveLabel,
-    this.onUseAvailableLiquidity,
     this.totalDebitLabel,
     this.paymentTotalTitle,
     this.fundingControl,
@@ -61,7 +60,7 @@ class SwapComposeCard extends StatelessWidget {
   final String receiveAmount;
   final bool isQuoting;
   final String? quoteError;
-  final String? capNotice;
+  final SwapDepthNotice? capNotice;
   final String? walletBalance;
   final String ltcPayoutAddress;
   final double slippagePercent;
@@ -79,7 +78,6 @@ class SwapComposeCard extends StatelessWidget {
   final String? feeLabel;
   final String? rateLabel;
   final String? minimumReceiveLabel;
-  final VoidCallback? onUseAvailableLiquidity;
   final String? totalDebitLabel;
   final String? paymentTotalTitle;
   final Widget? fundingControl;
@@ -323,53 +321,13 @@ class SwapComposeCard extends StatelessWidget {
           ),
         ],
 
-        Align(
-          alignment: Alignment.centerRight,
-          child: SwapPriceProtection(
-            percent: slippagePercent,
-            onChanged: onSlippageChanged,
-          ),
+        SwapPriceProtection(
+          percent: slippagePercent,
+          onChanged: onSlippageChanged,
+          notice: capNotice,
+          payAsset: isBuy ? pair.relTicker : pair.baseTicker,
+          onPayAmountChanged: onPayAmountChanged,
         ),
-
-        if (capNotice != null) ...[
-          const SizedBox(height: PSpacing.lg),
-          Container(
-            padding: const EdgeInsets.all(PSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).warning.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-              border: Border.all(
-                color: AppColors.of(context).warning.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Row(
-              children: [
-                PIcon(
-                  Icons.info_outline,
-                  color: AppColors.of(context).warning,
-                  size: 20,
-                ),
-                const SizedBox(width: PSpacing.sm),
-                Expanded(
-                  child: Text(
-                    capNotice!,
-                    style: PTypography.bodySmall(
-                      color: AppColors.of(context).warning,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (onUseAvailableLiquidity != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: onUseAvailableLiquidity,
-                child: Text('Use available amount'.tr),
-              ),
-            ),
-        ],
 
         if (quoteError != null) ...[
           const SizedBox(height: PSpacing.lg),

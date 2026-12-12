@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "{amount} dentro do limite de {percent}%",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "A próxima oferta exige um limite de {percent}%. Um limite maior pode resultar em um preço menos favorável.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "As ofertas atuais não cobrem o valor total. Tente trocar um valor menor ou use uma ordem limitada.",
+  "Adjust limit": "Ajustar limite",
   "Recover funds": "Recuperar fundos",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "A recuperação pode enviar uma transação na blockchain para reivindicar ou reembolsar os fundos desta execução. Podem ser aplicadas taxas de rede.",
   "The refund is not available yet. Check recovery and try again later.": "O reembolso ainda não está disponível. Verifique a recuperação e tente novamente mais tarde.",

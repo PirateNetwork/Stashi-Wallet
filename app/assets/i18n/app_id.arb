@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "{amount} dalam batas {percent}% Anda",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "Penawaran berikutnya memerlukan batas {percent}%. Batas yang lebih tinggi dapat menghasilkan harga yang kurang menguntungkan.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "Penawaran saat ini tidak mencakup seluruh jumlah. Coba tukar jumlah yang lebih kecil atau buat order limit.",
+  "Adjust limit": "Ubah batas",
   "Recover funds": "Pulihkan dana",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Pemulihan dapat mengirim transaksi blockchain untuk mengklaim atau mengembalikan dana eksekusi ini. Biaya jaringan mungkin berlaku.",
   "The refund is not available yet. Check recovery and try again later.": "Pengembalian dana belum tersedia. Periksa pemulihan dan coba lagi nanti.",

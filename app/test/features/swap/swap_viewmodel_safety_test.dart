@@ -1027,6 +1027,56 @@ void main() {
     },
   );
 
+  test('price protection leaves a typed amount intact until a new quote is requested', () async {
+    final engine = _ControlledOrchestrator()
+      ..balanceOverride = Decimal.fromInt(200)
+      ..sellMarketCapacity = Decimal.fromInt(60);
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.setSide(SwapSide.sellArrr);
+    harness.vm.updatePayAmount('100');
+    await _until(() => harness.state.capNotice != null);
+    expect(harness.state.payAmountText, '100');
+    expect(harness.state.slippagePercent, 1);
+    expect(harness.state.capNotice!.balancePercent, isNull);
+    expect(harness.state.capNotice!.payAmount, Decimal.fromInt(60));
+    expect(harness.state.quote, isNull);
+    engine.sellMarketCapacity = Decimal.fromInt(100);
+    harness.vm.updateSlippage(2);
+    expect(harness.state.capNotice, isNull);
+    await _until(() => harness.state.quote != null);
+    expect(harness.state.payAmountText, '100');
+    expect(harness.state.slippagePercent, 2);
+    expect(engine.executeCalls, 0);
+  });
+
+  test(
+    'changing the limit recalculates a capped balance shortcut including fees',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..balanceOverride = Decimal.fromInt(200)
+        ..sellMarketCapacity = Decimal.fromInt(60);
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setSide(SwapSide.sellArrr);
+      await harness.vm.usePayBalancePortion(50);
+      expect(harness.state.payAmountText, '60');
+      engine.sellMarketCapacity = Decimal.fromInt(120);
+      harness.vm.updateSlippage(2.4);
+      await _until(() => harness.state.quote != null);
+      expect(harness.state.capNotice, isNull);
+      final quote = harness.state.quote!;
+      expect(quote.plan.marketPayAmount, greaterThan(Decimal.fromInt(60)));
+      expect(
+        await engine.fundingRequirement(quote),
+        lessThanOrEqualTo(Decimal.fromInt(100)),
+      );
+      expect(engine.executeCalls, 0);
+    },
+  );
+
   test(
     'market sell Max uses the available depth within the slippage limit',
     () async {
@@ -1042,7 +1092,8 @@ void main() {
       await harness.vm.usePayBalancePortion(100);
 
       expect(harness.state.quoteError, isNull);
-      expect(harness.state.capNotice, isNotNull);
+      expect(harness.state.capNotice!.balancePercent, 100);
+      expect(harness.state.capNotice!.payAmount, marketCapacity);
       expect(harness.state.payAmountText, '275.62');
       final quote = harness.state.quote!;
       expect(quote.plan.hasLimitRemainder, isFalse);

@@ -1,4 +1,8 @@
 {
+  "{amount} within your {percent}% limit": "{amount} binnen je limiet van {percent}%",
+  "The next offer needs a {percent}% limit. A higher limit can mean a worse price.": "Voor het volgende aanbod is een limiet van {percent}% nodig. Een hogere limiet kan een ongunstigere prijs opleveren.",
+  "Current offers cannot fill the full amount. Try a smaller swap or a limit order.": "Het huidige aanbod dekt niet het hele bedrag. Probeer een kleiner bedrag of een limietorder.",
+  "Adjust limit": "Limiet aanpassen",
   "Recover funds": "Tegoed herstellen",
   "Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.": "Bij herstel kan een blockchaintransactie worden verzonden om de tegoeden van deze uitvoering te claimen of terug te betalen. Er kunnen netwerkkosten gelden.",
   "The refund is not available yet. Check recovery and try again later.": "Terugbetaling is nog niet mogelijk. Controleer het herstel en probeer het later opnieuw.",

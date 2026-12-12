@@ -591,10 +591,6 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                       state.minReceiveAmountText == null
                   ? null
                   : '${state.minReceiveAmountText} ${state.receiveAsset.ticker}',
-              onUseAvailableLiquidity:
-                  (state.availablePayAmount ?? Decimal.zero) > Decimal.zero
-                  ? vm.useAvailableLiquidity
-                  : null,
               totalDebitLabel: _totalDebitLabel(state),
               paymentTotalTitle: _paymentTotalTitle(state),
               fundingControl: SizedBox(
