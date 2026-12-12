@@ -10,7 +10,7 @@
 //! - Rollback on interruption/corruption/reorg
 
 use crate::block_cache::{acquire_inflight, BlockCache, InflightLease, InflightToken};
-use crate::client::{CompactBlockData, LightdInfo, TransportMode, TreeState};
+use crate::client::{CompactBlockData, CompactTx, LightdInfo, TransportMode, TreeState};
 use crate::intake::{
     local_batch_prefix_len, AdaptiveDurableSegmentController, AdaptiveScanBatcher,
     AdaptiveShieldedWorkBatcher, DurableSegmentObservation, LocalBatchWeight, PrefetchReservation,
@@ -11913,19 +11913,19 @@ impl TrialDecryptKeys {
 }
 
 #[derive(Clone, Debug)]
-struct SaplingOutputMeta {
+struct SaplingOutputMeta<'a> {
     height: u64,
     tx_index: usize,
     output_index: usize,
-    tx_hash_index: usize,
+    tx: &'a CompactTx,
 }
 
 #[derive(Clone, Debug)]
-struct OrchardOutputMeta {
+struct OrchardOutputMeta<'a> {
     height: u64,
     tx_index: usize,
     output_index: usize,
-    tx_hash_index: usize,
+    tx: &'a CompactTx,
     commitment: [u8; 32],
 }
 
@@ -12184,18 +12184,12 @@ fn trial_decrypt_batch_impl(
             .map(|tx| tx.actions.len())
             .sum()
     };
-    let transaction_capacity = if sapling_ivks.is_empty() && orchard_ivks.is_empty() {
-        0
-    } else {
-        blocks.iter().map(|block| block.transactions.len()).sum()
-    };
     let mut sapling_outputs: Vec<(SaplingDomain, SaplingBatchOutput)> =
         Vec::with_capacity(sapling_output_capacity);
-    let mut sapling_meta: Vec<SaplingOutputMeta> = Vec::with_capacity(sapling_output_capacity);
+    let mut sapling_meta: Vec<SaplingOutputMeta<'_>> = Vec::with_capacity(sapling_output_capacity);
     let mut orchard_outputs: Vec<(IronwoodDomain, CompactAction)> =
         Vec::with_capacity(orchard_output_capacity);
-    let mut orchard_meta: Vec<OrchardOutputMeta> = Vec::with_capacity(orchard_output_capacity);
-    let mut tx_hashes: Vec<Vec<u8>> = Vec::with_capacity(transaction_capacity);
+    let mut orchard_meta: Vec<OrchardOutputMeta<'_>> = Vec::with_capacity(orchard_output_capacity);
     let network = PirateNetwork::default();
 
     for block in blocks {
@@ -12204,13 +12198,6 @@ fn trial_decrypt_batch_impl(
             .then(|| zip212_enforcement(&network, BlockHeight::from_u32(height as u32)));
         for (tx_idx, tx) in block.transactions.iter().enumerate() {
             let tx_index = tx.index.unwrap_or(tx_idx as u64) as usize;
-            let has_decryptable_pool = (!sapling_ivks.is_empty() && !tx.outputs.is_empty())
-                || (!orchard_ivks.is_empty() && !tx.actions.is_empty());
-            let tx_hash_index = has_decryptable_pool.then(|| {
-                let index = tx_hashes.len();
-                tx_hashes.push(tx.hash.clone());
-                index
-            });
 
             if !sapling_ivks.is_empty() {
                 for (output_idx, output) in tx.outputs.iter().enumerate() {
@@ -12243,8 +12230,7 @@ fn trial_decrypt_batch_impl(
                         height,
                         tx_index,
                         output_index: output_idx,
-                        tx_hash_index: tx_hash_index
-                            .expect("Sapling outputs require a cached transaction hash"),
+                        tx,
                     });
                 }
             }
@@ -12292,8 +12278,7 @@ fn trial_decrypt_batch_impl(
                         height,
                         tx_index,
                         output_index: action_idx,
-                        tx_hash_index: tx_hash_index
-                            .expect("Orchard actions require a cached transaction hash"),
+                        tx,
                         commitment: cmx.to_bytes(),
                     });
                 }
@@ -12335,7 +12320,7 @@ fn trial_decrypt_batch_impl(
                     [0u8; 32],
                     Vec::new(),
                 );
-                note_rec.set_tx_hash(tx_hashes[meta.tx_hash_index].clone());
+                note_rec.set_tx_hash(meta.tx.hash.clone());
                 note_rec.key_id = key_id;
                 note_rec.address_scope = scope;
                 note_rec.diversifier = address.diversifier().0.to_vec();
@@ -12381,7 +12366,7 @@ fn trial_decrypt_batch_impl(
                     encrypted_memo: Vec::new(),
                     position: Some(0),
                 });
-                note_rec.set_tx_hash(tx_hashes[meta.tx_hash_index].clone());
+                note_rec.set_tx_hash(meta.tx.hash.clone());
                 note_rec.key_id = key_id;
                 note_rec.address_scope = scope;
                 note_rec.diversifier = address.diversifier().as_array().to_vec();
@@ -14387,9 +14372,52 @@ mod tests {
 
     #[tokio::test]
     async fn one_batch_lookahead_matches_sequential_trial_decryption() {
-        let engine = SyncEngine::new("http://127.0.0.1:9067".to_string(), 1);
-        let blocks = linked_compact_blocks(42, 45);
+        let mut engine = SyncEngine::with_config(
+            "http://127.0.0.1:9067".to_string(),
+            1,
+            SyncConfig {
+                max_parallel_decrypt: 2,
+                ..SyncConfig::default()
+            },
+        );
+        engine
+            .trial_decrypt_keys
+            .sapling_ivks
+            .push(PreparedIncomingViewingKey::new(&SaplingIvk(
+                jubjub::Fr::from(2u64),
+            )));
+        let mut blocks = linked_compact_blocks(4_200_000, 4_200_001);
+        let output = |recipient, seed| {
+            let encrypted = sapling_benchmark_output(recipient, seed);
+            crate::client::CompactSaplingOutput {
+                cmu: encrypted.cmu.to_vec(),
+                ephemeral_key: encrypted.epk.to_vec(),
+                ciphertext: encrypted.ciphertext.to_vec(),
+            }
+        };
+        // Put a hit on each side of a worker boundary. The transaction
+        // index on the wire need not be its index in the compact block.
+        let miss = output(11, 7);
+        for (block, (index, hash, hit)) in blocks.iter_mut().zip([(3, 0x11, 63), (5, 0x22, 0)]) {
+            let mut outputs = vec![miss.clone(); 64];
+            outputs[hit] = output(2, hash);
+            block.transactions.push(CompactTx {
+                index: Some(index),
+                hash: vec![hash; 32],
+                outputs,
+                ..Default::default()
+            });
+        }
+        engine.config.max_parallel_decrypt = 1;
         let sequential = engine.trial_decrypt_batch(&blocks).await.unwrap().0;
+        engine.config.max_parallel_decrypt = 2;
+        assert_eq!(
+            sequential
+                .iter()
+                .map(|note| (note.tx_index, note.output_index, note.tx_hash.clone()))
+                .collect::<Vec<_>>(),
+            [(3, 63, vec![0x11; 32]), (5, 0, vec![0x22; 32])]
+        );
         let (sender, receiver) = mpsc::channel(1);
         sender
             .send(Ok(fetched_test_batch(blocks.clone())))
@@ -14398,8 +14426,8 @@ mod tests {
         drop(sender);
         let producer = tokio::spawn(async {});
         let mut queue = VecDeque::from([PrefetchTask {
-            start: 42,
-            end: 45,
+            start: 4_200_000,
+            end: 4_200_001,
             payload: Some(PrefetchPayload::Fetch {
                 receiver,
                 handle: producer,
@@ -14420,11 +14448,11 @@ mod tests {
         assert_eq!(
             sequential
                 .iter()
-                .map(|note| (&note.tx_hash, note.output_index, note.value))
+                .map(|note| (&note.tx_hash, note.tx_index, note.output_index, note.value))
                 .collect::<Vec<_>>(),
             prepared
                 .iter()
-                .map(|note| (&note.tx_hash, note.output_index, note.value))
+                .map(|note| (&note.tx_hash, note.tx_index, note.output_index, note.value))
                 .collect::<Vec<_>>()
         );
         assert_eq!(received.fetched.blocks.len(), blocks.len());
