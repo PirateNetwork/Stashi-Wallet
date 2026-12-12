@@ -1250,7 +1250,8 @@ jobs:
     env:
       JAVA_VERSION: "21"
       ANDROID_BUILD_TOOLS_VERSION: "37.0.0"
-      ANDROID_PLATFORM_VERSION: "37"
+      # The SDK package for compileSdk 37 includes the minor API level.
+      ANDROID_PLATFORM_VERSION: "37.0"
       ANDROID_NDK_VERSION: "27.1.12297006"
     needs:
       - backend-release-plan
@@ -1323,12 +1324,11 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          # Command-line tools are installed by the action; legacy 'tools' is retired.
-          packages: platform-tools
-
-      - name: Install Android SDK packages
-        run: |
-          yes | sdkmanager "platforms;android-${{ env.ANDROID_PLATFORM_VERSION }}" "build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }}" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+          packages: >-
+            platform-tools
+            platforms;android-${{ env.ANDROID_PLATFORM_VERSION }}
+            build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }}
+            ndk;${{ env.ANDROID_NDK_VERSION }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
