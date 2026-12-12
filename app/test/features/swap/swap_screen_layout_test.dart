@@ -1082,7 +1082,7 @@ void main() {
                 step: SwapUiStep.error,
                 activeIntent: intent,
                 progress: SwapProgressStage.failed,
-                executionError: 'Recovery may send a blockchain transaction to claim or refund this fill. Network fees may apply.',
+                executionError: 'Stashi will ask before sending a claim or refund. Network fees may apply.',
               ),
               advanced: false,
               brightness: brightness,

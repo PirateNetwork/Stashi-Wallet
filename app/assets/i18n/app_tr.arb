@@ -1591,6 +1591,7 @@
   "Funding": "Funding",
   "Funding is awaiting confirmation. Resume this record or recover its balance.": "Funding is awaiting confirmation. Resume this record or recover its balance.",
   "Funding sent. Waiting for confirmed ARRR before reviewing final costs.": "Funding sent. Waiting for confirmed ARRR before reviewing final costs.",
+  "Stashi will ask before sending a claim or refund. Network fees may apply.": "Stashi, tahsilat veya iade talebini göndermeden önce onayınızı ister. Ağ ücreti uygulanabilir.",
   "Funds may still be locked on-chain. A timeout does not mean they are lost or that a refund has completed. Check the recovery details before starting another swap.": "Funds may still be locked on-chain. A timeout does not mean they are lost or that a refund has completed. Check the recovery details before starting another swap.",
   "Funds need attention": "Funds need attention",
   "Funds remain in a pending refund. Check recovery; no Stashi fee is collected for a refunded fill.": "Funds remain in a pending refund. Check recovery; no Stashi fee is collected for a refunded fill.",
