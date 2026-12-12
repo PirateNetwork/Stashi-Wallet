@@ -567,6 +567,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               isMaxApplied: state.isMaxApplied,
               quoteError: state.quoteError,
               capNotice: state.capNotice,
+              editingReceive: state.amountInputMode == SwapAmountInputMode.receive,
               walletBalance: walletBalance,
               ltcPayoutAddress: state.ltcPayoutAddress,
               useSwapReceivingAddress: state.useSwapReceivingAddress,

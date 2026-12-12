@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/swaps/swap_candle_providers.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/ui/atoms/p_button.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 import 'package:pirate_wallet/features/swap/widgets/swap_advanced_panel.dart';
+import 'package:pirate_wallet/features/swap/widgets/swap_price_protection.dart';
 
 SwapOrderbookLevel level(String price, String amount) => SwapOrderbookLevel(
   priceLtcPerArrr: Decimal.parse(price),
@@ -81,37 +83,81 @@ void main() {
     expect(find.text('Apply limit'), findsNothing);
   });
 
+  testWidgets('the limit for the full amount requires explicit approval', (
+    tester,
+  ) async {
+    double? applied;
+    await _pump(
+      tester,
+      MaterialApp(
+        theme: PTheme.light(),
+        home: Scaffold(
+          body: SwapPriceProtection(
+            percent: 1,
+            payAsset: 'LTC',
+            onPayAmountChanged: (_) => fail('Unexpected size change'),
+            onChanged: (limit) => applied = limit,
+            notice: (
+              payAmount: Decimal.parse('0.25'),
+              fullAmountLimitPercent: Decimal.parse('2.4'),
+              balancePercent: null,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Adjust limit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2.4%'));
+    await tester.pump();
+    expect(applied, isNull);
+    await tester.tap(find.text('Apply limit'));
+    await tester.pumpAndSettle();
+    expect(applied, 2.4);
+  });
+
   testWidgets(
-    'additional depth offers the next limit once and waits for approval',
+    'custom limits allow local decimals and reject values outside the cap',
     (tester) async {
       double? applied;
       await _pump(
         tester,
         MaterialApp(
-          theme: PTheme.light(),
+          theme: PTheme.dark(),
           home: Scaffold(
             body: SwapPriceProtection(
+              payAsset: 'ARRR',
+              onPayAmountChanged: (_) {},
               percent: 1,
-              payAsset: 'LTC',
-              onPayAmountChanged: (_) => fail('Unexpected size change'),
-              onChanged: (limit) => applied = limit,
-              notice: (
-                payAmount: Decimal.parse('0.25'),
-                fullAmountLimitPercent: Decimal.parse('2.4'),
-                balancePercent: null,
-              ),
+              onChanged: (value) => applied = value,
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Adjust limit'));
+      await tester.tap(find.text('Price protection · 1.0%'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('2.4%'));
-      await tester.pump();
+      expect(find.textContaining('Large limits'), findsNothing);
+      for (final bad in ['0.4', '25.1']) {
+        await tester.enterText(find.byType(TextField), bad);
+        await tester.pumpAndSettle();
+        expect(find.text('Enter a value from 0.5 to 25.'), findsOneWidget);
+        expect(
+          tester
+              .widget<PButton>(find.widgetWithText(PButton, 'Apply limit'))
+              .onPressed,
+          isNull,
+        );
+      }
+      await tester.enterText(find.byType(TextField), '25');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Large limits'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '1,7');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Large limits'), findsNothing);
       expect(applied, isNull);
       await tester.tap(find.text('Apply limit'));
       await tester.pumpAndSettle();
-      expect(applied, 2.4);
+      expect(applied, 1.7);
     },
   );
 

@@ -1002,8 +1002,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Current offers cannot fill'), findsOneWidget);
-      expect(find.textContaining('The next offer'), findsNothing);
+      expect(find.textContaining('No full quote'), findsOneWidget);
+      expect(find.textContaining('for the full amount'), findsNothing);
       await _capture(tester, 'depth-thin-$label');
       await tester.pumpWidget(const SizedBox.shrink());
       tester.view.physicalSize = const Size(320, 680);

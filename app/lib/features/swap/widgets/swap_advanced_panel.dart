@@ -17,6 +17,7 @@ import '../swap_viewmodel.dart';
 import 'swap_orderbook_depth.dart';
 import 'swap_orderbook_panel.dart';
 import 'swap_asset_icon.dart';
+import 'swap_price_protection.dart';
 import 'swap_balance_portion.dart';
 import 'swap_dropdown.dart';
 import 'swap_market_chart.dart';
@@ -566,6 +567,7 @@ class _TradeForm extends StatelessWidget {
               },
             ),
             const SizedBox(height: 8),
+            if (!isLimit && state.capNotice != null) protection,
             if (isLimit && state.quote != null) ...[
               SwapExecutionSummary(plan: state.quote!.plan),
               const SizedBox(height: 8),
@@ -665,7 +667,6 @@ class _TradeForm extends StatelessWidget {
                 ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
               ),
             if (widget.fundingStatus != null) widget.fundingStatus!,
-            if (!isLimit && state.capNotice != null) protection,
             if (compactTicket) ...[
               const SizedBox(height: 14),
               if (widget.totalDebitLabel != null)
@@ -797,233 +798,5 @@ class _TicketValue extends StatelessWidget {
         ],
       );
     },
-  );
-}
-
-class SwapPriceProtection extends StatelessWidget {
-  const SwapPriceProtection({
-    required this.percent,
-    required this.onChanged,
-    this.notice,
-    required this.payAsset,
-    required this.onPayAmountChanged,
-    this.compact = false,
-    super.key,
-  });
-  final double percent;
-  final ValueChanged<double> onChanged;
-  final bool compact;
-  final SwapDepthNotice? notice;
-  final String payAsset;
-  final ValueChanged<String> onPayAmountChanged;
-
-  Future<void> _edit(BuildContext context) async {
-    final value = await showDialog<double>(
-      context: context,
-      builder: (context) => _PriceProtectionDialog(
-        percent: percent,
-        nextOffer: notice?.fullAmountLimitPercent?.toDouble(),
-      ),
-    );
-    if (context.mounted && value != null) onChanged(value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final depth = notice;
-    final limit = percent.toStringAsFixed(1);
-    if (depth == null) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => _edit(context),
-          icon: const PIcon(Icons.tune_rounded, size: 16),
-          label: Text(
-            (compact
-                    ? 'Slippage · {percent}%'
-                    : 'Price protection · {percent}%')
-                .trArgs({'percent': limit}),
-          ),
-        ),
-      );
-    }
-
-    final colors = AppColors.of(context);
-    final amount = formatSwapAmount(depth.payAmount);
-    final next = depth.fullAmountLimitPercent;
-    return Container(
-      margin: const EdgeInsets.only(top: PSpacing.md),
-      padding: const EdgeInsets.all(PSpacing.md),
-      decoration: BoxDecoration(
-        color: colors.selectedBackground,
-        borderRadius: BorderRadius.circular(PSpacing.radiusMD),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              PIcon(Icons.tune_rounded, size: 18, color: colors.textPrimary),
-              const SizedBox(width: PSpacing.sm),
-              Expanded(
-                child: Text(
-                  '{amount} within your {percent}% limit'.trArgs({
-                    'amount': '$amount $payAsset',
-                    'percent': limit,
-                  }),
-                  style: PTypography.bodyMedium(color: colors.textPrimary)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: PSpacing.sm),
-          Text(
-            next != null
-                ? 'The next offer needs a {percent}% limit. A higher limit can mean a worse price.'
-                      .trArgs({'percent': next.toStringAsFixed(1)})
-                : depth.balancePercent != null
-                ? 'Amount reduced to what the order book can fill within your slippage limit.'
-                      .tr
-                : 'Current offers cannot fill the full amount. Try a smaller swap or a limit order.'
-                      .tr,
-            style: PTypography.bodySmall(color: colors.textSecondary),
-          ),
-          const SizedBox(height: PSpacing.md),
-          Wrap(
-            spacing: PSpacing.sm,
-            runSpacing: PSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (depth.balancePercent == null)
-                PButton(
-                  size: PButtonSize.small,
-                  onPressed: () => onPayAmountChanged(amount),
-                  text: 'Use available amount'.tr,
-                ),
-              PButton(
-                size: PButtonSize.small,
-                variant: PButtonVariant.outline,
-                onPressed: () => _edit(context),
-                text: 'Adjust limit'.tr,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PriceProtectionDialog extends StatefulWidget {
-  const _PriceProtectionDialog({required this.percent, this.nextOffer});
-  final double? nextOffer;
-  final double percent;
-  @override
-  State<_PriceProtectionDialog> createState() => _PriceProtectionDialogState();
-}
-
-class _PriceProtectionDialogState extends State<_PriceProtectionDialog> {
-  late final _controller = TextEditingController(
-    text: widget.percent.toStringAsFixed(1),
-  );
-  String? _error;
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    title: Text('Price protection'.tr),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Maximum price movement you allow before matching. A higher limit can result in a worse price.'
-                .tr,
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final value in (<double>{
-                0.5,
-                1,
-                2,
-                5,
-                ?widget.nextOffer,
-              }.toList()..sort()))
-                PButton(
-                  text: '$value%',
-                  variant: value == double.tryParse(_controller.text)
-                      ? PButtonVariant.soft
-                      : PButtonVariant.outline,
-                  onPressed: () {
-                    setState(() {
-                      _controller.text = value.toStringAsFixed(1);
-                      _error = null;
-                    });
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Current limit: {percent}%'.trArgs({
-              'percent': widget.percent.toStringAsFixed(1),
-            }),
-            style: PTypography.bodySmall(
-              color: AppColors.of(context).textSecondary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _controller,
-            onChanged: (_) => setState(() => _error = null),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Custom limit (%)'.tr,
-              errorText: _error,
-            ),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,1}')),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Large limits expose you to worse execution prices. Consider a limit order instead.'
-                .tr,
-            style: PTypography.bodySmall(color: AppColors.of(context).warning),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text('Cancel'.tr),
-      ),
-      TextButton(
-        onPressed: () {
-          final value = double.tryParse(_controller.text);
-          if (value == null ||
-              !value.isFinite ||
-              value < 0.5 ||
-              value > maxSwapSlippagePercent) {
-            setState(() => _error = 'Enter a value from 0.5 to 25.'.tr);
-            return;
-          }
-          Navigator.pop(context, value);
-        },
-        child: Text('Apply limit'.tr),
-      ),
-    ],
   );
 }

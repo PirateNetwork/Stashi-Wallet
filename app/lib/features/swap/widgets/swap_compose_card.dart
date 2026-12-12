@@ -10,7 +10,7 @@ import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../swap_viewmodel.dart'
     show SwapBalanceShortfall, SwapDepthNotice, SwapQuickAmountPreview;
-import 'swap_advanced_panel.dart';
+import 'swap_price_protection.dart';
 import 'swap_asset_icon.dart';
 import 'swap_balance_portion.dart';
 import 'swap_receiving_address.dart';
@@ -43,6 +43,7 @@ class SwapComposeCard extends StatelessWidget {
     this.isMaxApplied = false,
     this.onAssetSelected,
     this.capNotice,
+    this.editingReceive = false,
     this.feeLabel,
     this.rateLabel,
     this.minimumReceiveLabel,
@@ -61,6 +62,7 @@ class SwapComposeCard extends StatelessWidget {
   final bool isQuoting;
   final String? quoteError;
   final SwapDepthNotice? capNotice;
+  final bool editingReceive;
   final String? walletBalance;
   final String ltcPayoutAddress;
   final double slippagePercent;
@@ -158,6 +160,13 @@ class SwapComposeCard extends StatelessWidget {
     final grossReceive = pending?.grossReceive;
     final shortfall = balanceShortfall;
     final partial = capNotice != null && capNotice!.balancePercent == null;
+    final protection = SwapPriceProtection(
+      percent: slippagePercent,
+      onChanged: onSlippageChanged,
+      notice: capNotice,
+      payAsset: isBuy ? pair.relTicker : pair.baseTicker,
+      onPayAmountChanged: onPayAmountChanged,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -191,6 +200,9 @@ class SwapComposeCard extends StatelessWidget {
                         currentAsset: isBuy ? pair.relAsset : SwapAsset.arrr,
                       ),
                 isTop: true,
+                depthNotice: capNotice != null && !editingReceive
+                    ? protection
+                    : null,
                 balanceShortfall: shortfall,
                 fundingControl: fundingControl,
                 balancePortions: onBalancePortion == null
@@ -270,6 +282,9 @@ class SwapComposeCard extends StatelessWidget {
                         currentAsset: isBuy ? SwapAsset.arrr : pair.relAsset,
                       ),
                 isTop: false,
+                depthNotice: capNotice != null && editingReceive
+                    ? protection
+                    : null,
                 fundingControl: isBuy ? null : _receivingAddressField(context),
               ),
             ],
@@ -324,13 +339,7 @@ class SwapComposeCard extends StatelessWidget {
           ),
         ],
 
-        SwapPriceProtection(
-          percent: slippagePercent,
-          onChanged: onSlippageChanged,
-          notice: capNotice,
-          payAsset: isBuy ? pair.relTicker : pair.baseTicker,
-          onPayAmountChanged: onPayAmountChanged,
-        ),
+        if (capNotice == null) protection,
 
         if (quoteError != null) ...[
           const SizedBox(height: PSpacing.lg),
@@ -480,6 +489,7 @@ class _PremiumAssetInput extends StatefulWidget {
     this.onAssetTap,
     this.fundingControl,
     this.balancePortions,
+    this.depthNotice,
     this.balanceShortfall,
     this.readOnly = false,
   });
@@ -494,6 +504,7 @@ class _PremiumAssetInput extends StatefulWidget {
   final VoidCallback? onAssetTap;
   final Widget? fundingControl;
   final Widget? balancePortions;
+  final Widget? depthNotice;
   final SwapBalanceShortfall? balanceShortfall;
   final bool readOnly;
 
@@ -710,6 +721,7 @@ class _PremiumAssetInputState extends State<_PremiumAssetInput> {
               ),
             ],
           ),
+          ?widget.depthNotice,
           const SizedBox(height: 12),
           if (widget.fundingControl != null)
             widget.fundingControl!

@@ -23,6 +23,56 @@ Widget _app(Widget child, {double scale = 1}) => MaterialApp(
 );
 
 void main() {
+  for (final receive in [false, true]) {
+    testWidgets(
+      'price protection stays above the keyboard when editing ${receive ? 'receive' : 'pay'}',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1;
+        tester.view.viewInsets = const FakeViewPadding(bottom: 338);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(
+            Column(
+              children: [
+                const SizedBox(height: 180),
+                SwapComposeCard(
+                  pair: SwapPair.arrrLtc,
+                  side: SwapSide.sellArrr,
+                  payAmount: receive ? '' : '64.6',
+                  receiveAmount: receive ? '0.1614' : '',
+                  editingReceive: receive,
+                  isQuoting: false,
+                  capNotice: (
+                    payAmount: Decimal.parse('64.5'),
+                    fullAmountLimitPercent: Decimal.parse('2.4'),
+                    balancePercent: null,
+                  ),
+                  quoteError: null,
+                  walletBalance: '250',
+                  ltcPayoutAddress: '',
+                  slippagePercent: 1,
+                  onPayAmountChanged: (_) {},
+                  onReceiveAmountChanged: (_) {},
+                  onFlip: () {},
+                  onLtcAddressChanged: (_) {},
+                  onSlippageChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Adjust limit').hitTestable(), findsOneWidget);
+        expect(find.text('Use available amount').hitTestable(), findsOneWidget);
+        expect(
+          find.text(receive ? '0.1614' : '64.6').hitTestable(),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
   testWidgets(
     'a seller enters the payout address in the receive panel before fees',
     (tester) async {
