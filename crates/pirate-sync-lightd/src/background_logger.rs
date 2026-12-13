@@ -58,14 +58,14 @@ impl BackgroundSyncLogger {
         let event = BackgroundSyncEvent::Started {
             mode: mode.to_string(),
             wallet_id: wallet_id.to_string(),
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: pirate_storage_sqlite::now_rfc3339(),
         };
 
         info!(
             event = "background_sync_started",
             mode = %mode,
             wallet_id = %wallet_id,
-            timestamp = %chrono::Utc::now().to_rfc3339(),
+            timestamp = %pirate_storage_sqlite::now_rfc3339(),
             "Background sync started"
         );
 

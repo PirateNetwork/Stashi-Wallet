@@ -215,7 +215,7 @@ fn get_or_create_receive_address(
         address: addr_string.clone(),
         address_type,
         label: None,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         color_tag: pirate_storage_sqlite::address_book::ColorTag::None,
         address_scope: pirate_storage_sqlite::AddressScope::External,
     };
@@ -272,7 +272,7 @@ pub(super) fn next_receive_address(wallet_id: WalletId) -> Result<String> {
                 address: addr_string,
                 address_type,
                 label: None,
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
                 color_tag: pirate_storage_sqlite::address_book::ColorTag::None,
                 address_scope: pirate_storage_sqlite::AddressScope::External,
             })
@@ -362,7 +362,7 @@ pub(super) fn list_address_balances(
     const MIN_DEPTH: u64 = 1;
     let confirmation_threshold = current_height.saturating_sub(MIN_DEPTH.saturating_sub(1));
 
-    let created_at = chrono::Utc::now().timestamp();
+    let created_at = time::UtcDateTime::now().unix_timestamp();
     for note in notes.iter_mut() {
         let Some(note_bytes) = note.note.as_deref() else {
             continue;

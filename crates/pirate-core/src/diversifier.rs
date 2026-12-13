@@ -93,9 +93,9 @@ pub struct AddressUsage {
     /// Whether address has been used in a spend
     pub has_spent: bool,
     /// Last shared timestamp
-    pub last_shared: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_shared: Option<time::UtcDateTime>,
     /// First receive timestamp
-    pub first_receive: Option<chrono::DateTime<chrono::Utc>>,
+    pub first_receive: Option<time::UtcDateTime>,
     /// Label
     pub label: Option<String>,
 }
@@ -117,14 +117,14 @@ impl AddressUsage {
     /// Mark as shared (given out)
     pub fn mark_shared(&mut self) {
         self.share_count += 1;
-        self.last_shared = Some(chrono::Utc::now());
+        self.last_shared = Some(time::UtcDateTime::now());
     }
 
     /// Mark as having received funds
     pub fn mark_received(&mut self) {
         if !self.has_received {
             self.has_received = true;
-            self.first_receive = Some(chrono::Utc::now());
+            self.first_receive = Some(time::UtcDateTime::now());
         }
     }
 

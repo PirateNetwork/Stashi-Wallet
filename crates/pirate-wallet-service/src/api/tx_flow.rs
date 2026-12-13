@@ -916,7 +916,7 @@ fn build_tx_internal(
     if required_total > available_balance {
         pirate_core::debug_log::append_line_fmt(format_args!(
             r#"{{"id":"log_build_tx_rejected","timestamp":{},"message":"Transaction preparation rejected","data":{{"reason_code":"INSUFFICIENT_SELECTABLE_FUNDS","selectable_notes":{},"anchor_height":{}}}}}"#,
-            chrono::Utc::now().timestamp_millis(),
+            unix_timestamp_millis(),
             selectable_notes.len(),
             anchor_height,
         ));
@@ -980,7 +980,7 @@ fn build_tx_internal(
         input_total: selected_input_total,
         num_inputs: selected_notes.len() as u32,
         expiry_height,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
     };
 
     store_pending_sign_context(
@@ -1647,7 +1647,7 @@ fn sign_tx_internal(
             address: change_addr,
             address_type,
             label: None,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             color_tag: pirate_storage_sqlite::address_book::ColorTag::None,
             address_scope: pirate_storage_sqlite::AddressScope::Internal,
         };

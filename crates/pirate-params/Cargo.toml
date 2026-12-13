@@ -10,7 +10,6 @@ repository.workspace = true
 # Network parameters with stable dependencies
 serde = { workspace = true }
 serde_json = { workspace = true }
-chrono = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

@@ -256,7 +256,7 @@ fn rotate_donation_contact(
     // This includes legacy contacts; deleted defaults are never reinserted.
     tx.execute(
         "UPDATE address_book SET address = ?2, updated_at = ?3 WHERE address = ?1",
-        rusqlite::params![old, replacement, chrono::Utc::now().to_rfc3339()],
+        rusqlite::params![old, replacement, crate::now_rfc3339()],
     )?;
     Ok(())
 }
@@ -2743,7 +2743,11 @@ mod donation_contact_upgrade_tests {
             .unwrap()
             .unwrap();
         assert_ne!(migrated.updated_at, dev.updated_at);
-        assert!(chrono::DateTime::parse_from_rfc3339(&migrated.updated_at).is_ok());
+        assert!(time::OffsetDateTime::parse(
+            &migrated.updated_at,
+            &time::format_description::well_known::Rfc3339
+        )
+        .is_ok());
         dev.address = IRONWOOD_DEV_FUND.into();
         dev.updated_at = migrated.updated_at.clone();
         assert_same_contact(&migrated, &dev);

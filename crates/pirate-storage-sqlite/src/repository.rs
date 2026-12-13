@@ -817,7 +817,7 @@ impl<'a> Repository<'a> {
     /// Clear chain-derived state (notes, transactions, sync logs, and addresses).
     pub fn clear_chain_state(&self) -> Result<()> {
         let conn = self.db.conn();
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         conn.execute_batch("BEGIN IMMEDIATE")?;
 
@@ -1480,7 +1480,7 @@ impl<'a> Repository<'a> {
         let tx_id = match tx_id {
             Some(id) => id,
             None => {
-                let timestamp = chrono::Utc::now().timestamp();
+                let timestamp = time::UtcDateTime::now().unix_timestamp();
                 self.db.conn().execute(
                     "INSERT INTO transactions (txid, height, timestamp, fee) VALUES (?1, ?2, ?3, ?4)",
                     params![txid_hex, 0, timestamp, 0],
@@ -2437,7 +2437,7 @@ impl<'a> Repository<'a> {
             if scan_keys_changed {
                 conn.execute(
                     "INSERT INTO migration_state (key, value, updated_at) VALUES (?1, '1', ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                    params![SEED_KEY_SCAN_REPLAY_MARKER, chrono::Utc::now().to_rfc3339()],
+                    params![SEED_KEY_SCAN_REPLAY_MARKER, crate::now_rfc3339()],
                 )?;
             }
             Ok((key_id, replay_was_pending || scan_keys_changed))
@@ -2569,7 +2569,7 @@ impl<'a> Repository<'a> {
                      key_import_generation = key_import_generation + 1,
                      repair_queued = 0, repair_from_height = 0,
                      reason_code = 'ERR_RESCAN_REQUIRED', updated_at = ?2 WHERE id = 1",
-                    params![birthday, chrono::Utc::now().to_rfc3339()],
+                    params![birthday, crate::now_rfc3339()],
                 )?;
                 if changed != 1 {
                     return Err(Error::Storage(
@@ -2577,7 +2577,7 @@ impl<'a> Repository<'a> {
                     ));
                 }
             }
-            tx.execute("INSERT INTO migration_state (key, value, updated_at) VALUES ('imported_key_recovery_v1', '1', ?1)", [chrono::Utc::now().timestamp()])?;
+            tx.execute("INSERT INTO migration_state (key, value, updated_at) VALUES ('imported_key_recovery_v1', '1', ?1)", [time::UtcDateTime::now().unix_timestamp()])?;
         }
         tx.commit()?;
         Ok(())
@@ -3290,7 +3290,7 @@ impl<'a> Repository<'a> {
                 "INSERT INTO migration_state (key, value, updated_at) VALUES (?1, '1', ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                 params![
                     LEGACY_SAPLING_ACCOUNT_DISCOVERY_MARKER,
-                    chrono::Utc::now().to_rfc3339()
+                    crate::now_rfc3339()
                 ],
             )?;
         } else {
@@ -3575,7 +3575,7 @@ impl<'a> Repository<'a> {
             }
             conn.execute(
                 "INSERT INTO migration_state (key, value, updated_at) VALUES (?1, '1', ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                params![SEED_KEY_SCAN_REPLAY_MARKER, chrono::Utc::now().to_rfc3339()],
+                params![SEED_KEY_SCAN_REPLAY_MARKER, crate::now_rfc3339()],
             )?;
             Ok(key_ids)
         })();
@@ -4057,7 +4057,9 @@ impl<'a> Repository<'a> {
         if before_birthday > 0 || after_anchor > 0 {
             pirate_core::debug_log::append_line_fmt(format_args!(
                 r#"{{"id":"log_note_height_filter","timestamp":{},"message":"Notes outside spend history window","data":{{"wallet_birthday":{},"anchor_height":{},"candidate_count":{},"before_birthday":{},"after_anchor":{}}}}}"#,
-                chrono::Utc::now().timestamp_millis(),
+                time::UtcDateTime::now()
+                    .unix_timestamp_nanos()
+                    .div_euclid(1_000_000),
                 wallet_birthday,
                 anchor_height,
                 notes.len(),
@@ -5175,7 +5177,7 @@ impl<'a> Repository<'a> {
                 direct_timestamp.or(alt_timestamp)
             }
             .or(entry.intent_broadcast_at)
-            .unwrap_or_else(|| chrono::Utc::now().timestamp());
+            .unwrap_or_else(|| time::UtcDateTime::now().unix_timestamp());
 
             let direct_fee = fee_map.get(&txid).copied().unwrap_or(0);
             let alt_fee = alt_txid
@@ -5975,7 +5977,7 @@ impl<'a> Repository<'a> {
         }
 
         let mut changed = 0u64;
-        let now = chrono::Utc::now().timestamp();
+        let now = time::UtcDateTime::now().unix_timestamp();
         for duplicate_id in duplicate_ids {
             changed += tx.execute(
                 "DELETE FROM unlinked_spend_nullifiers WHERE id = ?1",
@@ -6913,7 +6915,7 @@ impl<'a> Repository<'a> {
         module: &str,
         message: &str,
     ) -> Result<i64> {
-        let timestamp = chrono::Utc::now().timestamp();
+        let timestamp = time::UtcDateTime::now().unix_timestamp();
         self.db.conn().execute(
             "INSERT INTO sync_logs (wallet_id, timestamp, level, module, message) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![wallet_id, timestamp, level, module, message],
@@ -7025,7 +7027,7 @@ mod tests {
             key_scope: KeyScope::Account,
             label: Some("seed".to_string()),
             birthday_height,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             spendable: true,
             sapling_extsk: Some(vec![0x11; 169]),
             sapling_dfvk: None,
@@ -8584,7 +8586,7 @@ mod tests {
             orchard_ivk: None,
             encrypted_mnemonic: Some(b"test mnemonic phrase".to_vec()),
             mnemonic_language: Some("spanish".to_string()),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
 
         // Encrypt before storage
@@ -8630,7 +8632,7 @@ mod tests {
             orchard_ivk: Some(b"test_orchard_ivk_64_bytes_data_for_privacy_blockchain!".to_vec()),
             encrypted_mnemonic: None,
             mnemonic_language: None,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
 
         // Encrypt and store with key1
@@ -8820,7 +8822,7 @@ mod tests {
         let account = Account {
             id: None,
             name: "Test Account".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
         let account_id = repo.insert_account(&account).unwrap();
 
@@ -8870,7 +8872,7 @@ mod tests {
             .insert_account(&Account {
                 id: None,
                 name: "Hint Account".to_string(),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
             })
             .unwrap();
 
@@ -8920,7 +8922,7 @@ mod tests {
         let account = Account {
             id: None,
             name: "Test Account".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
         let account_id = repo.insert_account(&account).unwrap();
 
@@ -9940,7 +9942,7 @@ mod tests {
         let account = Account {
             id: None,
             name: "Memo fallback".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
         let account_id = repo.insert_account(&account).unwrap();
 
@@ -10333,11 +10335,11 @@ mod tests {
         let account = Account {
             id: None,
             name: "Scope Test".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
         let account_id = repo.insert_account(&account).unwrap();
         let key_id = 42_i64;
-        let created_at = chrono::Utc::now().timestamp();
+        let created_at = time::UtcDateTime::now().unix_timestamp();
 
         let external = Address {
             id: None,
@@ -11109,7 +11111,7 @@ mod tests {
             .insert_account(&Account {
                 id: None,
                 name: "Birthday Floor".to_string(),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
             })
             .unwrap();
         let key_id = insert_spendable_account_key(&repo, account_id, 110);
@@ -11207,7 +11209,7 @@ mod tests {
             .insert_account(&Account {
                 id: None,
                 name: "Position Gate".to_string(),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
             })
             .unwrap();
         let key_id = insert_spendable_account_key(&repo, account_id, 1);
@@ -11269,7 +11271,7 @@ mod tests {
             .insert_account(&Account {
                 id: None,
                 name: "Witness Position Queue".to_string(),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
             })
             .unwrap();
         let key_id = insert_spendable_account_key(&repo, account_id, 1);
@@ -11330,7 +11332,7 @@ mod tests {
             .insert_account(&Account {
                 id: None,
                 name: "Anchor Hydration Gap".to_string(),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
             })
             .unwrap();
         let key_id = insert_spendable_account_key(&repo, account_id, 1);

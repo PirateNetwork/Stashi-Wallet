@@ -136,9 +136,9 @@ pub(super) fn preserve_contacts_before_wallet_removal(wallet_id: &str) -> Result
 }
 
 fn parse_rfc3339_timestamp(value: &str) -> Result<i64> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(value)
+    let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
         .map_err(|e| anyhow!("Invalid timestamp: {}", e))?;
-    Ok(parsed.timestamp())
+    Ok(parsed.unix_timestamp())
 }
 
 fn address_book_entry_to_ffi(entry: DbAddressBookEntry) -> Result<AddressBookEntryFfi> {

@@ -27,8 +27,8 @@ pub struct SharedAddressBookStorage;
 
 fn compare_timestamp(a: &str, b: &str) -> Ordering {
     match (
-        chrono::DateTime::parse_from_rfc3339(a),
-        chrono::DateTime::parse_from_rfc3339(b),
+        time::OffsetDateTime::parse(a, &time::format_description::well_known::Rfc3339),
+        time::OffsetDateTime::parse(b, &time::format_description::well_known::Rfc3339),
     ) {
         (Ok(a), Ok(b)) => a.cmp(&b),
         // Preserve historical malformed metadata deterministically. The FFI layer
@@ -325,7 +325,7 @@ impl SharedAddressBookStorage {
     pub fn mark_used(conn: &Connection, address: &str) -> Result<()> {
         let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
         if let Some(entry) = Self::get_by_address(&tx, address)? {
-            let now = chrono::Utc::now().to_rfc3339();
+            let now = crate::now_rfc3339();
             tx.execute(
                 "UPDATE address_book SET last_used_at = ?1, updated_at = ?1, use_count = ?2 WHERE id = ?3",
                 params![now, entry.use_count.saturating_add(1), entry.id],

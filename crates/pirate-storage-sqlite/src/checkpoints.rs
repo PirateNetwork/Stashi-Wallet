@@ -66,7 +66,7 @@ impl<'a> CheckpointManager<'a> {
         hash: String,
         sapling_tree_size: u32,
     ) -> Result<i64> {
-        let timestamp = chrono::Utc::now().timestamp();
+        let timestamp = time::UtcDateTime::now().unix_timestamp();
 
         self.conn.execute(
             r#"

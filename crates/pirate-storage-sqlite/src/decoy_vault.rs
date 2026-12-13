@@ -46,7 +46,7 @@ impl Default for DecoyVaultConfig {
             panic_pin_hash: None,
             panic_pin_salt: None,
             decoy_wallet_name: "Wallet".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             last_activated: None,
             activation_count: 0,
         }
@@ -99,7 +99,7 @@ impl DecoyVaultManager {
         config.enabled = true;
         config.panic_pin_hash = Some(panic_pin_hash);
         config.panic_pin_salt = Some(salt);
-        config.created_at = chrono::Utc::now().timestamp();
+        config.created_at = time::UtcDateTime::now().unix_timestamp();
 
         tracing::info!("Decoy vault enabled");
         Ok(())
@@ -127,7 +127,7 @@ impl DecoyVaultManager {
         }
 
         *self.mode.write().unwrap() = VaultMode::Decoy;
-        config.last_activated = Some(chrono::Utc::now().timestamp());
+        config.last_activated = Some(time::UtcDateTime::now().unix_timestamp());
         config.activation_count = config.activation_count.saturating_add(1);
 
         // Log activation (for user's later review if needed)
@@ -224,7 +224,7 @@ impl DecoyWalletMeta {
         Self {
             id: "decoy_wallet".to_string(),
             name,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             watch_only: false,
             birthday_height: 2_000_000,
         }

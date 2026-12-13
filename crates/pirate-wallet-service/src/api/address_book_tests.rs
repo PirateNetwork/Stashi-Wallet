@@ -10,6 +10,23 @@ const WALLET_A: &str = "10000000-0000-4000-8000-000000000001";
 const WALLET_B: &str = "10000000-0000-4000-8000-000000000002";
 const WALLET_C: &str = "10000000-0000-4000-8000-000000000003";
 
+#[test]
+fn address_book_timestamps_use_unix_seconds() {
+    for timestamp in [
+        "1970-01-01T00:00:00Z",
+        "1970-01-01T02:00:00.123456789+02:00",
+        "1969-12-31T19:00:00.001-05:00",
+    ] {
+        assert_eq!(parse_rfc3339_timestamp(timestamp).unwrap(), 0);
+    }
+    assert_eq!(
+        parse_rfc3339_timestamp("1969-12-31T23:59:59.999+00:00").unwrap(),
+        -1
+    );
+    assert!(parse_rfc3339_timestamp("1970-01-01T00:00:00").is_err());
+    assert!(parse_rfc3339_timestamp("2026-02-29T00:00:00Z").is_err());
+}
+
 struct Fixture {
     _directory: tempfile::TempDir,
     _guard: MutexGuard<'static, ()>,

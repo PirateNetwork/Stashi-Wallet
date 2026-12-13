@@ -1,8 +1,8 @@
-use chrono::{TimeZone, Utc};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use time::{macros::format_description, UtcDateTime};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=GIT_COMMIT");
@@ -84,8 +84,12 @@ fn resolve_rustc_version() -> Option<String> {
 
 fn format_epoch_rfc3339(epoch: &str) -> Option<String> {
     let epoch = epoch.parse::<i64>().ok()?;
-    let timestamp = Utc.timestamp_opt(epoch, 0).single()?;
-    Some(timestamp.to_rfc3339())
+    let timestamp = UtcDateTime::from_unix_timestamp(epoch).ok()?;
+    timestamp
+        .format(format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second]+00:00"
+        ))
+        .ok()
 }
 
 fn resolve_app_version() -> Option<String> {

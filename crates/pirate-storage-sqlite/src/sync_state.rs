@@ -62,7 +62,7 @@ impl Default for SyncStateRow {
             last_checkpoint_height: 0,
             ironwood_activation_height: None,
             scan_writes_pending: true,
-            updated_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: crate::now_rfc3339(),
         }
     }
 }
@@ -88,7 +88,7 @@ impl<'a> SyncStateStorage<'a> {
         let local_height = to_sql_i64(local_height)?;
         let target_height = to_sql_i64(target_height)?;
         let last_checkpoint_height = to_sql_i64(last_checkpoint_height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -121,7 +121,7 @@ impl<'a> SyncStateStorage<'a> {
         let local_height = to_sql_i64(local_height)?;
         let target_height = to_sql_i64(target_height)?;
         let last_checkpoint_height = to_sql_i64(last_checkpoint_height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         tx.execute(
             r#"
@@ -197,7 +197,7 @@ impl<'a> SyncStateStorage<'a> {
     /// Persist the chain-derived Ironwood activation height.
     pub fn set_ironwood_activation_height(&self, height: Option<u32>) -> Result<()> {
         let height = height.map(i64::from);
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -211,7 +211,7 @@ impl<'a> SyncStateStorage<'a> {
     /// Reset sync state (for rescan)
     pub fn reset_sync_state(&self, start_height: u64) -> Result<()> {
         let start_height = to_sql_i64(start_height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -232,7 +232,7 @@ impl<'a> SyncStateStorage<'a> {
     /// Update only local height (for incremental progress)
     pub fn update_local_height(&self, height: u64) -> Result<()> {
         let height = to_sql_i64(height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -246,7 +246,7 @@ impl<'a> SyncStateStorage<'a> {
     /// Update target height
     pub fn update_target_height(&self, height: u64) -> Result<()> {
         let height = to_sql_i64(height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -260,7 +260,7 @@ impl<'a> SyncStateStorage<'a> {
     /// Update last checkpoint height
     pub fn update_checkpoint_height(&self, height: u64) -> Result<()> {
         let height = to_sql_i64(height)?;
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
 
         self.execute_with_retry(|| {
             self.db.conn().execute(
@@ -337,7 +337,7 @@ impl<'a> SyncStateStorage<'a> {
             return Ok(());
         }
 
-        let updated_at = chrono::Utc::now().to_rfc3339();
+        let updated_at = crate::now_rfc3339();
         for chunk in blocks.chunks(CHAIN_BLOCK_UPSERT_ROWS) {
             let placeholders = std::iter::repeat_n("(?, ?, ?, ?, ?)", chunk.len())
                 .collect::<Vec<_>>()
@@ -845,7 +845,7 @@ fn truncate_above_height_internal(
     }
 
     // Update sync state
-    let updated_at = chrono::Utc::now().to_rfc3339();
+    let updated_at = crate::now_rfc3339();
     tx.execute(
         r#"
         UPDATE sync_state SET

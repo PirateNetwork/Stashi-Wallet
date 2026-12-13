@@ -50,7 +50,7 @@ tracing-subscriber = { version = "0.3", features = ["json"] }
 parking_lot = { workspace = true }
 rand = { workspace = true }
 hex = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["socks", "rustls-tls"] }

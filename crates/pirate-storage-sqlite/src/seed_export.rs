@@ -62,7 +62,7 @@ impl SeedExportRequest {
             wallet_id,
             warning_acknowledged: false,
             biometric_passed: false,
-            requested_at: chrono::Utc::now().timestamp(),
+            requested_at: time::UtcDateTime::now().unix_timestamp(),
             device_info: None,
         }
     }
@@ -104,7 +104,7 @@ impl SeedExportResult {
     pub fn new(words: Vec<String>, wallet_id: String) -> Self {
         Self {
             words: Zeroizing::new(words),
-            exported_at: chrono::Utc::now().timestamp(),
+            exported_at: time::UtcDateTime::now().unix_timestamp(),
             wallet_id,
         }
     }
@@ -420,7 +420,7 @@ impl ExportAuditEntry {
     pub fn new(wallet_id: String, biometric_used: bool, result: &str) -> Self {
         Self {
             wallet_id,
-            timestamp: chrono::Utc::now().timestamp(),
+            timestamp: time::UtcDateTime::now().unix_timestamp(),
             device_info: None,
             biometric_used,
             result: result.to_string(),

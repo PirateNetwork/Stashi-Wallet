@@ -72,7 +72,7 @@ impl Default for SpendabilityStateRow {
             repair_from_height: 0,
             sync_interrupted: false,
             reason_code: "ERR_RESCAN_REQUIRED".to_string(),
-            updated_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: crate::now_rfc3339(),
         }
     }
 }
@@ -406,7 +406,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 repair_from_height,
                 state.reason_code,
                 bool_to_int(state.sync_interrupted),
-                chrono::Utc::now().to_rfc3339(),
+                crate::now_rfc3339(),
             ],
         )?;
         Ok(())
@@ -436,7 +436,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?2
             WHERE id = 1
             "#,
-            params![height, chrono::Utc::now().to_rfc3339()],
+            params![height, crate::now_rfc3339()],
         )?;
         Ok(())
     }
@@ -487,7 +487,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 target_height,
                 anchor_height,
                 reason_code,
-                chrono::Utc::now().to_rfc3339()
+                crate::now_rfc3339()
             ],
         )?;
         Ok(())
@@ -518,7 +518,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?1
             WHERE id = 1
             "#,
-            params![chrono::Utc::now().to_rfc3339()],
+            params![crate::now_rfc3339()],
         )?;
         Ok(())
     }
@@ -536,7 +536,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?2
             WHERE id = 1
             "#,
-            params![reason_code, chrono::Utc::now().to_rfc3339()],
+            params![reason_code, crate::now_rfc3339()],
         )?;
         Ok(())
     }
@@ -559,7 +559,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 reason_code = ?2, updated_at = ?3
             WHERE id = 1
             "#,
-            params![from_height, reason_code, chrono::Utc::now().to_rfc3339()],
+            params![from_height, reason_code, crate::now_rfc3339()],
         )?;
         if changed != 1 {
             return Err(Error::Storage(
@@ -608,7 +608,7 @@ impl<'a> SpendabilityStateStorage<'a> {
             params![
                 expected_generation,
                 replayed_from_height,
-                chrono::Utc::now().to_rfc3339()
+                crate::now_rfc3339()
             ],
         )?;
         Ok(changed == 1)
@@ -639,11 +639,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?3
             WHERE id = 1
             "#,
-            params![
-                target_height,
-                anchor_height,
-                chrono::Utc::now().to_rfc3339()
-            ],
+            params![target_height, anchor_height, crate::now_rfc3339()],
         )?;
         Ok(())
     }
@@ -685,11 +681,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?3
             WHERE id = 1
             "#,
-            params![
-                target_height,
-                anchor_height,
-                chrono::Utc::now().to_rfc3339()
-            ],
+            params![target_height, anchor_height, crate::now_rfc3339()],
         )?;
         Ok(())
     }
@@ -743,7 +735,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?3
             WHERE id = 1
             "#,
-            params![from_height, reason_code, chrono::Utc::now().to_rfc3339()],
+            params![from_height, reason_code, crate::now_rfc3339()],
         )?;
         let scan_queue = ScanQueueStorage::new(self.db);
         scan_queue.queue_found_note_range(queue_start, queue_end, Some(reason_code))?;
@@ -780,7 +772,7 @@ impl<'a> SpendabilityStateStorage<'a> {
                 updated_at = ?3
             WHERE id = 1
             "#,
-            params![from_height, reason_code, chrono::Utc::now().to_rfc3339()],
+            params![from_height, reason_code, crate::now_rfc3339()],
         )?;
         Ok(())
     }

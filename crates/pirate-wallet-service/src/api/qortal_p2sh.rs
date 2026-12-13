@@ -473,7 +473,7 @@ pub async fn qortal_send_p2sh(
             address: change_addr,
             address_type,
             label: None,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             color_tag: pirate_storage_sqlite::address_book::ColorTag::None,
             address_scope: pirate_storage_sqlite::AddressScope::Internal,
         };

@@ -1981,7 +1981,7 @@ impl SyncEngine {
                 key_scope: KeyScope::Account,
                 label: None,
                 birthday_height: 0,
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
                 spendable: !secret.extsk.is_empty(),
                 sapling_extsk: if secret.extsk.is_empty() {
                     None
@@ -3007,7 +3007,7 @@ impl SyncEngine {
                 updated_at = ?2
             WHERE id = 1
             "#,
-            rusqlite::params![checkpoint_height, chrono::Utc::now().to_rfc3339()],
+            rusqlite::params![checkpoint_height, pirate_storage_sqlite::now_rfc3339()],
         )
         .map_err(|e| Error::Sync(format!("Failed to align replay sync state: {}", e)))?;
         tx.commit().map_err(|e| {
@@ -3196,7 +3196,7 @@ impl SyncEngine {
                 updated_at = ?2
             WHERE id = 1
             "#,
-            rusqlite::params![checkpoint_height, chrono::Utc::now().to_rfc3339()],
+            rusqlite::params![checkpoint_height, pirate_storage_sqlite::now_rfc3339()],
         )
         .map_err(|e| Error::Sync(format!("Failed to align replay baseline state: {}", e)))?;
         tx.commit()
@@ -9519,7 +9519,7 @@ impl SyncEngine {
             let block_time = if block.time > 0 {
                 block.time as i64
             } else {
-                chrono::Utc::now().timestamp()
+                time::UtcDateTime::now().unix_timestamp()
             };
             let block_height = block.height as i64;
 
@@ -11160,7 +11160,7 @@ impl StorageSink {
             let timestamp = tx_times
                 .get(&txid_hex)
                 .copied()
-                .unwrap_or_else(|| chrono::Utc::now().timestamp());
+                .unwrap_or_else(|| time::UtcDateTime::now().unix_timestamp());
             let fee = tx_fees.get(&txid_hex).copied().unwrap_or(0);
 
             // Upsert tx metadata (timestamp is used for transaction history UI).

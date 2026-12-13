@@ -10,7 +10,6 @@ unmaintained = "workspace"
 unsound = "workspace"
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "Arti's ssh-key-fork-arti requires rsa 0.9, which excludes the fix in 0.10." },
-    { id = "RUSTSEC-2026-0543", reason = "For v1.2.7, v1.2.8, v1.2.9, v1.3.0, and v1.3.1 only. Replace chrono after verifying compatibility with persisted timestamps and the public Rust API." },
 ]
 
 [licenses]

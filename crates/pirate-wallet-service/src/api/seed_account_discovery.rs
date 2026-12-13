@@ -92,7 +92,7 @@ pub(super) fn add_next_seed_accounts(wallet_id: &WalletId, count: u32) -> Result
     )?;
     let ironwood_master = IronwoodExtendedSpendingKey::master(&seed_bytes)?;
     let existing_account_keys = repo.get_account_keys(secret.account_id)?;
-    let created_at = chrono::Utc::now().timestamp();
+    let created_at = time::UtcDateTime::now().unix_timestamp();
     let mut accounts = Vec::with_capacity(count as usize);
     for (offset, derivation_index) in (first_index..=last_index).enumerate() {
         let sapling_extsk = ExtendedSpendingKey::from_mnemonic_with_account_and_language(
@@ -291,7 +291,7 @@ fn prepare_legacy_seed_candidates(
                 key_scope: KeyScope::Account,
                 label: Some(format!("Seed account {derivation_index}")),
                 birthday_height: i64::from(birthday_height),
-                created_at: chrono::Utc::now().timestamp(),
+                created_at: time::UtcDateTime::now().unix_timestamp(),
                 spendable: true,
                 sapling_extsk: Some(extsk_bytes),
                 sapling_dfvk: Some(extsk.to_extended_fvk().to_bytes()),

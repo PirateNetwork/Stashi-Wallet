@@ -2394,7 +2394,7 @@ pub fn set_lightd_endpoint_pool(
     );
 
     {
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         pirate_core::debug_log::with_locked_file(|file| {
             let _ = writeln!(
                 file,
@@ -2444,7 +2444,7 @@ pub fn set_lightd_endpoint_pool(
             );
         }
     } else {
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         pirate_core::debug_log::with_locked_file(|file| {
             let _ = writeln!(
                 file,
@@ -2552,7 +2552,7 @@ fn infer_key_network_type_from_addresses(
     let address_count = addresses.len();
     if addresses.is_empty() {
         pirate_core::debug_log::with_locked_file(|file| {
-            let ts = chrono::Utc::now().timestamp_millis();
+            let ts = unix_timestamp_millis();
             let _ = writeln!(
                 file,
                 r#"{{"id":"log_rederive_address_count","timestamp":{},"location":"api.rs:infer_key_network_type_from_addresses","message":"no stored addresses","data":{{"account_id":{},"count":0}},"sessionId":"debug-session","runId":"run1","hypothesisId":"N"}}"#,
@@ -2606,7 +2606,7 @@ fn infer_key_network_type_from_addresses(
     }
 
     pirate_core::debug_log::with_locked_file(|file| {
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         let mut summary = String::new();
         for (idx, (candidate, matches)) in match_counts.iter().enumerate() {
             if idx > 0 {
@@ -2644,7 +2644,7 @@ fn rederive_wallet_keys_for_network(
     new_network_type: NetworkType,
 ) -> Result<()> {
     {
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         pirate_core::debug_log::with_locked_file(|file| {
             let _ = writeln!(
                 file,
@@ -2666,7 +2666,7 @@ fn rederive_wallet_keys_for_network(
                 "Wallet {} has no mnemonic stored; skipping key re-derive",
                 wallet_id
             );
-            let ts = chrono::Utc::now().timestamp_millis();
+            let ts = unix_timestamp_millis();
             pirate_core::debug_log::with_locked_file(|file| {
                 let _ = writeln!(
                     file,
@@ -2720,7 +2720,7 @@ fn rederive_wallet_keys_for_network(
             "Wallet {} appears to use a non-empty BIP-39 passphrase; skipping key re-derive",
             wallet_id
         );
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         pirate_core::debug_log::with_locked_file(|file| {
             let _ = writeln!(
                 file,
@@ -2741,7 +2741,7 @@ fn rederive_wallet_keys_for_network(
     )?;
     let key_network_type = if let Some((network_type, matched, total)) = inferred_network {
         pirate_core::debug_log::with_locked_file(|file| {
-            let ts = chrono::Utc::now().timestamp_millis();
+            let ts = unix_timestamp_millis();
             let _ = writeln!(
                 file,
                 r#"{{"id":"log_rederive_infer","timestamp":{},"location":"api.rs:rederive_wallet_keys_for_network","message":"rederive inferred key network","data":{{"wallet_id":"{}","inferred_network":"{:?}","matched":{},"total":{},"endpoint_network":"{:?}"}},"sessionId":"debug-session","runId":"run1","hypothesisId":"N"}}"#,
@@ -2754,7 +2754,7 @@ fn rederive_wallet_keys_for_network(
             endpoint::address_prefix_network_type_for_endpoint(&endpoint, new_network_type);
         if prefix_network != new_network_type {
             pirate_core::debug_log::with_locked_file(|file| {
-                let ts = chrono::Utc::now().timestamp_millis();
+                let ts = unix_timestamp_millis();
                 let _ = writeln!(
                     file,
                     r#"{{"id":"log_rederive_prefix_fallback","timestamp":{},"location":"api.rs:rederive_wallet_keys_for_network","message":"rederive using prefix network fallback","data":{{"wallet_id":"{}","endpoint_network":"{:?}","prefix_network":"{:?}"}},"sessionId":"debug-session","runId":"run1","hypothesisId":"N"}}"#,
@@ -2795,7 +2795,7 @@ fn rederive_wallet_keys_for_network(
         key_network_type
     );
     {
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = unix_timestamp_millis();
         pirate_core::debug_log::with_locked_file(|file| {
             let _ = writeln!(
                 file,

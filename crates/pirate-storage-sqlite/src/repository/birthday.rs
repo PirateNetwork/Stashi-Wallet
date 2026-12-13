@@ -209,7 +209,7 @@ impl Repository<'_> {
                  reason_code = CASE WHEN rescan_required = 1 OR required_rescan_from_height > 0
                    THEN reason_code ELSE 'ERR_WITNESS_REPAIR_QUEUED' END,
                  updated_at = ?2 WHERE id = 1",
-                params![from, chrono::Utc::now().to_rfc3339()],
+                params![from, crate::now_rfc3339()],
             )?;
             if changed != 1 {
                 return Err(Error::Storage(
@@ -219,13 +219,15 @@ impl Repository<'_> {
         }
         tx.execute(
             "INSERT INTO migration_state (key, value, updated_at) VALUES (?1, '1', ?2)",
-            params![marker, chrono::Utc::now().to_rfc3339()],
+            params![marker, crate::now_rfc3339()],
         )?;
         tx.commit()?;
         if let Some(from) = repaired_from {
             pirate_core::debug_log::append_line_fmt(format_args!(
                 r#"{{"id":"log_note_birthday_recovery","timestamp":{},"message":"Corrected note history floor; validation pending","data":{{"repaired_keys":{},"recovery_height":{}}}}}"#,
-                chrono::Utc::now().timestamp_millis(),
+                time::UtcDateTime::now()
+                    .unix_timestamp_nanos()
+                    .div_euclid(1_000_000),
                 repaired_keys,
                 from,
             ));

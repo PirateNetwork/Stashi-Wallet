@@ -52,7 +52,7 @@ fn persist_wallet_account_secret(
         let account = Account {
             id: None,
             name: account_name,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         };
         let account_id = repo.insert_account(&account)?;
 
@@ -163,7 +163,7 @@ pub(super) fn create_wallet(
     let meta = WalletMeta {
         id: wallet_id.clone(),
         name,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         watch_only: false,
         birthday_height,
         network_type: Some("mainnet".to_string()),
@@ -180,7 +180,7 @@ pub(super) fn create_wallet(
         orchard_ivk: None,
         encrypted_mnemonic: Some(mnemonic.as_bytes().to_vec()),
         mnemonic_language: Some(mnemonic_language.as_key().to_string()),
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
     };
     provision_seed_wallet(&meta, name_for_account, secret, false)?;
     tracing::info!(
@@ -227,7 +227,7 @@ pub(super) fn restore_wallet(
     let meta = WalletMeta {
         id: wallet_id.clone(),
         name,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         watch_only: false,
         birthday_height,
         network_type: Some("mainnet".to_string()),
@@ -244,7 +244,7 @@ pub(super) fn restore_wallet(
         orchard_ivk: None,
         encrypted_mnemonic: Some(mnemonic.as_bytes().to_vec()),
         mnemonic_language: Some(mnemonic_language.as_key().to_string()),
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
     };
     provision_seed_wallet(&meta, name_for_account, secret, true)?;
     tracing::info!("Persisted encrypted wallet secret for wallet {}", wallet_id);
@@ -342,7 +342,7 @@ pub(super) fn import_viewing_wallet(
     let meta = WalletMeta {
         id: wallet_id.clone(),
         name,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         watch_only: true,
         birthday_height: birthday,
         network_type: Some("mainnet".to_string()),

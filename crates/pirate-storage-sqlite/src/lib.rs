@@ -18,6 +18,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod timestamp;
+pub use timestamp::now_rfc3339;
+
 pub mod address_book;
 pub mod checkpoints;
 pub mod database;

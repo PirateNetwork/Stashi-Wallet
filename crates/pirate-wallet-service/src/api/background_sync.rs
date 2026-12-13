@@ -182,7 +182,7 @@ async fn start_background_sync_round_robin_inner(
         return Err(anyhow!("All wallets are currently syncing"));
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = time::UtcDateTime::now().unix_timestamp();
     let mut warm = Vec::new();
     let mut cool = Vec::new();
     for candidate in candidates {

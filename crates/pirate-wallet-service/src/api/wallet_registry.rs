@@ -91,7 +91,7 @@ pub(super) fn set_active_wallet_registry(db: &Database, wallet_id: Option<&str>)
 }
 
 pub(super) fn touch_wallet_last_used(db: &Database, wallet_id: &str) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = time::UtcDateTime::now().unix_timestamp();
     db.conn().execute(
         "UPDATE wallet_registry SET last_used_at = ?1 WHERE id = ?2",
         params![now, wallet_id],
@@ -100,7 +100,7 @@ pub(super) fn touch_wallet_last_used(db: &Database, wallet_id: &str) -> Result<(
 }
 
 pub(super) fn touch_wallet_last_synced(db: &Database, wallet_id: &str) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = time::UtcDateTime::now().unix_timestamp();
     db.conn().execute(
         "UPDATE wallet_registry SET last_synced_at = ?1 WHERE id = ?2",
         params![now, wallet_id],

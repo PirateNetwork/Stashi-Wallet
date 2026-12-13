@@ -173,7 +173,7 @@ pub struct AddressBookEntry {
 impl AddressBookEntry {
     /// Create new entry (for insertion)
     pub fn new(wallet_id: String, address: String, label: String) -> Self {
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = crate::now_rfc3339();
         Self {
             id: 0, // Will be set by database
             wallet_id,
@@ -370,7 +370,7 @@ impl AddressBookStorage {
             }
         }
 
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = crate::now_rfc3339();
 
         let rows = conn.execute(
             r#"
@@ -582,7 +582,7 @@ impl AddressBookStorage {
 
     /// Mark address as used (update last_used_at and use_count)
     pub fn mark_used(conn: &Connection, wallet_id: &str, address: &str) -> Result<()> {
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = crate::now_rfc3339();
 
         conn.execute(
             r#"
@@ -600,7 +600,7 @@ impl AddressBookStorage {
 
     /// Toggle favorite status
     pub fn toggle_favorite(conn: &Connection, wallet_id: &str, id: i64) -> Result<bool> {
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = crate::now_rfc3339();
 
         // Get current status and toggle
         let new_status: bool = conn.query_row(

@@ -39,7 +39,7 @@ impl<'a> FrontierStorage<'a> {
         frontier_bytes: &[u8],
         app_version: &str,
     ) -> Result<()> {
-        let created_at = chrono::Utc::now().to_rfc3339();
+        let created_at = crate::now_rfc3339();
 
         // Encrypt frontier before storage
         let encrypted_frontier =
@@ -67,7 +67,7 @@ impl<'a> FrontierStorage<'a> {
         encrypted_frontier_bytes: &[u8],
         app_version: &str,
     ) -> Result<()> {
-        let created_at = chrono::Utc::now().to_rfc3339();
+        let created_at = crate::now_rfc3339();
 
         tx.execute(
             r#"

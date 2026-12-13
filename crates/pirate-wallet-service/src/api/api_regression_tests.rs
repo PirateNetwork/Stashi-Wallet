@@ -55,7 +55,7 @@ fn setup_repo() -> (Database, i64) {
         .insert_account(&Account {
             id: None,
             name: "test-account".to_string(),
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
         })
         .unwrap();
     (db, account_id)
@@ -86,7 +86,7 @@ fn insert_account_key(
         key_scope: KeyScope::Account,
         label: Some(label.to_string()),
         birthday_height: 1,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         spendable,
         sapling_extsk: has_sapling_extsk.then(|| vec![0x11; 169]),
         sapling_dfvk: None,
@@ -118,7 +118,7 @@ fn insert_address_with_scope(
         address: format!("test-{}-{}", key_id, tag),
         address_type: AddressType::Sapling,
         label: None,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         color_tag: ColorTag::None,
         address_scope,
     };

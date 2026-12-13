@@ -70,7 +70,7 @@ impl SaplingViewingKeyExportResult {
         Self {
             sapling_viewing_key: Zeroizing::new(sapling_viewing_key),
             wallet_id,
-            exported_at: chrono::Utc::now().timestamp(),
+            exported_at: time::UtcDateTime::now().unix_timestamp(),
         }
     }
 
@@ -173,7 +173,7 @@ impl WatchOnlyWalletMeta {
             name,
             watch_only: true,
             birthday_height,
-            created_at: chrono::Utc::now().timestamp(),
+            created_at: time::UtcDateTime::now().unix_timestamp(),
             viewing_key_fingerprint,
         }
     }

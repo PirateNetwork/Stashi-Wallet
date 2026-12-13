@@ -23,7 +23,7 @@ pirate-sync-lightd = { path = "../pirate-sync-lightd", default-features = false 
 anyhow = { workspace = true }
 bech32 = { workspace = true }
 bs58 = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 directories = "5.0"
 flutter_rust_bridge.workspace = true
 futures = "0.3"
@@ -57,4 +57,4 @@ incrementalmerkletree = { workspace = true }
 shardtree = { workspace = true }
 
 [build-dependencies]
-chrono = { workspace = true }
+time = { workspace = true }

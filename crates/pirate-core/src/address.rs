@@ -17,7 +17,7 @@ pub struct SaplingAddress {
     /// Optional label
     pub label: Option<String>,
     /// Creation timestamp
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: time::UtcDateTime,
 }
 
 impl SaplingAddress {
@@ -27,7 +27,7 @@ impl SaplingAddress {
             address,
             diversifier_index,
             label: None,
-            created_at: chrono::Utc::now(),
+            created_at: time::UtcDateTime::now(),
         }
     }
 

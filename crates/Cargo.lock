@@ -873,10 +873,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link",
 ]
 
@@ -3902,7 +3900,6 @@ dependencies = [
  "bls12_381",
  "bs58",
  "chacha20poly1305",
- "chrono",
  "directories 5.0.1",
  "hex",
  "incrementalmerkletree",
@@ -3920,6 +3917,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "wagyu-zcash-parameters",
@@ -4002,7 +4000,6 @@ dependencies = [
 name = "pirate-params"
 version = "0.3.10"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "tempfile",
@@ -4040,7 +4037,6 @@ dependencies = [
  "argon2",
  "byteorder",
  "chacha20poly1305",
- "chrono",
  "directories 5.0.1",
  "hex",
  "incrementalmerkletree",
@@ -4059,6 +4055,7 @@ dependencies = [
  "shardtree",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "uuid",
  "zcash_client_backend",
@@ -4077,7 +4074,6 @@ dependencies = [
  "blake2b_simd",
  "chacha20 0.9.1",
  "chacha20poly1305",
- "chrono",
  "crc32fast",
  "directories 5.0.1",
  "futures-util",
@@ -4109,6 +4105,7 @@ dependencies = [
  "sysinfo 0.30.13",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tonic",
  "tracing",
@@ -4136,7 +4133,6 @@ dependencies = [
  "anyhow",
  "bech32",
  "bs58",
- "chrono",
  "directories 5.0.1",
  "flutter_rust_bridge",
  "futures",
@@ -4159,6 +4155,7 @@ dependencies = [
  "sha2 0.10.9",
  "shardtree",
  "tempfile",
+ "time",
  "tokio",
  "tracing",
  "uuid",

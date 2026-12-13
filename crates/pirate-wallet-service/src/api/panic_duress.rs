@@ -23,7 +23,7 @@ pub(super) fn decoy_wallet_meta() -> WalletMeta {
     WalletMeta {
         id: DECOY_WALLET_ID.to_string(),
         name: vault.decoy_name(),
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: time::UtcDateTime::now().unix_timestamp(),
         watch_only: false,
         birthday_height: network.default_birthday_height,
         network_type: Some(network.name.to_string()),
