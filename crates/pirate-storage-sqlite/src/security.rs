@@ -5,7 +5,7 @@
 
 use crate::{Error, Result};
 use aes_gcm::{
-    aead::{Aead, KeyInit, OsRng},
+    aead::{Aead, AeadCore, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
 use argon2::{
@@ -13,7 +13,7 @@ use argon2::{
     Argon2, ParamsBuilder, Version,
 };
 use chacha20poly1305::ChaCha20Poly1305;
-use rand::RngCore;
+use rand::{Rng, RngCore};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -85,20 +85,17 @@ impl MasterKey {
         let cipher = Aes256Gcm::new_from_slice(self.as_bytes())
             .map_err(|e| Error::Encryption(e.to_string()))?;
 
-        // Generate random nonce
-        let mut nonce_bytes = [0u8; 12];
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
 
         let ciphertext = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| Error::Encryption(e.to_string()))?;
 
         // Format: [version(1)][algorithm(1)][nonce(12)][ciphertext(variable)]
         let mut result = Vec::with_capacity(1 + 1 + 12 + ciphertext.len());
         result.push(1); // Version 1
         result.push(0); // Algorithm: 0 = AES-GCM
-        result.extend_from_slice(&nonce_bytes);
+        result.extend_from_slice(&nonce);
         result.extend_from_slice(&ciphertext);
 
         Ok(result)
@@ -160,20 +157,17 @@ impl MasterKey {
         let cipher = ChaCha20Poly1305::new_from_slice(self.as_bytes())
             .map_err(|e| Error::Encryption(e.to_string()))?;
 
-        // Generate random nonce (12 bytes for ChaCha20)
-        let mut nonce_bytes = [0u8; 12];
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = chacha20poly1305::Nonce::from_slice(&nonce_bytes);
+        let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
 
         let ciphertext = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| Error::Encryption(e.to_string()))?;
 
         // Format: [version(1)][algorithm(1)][nonce(12)][ciphertext(variable)]
         let mut result = Vec::with_capacity(1 + 1 + 12 + ciphertext.len());
         result.push(1); // Version 1
         result.push(1); // Algorithm: 1 = ChaCha20-Poly1305
-        result.extend_from_slice(&nonce_bytes);
+        result.extend_from_slice(&nonce);
         result.extend_from_slice(&ciphertext);
 
         Ok(result)
@@ -516,9 +510,7 @@ impl SealedKey {
 
 /// Generate secure random salt
 pub fn generate_salt() -> [u8; 32] {
-    let mut salt = [0u8; 32];
-    OsRng.fill_bytes(&mut salt);
-    salt
+    OsRng.gen()
 }
 
 /// Hash data with SHA-256

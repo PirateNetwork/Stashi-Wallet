@@ -6,9 +6,9 @@ use crate::{CertificatePin, DnsProvider, Socks5Config, TransportMode};
 use argon2::{Algorithm, Argon2, ParamsBuilder, Version};
 use base64::engine::general_purpose::STANDARD as Base64Standard;
 use base64::Engine;
-use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::aead::{Aead, AeadCore, KeyInit};
 use chacha20poly1305::ChaCha20Poly1305;
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::OsRng, Rng};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -305,23 +305,19 @@ fn encrypt_config(config: &StoredTransportConfig, passphrase: &str) -> crate::Re
     let plaintext = serde_json::to_vec(config)
         .map_err(|e| crate::Error::Network(format!("Failed to serialize config: {}", e)))?;
 
-    let mut salt = [0u8; SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    let salt: [u8; SALT_LEN] = OsRng.gen();
     let key = derive_key(passphrase, &salt)?;
 
-    let mut nonce_bytes = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = chacha20poly1305::Nonce::from_slice(&nonce_bytes);
-
+    let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
     let cipher = ChaCha20Poly1305::new(chacha20poly1305::Key::from_slice(key.as_ref()));
     let ciphertext = cipher
-        .encrypt(nonce, plaintext.as_ref())
+        .encrypt(&nonce, plaintext.as_ref())
         .map_err(|e| crate::Error::Network(format!("Failed to encrypt config: {}", e)))?;
 
     let envelope = EncryptedTransportConfig {
         version: TRANSPORT_CONFIG_VERSION,
         salt_b64: Base64Standard.encode(salt),
-        nonce_b64: Base64Standard.encode(nonce_bytes),
+        nonce_b64: Base64Standard.encode(nonce),
         ciphertext_b64: Base64Standard.encode(ciphertext),
     };
 
