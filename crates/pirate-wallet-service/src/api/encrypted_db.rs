@@ -108,6 +108,18 @@ fn load_salt(path: &Path) -> Result<[u8; 32]> {
         .map_err(|_| anyhow!("Invalid salt length in {}", path.display()))
 }
 
+fn existing_salt(db_path: &Path, salt_path: &Path) -> Result<Option<[u8; 32]>> {
+    if salt_path.try_exists()? {
+        return load_salt(salt_path).map(Some);
+    }
+    // Every released wallet requires its original salt. Generating a
+    // replacement cannot recover the key and would hide the missing file.
+    if db_path.try_exists()? {
+        return Err(anyhow!("Missing encryption salt for existing database"));
+    }
+    Ok(None)
+}
+
 fn create_salt(path: &Path) -> Result<[u8; 32]> {
     use std::io::Write;
 
@@ -247,8 +259,7 @@ fn open_encrypted_db(
     master_key: &MasterKey,
     key_id: &str,
 ) -> Result<(Database, EncryptionKey)> {
-    if salt_path.try_exists()? {
-        let salt = load_salt(salt_path)?;
+    if let Some(salt) = existing_salt(db_path, salt_path)? {
         let mut used_sealed = false;
         let key = match load_sealed_key(sealed_key_path)? {
             Some(sealed) => {
@@ -275,12 +286,6 @@ fn open_encrypted_db(
             }
             Err(e) => return Err(e.into()),
         }
-    }
-
-    // Every released wallet requires its original salt. Generating a
-    // replacement cannot recover the key and would hide the missing file.
-    if db_path.try_exists()? {
-        return Err(anyhow!("Missing encryption salt for existing database"));
     }
 
     let salt = create_salt(salt_path)?;
@@ -669,10 +674,11 @@ fn reencrypt_optional_blob(
 }
 
 fn reencrypt_wallet_tables(
-    conn: &rusqlite::Connection,
+    db: &mut Database,
     old_key: &MasterKey,
     new_key: &MasterKey,
 ) -> Result<()> {
+    let conn = db.transaction()?;
     {
         let mut stmt = conn.prepare(
             "SELECT id, account_id, value, nullifier, commitment, spent, height, txid, output_index, spent_txid, diversifier, note, position, memo, address_id, key_id FROM notes",
@@ -885,6 +891,7 @@ fn reencrypt_wallet_tables(
         }
     }
 
+    conn.commit()?;
     Ok(())
 }
 
@@ -915,9 +922,7 @@ pub(super) fn change_app_passphrase(
                 open_wallet_db_with_passphrase(&info.wallet_id, &new_passphrase)?;
             let old_db_key = EncryptionKey::from_bytes(info.old_db_key);
             db.rekey(&old_db_key)?;
-            let tx = db.transaction()?;
-            reencrypt_wallet_tables(&tx, &info.new_master_key, &info.old_master_key)?;
-            tx.commit()?;
+            reencrypt_wallet_tables(&mut db, &info.new_master_key, &info.old_master_key)?;
             let key_path = wallet_db_key_path(&info.wallet_id)?;
             let key_id = format!("pirate_wallet_{}_db", info.wallet_id);
             let _ = force_store_sealed_db_key(&old_db_key, &key_id, &key_path);
@@ -935,38 +940,36 @@ pub(super) fn change_app_passphrase(
     let old_registry_key = derive_db_key(&current_passphrase, &registry_salt)?;
     let new_registry_key = derive_db_key(&new_passphrase, &registry_salt)?;
     let _ = registry_master_key(&new_passphrase)?;
+    let new_hash = AppPassphrase::hash(&new_passphrase)
+        .map_err(|e| anyhow!("Failed to hash new passphrase: {}", e))?;
+
+    // Check every wallet before changing the first key. Opening each
+    // database below checks its salt again before using it.
+    for wallet_id in &wallet_ids {
+        existing_salt(
+            &wallet_db_path_for(wallet_id)?,
+            &wallet_db_salt_path(wallet_id)?,
+        )?;
+    }
 
     let mut updated_wallets = Vec::new();
-    for wallet_id in &wallet_ids {
+    let update = wallet_ids.iter().try_for_each(|wallet_id| -> Result<()> {
         let (mut db, old_db_key, old_master_key) =
             open_wallet_db_with_passphrase(wallet_id, &current_passphrase)?;
         let wallet_salt = load_salt(&wallet_db_salt_path(wallet_id)?)?;
         let new_db_key = derive_db_key(&new_passphrase, &wallet_salt)?;
         let new_master_key = wallet_master_key(wallet_id, &new_passphrase)?;
+        let key_path = wallet_db_key_path(wallet_id)?;
 
-        if let Err(e) = db.rekey(&new_db_key) {
-            let _ = rollback_wallets(&updated_wallets);
-            return Err(anyhow!(
-                "Failed to rekey wallet database {}: {}",
-                wallet_id,
-                e
-            ));
-        }
+        db.rekey(&new_db_key)
+            .map_err(|e| anyhow!("Failed to rekey wallet database {}: {}", wallet_id, e))?;
 
-        let reencrypt_result: Result<()> = {
-            let tx = db.transaction()?;
-            if let Err(e) = reencrypt_wallet_tables(&tx, &old_master_key, &new_master_key) {
-                let _ = tx.rollback();
-                return Err(e);
-            }
-            tx.commit()
-                .map_err(|e| anyhow!("Failed to commit re-encrypted wallet data: {}", e))?;
-            Ok(())
-        };
-
-        if let Err(e) = reencrypt_result {
-            let _ = db.rekey(&old_db_key);
-            let _ = rollback_wallets(&updated_wallets);
+        if let Err(e) = reencrypt_wallet_tables(&mut db, &old_master_key, &new_master_key) {
+            db.rekey(&old_db_key).map_err(|rollback| {
+                anyhow!(
+                    "Re-encryption failed ({e}) and restoring the database key failed: {rollback}"
+                )
+            })?;
             return Err(anyhow!(
                 "Failed to re-encrypt wallet data {}: {}",
                 wallet_id,
@@ -974,7 +977,6 @@ pub(super) fn change_app_passphrase(
             ));
         }
 
-        let key_path = wallet_db_key_path(wallet_id)?;
         let key_id = format!("pirate_wallet_{}_db", wallet_id);
         let _ = force_store_sealed_db_key(&new_db_key, &key_id, &key_path);
         updated_wallets.push(WalletRekey {
@@ -983,6 +985,13 @@ pub(super) fn change_app_passphrase(
             old_master_key,
             new_master_key,
         });
+        Ok(())
+    });
+    if let Err(e) = update {
+        rollback_wallets(&updated_wallets).map_err(|rollback| {
+            anyhow!("Passphrase change failed ({e}) and wallet rollback failed: {rollback}")
+        })?;
+        return Err(e);
     }
 
     registry_db.rekey(&new_registry_key).map_err(|e| {
@@ -990,8 +999,6 @@ pub(super) fn change_app_passphrase(
         anyhow!("Failed to rekey registry database: {}", e)
     })?;
 
-    let new_hash = AppPassphrase::hash(&new_passphrase)
-        .map_err(|e| anyhow!("Failed to hash new passphrase: {}", e))?;
     if let Err(e) = set_registry_setting(
         &registry_db,
         REGISTRY_APP_PASSPHRASE_KEY,

@@ -497,6 +497,46 @@ fn shared_contacts_require_an_unlocked_registered_wallet_and_never_leak_to_decoy
 }
 
 #[test]
+fn a_missing_wallet_salt_leaves_other_wallets_on_the_original_passphrase() {
+    let _fixture = Fixture::new();
+    let wallets = api::WALLETS.read().clone();
+    let first = &wallets[0].id;
+    let second = &wallets[1].id;
+    let salt = api::encrypted_db::wallet_db_salt_path(second).unwrap();
+    std::fs::remove_file(&salt).unwrap();
+
+    let err =
+        api::change_app_passphrase(PASSPHRASE.into(), "SharedContactsNew456!".into()).unwrap_err();
+    assert!(err.to_string().contains("Missing encryption salt"));
+    assert!(!salt.try_exists().unwrap());
+    api::encrypted_db::open_wallet_db_with_passphrase(first, PASSPHRASE).unwrap();
+}
+
+#[test]
+fn failed_reencryption_restores_the_current_and_previously_updated_wallets() {
+    let _fixture = Fixture::new();
+    let wallets = api::WALLETS.read().clone();
+    let (db, _, _) =
+        api::encrypted_db::open_wallet_db_with_passphrase(&wallets[1].id, PASSPHRASE).unwrap();
+    // A corrupt ciphertext fails inside the transaction, after SQLCipher
+    // has changed the database key for the second wallet.
+    db.conn()
+        .execute_batch(
+            "INSERT INTO frontier_snapshots (height, frontier, created_at, app_version)
+         VALUES (1, X'00', '2026-01-01', 'test')",
+        )
+        .unwrap();
+    drop(db);
+
+    let err =
+        api::change_app_passphrase(PASSPHRASE.into(), "SharedContactsNew456!".into()).unwrap_err();
+    assert!(err.to_string().contains("Failed to decrypt existing data"));
+    for wallet in wallets {
+        api::encrypted_db::open_wallet_db_with_passphrase(&wallet.id, PASSPHRASE).unwrap();
+    }
+}
+
+#[test]
 fn shared_contacts_remain_available_after_the_app_passphrase_changes() {
     let _fixture = Fixture::new();
     let recipient = address(18);
