@@ -1705,13 +1705,21 @@ jobs:
         run: |
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $GITHUB_ENV
 
-      - name: Cache SBOM tools
+      - &linux-sbom-abi
+        name: Identify the host glibc for the SBOM tools
+        id: sbom-abi
+        run: |
+          libc="$(getconf GNU_LIBC_VERSION)"
+          echo "version=${libc#glibc }" >> "$GITHUB_OUTPUT"
+
+      - &cache-linux-sbom-tools
+        name: Cache SBOM tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             .tools/rust-sbom
             .tools/syft
-          key: sbom-tools-${{ runner.os }}-${{ runner.arch }}-rust-${{ env.RUST_VERSION }}-auditable-0.7.2-audit-info-0.5.4-syft-1.40.1-v1
+          key: sbom-tools-${{ runner.os }}-${{ runner.arch }}-glibc-${{ steps.sbom-abi.outputs.version }}-rust-${{ env.RUST_VERSION }}-auditable-0.7.2-audit-info-0.5.4-syft-1.40.1-v1
 
       - name: Verify toolchain pins
         run: |
@@ -2223,13 +2231,8 @@ jobs:
         run: |
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $GITHUB_ENV
 
-      - name: Cache SBOM tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            .tools/rust-sbom
-            .tools/syft
-          key: sbom-tools-${{ runner.os }}-${{ runner.arch }}-rust-${{ env.RUST_VERSION }}-auditable-0.7.2-audit-info-0.5.4-syft-1.40.1-v1
+      - *linux-sbom-abi
+      - *cache-linux-sbom-tools
 
       - name: Verify toolchain pins
         run: |
@@ -2384,13 +2387,8 @@ jobs:
       - name: Set SOURCE_DATE_EPOCH
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
-      - name: Cache SBOM tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            .tools/rust-sbom
-            .tools/syft
-          key: sbom-tools-${{ runner.os }}-${{ runner.arch }}-rust-${{ env.RUST_VERSION }}-auditable-0.7.2-audit-info-0.5.4-syft-1.40.1-v1
+      - *linux-sbom-abi
+      - *cache-linux-sbom-tools
 
       - name: Verify toolchain pins
         run: |
