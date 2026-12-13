@@ -14,10 +14,14 @@ if "$@" 2>&1 | tee "$log"; then
 else
   status=$?
 fi
-if ! grep -Fq 'Received status code 429 from server' "$log"; then
+if grep -Fq 'Received status code 429 from server' "$log"; then
+  echo 'Gradle dependency downloads were rate-limited. Retrying once in 60 seconds.' >&2
+elif grep -Fq "could not resolve plugin artifact 'org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:1.0.0'" "$log"; then
+  # Gradle can report a repository failure as a missing plugin marker.
+  echo 'Could not resolve the React Native Foojay plugin. Retrying once in 60 seconds.' >&2
+else
   exit "$status"
 fi
 
-echo 'Gradle dependency downloads were rate-limited. Retrying once in 60 seconds.' >&2
 sleep 60
 "$@"
