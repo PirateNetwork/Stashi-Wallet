@@ -103,13 +103,9 @@ pub(super) fn wallet_db_key_path(wallet_id: &str) -> Result<PathBuf> {
 }
 
 fn load_salt(path: &Path) -> Result<[u8; 32]> {
-    let data = fs::read(path)?;
-    if data.len() != 32 {
-        return Err(anyhow!("Invalid salt length in {}", path.display()));
-    }
-    let mut salt = [0u8; 32];
-    salt.copy_from_slice(&data);
-    Ok(salt)
+    fs::read(path)?
+        .try_into()
+        .map_err(|_| anyhow!("Invalid salt length in {}", path.display()))
 }
 
 fn write_salt(path: &Path, salt: &[u8; 32]) -> Result<()> {
@@ -404,7 +400,10 @@ pub(super) fn open_wallet_db_with_passphrase(
         passphrase,
         &salt_path,
         &key_path,
-        || EncryptionKey::from_legacy_password(&format!("{}:{}", wallet_id, passphrase)),
+        || {
+            let password = Zeroizing::new(format!("{wallet_id}:{passphrase}"));
+            EncryptionKey::from_legacy_password(&password)
+        },
         &master_key,
         &key_id,
     )?;
@@ -1101,6 +1100,7 @@ mod tests {
                 "test",
             )?;
             drop(db);
+            let saved_salt = load_salt(&salt)?;
             let reopen = |passphrase: &str| {
                 open_encrypted_db_with_migration(
                     &path,
@@ -1112,6 +1112,12 @@ mod tests {
                     "test",
                 )
             };
+            for len in [31, 33] {
+                fs::write(&salt, vec![0; len])?;
+                let error = reopen(&password).err().expect("invalid salt was accepted");
+                assert!(error.to_string().contains("Invalid salt length"));
+            }
+            write_salt(&salt, &saved_salt)?;
             assert!(reopen("wrong").is_err());
             let (db, _) = reopen(&password)?;
             if migrate {
