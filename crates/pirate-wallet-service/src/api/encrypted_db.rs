@@ -231,19 +231,16 @@ pub(super) fn derive_db_key(passphrase: &str, salt: &[u8; 32]) -> Result<Encrypt
         .map_err(|e| anyhow!("Failed to derive db key: {}", e))
 }
 
-pub(super) fn open_encrypted_db_with_migration(
+fn open_encrypted_db_with_migration(
     db_path: &Path,
     passphrase: &str,
     salt_path: &Path,
     sealed_key_path: &Path,
-    legacy_key: Option<EncryptionKey>,
+    derive_legacy_key: impl FnOnce() -> EncryptionKey,
     master_key: &MasterKey,
     key_id: &str,
 ) -> Result<(Database, EncryptionKey)> {
-    let db_exists = db_path.exists();
-    let salt_exists = salt_path.exists();
-
-    if salt_exists {
+    if salt_path.try_exists()? {
         let salt = load_salt(salt_path)?;
         let mut used_sealed = false;
         let key = match load_sealed_key(sealed_key_path)? {
@@ -273,8 +270,10 @@ pub(super) fn open_encrypted_db_with_migration(
         }
     }
 
-    if db_exists {
-        let legacy = legacy_key.ok_or_else(|| anyhow!("Legacy key not available"))?;
+    // Only databases predating the salt file need the original key derivation.
+    // A failed open with a salt must never fall back to the legacy key.
+    if db_path.try_exists()? {
+        let legacy = derive_legacy_key();
         let db = Database::open(db_path, &legacy, master_key.clone())?;
         let salt = generate_salt();
         let new_key = derive_db_key(passphrase, &salt)?;
@@ -306,7 +305,6 @@ pub(super) fn open_wallet_registry_with_passphrase(passphrase: &str) -> Result<D
     let salt_path = wallet_registry_salt_path()?;
     let key_path = wallet_registry_key_path()?;
     let master_key = registry_master_key(passphrase)?;
-    let legacy_key = EncryptionKey::from_legacy_password(passphrase);
     let key_id = "pirate_wallet_registry_db";
 
     let (db, _key) = open_encrypted_db_with_migration(
@@ -314,7 +312,7 @@ pub(super) fn open_wallet_registry_with_passphrase(passphrase: &str) -> Result<D
         passphrase,
         &salt_path,
         &key_path,
-        Some(legacy_key),
+        || EncryptionKey::from_legacy_password(passphrase),
         &master_key,
         key_id,
     )?;
@@ -399,7 +397,6 @@ pub(super) fn open_wallet_db_with_passphrase(
     let salt_path = wallet_db_salt_path(wallet_id)?;
     let key_path = wallet_db_key_path(wallet_id)?;
     let master_key = wallet_master_key(wallet_id, passphrase)?;
-    let legacy_key = EncryptionKey::from_legacy_password(&format!("{}:{}", wallet_id, passphrase));
     let key_id = format!("pirate_wallet_{}_db", wallet_id);
 
     let (db, key) = open_encrypted_db_with_migration(
@@ -407,7 +404,7 @@ pub(super) fn open_wallet_db_with_passphrase(
         passphrase,
         &salt_path,
         &key_path,
-        Some(legacy_key),
+        || EncryptionKey::from_legacy_password(&format!("{}:{}", wallet_id, passphrase)),
         &master_key,
         &key_id,
     )?;
@@ -1069,4 +1066,61 @@ pub(super) fn reseal_db_keys_for_biometrics() -> Result<()> {
         resealed
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_existing_unsalted_databases_require_a_legacy_key() -> Result<()> {
+        for migrate in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("wallet.db");
+            let salt = dir.path().join("wallet.salt");
+            let sealed = dir.path().join("wallet.key");
+            let password = uuid::Uuid::new_v4().to_string();
+            let master = registry_master_key(&password)?;
+            let legacy = || EncryptionKey::from_legacy_password(&password);
+            if migrate {
+                let db = Database::open(&path, &legacy(), master.clone())?;
+                db.conn()
+                    .execute_batch("CREATE TABLE marker AS SELECT 42 AS value")?;
+            }
+
+            let (db, _) = open_encrypted_db_with_migration(
+                &path,
+                &password,
+                &salt,
+                &sealed,
+                || {
+                    assert!(migrate);
+                    legacy()
+                },
+                &master,
+                "test",
+            )?;
+            drop(db);
+            let reopen = |passphrase: &str| {
+                open_encrypted_db_with_migration(
+                    &path,
+                    passphrase,
+                    &salt,
+                    &sealed,
+                    || panic!("unexpected legacy fallback"),
+                    &master,
+                    "test",
+                )
+            };
+            assert!(reopen("wrong").is_err());
+            let (db, _) = reopen(&password)?;
+            if migrate {
+                let value: i64 = db
+                    .conn()
+                    .query_row("SELECT value FROM marker", [], |row| row.get(0))?;
+                assert_eq!(value, 42);
+            }
+        }
+        Ok(())
+    }
 }
