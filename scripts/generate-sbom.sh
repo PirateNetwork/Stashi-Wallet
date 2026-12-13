@@ -164,12 +164,10 @@ if ! command -v syft &> /dev/null; then
     SYFT_BIN_DIR="$PROJECT_ROOT/.tools/syft"
     mkdir -p "$SYFT_BIN_DIR"
     if [[ "$SYFT_TGZ" == *.zip ]]; then
-        if command -v unzip &> /dev/null; then
-            unzip -q "$SYFT_ARCHIVE" -d "$SYFT_BIN_DIR"
-        else
-            powershell.exe -NoProfile -Command "Expand-Archive -Path '$SYFT_ARCHIVE' -DestinationPath '$SYFT_BIN_DIR'" \
-                || error "Missing unzip to extract syft."
-        fi
+        # Pass paths as arguments so Git Bash translates them for native Python.
+        # Only publish the executable after extraction succeeds.
+        python3 -m zipfile -e "$SYFT_ARCHIVE" "$SYFT_TMP_DIR"
+        mv "$SYFT_TMP_DIR/syft.exe" "$SYFT_BIN_DIR/syft.exe"
     else
         tar -xf "$SYFT_ARCHIVE" -C "$SYFT_BIN_DIR"
     fi
