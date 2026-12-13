@@ -79,7 +79,10 @@ async fn resume_without_exact_checkpoint_preserves_existing_witnesses() {
     );
     assert!(first_sapling_witness_exists(&db));
     assert!(matches!(
-        engine.initialize_shardtrees_for_sync(start).await.unwrap(),
+        engine
+            .initialize_shardtrees_for_sync(Some(&db), start)
+            .await
+            .unwrap(),
         FrontierInitSource::LocalSnapshot
     ));
     assert_eq!(*engine.sapling_tree_position.read().await, 1);
@@ -227,7 +230,7 @@ async fn aligned_resume_keeps_the_next_block_and_witness() {
     );
     assert!(spendability.load_state().unwrap().spendable);
     engine
-        .initialize_shardtrees_for_sync(152_904)
+        .initialize_shardtrees_for_sync(Some(&db), 152_904)
         .await
         .unwrap();
     assert!(first_sapling_witness_exists(&db));
@@ -266,7 +269,7 @@ async fn interrupted_first_batch_rewinds_even_with_a_zero_scan_cursor() {
             .unwrap(),
         152_900
     );
-    assert!(!engine.shardtrees_have_checkpoint(152_903).unwrap());
+    assert!(!SyncEngine::has_common_tree_checkpoint(&db, 152_903).unwrap());
     assert_eq!(*engine.sapling_tree_position.read().await, 0);
     assert_eq!(*engine.orchard_tree_position.read().await, 0);
 }

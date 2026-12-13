@@ -52,7 +52,6 @@ use pirate_core::transaction::{read_pirate_transaction, PirateNetwork};
 use pirate_params::consensus::ConsensusParams;
 use pirate_params::{Network as PirateParamsNetwork, NetworkType};
 use pirate_storage_sqlite::models::{AccountKey, AddressScope, KeyScope, KeyType};
-use pirate_storage_sqlite::repository::OrchardNoteRef;
 use pirate_storage_sqlite::security::MasterKey;
 use pirate_storage_sqlite::shardtree_store::{
     put_shard_roots, PersistedSubtreeRoot, SqliteShardStore,
@@ -2223,9 +2222,11 @@ impl SyncEngine {
             return Ok(requested_start_height);
         }
 
-        let (local_tip, metadata_gap) = match sink.load_chain_block(expected_tip_height)? {
+        let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
+        let state = SyncStateStorage::new(&db);
+        let (local_tip, metadata_gap) = match state.load_chain_block(expected_tip_height)? {
             Some(block) => (block, false),
-            None => match sink.load_latest_chain_block()? {
+            None => match state.load_latest_chain_block()? {
                 Some(block) if block.height < expected_tip_height => {
                     tracing::warn!(
                         "Canonical block metadata stops at {}, but sync_state resumes after {}; replaying from metadata tip",
@@ -2244,6 +2245,7 @@ impl SyncEngine {
             },
         };
 
+        drop(db);
         if local_tip.height == 0 || local_tip.height > remote_tip_height {
             return Ok(requested_start_height);
         }
@@ -2893,14 +2895,6 @@ impl SyncEngine {
 
     /// Check whether both ShardTrees have the exact checkpoint required by the
     /// persisted sync cursor.
-    fn shardtrees_have_checkpoint(&self, height: u64) -> Result<bool> {
-        let Some(sink) = self.storage.as_ref() else {
-            return Ok(false);
-        };
-        let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
-        Self::has_common_tree_checkpoint(&db, height)
-    }
-
     fn has_common_tree_checkpoint(db: &Database, height: u64) -> Result<bool> {
         let height_u32 = height_to_u32(height)?;
         let has: bool = db
@@ -2923,15 +2917,11 @@ impl SyncEngine {
     }
 
     fn partial_tree_replay_checkpoint(
-        &self,
+        db: &Database,
         requested_tree_height: u64,
         sapling_activation: u64,
     ) -> Result<Option<u64>> {
-        let Some(sink) = self.storage.as_ref() else {
-            return Ok(None);
-        };
-        let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
-        let sync_state = SyncStateStorage::new(&db).load_sync_state()?;
+        let sync_state = SyncStateStorage::new(db).load_sync_state()?;
         let replay_baseline = sapling_activation.saturating_sub(1);
         if sync_state.local_height < replay_baseline
             || sync_state.local_height >= requested_tree_height
@@ -3035,6 +3025,7 @@ impl SyncEngine {
     /// `insert_frontier_nodes()`.
     async fn initialize_shardtrees_for_sync(
         &self,
+        db: Option<&Database>,
         start_height: u64,
     ) -> Result<FrontierInitSource> {
         let sapling_activation =
@@ -3059,12 +3050,15 @@ impl SyncEngine {
             );
         });
 
-        if self.shardtrees_have_checkpoint(tree_height)? {
+        if db
+            .map(|db| Self::has_common_tree_checkpoint(db, tree_height))
+            .transpose()?
+            .unwrap_or(false)
+        {
             // Keep the birthday boundary, but let ordinary resume checkpoints
             // age out under the same pruning policy as live checkpoints.
             if start_height == u64::from(self.birthday_height) {
-                self.retain_checkpoint(tree_height, None, None, None)
-                    .await?;
+                self.retain_checkpoint(tree_height, None, db, None).await?;
             }
             self.recover_position_counters_from_shardtree().await?;
             tracing::debug!(
@@ -3079,12 +3073,14 @@ impl SyncEngine {
         // that bounded remote seed before resuming an activation-era replay. This
         // lets wallets created by older builds escape an accidentally-started
         // replay as soon as a conforming light server is available.
-        let partial_replay =
-            self.partial_tree_replay_checkpoint(tree_height, sapling_activation)?;
+        let partial_replay = db
+            .map(|db| Self::partial_tree_replay_checkpoint(db, tree_height, sapling_activation))
+            .transpose()?
+            .flatten();
         self.progress.write().await.set_stage(SyncStage::TreeState);
         let remote_seed = match self.fetch_tree_state_with_retry(tree_height).await {
             Ok(tree_state) => {
-                self.seed_shardtrees_from_tree_state(tree_height, tree_state)
+                self.seed_shardtrees_from_tree_state(db, tree_height, tree_state)
                     .await
             }
             Err(e) => Err(e),
@@ -3092,8 +3088,7 @@ impl SyncEngine {
 
         match remote_seed {
             Ok(()) => {
-                self.retain_checkpoint(tree_height, None, None, None)
-                    .await?;
+                self.retain_checkpoint(tree_height, None, db, None).await?;
                 Ok(FrontierInitSource::RemoteTreeState)
             }
             Err(remote_error) => {
@@ -3214,6 +3209,7 @@ impl SyncEngine {
     /// Seed both ShardTrees from a lightwalletd tree state at the given height.
     async fn seed_shardtrees_from_tree_state(
         &self,
+        db: Option<&Database>,
         tree_height: u64,
         tree_state: TreeState,
     ) -> Result<()> {
@@ -3332,10 +3328,9 @@ impl SyncEngine {
         })?;
         let checkpoint_id = BlockHeight::from(checkpoint_height);
 
-        let Some(sink) = self.storage.as_ref() else {
+        let Some(db) = db else {
             return Ok(());
         };
-        let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
         let tx = db.unchecked_immediate_transaction().map_err(|e| {
             Error::Sync(format!("Failed to start shardtree seed transaction: {}", e))
         })?;
@@ -4441,7 +4436,10 @@ impl SyncEngine {
         self.cancel.reset();
 
         if start > 0 {
-            match self.initialize_shardtrees_for_sync(start).await? {
+            match self
+                .initialize_shardtrees_for_sync(run_db.as_ref(), start)
+                .await?
+            {
                 FrontierInitSource::RemoteTreeState => {
                     tracing::info!(
                         "ShardTrees seeded from remote tree state for sync start {}",
@@ -4605,7 +4603,7 @@ impl SyncEngine {
 
         let cache_validation_start = Instant::now();
         let ((), cache_range) = tokio::try_join!(
-            self.cleanup_orchard_false_positives(),
+            self.cleanup_orchard_false_positives(run_db.as_ref()),
             Self::validate_cache_horizon(&self.client, current_height, end),
         )?;
         validated_cache_range = cache_range;
@@ -6022,7 +6020,13 @@ impl SyncEngine {
             // selection with stale snapshot coverage.
             if !follow_tip {
                 let scanned_tip = self.progress.read().await.current_height();
-                if scanned_tip > 0 && !self.shardtrees_have_checkpoint(scanned_tip)? {
+                if scanned_tip > 0
+                    && !run_db
+                        .as_ref()
+                        .map(|db| Self::has_common_tree_checkpoint(db, scanned_tip))
+                        .transpose()?
+                        .unwrap_or(false)
+                {
                     self.create_checkpoint(
                         scanned_tip,
                         warm_trees.as_mut(),
@@ -8500,7 +8504,7 @@ impl SyncEngine {
         Ok(())
     }
 
-    async fn cleanup_orchard_false_positives(&self) -> Result<()> {
+    async fn cleanup_orchard_false_positives(&self, db: Option<&Database>) -> Result<()> {
         let sink = match self.storage.as_ref() {
             Some(s) => s.clone(),
             None => return Ok(()),
@@ -8544,7 +8548,10 @@ impl SyncEngine {
             None => return Ok(()),
         };
 
-        let refs = sink.list_orchard_note_refs()?;
+        let Some(db) = db else {
+            return Ok(());
+        };
+        let refs = Repository::new(db).get_orchard_note_refs(sink.account_id)?;
         if refs.is_empty() {
             return Ok(());
         }
@@ -11415,12 +11422,6 @@ impl StorageSink {
         )?)
     }
 
-    fn list_orchard_note_refs(&self) -> Result<Vec<OrchardNoteRef>> {
-        let db = Database::open_existing(&self.db_path, &self.key, self.master_key.clone())?;
-        let repo = Repository::new(&db);
-        Ok(repo.get_orchard_note_refs(self.account_id)?)
-    }
-
     fn update_note_memo(
         &self,
         txid: &[u8],
@@ -11552,12 +11553,6 @@ impl StorageSink {
         let db = Database::open_existing(&self.db_path, &self.key, self.master_key.clone())?;
         let sync_state = SyncStateStorage::new(&db);
         Ok(sync_state.load_chain_blocks(start_height, end_height)?)
-    }
-
-    fn load_latest_chain_block(&self) -> Result<Option<ChainBlockRow>> {
-        let db = Database::open_existing(&self.db_path, &self.key, self.master_key.clone())?;
-        let sync_state = SyncStateStorage::new(&db);
-        Ok(sync_state.load_latest_chain_block()?)
     }
 }
 
@@ -13553,6 +13548,7 @@ mod tests {
         let engine = SyncEngine::new("http://127.0.0.1:9067".to_string(), 3_500_000);
         let result = engine
             .seed_shardtrees_from_tree_state(
+                None,
                 3_499_999,
                 TreeState {
                     network: "main".to_string(),
@@ -13574,6 +13570,7 @@ mod tests {
         let engine = SyncEngine::new("http://127.0.0.1:9067".to_string(), 101);
         let result = engine
             .seed_shardtrees_from_tree_state(
+                None,
                 100,
                 TreeState {
                     network: "main".to_string(),

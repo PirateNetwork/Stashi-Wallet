@@ -91,7 +91,7 @@ async fn interrupted_repair_resumes_its_saved_checkpoint() {
         start
     );
     reopened
-        .initialize_shardtrees_for_sync(start)
+        .initialize_shardtrees_for_sync(Some(&db), start)
         .await
         .unwrap();
     let restored = reopened
@@ -216,7 +216,7 @@ async fn repair_before_birthday_keeps_its_tree_replay_cursor_after_restart() {
     assert_eq!(reopened.background_resume_height().unwrap(), activation);
     assert!(matches!(
         reopened
-            .initialize_shardtrees_for_sync(activation)
+            .initialize_shardtrees_for_sync(Some(&db), activation)
             .await
             .unwrap(),
         FrontierInitSource::ReplayFrom(_)

@@ -4813,7 +4813,14 @@ mod tests {
         resumed.storage = Some(sink);
         let next = resumed.background_resume_height().unwrap();
         assert_eq!(next, height + 1);
-        resumed.initialize_shardtrees_for_sync(next).await.unwrap();
+        let storage = resumed.storage.as_ref().unwrap();
+        let db =
+            Database::open_existing(&storage.db_path, &storage.key, storage.master_key.clone())
+                .unwrap();
+        resumed
+            .initialize_shardtrees_for_sync(Some(&db), next)
+            .await
+            .unwrap();
         assert_eq!(
             *resumed.sapling_tree_position.read().await,
             SHARD_LEAF_COUNT + 1
