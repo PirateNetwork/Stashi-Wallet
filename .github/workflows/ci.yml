@@ -1214,6 +1214,13 @@ jobs:
           chmod +x scripts/build-ios-sdk.sh
           ./scripts/build-ios-sdk.sh
 
+      - name: Boot the iOS SDK test simulator
+        timeout-minutes: 5
+        run: |
+          udid="$(xcrun simctl create "Stashi SDK Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-16)"
+          xcrun simctl bootstatus "$udid" -b
+          echo "IOS_SDK_DESTINATION=platform=iOS Simulator,id=$udid,arch=$(uname -m)" >> "$GITHUB_ENV"
+
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
@@ -1221,34 +1228,31 @@ jobs:
           languages: swift
           build-mode: manual
 
-      - name: Verify iOS SDK Swift package
+      - name: Build the iOS SDK and its tests
+        working-directory: bindings/ios-sdk
         run: |
-          cd bindings/ios-sdk
-          SCHEME="$(xcodebuild -list -json | python3 -c 'import json, sys; data = json.load(sys.stdin); schemes = data.get("workspace", {}).get("schemes") or data.get("project", {}).get("schemes") or []; preferred = ["PirateWalletSDK", "PirateWalletSDK-Package"]; print(next((name for name in preferred if name in schemes), schemes[0] if schemes else "")); sys.exit(0 if schemes else 1)')"
-          rm -rf /tmp/pirate-ios-sdk-derived-data
           xcodebuild \
-            -scheme "$SCHEME" \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath /tmp/pirate-ios-sdk-derived-data \
-            build
-
-      - name: Smoke test iOS SDK package
-        run: |
-          cd bindings/ios-sdk
-          SCHEME="$(xcodebuild -list -json | python3 -c 'import json, sys; data = json.load(sys.stdin); schemes = data.get("workspace", {}).get("schemes") or data.get("project", {}).get("schemes") or []; preferred = ["PirateWalletSDK", "PirateWalletSDK-Package"]; print(next((name for name in preferred if name in schemes), schemes[0] if schemes else "")); sys.exit(0 if schemes else 1)')"
-          DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; devices = json.load(sys.stdin).get("devices", {}); preferred = [("com.apple.CoreSimulator.SimRuntime.iOS-26-2", "iPhone 17"), ("com.apple.CoreSimulator.SimRuntime.iOS-26-2", "iPhone 16"), ("com.apple.CoreSimulator.SimRuntime.iOS-26-1", "iPhone 17"), ("com.apple.CoreSimulator.SimRuntime.iOS-26-1", "iPhone 16"), ("com.apple.CoreSimulator.SimRuntime.iOS-18-6", "iPhone 16"), ("com.apple.CoreSimulator.SimRuntime.iOS-18-5", "iPhone 16")]; available = [(runtime, device.get("name")) for runtime, entries in devices.items() if "iOS" in runtime for device in entries if device.get("isAvailable")]; chosen = next((name for runtime_name, device_name in preferred for runtime, name in available if runtime == runtime_name and name == device_name), None); chosen = chosen or (available[0][1] if available else ""); print("platform=iOS Simulator,name=" + chosen); sys.exit(0 if chosen else 1)')"
-          rm -rf /tmp/pirate-ios-sdk-tests
-          xcodebuild \
-            -scheme "$SCHEME" \
-            -destination "$DESTINATION" \
-            -derivedDataPath /tmp/pirate-ios-sdk-tests \
-            test
+            -scheme PirateWalletSDK \
+            -destination "$IOS_SDK_DESTINATION" \
+            -derivedDataPath "$RUNNER_TEMP/pirate-ios-sdk-tests" \
+            build-for-testing
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag'
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           category: /language:swift/ios-sdk
+
+      - name: Smoke test iOS SDK package
+        timeout-minutes: 10
+        working-directory: bindings/ios-sdk
+        run: |
+          xcodebuild \
+            -scheme PirateWalletSDK \
+            -destination "$IOS_SDK_DESTINATION" \
+            -derivedDataPath "$RUNNER_TEMP/pirate-ios-sdk-tests" \
+            -parallel-testing-enabled NO \
+            test-without-building
 
       - name: Upload iOS SDK package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
