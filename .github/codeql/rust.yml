@@ -1,0 +1,11 @@
+name: Stashi Rust
+
+# Reviewed on 3b626876. Revisit these filters when the Rust queries change.
+# Keep the default suite, including database storage and password hashing.
+query-filters:
+  # Test fixtures and buffers filled from the OS or disk before use.
+  - exclude:
+      id: rust/hard-coded-cryptographic-value
+  # Assertions in tests and integer discriminants in generated bridge code.
+  - exclude:
+      id: rust/cleartext-logging
