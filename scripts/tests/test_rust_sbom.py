@@ -1,11 +1,12 @@
 import hashlib
 import importlib.util
 import json
-import re
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("rust_sbom", ROOT / "scripts/extract-rust-sbom.py")
@@ -15,14 +16,25 @@ spec.loader.exec_module(sbom)
 
 class RustSbomTest(unittest.TestCase):
     def test_each_packaging_job_extracts_before_cleanup_and_caches_pinned_tools(self):
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        for platform in sbom.LIBRARIES:
-            with self.subTest(platform=platform):
-                job = re.search(rf"(?ms)^  package-{platform}:\n.*?(?=^  [\w-]+:\n|\Z)", workflow).group()
-                self.assertLess(job.index("name: Generate SBOM"), job.index("name: Reclaim workspace disk"))
-                self.assertIn(f"./scripts/generate-sbom.sh dist/sbom {platform}", job)
-                self.assertIn(".tools/rust-sbom", job)
-                self.assertIn("auditable-0.7.2-audit-info-0.5.4-syft-1.40.1", job)
+        # Resolve shared steps before checking what each runner executes.
+        jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+        for target in [*sbom.LIBRARIES, "linux-arm64"]:
+            with self.subTest(target=target):
+                platform = "linux" if target == "linux-arm64" else target
+                steps = jobs[f"package-{target}"]["steps"]
+                names = [step.get("name") for step in steps]
+                generate = names.index("Generate SBOM")
+                self.assertLess(generate, names.index("Reclaim workspace disk"))
+                self.assertIn(f"./scripts/generate-sbom.sh dist/sbom {platform}", steps[generate]["run"])
+                cache = names.index("Cache SBOM tools")
+                self.assertLess(cache, generate)
+                self.assertTrue(steps[cache]["uses"].startswith("actions/cache@"))
+                inputs = steps[cache]["with"]
+                self.assertIn(".tools/rust-sbom", inputs["path"].splitlines())
+                self.assertIn("auditable-0.7.2-audit-info-0.5.4-syft-1.40.1", inputs["key"])
+                if platform in ("android", "linux"):
+                    self.assertIn("sbom-abi", [step.get("id") for step in steps[:cache]])
+                    self.assertIn("${{ steps.sbom-abi.outputs.version }}", inputs["key"])
 
     def test_all_platforms_extract_every_exact_library_and_bind_its_hash(self):
         with tempfile.TemporaryDirectory() as directory:

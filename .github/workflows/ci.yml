@@ -53,7 +53,12 @@ jobs:
         run: python3 scripts/check_pinned_actions.py
 
       - name: Test build and asset policies
-        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+        run: |
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get update
+            sudo apt-get install -y python3-yaml
+          fi
+          /usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
   linux-renderer-test:
     name: Linux rendering - ${{ matrix.arch }}
