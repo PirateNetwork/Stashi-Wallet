@@ -108,12 +108,24 @@ fn load_salt(path: &Path) -> Result<[u8; 32]> {
         .map_err(|_| anyhow!("Invalid salt length in {}", path.display()))
 }
 
-fn write_salt(path: &Path, salt: &[u8; 32]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, salt)?;
-    Ok(())
+fn create_salt(path: &Path) -> Result<[u8; 32]> {
+    use std::io::Write;
+
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow!("Missing salt directory"))?;
+    fs::create_dir_all(parent)?;
+
+    // Publish a complete salt before creating the database. A concurrent
+    // opener must never replace the salt chosen by the first writer.
+    let salt = generate_salt();
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(&salt)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path)?;
+    #[cfg(unix)]
+    fs::File::open(parent)?.sync_all()?;
+    Ok(salt)
 }
 
 fn load_sealed_key(path: &Path) -> Result<Option<SealedKey>> {
@@ -227,12 +239,11 @@ pub(super) fn derive_db_key(passphrase: &str, salt: &[u8; 32]) -> Result<Encrypt
         .map_err(|e| anyhow!("Failed to derive db key: {}", e))
 }
 
-fn open_encrypted_db_with_migration(
+fn open_encrypted_db(
     db_path: &Path,
     passphrase: &str,
     salt_path: &Path,
     sealed_key_path: &Path,
-    derive_legacy_key: impl FnOnce() -> EncryptionKey,
     master_key: &MasterKey,
     key_id: &str,
 ) -> Result<(Database, EncryptionKey)> {
@@ -266,24 +277,13 @@ fn open_encrypted_db_with_migration(
         }
     }
 
-    // Only databases predating the salt file need the original key derivation.
-    // A failed open with a salt must never fall back to the legacy key.
+    // Every released wallet requires its original salt. Generating a
+    // replacement cannot recover the key and would hide the missing file.
     if db_path.try_exists()? {
-        let legacy = derive_legacy_key();
-        let db = Database::open(db_path, &legacy, master_key.clone())?;
-        let salt = generate_salt();
-        let new_key = derive_db_key(passphrase, &salt)?;
-        db.rekey(&new_key)?;
-        if let Err(e) = write_salt(salt_path, &salt) {
-            let _ = db.rekey(&legacy);
-            return Err(e);
-        }
-        maybe_store_sealed_db_key(&new_key, key_id, sealed_key_path)?;
-        return Ok((db, new_key));
+        return Err(anyhow!("Missing encryption salt for existing database"));
     }
 
-    let salt = generate_salt();
-    write_salt(salt_path, &salt)?;
+    let salt = create_salt(salt_path)?;
     let key = derive_db_key(passphrase, &salt)?;
     let db = Database::open(db_path, &key, master_key.clone())?;
     maybe_store_sealed_db_key(&key, key_id, sealed_key_path)?;
@@ -303,12 +303,11 @@ pub(super) fn open_wallet_registry_with_passphrase(passphrase: &str) -> Result<D
     let master_key = registry_master_key(passphrase)?;
     let key_id = "pirate_wallet_registry_db";
 
-    let (db, _key) = open_encrypted_db_with_migration(
+    let (db, _key) = open_encrypted_db(
         &path,
         passphrase,
         &salt_path,
         &key_path,
-        || EncryptionKey::from_legacy_password(passphrase),
         &master_key,
         key_id,
     )?;
@@ -395,15 +394,11 @@ pub(super) fn open_wallet_db_with_passphrase(
     let master_key = wallet_master_key(wallet_id, passphrase)?;
     let key_id = format!("pirate_wallet_{}_db", wallet_id);
 
-    let (db, key) = open_encrypted_db_with_migration(
+    let (db, key) = open_encrypted_db(
         &path,
         passphrase,
         &salt_path,
         &key_path,
-        || {
-            let password = Zeroizing::new(format!("{wallet_id}:{passphrase}"));
-            EncryptionKey::from_legacy_password(&password)
-        },
         &master_key,
         &key_id,
     )?;
@@ -1072,61 +1067,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_existing_unsalted_databases_require_a_legacy_key() -> Result<()> {
-        for migrate in [false, true] {
-            let dir = tempfile::tempdir()?;
-            let path = dir.path().join("wallet.db");
-            let salt = dir.path().join("wallet.salt");
-            let sealed = dir.path().join("wallet.key");
-            let password = uuid::Uuid::new_v4().to_string();
-            let master = registry_master_key(&password)?;
-            let legacy = || EncryptionKey::from_legacy_password(&password);
-            if migrate {
-                let db = Database::open(&path, &legacy(), master.clone())?;
-                db.conn()
-                    .execute_batch("CREATE TABLE marker AS SELECT 42 AS value")?;
-            }
+    fn missing_or_invalid_salt_leaves_the_database_unchanged() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("wallet.db");
+        let salt = dir.path().join("wallet.salt");
+        let sealed = dir.path().join("wallet.key");
+        let password = uuid::Uuid::new_v4().to_string();
+        let master = registry_master_key(&password)?;
+        let open = |passphrase: &str| {
+            open_encrypted_db(&path, passphrase, &salt, &sealed, &master, "test")
+        };
 
-            let (db, _) = open_encrypted_db_with_migration(
-                &path,
-                &password,
-                &salt,
-                &sealed,
-                || {
-                    assert!(migrate);
-                    legacy()
-                },
-                &master,
-                "test",
-            )?;
-            drop(db);
-            let saved_salt = load_salt(&salt)?;
-            let reopen = |passphrase: &str| {
-                open_encrypted_db_with_migration(
-                    &path,
-                    passphrase,
-                    &salt,
-                    &sealed,
-                    || panic!("unexpected legacy fallback"),
-                    &master,
-                    "test",
-                )
-            };
-            for len in [31, 33] {
-                fs::write(&salt, vec![0; len])?;
-                let error = reopen(&password).err().expect("invalid salt was accepted");
-                assert!(error.to_string().contains("Invalid salt length"));
-            }
-            write_salt(&salt, &saved_salt)?;
-            assert!(reopen("wrong").is_err());
-            let (db, _) = reopen(&password)?;
-            if migrate {
-                let value: i64 = db
-                    .conn()
-                    .query_row("SELECT value FROM marker", [], |row| row.get(0))?;
-                assert_eq!(value, 42);
-            }
+        let (db, _) = open(&password)?;
+        db.conn()
+            .execute_batch("CREATE TABLE marker AS SELECT 42 AS value")?;
+        drop(db);
+        let original = fs::read(&path)?;
+        let saved_salt = load_salt(&salt)?;
+        fs::remove_file(&salt)?;
+        let err = open(&password).err().expect("missing salt was accepted");
+        assert!(err.to_string().contains("Missing encryption salt"));
+        assert!(!salt.try_exists()?);
+        for len in [31, 33] {
+            fs::write(&salt, vec![0; len])?;
+            let err = open(&password).err().expect("invalid salt was accepted");
+            assert!(err.to_string().contains("Invalid salt length"));
+            assert_eq!(fs::read(&salt)?, vec![0; len]);
         }
+        assert_eq!(fs::read(&path)?, original);
+
+        fs::write(&salt, saved_salt)?;
+        assert!(open("wrong").is_err());
+        let (db, _) = open(&password)?;
+        let value: i64 = db
+            .conn()
+            .query_row("SELECT value FROM marker", [], |row| row.get(0))?;
+        assert_eq!(value, 42);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_creation_reuses_the_published_salt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("wallet.db");
+        let salt = dir.path().join("wallet.salt");
+        let sealed = dir.path().join("wallet.key");
+        let password = uuid::Uuid::new_v4().to_string();
+        let master = registry_master_key(&password)?;
+
+        let original = create_salt(&salt)?;
+        assert!(create_salt(&salt).is_err());
+        let (db, _) = open_encrypted_db(&path, &password, &salt, &sealed, &master, "test")?;
+        drop(db);
+        assert_eq!(load_salt(&salt)?, original);
+        Database::open(&path, &derive_db_key(&password, &original)?, master)?;
         Ok(())
     }
 }

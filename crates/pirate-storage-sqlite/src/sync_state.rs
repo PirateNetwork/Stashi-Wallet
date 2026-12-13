@@ -1185,7 +1185,7 @@ mod tests {
     fn checkpoint_diagnostics_follow_durable_progress_across_reopen() {
         use crate::security::{EncryptionAlgorithm, MasterKey};
         let file = NamedTempFile::new().unwrap();
-        let key = EncryptionKey::from_legacy_password("checkpoint-test");
+        let key = EncryptionKey::from_bytes([42; 32]);
         let master = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
         let blocks: Vec<_> = (100u32..=102)
             .map(|height| ChainBlockRow {

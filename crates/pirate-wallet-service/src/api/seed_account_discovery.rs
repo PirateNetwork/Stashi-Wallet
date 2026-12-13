@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn saved_birthday_correction_preserves_known_history_and_pending_recovery() {
         let file = tempfile::NamedTempFile::new().unwrap();
-        let key = EncryptionKey::from_legacy_password("birthday-correction-fixture");
+        let key = EncryptionKey::from_bytes([42; 32]);
         let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
         let db = Database::open(file.path(), &key, master_key).unwrap();
         let repo = Repository::new(&db);

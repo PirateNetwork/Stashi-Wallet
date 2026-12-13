@@ -2,7 +2,6 @@
 
 use crate::security::derive_key_bytes;
 use crate::{Error, Result};
-use sha2::{Digest, Sha256};
 
 /// Encryption key for database
 pub struct EncryptionKey([u8; 32]);
@@ -12,12 +11,6 @@ impl EncryptionKey {
     pub fn from_passphrase(passphrase: &str, salt: &[u8]) -> Result<Self> {
         let key = derive_key_bytes(passphrase, salt)?;
         Ok(Self(key))
-    }
-
-    /// Derive using legacy SHA-256 (migration only)
-    pub fn from_legacy_password(password: &str) -> Self {
-        let hash = Sha256::digest(password.as_bytes());
-        Self(hash.into())
     }
 
     /// Create from raw key bytes
