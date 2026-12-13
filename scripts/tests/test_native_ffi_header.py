@@ -22,6 +22,19 @@ class NativeFfiHeaderTest(unittest.TestCase):
             [],
         )
 
+    def test_only_complete_doc_lines_may_precede_an_export(self) -> None:
+        attribute = "#[unsafe(no_mangle)]"
+        declaration = 'pub extern "C" fn pirate_wallet_service_example()'
+        source = f"{attribute}\n  /// Safety\n\n  /// More details\n  {declaration}"
+        self.assertEqual(
+            verify_native_ffi_header.RUST_EXPORT.findall(source),
+            ["pirate_wallet_service_example"],
+        )
+        for prefix in ["/// ", " " * 100_000 + "// "]:
+            self.assertIsNone(
+                verify_native_ffi_header.RUST_EXPORT.search(attribute + prefix + declaration)
+            )
+
     def test_missing_header_export_is_rejected(self) -> None:
         altered = self.header.replace(
             "void pirate_wallet_service_free_string(char *ptr);",

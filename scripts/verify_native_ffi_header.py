@@ -35,7 +35,7 @@ ABI = {
 
 RUST_EXPORT = re.compile(
     r"#\[unsafe\(no_mangle\)\]"
-    r"(?:(?:\s*///[^\n]*)|\s)*?"
+    r"\s*(?:///[^\n]*\n\s*)*"
     r'pub\s+(?:unsafe\s+)?extern\s+"C"\s+fn\s+'
     r"(pirate_wallet_service_[A-Za-z0-9_]+)",
     re.MULTILINE,
