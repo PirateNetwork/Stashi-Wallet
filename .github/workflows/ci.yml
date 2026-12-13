@@ -38,7 +38,6 @@ env:
   CARGO_DENY_VERSION: "0.19.0"
   CARGO_AUDITABLE_VERSION: "0.7.2"
   CARGO_TERM_COLOR: always
-  GITHUB_API_PUBLIC_READONLY_TOKEN: ${{ github.token }}
 
 jobs:
   workflow-action-pinning:
@@ -279,11 +278,18 @@ jobs:
           cargo check -p pirate-net --no-default-features --features embedded-tor --locked
           cargo check -p pirate-net --no-default-features --features embedded-i2p --locked
 
+  # Trace the existing native builds after their dependencies are ready. Distinct
+  # categories keep one target from replacing another's results for the same commit.
   rust-qortal-tests:
     name: Rust - Qortal Adapter Tests
+    permissions: &codeql-permissions
+      contents: read
+      security-events: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Prepare the pinned OpenSSL source
         run: python3 scripts/prepare-openssl-source.py
 
@@ -307,6 +313,13 @@ jobs:
             crates/target
           key: ${{ runner.os }}-cargo-qortal-${{ hashFiles('**/Cargo.lock') }}
 
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
       - name: Run Qortal-focused checks
         run: |
           cd crates
@@ -325,6 +338,12 @@ jobs:
             -Dqortal.jni.storage="$(pwd)/target/qortal-jni-smoke-wallet" \
             -cp target/qortal-jni-java \
             com.rust.litewalletjni.QortalJniSmoke
+
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:java-kotlin/qortal-jni
 
   rust-property-tests:
     name: Rust - Property Tests
@@ -611,6 +630,7 @@ jobs:
 
   build-matrix:
     name: Build - ${{ matrix.platform }}
+    permissions: *codeql-permissions
     runs-on: ${{ matrix.os }}
     needs:
       - workflow-action-pinning
@@ -621,15 +641,18 @@ jobs:
       matrix:
         include:
           - platform: Android
+            codeql: java-kotlin
             os: ubuntu-latest
             build-command: flutter build apk --release --split-per-abi --target-platform=android-arm64
           - platform: iOS
+            codeql: swift
             os: macos-latest
             build-command: ios unsigned xcodebuild
           - platform: Linux
             os: ubuntu-22.04
             build-command: flutter build linux --release
           - platform: macOS
+            codeql: swift
             os: macos-latest
             build-command: flutter build macos --release
           - platform: Windows
@@ -638,6 +661,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -765,6 +790,19 @@ jobs:
           done
           exit "$status"
 
+      # CodeQL must observe compilation in this job, including on a warm runner.
+      - name: Disable Gradle build reuse for CodeQL
+        if: github.ref_type != 'tag' && matrix.platform == 'Android'
+        run: |
+          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process" >> "$GITHUB_ENV"
+
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag' && matrix.codeql != ''
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: ${{ matrix.codeql }}
+          build-mode: manual
+
       - name: Build Android
         if: matrix.platform == 'Android'
         run: |
@@ -861,6 +899,12 @@ jobs:
             fi
           done
           exit "$status"
+
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag' && matrix.codeql != ''
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:${{ matrix.codeql }}/wallet-${{ matrix.platform }}
 
       - name: Build Windows
         if: matrix.platform == 'Windows'
@@ -1097,12 +1141,15 @@ jobs:
 
   package-ios-sdk:
     name: Package - iOS SDK
+    permissions: *codeql-permissions
     runs-on: macos-15
     needs:
       - backend-release-plan
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Prepare the pinned OpenSSL source
         run: python3 scripts/prepare-openssl-source.py
 
@@ -1131,6 +1178,13 @@ jobs:
           chmod +x scripts/build-ios-sdk.sh
           ./scripts/build-ios-sdk.sh
 
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: swift
+          build-mode: manual
+
       - name: Verify iOS SDK Swift package
         run: |
           cd bindings/ios-sdk
@@ -1154,6 +1208,12 @@ jobs:
             -derivedDataPath /tmp/pirate-ios-sdk-tests \
             test
 
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:swift/ios-sdk
+
       - name: Upload iOS SDK package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1167,6 +1227,7 @@ jobs:
 
   package-android-sdk:
     name: Package - Android SDK
+    permissions: *codeql-permissions
     runs-on: ubuntu-latest
     env:
       JAVA_VERSION: "21"
@@ -1176,6 +1237,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Prepare the pinned OpenSSL source
         run: python3 scripts/prepare-openssl-source.py
 
@@ -1205,6 +1268,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
 
+      # CodeQL must observe compilation in this job, including on a warm runner.
+      - name: Disable Gradle build reuse for CodeQL
+        if: github.ref_type != 'tag'
+        run: |
+          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process" >> "$GITHUB_ENV"
+
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
       - name: Build Android SDK with external Sapling parameters
         run: |
           chmod +x scripts/build-android-sdk.sh
@@ -1219,6 +1295,12 @@ jobs:
         working-directory: bindings/android-sdk
         run: |
           bash ../../scripts/gradle-with-rate-limit-retry.sh ./gradlew --no-daemon :smoke-consumer:assembleDebug
+
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:java-kotlin/android-sdk
 
       - name: Upload Android SDK package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -1236,6 +1318,7 @@ jobs:
 
   package-react-native-plugin:
     name: Package - React Native Plugin
+    permissions: *codeql-permissions
     runs-on: ubuntu-latest
     env:
       JAVA_VERSION: "21"
@@ -1250,6 +1333,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Download iOS SDK artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -1332,6 +1417,19 @@ jobs:
           cd bindings/react-native-pirate-wallet/example
           npm test -- --runInBand
 
+      # CodeQL must observe compilation in this job, including on a warm runner.
+      - name: Disable Gradle build reuse for CodeQL
+        if: github.ref_type != 'tag'
+        run: |
+          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process" >> "$GITHUB_ENV"
+
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
       - name: Build Android example app for React Native plugin
         working-directory: bindings/react-native-pirate-wallet/example/android
         run: |
@@ -1344,6 +1442,12 @@ jobs:
           # Gradle resolves the staged sibling package without another npm install.
           bash ../../../../scripts/gradle-with-rate-limit-retry.sh ./gradlew --no-daemon \
             -PpirateWalletAndroidBinaryPackage=react-native-pirate-wallet-android-external assembleDebug
+
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:java-kotlin/react-native
 
       - name: Package React Native plugin
         run: |
@@ -1364,6 +1468,7 @@ jobs:
 
   verify-react-native-plugin-ios-example:
     name: Verify - React Native Plugin iOS Example
+    permissions: *codeql-permissions
     runs-on: macos-15
     needs:
       - package-ios-sdk
@@ -1371,6 +1476,8 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Download iOS SDK artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -1440,6 +1547,13 @@ jobs:
           bundle exec pod install
           node ../../scripts/verify-package.js
 
+      - name: Initialize CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: swift
+          build-mode: manual
+
       - name: Build iOS example app for React Native plugin
         run: |
           cd bindings/react-native-pirate-wallet/example/ios
@@ -1451,6 +1565,12 @@ jobs:
             -destination "$DESTINATION" \
             -derivedDataPath /tmp/pirate-rn-example-ios \
             build
+
+      - name: Analyze with CodeQL
+        if: github.ref_type != 'tag'
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          category: /language:swift/react-native
 
   # ========================================================================
   # Final Status Check
