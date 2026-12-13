@@ -78,7 +78,6 @@ BUILD_TYPE="${1:-apk}"  # apk or bundle
 SIGN="${2:-false}"      # Sign the build
 REPRODUCIBLE="${REPRODUCIBLE:-0}"
 ANDROID_SPLIT_PER_ABI="${ANDROID_SPLIT_PER_ABI:-1}"
-ANDROID_GRADLE_STACKTRACE="${ANDROID_GRADLE_STACKTRACE:-1}"
 if [ "$BUILD_TYPE" = "apk" ]; then
     ANDROID_TARGET_PLATFORMS="${ANDROID_TARGET_PLATFORMS:-android-arm64}"
 else
@@ -125,13 +124,18 @@ bash "$SCRIPT_DIR/build-rust-android.sh"
 log "Preparing hermetic Flutter assets..."
 bash "$SCRIPT_DIR/prepare-flutter-build.sh" android
 
-# Build based on type
+# Retry the same Flutter invocation so Gradle receives the release defines
+# and target ABIs on every attempt.
+build_flutter_release() {
+    bash "$SCRIPT_DIR/gradle-with-rate-limit-retry.sh" flutter build "$@" \
+        --release --dart-define=STASHI_ENABLE_SWAPS=true \
+        --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"
+}
+
 if [ "$BUILD_TYPE" = "bundle" ]; then
     log "Building Android App Bundle..."
-    flutter build appbundle --release --target-platform="$ANDROID_TARGET_PLATFORMS" \
-        --dart-define=STASHI_ENABLE_SWAPS=true \
-        --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"
-    
+    build_flutter_release appbundle --target-platform="$ANDROID_TARGET_PLATFORMS"
+
     OUTPUT_FILE="$APP_DIR/build/app/outputs/bundle/release/app-release.aab"
     OUTPUT_NAME_BASE="Stashi-Wallet-android"
 else
@@ -139,24 +143,12 @@ else
     APK_MODE="split"
     APK_FILES=()
     if [ "$ANDROID_SPLIT_PER_ABI" = "1" ]; then
-        if ! flutter build apk --release --split-per-abi --target-platform="$ANDROID_TARGET_PLATFORMS" \
-            --dart-define=STASHI_ENABLE_SWAPS=true \
-            --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"; then
-            warn "Split APK build failed."
-            if [ "$ANDROID_GRADLE_STACKTRACE" = "1" ]; then
-                warn "Retrying split build with Gradle --stacktrace --info..."
-                (cd "$APP_DIR/android" && ./gradlew assembleRelease -Psplit-per-abi=true -Ptarget-platform="$ANDROID_TARGET_PLATFORMS" --stacktrace --info)
-            else
-                error "Split APK build failed. Set ANDROID_GRADLE_STACKTRACE=1 for diagnostics."
-            fi
-        fi
+        build_flutter_release apk --split-per-abi --target-platform="$ANDROID_TARGET_PLATFORMS"
     else
         APK_MODE="arm64"
-        flutter build apk --release --target-platform=android-arm64 \
-            --dart-define=STASHI_ENABLE_SWAPS=true \
-            --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"
+        build_flutter_release apk --target-platform=android-arm64
     fi
-    
+
     if [ "$APK_MODE" = "split" ]; then
         # KDF Android artifacts are currently shipped for ARM targets only.
         ABIS=("${ANDROID_ABIS[@]}")
