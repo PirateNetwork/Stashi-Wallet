@@ -244,7 +244,7 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                       'Checkpoint from {time}'.trArgs({
                         'time': _formatCheckpointTime(
                           DateTime.fromMillisecondsSinceEpoch(
-                            checkpoint.timestamp,
+                            checkpoint.timestamp * 1000,
                           ),
                         ),
                       }),
@@ -627,7 +627,9 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
                 if (checkpoint != null)
                   Text(
                     _formatCheckpointTime(
-                      DateTime.fromMillisecondsSinceEpoch(checkpoint.timestamp),
+                      DateTime.fromMillisecondsSinceEpoch(
+                        checkpoint.timestamp * 1000,
+                      ),
                     ),
                     style: AppTypography.caption.copyWith(
                       color: AppColors.textSecondary,
