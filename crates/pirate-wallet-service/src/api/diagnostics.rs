@@ -1,12 +1,12 @@
 use super::*;
-use pirate_storage_sqlite::CheckpointManager;
+use pirate_storage_sqlite::SyncStateStorage;
 
 /// Checkpoint information for diagnostics
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CheckpointInfo {
     /// Checkpoint block height
     pub height: u32,
-    /// Unix timestamp when checkpoint was created
+    /// Checkpoint block time in Unix seconds.
     pub timestamp: i64,
 }
 
@@ -52,21 +52,24 @@ pub(super) fn get_sync_logs(
         .collect())
 }
 
-/// Get checkpoint details at specific height
+/// Get the last retained checkpoint at or before the requested height.
 pub(super) fn get_checkpoint_details(
     wallet_id: WalletId,
     height: u32,
 ) -> Result<Option<CheckpointInfo>> {
-    let (db, _repo) = open_wallet_db_for(&wallet_id)?;
-    let manager = CheckpointManager::new(db.conn());
-
-    match manager.get_at_height(height)? {
-        Some(checkpoint) => Ok(Some(CheckpointInfo {
-            height: checkpoint.height,
-            timestamp: checkpoint.timestamp,
-        })),
-        None => Ok(None),
+    if is_decoy_mode_active() {
+        return Ok(None);
     }
+    let (db, _repo) = open_wallet_db_for(&wallet_id)?;
+    SyncStateStorage::new(&db)
+        .checkpoint_at_or_before(height)?
+        .map(|block| {
+            Ok(CheckpointInfo {
+                height: u32::try_from(block.height)?,
+                timestamp: i64::from(block.time),
+            })
+        })
+        .transpose()
 }
 
 #[cfg(test)]

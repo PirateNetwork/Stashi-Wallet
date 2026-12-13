@@ -372,6 +372,32 @@ impl<'a> SyncStateStorage<'a> {
         Ok(())
     }
 
+    /// Return the newest retained block at or below the requested height for
+    /// which both pools have a checkpoint. Bound the query by the durable
+    /// cursor in the same snapshot, as tree writes can precede scan progress.
+    /// This is diagnostic metadata, not evidence that a witness is usable.
+    pub fn checkpoint_at_or_before(&self, height: u32) -> Result<Option<ChainBlockRow>> {
+        self.query_with_retry(|| {
+            self.db
+                .conn()
+                .query_row(
+                    r#"
+                    SELECT b.height, b.hash, b.prev_hash, b.time
+                    FROM sync_state s
+                    JOIN chain_blocks b ON b.height <= MIN(s.local_height, s.last_checkpoint_height, ?1)
+                    JOIN sapling_tree_checkpoints sapling ON sapling.checkpoint_id = b.height
+                    JOIN orchard_tree_checkpoints orchard ON orchard.checkpoint_id = b.height
+                    WHERE s.id = 1 AND b.height > 0
+                    ORDER BY b.height DESC LIMIT 1
+                    "#,
+                    [height],
+                    chain_block_from_row,
+                )
+                .optional()
+                .map_err(Into::into)
+        })
+    }
+
     /// Load canonical block metadata at a height.
     pub fn load_chain_block(&self, height: u64) -> Result<Option<ChainBlockRow>> {
         let height = to_sql_i64(height)?;
@@ -1153,6 +1179,54 @@ mod tests {
         let key = EncryptionKey::from_passphrase("test", &salt).unwrap();
         let master_key = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
         Database::open(file.path(), &key, master_key).unwrap()
+    }
+
+    #[test]
+    fn checkpoint_diagnostics_follow_durable_progress_across_reopen() {
+        use crate::security::{EncryptionAlgorithm, MasterKey};
+        let file = NamedTempFile::new().unwrap();
+        let key = EncryptionKey::from_legacy_password("checkpoint-test");
+        let master = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let blocks: Vec<_> = (100u32..=102)
+            .map(|height| ChainBlockRow {
+                height: u64::from(height),
+                hash: vec![height as u8; 32],
+                prev_hash: vec![(height - 1) as u8; 32],
+                time: 1_700_000_000 + height,
+            })
+            .collect();
+        {
+            let db = Database::open(file.path(), &key, master.clone()).unwrap();
+            let storage = SyncStateStorage::new(&db);
+            assert_eq!(storage.checkpoint_at_or_before(u32::MAX).unwrap(), None);
+            storage.save_chain_blocks(&blocks).unwrap();
+            db.conn()
+                .execute_batch(
+                    "INSERT INTO sapling_tree_checkpoints (checkpoint_id, position)
+                        VALUES (100, NULL), (101, NULL), (102, NULL);
+                     INSERT INTO orchard_tree_checkpoints (checkpoint_id, position)
+                        VALUES (100, NULL), (102, NULL);",
+                )
+                .unwrap();
+            storage.save_sync_state(101, 102, 101).unwrap();
+        }
+        let db = Database::open_existing(file.path(), &key, master).unwrap();
+        let storage = SyncStateStorage::new(&db);
+        // 102 is ahead of the cursor, and 101 is missing one pool.
+        assert_eq!(
+            storage.checkpoint_at_or_before(u32::MAX).unwrap().as_ref(),
+            Some(&blocks[0])
+        );
+        storage.save_sync_state(102, 102, 102).unwrap();
+        assert_eq!(
+            storage.checkpoint_at_or_before(u32::MAX).unwrap().as_ref(),
+            Some(&blocks[2])
+        );
+        assert_eq!(
+            storage.checkpoint_at_or_before(101).unwrap().as_ref(),
+            Some(&blocks[0])
+        );
+        assert_eq!(storage.checkpoint_at_or_before(99).unwrap(), None);
     }
 
     #[test]

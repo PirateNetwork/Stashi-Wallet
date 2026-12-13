@@ -1777,41 +1777,7 @@ fn sync_status_inner(wallet_id: WalletId) -> Result<SyncStatus> {
 }
 
 pub(super) fn get_last_checkpoint(wallet_id: WalletId) -> Result<Option<CheckpointInfo>> {
-    if is_decoy_mode_active() {
-        return Ok(None);
-    }
-    let sessions = SYNC_SESSIONS.read();
-
-    let checkpoint_height_opt = if let Some(session_arc) = sessions.get(&wallet_id) {
-        if let Ok(session) = session_arc.try_lock() {
-            session.last_status.last_checkpoint.map(|h| h as u32)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    drop(sessions);
-
-    let (db, _repo) = open_wallet_db_for(&wallet_id)?;
-    let manager = pirate_storage_sqlite::CheckpointManager::new(db.conn());
-
-    let checkpoint = if let Some(height) = checkpoint_height_opt {
-        manager
-            .get_at_height(height)?
-            .or_else(|| manager.get_latest().ok().flatten())
-    } else {
-        manager.get_latest()?
-    };
-
-    if let Some(checkpoint) = checkpoint {
-        Ok(Some(CheckpointInfo {
-            height: checkpoint.height,
-            timestamp: checkpoint.timestamp,
-        }))
-    } else {
-        Ok(None)
-    }
+    super::diagnostics::get_checkpoint_details(wallet_id, u32::MAX)
 }
 
 struct RescanGuard {
