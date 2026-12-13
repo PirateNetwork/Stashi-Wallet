@@ -882,13 +882,30 @@ jobs:
       - name: Build macOS
         if: matrix.platform == 'macOS'
         env:
+          TRACE_SWIFT: ${{ github.ref_type != 'tag' }}
           FLUTTER_XCODE_CODE_SIGNING_ALLOWED: "NO"
           FLUTTER_XCODE_CODE_SIGNING_REQUIRED: "NO"
         run: |
           cd app
+          # Invoke Xcode directly so CodeQL can trace the Swift compiler.
+          if [ "$TRACE_SWIFT" = true ]; then
+            flutter build macos --release --config-only
+            build=(xcodebuild
+              -workspace macos/Runner.xcworkspace
+              -scheme Runner
+              -configuration Release
+              -destination "platform=macOS,arch=$(uname -m)"
+              -derivedDataPath "$RUNNER_TEMP/stashi-macos"
+              ONLY_ACTIVE_ARCH=YES
+              CODE_SIGNING_ALLOWED=NO
+              COMPILER_INDEX_STORE_ENABLE=NO
+              build)
+          else
+            build=(flutter build macos --release)
+          fi
           status=1
           for attempt in 1 2 3; do
-            if flutter build macos --release; then
+            if "${build[@]}"; then
               exit 0
             else
               status=$?
