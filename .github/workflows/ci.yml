@@ -1219,12 +1219,27 @@ jobs:
           chmod +x scripts/build-ios-sdk.sh
           ./scripts/build-ios-sdk.sh
 
-      - name: Create the iOS SDK test simulator
+      # Run XCTest before CodeQL installs its build tracer. Unsetting the
+      # tracer in the test step cannot undo changes to running Xcode services.
+      - name: Boot the iOS SDK test simulator
         timeout-minutes: 5
         run: |
           udid="$(xcrun simctl create "Stashi SDK Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-16)"
+          xcrun simctl bootstatus "$udid" -b
           echo "IOS_SDK_UDID=$udid" >> "$GITHUB_ENV"
           echo "IOS_SDK_DESTINATION=platform=iOS Simulator,id=$udid,arch=$(uname -m)" >> "$GITHUB_ENV"
+
+      - name: Smoke test iOS SDK package
+        timeout-minutes: 10
+        working-directory: bindings/ios-sdk
+        run: |
+          xcodebuild \
+            -scheme PirateWalletSDK \
+            -destination "$IOS_SDK_DESTINATION" \
+            -derivedDataPath "$RUNNER_TEMP/pirate-ios-sdk-tests" \
+            -parallel-testing-enabled NO \
+            test
+          xcrun simctl shutdown "$IOS_SDK_UDID"
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
@@ -1233,13 +1248,16 @@ jobs:
           languages: swift
           build-mode: manual
 
-      - name: Build the iOS SDK and its tests
+      # Use separate derived data so CodeQL observes Swift compilation
+      # even when the smoke test already built the same targets.
+      - name: Build the iOS SDK and its tests for CodeQL
+        if: github.ref_type != 'tag'
         working-directory: bindings/ios-sdk
         run: |
           xcodebuild \
             -scheme PirateWalletSDK \
             -destination "$IOS_SDK_DESTINATION" \
-            -derivedDataPath "$RUNNER_TEMP/pirate-ios-sdk-tests" \
+            -derivedDataPath "$RUNNER_TEMP/pirate-ios-sdk-codeql" \
             build-for-testing
 
       - name: Analyze with CodeQL
@@ -1247,32 +1265,6 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           category: /language:swift/ios-sdk
-
-      # CodeQL exports its compiler tracer to subsequent steps even after
-      # analysis. Keep it out of CoreSimulator and the XCTest runner.
-      - name: Boot the iOS SDK test simulator
-        timeout-minutes: 5
-        run: |
-          unset DYLD_INSERT_LIBRARIES SEMMLE_PRELOAD_libtrace
-          xcrun simctl bootstatus "$IOS_SDK_UDID" -b
-
-      - name: Smoke test iOS SDK package
-        timeout-minutes: 10
-        run: |
-          unset DYLD_INSERT_LIBRARIES SEMMLE_PRELOAD_libtrace
-          # Use the test plan from build-for-testing without resolving
-          # the Swift package a second time.
-          shopt -s nullglob
-          plans=("$RUNNER_TEMP/pirate-ios-sdk-tests/Build/Products/"*.xctestrun)
-          if (( ${#plans[@]} != 1 )); then
-            echo "Expected one iOS SDK test plan, found ${#plans[@]}" >&2
-            exit 1
-          fi
-          xcodebuild \
-            -xctestrun "${plans[0]}" \
-            -destination "$IOS_SDK_DESTINATION" \
-            -parallel-testing-enabled NO \
-            test-without-building
 
       - name: Upload iOS SDK package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

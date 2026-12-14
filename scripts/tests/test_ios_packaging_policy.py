@@ -2,6 +2,8 @@ from pathlib import Path
 import re
 import unittest
 
+import yaml
+
 
 PROJECT_ROOT = Path(__file__).parents[2]
 IOS_BUILD_SCRIPT = PROJECT_ROOT / "scripts" / "build-ios-sdk.sh"
@@ -22,6 +24,27 @@ def exported_value(script: str, variable: str) -> str:
 
 
 class IosPackagingPolicyTest(unittest.TestCase):
+    def test_xctest_precedes_a_separate_traced_build(self) -> None:
+        workflow = (PROJECT_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        steps = yaml.safe_load(workflow)["jobs"]["package-ios-sdk"]["steps"]
+        names = [step.get("name") for step in steps]
+        smoke = names.index("Smoke test iOS SDK package")
+        init = names.index("Initialize CodeQL")
+        build = names.index("Build the iOS SDK and its tests for CodeQL")
+        analyze = names.index("Analyze with CodeQL")
+        self.assertLess(smoke, init)
+        self.assertLess(init, build)
+        self.assertLess(build, analyze)
+        self.assertLess(analyze, names.index("Upload iOS SDK package"))
+        self.assertNotIn("if", steps[smoke])
+        self.assertFalse(steps[smoke].get("continue-on-error", False))
+        self.assertIn("build-for-testing", steps[build]["run"])
+        paths = [
+            re.search(r'-derivedDataPath "([^"]+)"', steps[i]["run"])[1]
+            for i in (smoke, build)
+        ]
+        self.assertNotEqual(*paths)
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.ios_build = IOS_BUILD_SCRIPT.read_text(encoding="utf-8")
