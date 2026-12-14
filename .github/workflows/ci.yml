@@ -1520,7 +1520,6 @@ jobs:
 
   verify-react-native-plugin-ios-example:
     name: Verify - React Native Plugin iOS Example
-    permissions: *codeql-permissions
     runs-on: macos-15
     needs:
       - package-ios-sdk
@@ -1599,13 +1598,8 @@ jobs:
           bundle exec pod install
           node ../../scripts/verify-package.js
 
-      - name: Initialize CodeQL
-        if: github.ref_type != 'tag'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
-        with:
-          languages: swift
-          build-mode: manual
-
+      # The podspec builds the Objective-C bridge. Only the separate iOS
+      # SDK job compiles the Swift SDK sources for CodeQL.
       - name: Build iOS example app for React Native plugin
         run: |
           cd bindings/react-native-pirate-wallet/example/ios
@@ -1617,12 +1611,6 @@ jobs:
             -destination "$DESTINATION" \
             -derivedDataPath /tmp/pirate-rn-example-ios \
             build
-
-      - name: Analyze with CodeQL
-        if: github.ref_type != 'tag'
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
-        with:
-          category: /language:swift/react-native
 
   # ========================================================================
   # Final Status Check
