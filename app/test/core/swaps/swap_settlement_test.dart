@@ -613,6 +613,40 @@ void main() {
     expect((await service.reload(second)).status, SwapIntentStatus.cancelled);
   });
 
+  test(
+    'independent orders reserve their combined budgets including fees',
+    () async {
+      final first = await started(maker: true);
+      final second = await started();
+      final free =
+          engine.balance - first.requestedPayAmount - second.requestedPayAmount;
+      expect(await service.currentLtcDepositBalance('wallet'), free);
+      final restarted = AtomicSwapService(engine: engine, intentStore: store);
+      await restarted.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'recipient',
+        amount: free - d('0.0001'),
+      );
+      expect(engine.broadcasts.single.amount, free - d('0.0001'));
+      expect((await service.reload(first)).status, first.status);
+      expect((await service.reload(second)).status, second.status);
+    },
+  );
+
+  test(
+    'max withdrawal preserves the open order and pays its own fee',
+    () async {
+      final order = await started(maker: true);
+      await service.withdrawAllLtc(walletId: 'wallet', address: 'recipient');
+      expect(
+        engine.broadcasts.single.amount,
+        engine.balance - order.requestedPayAmount - d('0.0001'),
+      );
+      expect((await service.reload(order)).status, order.status);
+    },
+  );
+
   test('concurrent submissions cannot use the same last atom', () async {
     Future<SwapIntent> prepare() async {
       final quote = await service.quoteLimit(
@@ -642,6 +676,18 @@ void main() {
     expect(engine.dispatches, 1);
     expect((await service.reload(first)).limitOrderUuid, 'maker-1');
     expect((await service.reload(second)).hasDispatchedOrder, isFalse);
+  });
+
+  test('an increased signed fee cannot consume a reserved atom', () async {
+    await started(maker: true);
+    engine.ltcWithdrawalFee = d('0.00010001');
+    await expectLater(
+      service.withdrawAllLtc(walletId: 'wallet', address: 'recipient'),
+      throwsA(isA<SwapFundsReserved>()),
+    );
+    expect(engine.preparations, 1);
+    expect(engine.broadcasts, isEmpty);
+    expect(await store.load('wallet'), hasLength(1));
   });
 
   test(
@@ -676,6 +722,46 @@ void main() {
       );
       expect(engine.broadcasts.map((e) => e.txHash).toSet(), hasLength(4));
       expect(await service.currentLtcDepositBalance('wallet'), engine.balance);
+    },
+  );
+
+  test(
+    'a released reservation cannot increase the reviewed Max budget',
+    () async {
+      final order = await started(maker: true);
+      final reviewed = await service.currentLtcDepositBalance('wallet');
+      await store.upsert(order.copyWith(status: SwapIntentStatus.cancelled));
+      await orchestrator.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.ltc,
+        address: 'recipient',
+        amount: null,
+        maxBudget: reviewed,
+      );
+      final sent = engine.broadcasts.single;
+      expect(sent.amount + sent.networkFee!, reviewed);
+    },
+  );
+
+  test(
+    'unbounded proceeds cannot fund an opposing order or a withdrawal',
+    () async {
+      await started(maker: true);
+      expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+      await expectLater(
+        service.withdrawFundingAsset(
+          walletId: 'wallet',
+          asset: SwapAsset.arrr,
+          address: 'recipient',
+          amount: Decimal.one,
+        ),
+        throwsA(isA<SwapFundsReserved>()),
+      );
+      expect(engine.preparations, 0);
+      expect(
+        await service.currentFundingBalance('wallet', asset: SwapAsset.varrr),
+        engine.balance,
+      );
     },
   );
 

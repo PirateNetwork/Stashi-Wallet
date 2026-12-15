@@ -1360,6 +1360,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     required SwapAsset asset,
     required String address,
     required Decimal? amount,
+    Decimal? maxBudget,
   }) async {
     final walletId = ref.read(activeWalletProvider);
     final generation = _walletGeneration;
@@ -1375,6 +1376,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         asset: asset,
         address: address,
         amount: amount,
+        maxBudget: maxBudget,
       );
       if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(

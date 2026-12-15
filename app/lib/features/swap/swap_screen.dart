@@ -475,7 +475,16 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             message: state.fundingActionMessage,
             onRefresh: () => unawaited(vm.retryFundingBalances()),
             onGetDepositAddress: vm.getFundingDepositAddress,
-            onWithdrawAsset: vm.withdrawFundingAsset,
+            onWithdrawAsset:
+                ({required asset, required address, required amount}) =>
+                    vm.withdrawFundingAsset(
+                      asset: asset,
+                      address: address,
+                      amount: amount,
+                      maxBudget: amount == null
+                          ? state.fundingBalance(asset)
+                          : null,
+                    ),
           ),
         );
         if (isAdvanced) {

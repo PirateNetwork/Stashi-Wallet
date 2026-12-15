@@ -2228,13 +2228,15 @@ class AtomicSwapService {
   Future<String> getArrrDepositAddress(String walletId) =>
       getFundingDepositAddress(walletId, asset: SwapAsset.arrr);
 
-  /// A null amount requests KDF's fee-inclusive maximum.
+  /// A null amount requests the available maximum, including fees, capped
+  /// at the balance displayed when the user chose Max.
   Future<void> withdrawFundingAsset({
     required String walletId,
     required SwapAsset asset,
     required String address,
     required Decimal? amount,
-  }) => _withdraw(walletId, asset, address, amount);
+    Decimal? maxBudget,
+  }) => _withdraw(walletId, asset, address, amount, maxBudget: maxBudget);
   Future<void> withdrawAllArrrToWallet({
     required String walletId,
     required String address,
@@ -2248,12 +2250,77 @@ class AtomicSwapService {
     required String walletId,
     required String address,
   }) => withdrawAllRel(walletId: walletId, address: address);
+
+  /// Prepare an exact transfer when KDF's account-wide Max would spend
+  /// reserved funds or exceed the amount shown in the withdrawal dialog.
+  Future<PreparedKdfWithdrawal> _prepareWithdrawal({
+    required SwapAsset asset,
+    required String address,
+    required Decimal? amount,
+    required Decimal reserved,
+    required Decimal? maxBudget,
+  }) async {
+    if (reserved == Decimal.zero && maxBudget == null) {
+      return _engine.prepareWithdrawal(
+        asset: asset,
+        address: address,
+        amount: amount,
+        max: amount == null,
+      );
+    }
+
+    final balance = await _engine.coinBalance(asset);
+    final available = _available(balance, reserved);
+    final budget = maxBudget != null && maxBudget < available
+        ? maxBudget
+        : available;
+    if (budget <= Decimal.zero || amount != null && amount > budget) {
+      throw const SwapFundsReserved();
+    }
+    var recipientAmount = amount;
+    if (amount == null && budget < balance) {
+      final estimate = asset == SwapAsset.arrr
+          ? await _engine.estimateArrrWithdrawalFee(address)
+          : await _engine.estimateWithdrawalFee(asset);
+      recipientAmount = budget - estimate;
+      if (recipientAmount <= Decimal.zero ||
+          recipientAmount != recipientAmount.truncate(scale: asset.decimals)) {
+        throw const SwapFundsReserved();
+      }
+    }
+    final prepared = await _engine.prepareWithdrawal(
+      asset: asset,
+      address: address,
+      amount: recipientAmount,
+      max: recipientAmount == null,
+    );
+    // An estimate cannot authorize spending change as an extra miner fee.
+    // Check the signed cost and re-read the balance before saving any bytes.
+    final fee = prepared.networkFee;
+    if (fee == null ||
+        fee < Decimal.zero ||
+        fee != fee.truncate(scale: asset.decimals) ||
+        recipientAmount != null && prepared.amount != recipientAmount ||
+        prepared.amount + fee > budget ||
+        prepared.amount + fee + reserved > await _engine.coinBalance(asset)) {
+      throw const SwapFundsReserved();
+    }
+    return prepared;
+  }
+
   Future<void> _withdraw(
     String walletId,
     SwapAsset asset,
     String address,
-    Decimal? amount,
-  ) async {
+    Decimal? amount, {
+    Decimal? maxBudget,
+  }) async {
+    if (maxBudget != null &&
+        (amount != null ||
+            maxBudget <= Decimal.zero ||
+            maxBudget != maxBudget.truncate(scale: asset.decimals))) {
+      throw ArgumentError('Enter a withdrawal amount.'.tr);
+    }
     if (amount != null &&
         (amount <= Decimal.zero ||
             amount != amount.truncate(scale: asset.decimals))) {
@@ -2266,17 +2333,6 @@ class AtomicSwapService {
       () => withWallet(walletId, () async {
         await _engine.activateAsset(asset);
         final history = await loadIntentHistory(walletId);
-        // A withdrawal authorizes only its own transfer. Either side of an
-        // unsettled trade can still be needed for a payment, fee or payout.
-        if (history.any(
-          (entry) =>
-              !entry.status.isTerminal &&
-              !entry.isRecoveryWithdrawal &&
-              entry.hasDispatchedOrder &&
-              (asset == entry.pair.baseAsset || asset == entry.pair.relAsset),
-        )) {
-          throw const SwapFundsReserved();
-        }
         final previous = history.where(
           (entry) =>
               entry.isRecoveryWithdrawal &&
@@ -2304,13 +2360,14 @@ class AtomicSwapService {
         }
         var intent = pending;
         if (intent == null) {
-          // KDF prepares without broadcasting. Only persist a new withdrawal
-          // after there are signed bytes to reconcile or retry after restart.
-          final prepared = await _engine.prepareWithdrawal(
+          final reserved = _reservedAmount(history, asset);
+          if (reserved == null) throw const SwapFundsReserved();
+          final prepared = await _prepareWithdrawal(
             asset: asset,
             address: address,
             amount: amount,
-            max: amount == null,
+            reserved: reserved,
+            maxBudget: maxBudget,
           );
           final zero = Decimal.zero;
           final pair = asset == SwapAsset.varrr

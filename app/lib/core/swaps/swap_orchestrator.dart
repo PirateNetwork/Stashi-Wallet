@@ -365,11 +365,13 @@ class SwapOrchestrator {
     required SwapAsset asset,
     required String address,
     required Decimal? amount,
+    Decimal? maxBudget,
   }) => _service.withdrawFundingAsset(
     walletId: walletId,
     asset: asset,
     address: address,
     amount: amount,
+    maxBudget: maxBudget,
   );
   Future<void> withdrawAllFundingRel({
     required String walletId,
