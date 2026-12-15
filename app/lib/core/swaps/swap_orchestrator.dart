@@ -986,76 +986,18 @@ class SwapOrchestrator {
         var failureMessage = 'Confirmed swap amounts could not be reconciled with the approved order. Check recovery to try again.'
             .tr;
         try {
-          final fee = await _service.assessFills(intent, successful);
-          final accepted = intent.acceptedQuote;
-          final approved = accepted?.plan.feeAssessment;
-          // The policy rounds the fee once in atomic units. Reapplying the
-          // already-rounded quote as a ratio rejects valid smaller fills.
-          if (accepted == null ||
-              approved == null ||
-              !approved.isCurrentPolicy ||
-              fee.payAsset != approved.payAsset ||
-              fee.executedPayAmount > approved.executedPayAmount ||
-              fee.takerPayAmount > approved.takerPayAmount ||
-              fee.totalServiceFee.amount > approved.totalServiceFee.amount ||
-              (intent.plan.executionLegs.isEmpty &&
-                  fee.isMaker != (intent.limitOrderUuid != null))) {
-            throw SwapSettlementError(
-              SettlementIssue.approvedCosts,
-              'Executed costs exceed the reviewed service-fee terms. Automatic collection stopped.',
-            );
-          }
-          final receive = intent.side == SwapSide.buyArrr
-              ? SwapAsset.arrr
-              : intent.pair.relAsset;
-          final address = intent.side == SwapSide.buyArrr
-              ? intent.arrReceivingAddress
-              : intent.destinationRelAddress;
-          if (address == null || address.isEmpty) {
-            throw SwapSettlementError(
-              SettlementIssue.missingRecipient,
-              'The approved receiving address is missing.',
-            );
-          }
-          final gross = successful.fold(
-            Decimal.zero,
-            (sum, fill) => sum + fill.otherAmount!,
+          final (
+            :fee,
+            :approved,
+            :receive,
+            :address,
+            :net,
+            :payoutReserve,
+            :feeReserve,
+          ) = await _service.settlementTerms(
+            intent,
+            successful,
           );
-          final net = (gross - fee.receiveDeduction(receive)).truncate(
-            scale: receive.decimals,
-          );
-          final payoutReserve = approved.networkFees
-              .where((entry) => entry.source == 'delivery')
-              .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
-          final feeReserve = approved.networkFees
-              .where((entry) => entry.source == 'app_fee_transfer')
-              .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
-          // Pro-rate the exchange amount for a cancelled partial order, then
-          // deduct the single fixed delivery reserve once (not per child).
-          final batchGrossMinimum = intent.side == SwapSide.buyArrr
-              ? (fee.executedPayAmount / intent.plan.executionPriceLimit)
-                    .toDecimal(scaleOnInfinitePrecision: 16)
-                    .floor(scale: receive.decimals)
-              : (fee.executedPayAmount * intent.plan.executionPriceLimit).floor(
-                  scale: receive.decimals,
-                );
-          final batchNetMinimum =
-              batchGrossMinimum - approved.receiveDeduction(receive);
-          // Standalone maker fills were checked against the limit price and
-          // receiving fee reserve separately. A partial fill still pays the
-          // full claim cost even though it uses less of the approved principal.
-          if (net <= Decimal.zero ||
-              (intent.plan.executionLegs.isNotEmpty && net < batchNetMinimum) ||
-              (intent.plan.executionLegs.isEmpty &&
-                  intent.limitOrderUuid == null &&
-                  (net + payoutReserve) * approved.executedPayAmount <
-                      (accepted.minimumReceiveAmount + payoutReserve) *
-                          fee.executedPayAmount)) {
-            throw SwapSettlementError(
-              SettlementIssue.belowMinimum,
-              'Confirmed proceeds are below the reviewed minimum after blockchain costs. Review recovery before any service fee is collected.',
-            );
-          }
           if (!intent.hasSignedSettlement &&
               !await _service.canPrepareSettlement(intent, {
                 if (!intent.plan.keepRelInSwapBalance) receive,
