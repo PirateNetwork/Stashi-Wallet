@@ -5,6 +5,29 @@ import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a withdrawal exports its own asset and amount without a trade', () {
+    final withdrawal =
+        _intent(
+          id: 'withdrawal',
+          updatedAt: DateTime.utc(2026, 12, 10),
+          status: SwapIntentStatus.completed,
+          lastError: '',
+        ).copyWith(
+          journal: {
+            'recoveryWithdrawal': true,
+            'asset': 'LTC',
+            SwapIntent.recoveryDeliveryKey: {
+              'amount': '0.01',
+              'txHex': 'private',
+            },
+          },
+        );
+    final csv = buildSwapHistoryCsv([withdrawal]);
+    expect(csv, contains(',,withdrawal,completed,'));
+    expect(csv, contains(',0.01,LTC,,,'));
+    expect(csv, isNot(contains('private')));
+  });
+
   test('exports swap history as newest-first CSV with escaped cells', () {
     final older = _intent(
       id: 'older',

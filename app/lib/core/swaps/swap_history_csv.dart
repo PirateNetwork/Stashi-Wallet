@@ -60,18 +60,34 @@ List<String> _swapHistoryCsvRow(SwapIntent intent) {
   final plan = intent.plan;
   final quoted = plan.feeAssessment;
   final settled = _settledFees(intent);
+  final withdrawal = intent.isRecoveryWithdrawal;
   return [
     intent.id,
     intent.walletId,
-    intent.pair.displayName,
-    intent.side.name,
-    intent.status.name,
+    if (withdrawal) ...[
+      '',
+      'withdrawal',
+    ] else ...[
+      intent.pair.displayName,
+      intent.side.name,
+    ],
+    if (intent.settlementStopped)
+      'automaticSettlementStopped'
+    else
+      intent.status.name,
     intent.createdAt.toUtc().toIso8601String(),
     intent.updatedAt.toUtc().toIso8601String(),
-    intent.requestedPayAmount.toString(),
-    if (isBuy) intent.pair.relTicker else intent.pair.baseTicker,
-    intent.expectedReceiveAmount.toString(),
-    if (isBuy) intent.pair.baseTicker else intent.pair.relTicker,
+    if (withdrawal) ...[
+      intent.withdrawalAmount?.toString() ?? '',
+      intent.withdrawalTicker,
+      '',
+      '',
+    ] else ...[
+      intent.requestedPayAmount.toString(),
+      if (isBuy) intent.pair.relTicker else intent.pair.baseTicker,
+      intent.expectedReceiveAmount.toString(),
+      if (isBuy) intent.pair.baseTicker else intent.pair.relTicker,
+    ],
     plan.referencePriceRelPerArrr.toString(),
     plan.marketArrrAmount.toString(),
     plan.marketRelAmount.toString(),
