@@ -590,6 +590,108 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  test('a second order can use the uncommitted pay balance', () async {
+    final first = await started(maker: true);
+    final quote = await service.quoteBuyArrr(
+      walletId: 'wallet',
+      ltcAmount: d('1'),
+    );
+    final second = await service.prepareAcceptedQuote(
+      quote: quote,
+      source: 'swapBalance',
+    );
+    engine.balance = first.requestedPayAmount + second.requestedPayAmount;
+    engine.maker = false;
+    engine.orderPhase = KdfOrderPhase.expired;
+    engine.children = [];
+    await orchestrator.executeBuyFlow(intent: second, requiredLtc: d('1'));
+    expect(engine.dispatches, 1);
+    expect(
+      (await service.reload(first)).status,
+      SwapIntentStatus.limitOrderPlaced,
+    );
+    expect((await service.reload(second)).status, SwapIntentStatus.cancelled);
+  });
+
+  test('concurrent submissions cannot use the same last atom', () async {
+    Future<SwapIntent> prepare() async {
+      final quote = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.buyArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('1'),
+        price: d('0.01'),
+      );
+      return service.prepareAcceptedQuote(quote: quote, source: 'swapBalance');
+    }
+
+    final first = await prepare();
+    final second = await prepare();
+    engine.balance =
+        first.requestedPayAmount + second.requestedPayAmount - d('0.00000001');
+    await expectLater(
+      Future.wait([
+        for (final order in [first, second])
+          orchestrator.executeBuyLimitFlow(
+            intent: order,
+            requiredLtc: order.requestedPayAmount,
+          ),
+      ]),
+      throwsA(isA<SwapOrchestratorException>()),
+    );
+    expect(engine.dispatches, 1);
+    expect((await service.reload(first)).limitOrderUuid, 'maker-1');
+    expect((await service.reload(second)).hasDispatchedOrder, isFalse);
+  });
+
+  test(
+    'a second match waits only for the first delivery before signing',
+    () async {
+      final first = await started();
+      final pending = await orchestrator.reconcile(first);
+      expect(pending.status, SwapIntentStatus.settling);
+      final fee = engine.broadcasts.singleWhere((tx) => tx.coin == 'LTC');
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance - fee.amount - fee.networkFee!,
+      );
+      final second = (await started()).copyWith(marketSwapUuid: 'other');
+      await store.upsert(second);
+      engine.children = ['other-fill'];
+      final waiting = await orchestrator.reconcile(second);
+      expect(waiting.status, SwapIntentStatus.settling);
+      expect(waiting.childSwapUuids, ['other-fill']);
+      expect(waiting.hasSignedSettlement, isFalse);
+      expect(engine.preparations, 2);
+      engine.confirmed = true;
+      engine.children = ['fill'];
+      expect(
+        (await orchestrator.reconcile(pending)).status,
+        SwapIntentStatus.completed,
+      );
+      engine.children = ['other-fill'];
+      expect(
+        (await orchestrator.reconcile(waiting)).status,
+        SwapIntentStatus.completed,
+      );
+      expect(engine.broadcasts.map((e) => e.txHash).toSet(), hasLength(4));
+      expect(await service.currentLtcDepositBalance('wallet'), engine.balance);
+    },
+  );
+
+  test('a completed fill cannot authorize a second delivery', () async {
+    engine.confirmed = true;
+    final first = await orchestrator.reconcile(await started());
+    expect(first.status, SwapIntentStatus.completed);
+    final duplicate = (await started()).copyWith(marketSwapUuid: 'other');
+    await store.upsert(duplicate);
+    final rejected = await orchestrator.reconcile(duplicate);
+    expect(rejected.status, SwapIntentStatus.recoveryRequired);
+    expect(rejected.journal['settlementIssue'], 'fillOwnership');
+    expect(engine.preparations, 2);
+    expect(engine.broadcasts, hasLength(2));
+  });
+
   test('an expired market order ends the foreground operation', () async {
     final quote = await service.quoteBuyArrr(
       walletId: 'wallet',
@@ -1573,6 +1675,11 @@ class _Engine extends KdfSwapEngine {
   Future<void> validateAddress(SwapAsset asset, String address) async {}
   @override
   Future<Decimal> coinBalance(SwapAsset asset) async => balance;
+  @override
+  Future<String> placeRemainderBuyLimitPair(
+    SwapPlan plan, {
+    required SwapPair pair,
+  }) async => 'maker-${++dispatches}';
   @override
   Future<String> startMarketBuyPair(
     SwapPlan plan, {

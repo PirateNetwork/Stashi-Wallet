@@ -1256,22 +1256,33 @@ class AtomicSwapService {
         'Order costs changed. Review the saved order before continuing.',
       );
     }
-    if (overlapsSettlement) {
+    final history = await _store.load(intent.walletId);
+    final reservedPay = _reservedAmount(history, pay, excluding: intent.id);
+    final receive = intent.side == SwapSide.buyArrr
+        ? SwapAsset.arrr
+        : intent.pair.relAsset;
+    final additionalReceiveBalance = fresh.additionalBalanceRequired(receive);
+    final reservedReceive = additionalReceiveBalance > Decimal.zero
+        ? _reservedAmount(history, receive, excluding: intent.id)
+        : Decimal.zero;
+    if (reservedPay == null || reservedReceive == null) return null;
+    if (overlapsSettlement ||
+        reservedPay > Decimal.zero ||
+        reservedReceive > Decimal.zero) {
       final reviewed = intent.plan.feeAssessment!;
-      final receive = intent.side == SwapSide.buyArrr
-          ? SwapAsset.arrr
-          : intent.pair.relAsset;
       final feeReserve =
           reviewed.appFee.amount +
           reviewed.networkFees
               .where((fee) => fee.source == 'app_fee_transfer')
               .fold(Decimal.zero, (sum, fee) => sum + fee.amount);
-      final additionalReceiveBalance = fresh.additionalBalanceRequired(receive);
       if (await _engine.spendableTradingBalance(pay) <
-              fresh.requiredPayAmount - fresh.appFee.amount + feeReserve ||
+              reservedPay +
+                  fresh.requiredPayAmount -
+                  fresh.appFee.amount +
+                  feeReserve ||
           (additionalReceiveBalance > Decimal.zero &&
               await _engine.spendableTradingBalance(receive) <
-                  additionalReceiveBalance)) {
+                  reservedReceive + additionalReceiveBalance)) {
         return null;
       }
     }
@@ -1824,6 +1835,40 @@ class AtomicSwapService {
     return _engine.activatePair(intent.pair);
   }
 
+  /// Two signed transactions can select the same input even if their
+  /// amounts fit. Wait for earlier deliveries of these coins before signing
+  /// a new batch. Matching and observation can continue in the meantime.
+  Future<bool> canPrepareSettlement(
+    SwapIntent intent,
+    Set<SwapAsset> assets,
+  ) async {
+    final children = intent.childSwapUuids.toSet();
+    for (final other in await _store.load(intent.walletId)) {
+      if (other.id == intent.id) continue;
+      // A fill previously delivered by another order cannot authorize a
+      // second payment, even after that order has left the active list.
+      if (other.childSwapUuids.any(children.contains)) {
+        throw SwapSettlementError(
+          SettlementIssue.fillOwnership,
+          'A matched swap belongs to multiple saved orders.',
+        );
+      }
+      if (other.status.isTerminal) continue;
+      for (final key in [
+        SwapIntent.recoveryDeliveryKey,
+        'fee-settlement',
+        'payout-settlement',
+      ]) {
+        final transfer = other.journal[key];
+        if (transfer is Map &&
+            assets.any((asset) => asset.ticker == transfer['coin'])) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   Future<void> prepareDelivery(
     SwapIntent intent, {
     required String action,
@@ -2069,10 +2114,102 @@ class AtomicSwapService {
           ),
   );
 
+  /// The trading account RPCs report coin balances. KDF applies its locks
+  /// separately when admitting trades. Account for each Stashi order once,
+  /// without also subtracting KDF's aggregate lock for the same fills.
+  ///
+  /// A null result means the outstanding debit cannot be bounded.
+  Decimal? _reservedAmount(
+    Iterable<SwapIntent> history,
+    SwapAsset asset, {
+    String? excluding,
+  }) {
+    var total = Decimal.zero;
+    for (final order in history) {
+      if (order.status.isTerminal || order.id == excluding) continue;
+      if (order.isRecoveryWithdrawal) {
+        if (order.hasUnpreparedRecoveryWithdrawal) continue;
+        if (order.withdrawalTicker == asset.ticker ||
+            order.withdrawalTicker.isEmpty) {
+          return null;
+        }
+        continue;
+      }
+      if (asset != order.pair.baseAsset && asset != order.pair.relAsset) {
+        continue;
+      }
+      if (!order.hasDispatchedOrder && !order.hasSignedSettlement) continue;
+      final plan = order.acceptedQuote?.plan;
+      if (order.executionVersion != 2 ||
+          plan == null ||
+          plan.side != order.side ||
+          plan.pair != order.pair ||
+          !plan.hasCurrentFeeAssessment ||
+          (order.limitOrderUuid == null && order.marketSwapUuid == null) ||
+          order.status == SwapIntentStatus.recoveryRequired ||
+          order.status == SwapIntentStatus.refundPending) {
+        return null;
+      }
+      final fees = plan.feeAssessment!;
+      final paying = asset == fees.payAsset;
+      // Once all fills are reconciled, their principal is spent. Only
+      // the signed delivery and fee transfers can still debit this order.
+      final settlement = order.journal['fill-settlement'];
+      if (settlement is Map && order.status == SwapIntentStatus.settling) {
+        final transfer =
+            order.journal[paying ? 'fee-settlement' : 'payout-settlement'];
+        if (transfer == null &&
+            (paying ? fees.isMaker : plan.keepRelInSwapBalance)) {
+          continue;
+        }
+        if (transfer is! Map || transfer['broadcast'] != true) return null;
+        final signed = PreparedKdfWithdrawal.fromJson(
+          Map<String, dynamic>.from(transfer),
+        );
+        final fee = signed.networkFee;
+        if (signed.coin != asset.ticker ||
+            fee == null ||
+            fee != fee.truncate(scale: asset.decimals) ||
+            signed.amount != signed.amount.truncate(scale: asset.decimals)) {
+          return null;
+        }
+        total += signed.amount + fee;
+      } else if (order.hasSignedSettlement) {
+        return null;
+      } else if (paying) {
+        // Includes the unfilled remainder and all pay-side costs. Never
+        // release principal on the strength of a match notification.
+        total += fees.requiredPayAmount;
+      } else if (plan.keepRelInSwapBalance) {
+        total += fees.additionalBalanceRequired(asset);
+      } else {
+        // Price improvement can increase delivery beyond the quote. Until
+        // the proceeds are known there is no safe upper bound on that debit.
+        return null;
+      }
+    }
+    return total;
+  }
+
+  Decimal _available(Decimal balance, Decimal? reserved) =>
+      reserved == null || balance <= reserved
+      ? Decimal.zero
+      : balance - reserved;
+
   Future<Decimal> currentFundingBalance(
     String walletId, {
     required SwapAsset asset,
-  }) => withWallet(walletId, () => _engine.coinBalance(asset));
+  }) => withWallet(walletId, () async {
+    final balance = await _engine.coinBalance(asset);
+    return _available(
+      balance,
+      _reservedAmount(await _store.load(walletId), asset),
+    );
+  });
+
+  Future<bool> hasArrrReservation(String walletId) async =>
+      _reservedAmount(await _store.load(walletId), SwapAsset.arrr) !=
+      Decimal.zero;
   Future<Decimal> currentRelDepositBalance(
     String walletId, {
     SwapPair pair = SwapPair.arrrLtc,

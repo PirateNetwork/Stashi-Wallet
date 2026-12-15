@@ -196,7 +196,11 @@ class SwapOrchestrator {
       asset: SwapAsset.arrr,
     );
     final required = await _service.fundingRequirement(quote);
-    final amount = _nativeFundingAmount(required, balance);
+    final amount = await _nativeFundingAmount(
+      quote.walletId,
+      required,
+      balance,
+    );
     if (amount == Decimal.zero) {
       return (fundingAmount: amount, networkFee: Decimal.zero);
     }
@@ -207,9 +211,14 @@ class SwapOrchestrator {
     return (fundingAmount: amount, networkFee: arrrFromZatoshis(pending.fee));
   });
 
-  Decimal _nativeFundingAmount(Decimal required, Decimal swapBalance) {
+  Future<Decimal> _nativeFundingAmount(
+    String walletId,
+    Decimal required,
+    Decimal swapBalance,
+  ) async {
     if (swapBalance >= required) return Decimal.zero;
-    if (swapBalance > Decimal.zero) {
+    if (swapBalance > Decimal.zero ||
+        await _service.hasArrrReservation(walletId)) {
       // Native note selection can spend the same Sapling notes that KDF
       // counts here. Sending only the difference may reduce its balance.
       throw SwapOrchestratorException(
@@ -447,14 +456,6 @@ class SwapOrchestrator {
             return;
           }
           if (isCancelled?.call() ?? false) return;
-          final competing = (await _service.loadIntentHistory(
-            intent.walletId,
-          )).where((other) => other.id != intent.id && _needsMonitoring(other));
-          if (competing.isNotEmpty) {
-            throw const SwapOrchestratorException(
-              'Finish or cancel the existing swap before starting another. Its settlement funds are reserved.',
-            );
-          }
           final pay = intent.side == SwapSide.buyArrr
               ? intent.pair.relAsset
               : SwapAsset.arrr;
@@ -462,10 +463,9 @@ class SwapOrchestrator {
             intent.walletId,
             asset: pay,
           );
-          final required = Decimal.parse(
-            intent.journal['fundingRequired']?.toString() ??
-                intent.requestedPayAmount.toString(),
-          );
+          final required =
+              intent.acceptedQuote?.plan.requestedPayAmount ??
+              intent.requestedPayAmount;
           if (current < required &&
               intent.journal['source'] == 'wallet' &&
               pay == SwapAsset.arrr) {
@@ -505,6 +505,22 @@ class SwapOrchestrator {
             );
           }
           intent = await _service.validateForExecution(intent);
+          final receive = pay == SwapAsset.arrr
+              ? intent.pair.relAsset
+              : SwapAsset.arrr;
+          final extra = intent.acceptedQuote!.plan.feeAssessment!
+              .additionalBalanceRequired(receive);
+          if (extra > Decimal.zero) {
+            final available = await currentFundingBalance(
+              intent.walletId,
+              asset: receive,
+            );
+            if (available < extra) {
+              throw SwapOrchestratorException(
+                'Add ${formatSwapAmount(extra - available)} ${receive.ticker} to the swap balance before continuing.',
+              );
+            }
+          }
           if (_disposed) return;
           if (isCancelled?.call() ?? false) return;
           final maker =
@@ -585,7 +601,11 @@ class SwapOrchestrator {
           intent.walletId,
           asset: SwapAsset.arrr,
         );
-        final amount = _nativeFundingAmount(required, balance);
+        final amount = await _nativeFundingAmount(
+          intent.walletId,
+          required,
+          balance,
+        );
         if (amount == Decimal.zero) {
           throw SwapQuoteChanged(
             await _service.refreshIntentQuote(beforeFunding),
@@ -1012,6 +1032,17 @@ class SwapOrchestrator {
               SettlementIssue.belowMinimum,
               'Confirmed proceeds are below the reviewed minimum after blockchain costs. Review recovery before any service fee is collected.',
             );
+          }
+          if (!intent.hasSignedSettlement &&
+              !await _service.canPrepareSettlement(intent, {
+                if (!intent.plan.keepRelInSwapBalance) receive,
+                if (fee.appFee.amount > Decimal.zero) fee.payAsset,
+              })) {
+            await _service.update(
+              intent,
+              (latest) => latest.copyWith(status: SwapIntentStatus.settling),
+            );
+            return;
           }
           if (!intent.plan.keepRelInSwapBalance) {
             failureMessage = 'The fill is confirmed. Stashi could not prepare delivery to the receiving address. Check recovery to try again.'
