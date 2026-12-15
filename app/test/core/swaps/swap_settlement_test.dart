@@ -1465,6 +1465,54 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  test(
+    'a lost confirmation restores the reservation without immediate relay',
+    () async {
+      final pending = await orchestrator.reconcile(await started());
+      engine.confirmed = true;
+      engine.unindexed.add('LTC');
+      final observed = await orchestrator.reconcile(pending);
+      expect(await service.currentArrrBalance('wallet'), engine.balance);
+      engine.unindexed.add('ARRR');
+      final uncertain = await orchestrator.reconcile(observed);
+      expect(uncertain.status, SwapIntentStatus.recoveryRequired);
+      expect(
+        await service.currentArrrBalance('wallet'),
+        lessThan(engine.balance),
+      );
+      expect(engine.broadcasts, hasLength(2));
+    },
+  );
+
+  test(
+    'after three attempts only a recovery check can relay the signed fee again',
+    () async {
+      final pending = await orchestrator.reconcile(await started());
+      const key = 'fee-settlement';
+      await store.upsert(
+        pending.copyWith(
+          journal: {
+            ...pending.journal,
+            key: {
+              ...pending.journal[key] as Map,
+              'relayAttempts': 3,
+              'lastAttemptAt': '2020-01-01T00:00:00Z',
+            },
+          },
+        ),
+      );
+      engine.unindexed.add('LTC');
+      engine.confirmed = true;
+      await orchestrator.reconcile(pending);
+      expect(engine.broadcasts, hasLength(2));
+      await orchestrator.reconcile(pending, checkRecovery: true);
+      await orchestrator.reconcile(pending, checkRecovery: true);
+      expect(engine.broadcasts, hasLength(3));
+      expect(engine.broadcasts.last.toJson(), engine.broadcasts[1].toJson());
+      expect(engine.preparations, 2);
+    },
+  );
+
   for (final missing in ['ARRR', 'LTC']) {
     test(
       'only the missing $missing transfer is relayed again after restart',
@@ -1480,7 +1528,7 @@ void main() {
         final confirmedKey = missing == 'ARRR'
             ? 'fee-settlement'
             : 'payout-settlement';
-        expect(observed.journal[confirmedKey]['confirmed'], isTrue);
+        expect(observed.journal[confirmedKey], containsPair('confirmed', true));
         expect(observed.status, SwapIntentStatus.recoveryRequired);
         expect(engine.broadcasts, hasLength(2));
 

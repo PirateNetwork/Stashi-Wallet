@@ -1900,8 +1900,17 @@ class AtomicSwapService {
     final signed = PreparedKdfWithdrawal.fromJson(record);
     var observation = await _engine.withdrawalStatus(signed);
     if (observation == KdfWithdrawalObservation.unknown &&
-        allowBroadcast &&
-        record['confirmed'] != true) {
+        record['confirmed'] == true) {
+      // A stale confirmation can no longer release the reservation. Give
+      // the index time to recover before considering a same-byte relay.
+      await journal.patch(intent, action, {
+        ...record,
+        'confirmed': false,
+        'lastAttemptAt': DateTime.now().toUtc().toIso8601String(),
+      });
+      return observation;
+    }
+    if (observation == KdfWithdrawalObservation.unknown && allowBroadcast) {
       final now = DateTime.now().toUtc();
       final previous = DateTime.tryParse(
         record['lastAttemptAt'] as String? ??
