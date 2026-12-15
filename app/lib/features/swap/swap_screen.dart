@@ -464,6 +464,12 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           focusNode: _fundingFocus,
           child: SwapFundingBalanceCard(
             controller: _fundingExpansion,
+            hasReservations: state.incompleteIntents.any(
+              (order) =>
+                  order.hasDispatchedOrder ||
+                  order.isRecoveryWithdrawal &&
+                      !order.hasUnpreparedRecoveryWithdrawal,
+            ),
             ltcBalance: state.fundingLtcBalance,
             arrrBalance: state.fundingArrrBalance,
             varrrBalance: state.fundingVarrrBalance,

@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "사용 가능 잔액에는 대기 중인 주문 및 출금을 위해 확보된 금액이 포함되지 않습니다.",
   "Withdrawal": "출금",
   "Stop automatic settlement": "자동 정산 중지",
   "Automatic settlement stopped": "자동 정산 중지됨",

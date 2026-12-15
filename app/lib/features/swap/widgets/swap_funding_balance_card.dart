@@ -105,6 +105,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required this.onRefresh,
     required this.onGetDepositAddress,
     required this.onWithdrawAsset,
+    this.hasReservations = false,
     this.controller,
     this.unavailableAssets = const {},
     this.arrrActivation,
@@ -123,6 +124,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
   final KdfArrrActivationProgress? arrrActivation;
   final bool isLoading;
   final bool isActionPending;
+  final bool hasReservations;
   final VoidCallback onRefresh;
   final Future<String> Function(SwapAsset asset) onGetDepositAddress;
 
@@ -173,7 +175,10 @@ class SwapFundingBalanceCard extends StatelessWidget {
     final showRetry =
         activationFailed || (!isLoading && unreadBalances.isNotEmpty);
     final description = Text(
-      'Add funds, withdraw, or recover an interrupted swap.'.tr,
+      hasReservations
+          ? 'Available balances exclude funds reserved for pending orders and withdrawals.'
+                .tr
+          : 'Add funds, withdraw, or recover an interrupted swap.'.tr,
       style: PTypography.bodySmall(color: AppColors.of(context).textSecondary),
     );
     final actions = Wrap(

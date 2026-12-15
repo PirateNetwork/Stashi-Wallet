@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "Die verfügbaren Guthaben schließen Beträge für offene Aufträge und ausstehende Auszahlungen aus.",
   "Withdrawal": "Auszahlung",
   "Stop automatic settlement": "Automatische Abwicklung stoppen",
   "Automatic settlement stopped": "Automatische Abwicklung gestoppt",

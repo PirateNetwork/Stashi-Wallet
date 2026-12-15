@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "Available balances exclude funds reserved for pending orders and withdrawals.",
   "Withdrawal": "Withdrawal",
   "Stop automatic settlement": "Stop automatic settlement",
   "Automatic settlement stopped": "Automatic settlement stopped",

@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "Доступный баланс не включает средства, зарезервированные для открытых ордеров и ожидающих вывода операций.",
   "Withdrawal": "Вывод средств",
   "Stop automatic settlement": "Остановить автоматический расчёт",
   "Automatic settlement stopped": "Автоматический расчёт остановлен",

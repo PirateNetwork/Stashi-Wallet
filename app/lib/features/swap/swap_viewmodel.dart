@@ -585,7 +585,17 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     try {
       final incomplete = await _orchestrator.resumeIncomplete(walletId);
       if (!_sameWallet(walletId, generation)) return;
-      state = state.copyWith(incompleteIntents: incomplete);
+      // Warmup reads the coin balance before loading order reservations.
+      Decimal? initialBalance(SwapAsset asset) =>
+          incomplete.isEmpty && state.fundingBalance(asset) == null
+          ? _warmup.recentBalance(walletId, asset)
+          : null;
+      state = state.copyWith(
+        incompleteIntents: incomplete,
+        fundingLtcBalance: initialBalance(SwapAsset.ltc),
+        fundingArrrBalance: initialBalance(SwapAsset.arrr),
+        fundingVarrrBalance: initialBalance(SwapAsset.varrr),
+      );
       unawaited(_loadHistory(walletId));
     } catch (_) {
       // Resume/history are best-effort on first load.
@@ -1220,15 +1230,6 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       state = state.copyWith(
         isLoadingFundingBalance: true,
         clearFundingMessages: clearMessages,
-        fundingLtcBalance: state.fundingLtcBalance == null
-            ? _warmup.recentBalance(walletId, SwapAsset.ltc)
-            : null,
-        fundingArrrBalance: state.fundingArrrBalance == null
-            ? _warmup.recentBalance(walletId, SwapAsset.arrr)
-            : null,
-        fundingVarrrBalance: state.fundingVarrrBalance == null
-            ? _warmup.recentBalance(walletId, SwapAsset.varrr)
-            : null,
       );
     }
     await Future.wait([

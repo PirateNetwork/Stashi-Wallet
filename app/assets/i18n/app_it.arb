@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "I saldi disponibili escludono i fondi riservati agli ordini e ai prelievi in sospeso.",
   "Withdrawal": "Prelievo",
   "Stop automatic settlement": "Interrompi il regolamento automatico",
   "Automatic settlement stopped": "Regolamento automatico interrotto",

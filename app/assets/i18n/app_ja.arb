@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "利用可能残高には、処理中の注文や出金のために確保された資金は含まれません。",
   "Withdrawal": "出金",
   "Stop automatic settlement": "自動決済を停止",
   "Automatic settlement stopped": "自動決済を停止しました",

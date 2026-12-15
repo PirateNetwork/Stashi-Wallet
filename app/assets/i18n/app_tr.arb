@@ -1,4 +1,5 @@
 {
+  "Available balances exclude funds reserved for pending orders and withdrawals.": "Kullanılabilir bakiyelere bekleyen emirler ve para çekme işlemleri için ayrılan tutarlar dahil değildir.",
   "Withdrawal": "Para çekme",
   "Stop automatic settlement": "Otomatik mutabakatı durdur",
   "Automatic settlement stopped": "Otomatik mutabakat durduruldu",

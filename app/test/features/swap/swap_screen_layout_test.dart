@@ -2238,6 +2238,54 @@ void main() {
     });
   }
 
+  for (final (label, size) in [
+    ('phone', const Size(390, 844)),
+    ('desktop', const Size(1280, 920)),
+  ]) {
+    testWidgets('available balances explain order reservations on $label', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.002502'));
+      final now = DateTime.now().toUtc();
+      final order = SwapIntent(
+        id: 'reserved-order',
+        walletId: quote.walletId,
+        side: quote.side,
+        status: SwapIntentStatus.marketSwapStarted,
+        marketSwapUuid: 'matching',
+        createdAt: now,
+        updatedAt: now,
+        plan: quote.plan,
+        acceptedQuote: quote,
+      );
+      await tester.pumpWidget(
+        _app(
+          _fundedState(quote).copyWith(
+            incompleteIntents: [order],
+            fundingLtcBalance: Decimal.fromInt(100) - order.requestedPayAmount,
+            fundingArrrBalance: Decimal.zero,
+          ),
+          advanced: false,
+        ),
+      );
+      final manage = find.text('Manage swap funds');
+      await tester.ensureVisible(manage);
+      await tester.tap(manage);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(manage);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Available balances exclude').hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'available-after-orders-$label');
+    });
+  }
+
   testWidgets('the funding panel explains how to review reserved funds', (
     tester,
   ) async {
@@ -2249,7 +2297,7 @@ void main() {
         'A pending order reserves this asset. Open the order and check recovery or review More actions.';
     await tester.pumpWidget(
       _app(
-          _fundedState(quote).copyWith(fundingActionMessage: message),
+        _fundedState(quote).copyWith(fundingActionMessage: message),
         advanced: false,
       ),
     );
@@ -2259,8 +2307,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(manage);
     await tester.pumpAndSettle();
-      expect(find.text(message), findsOneWidget);
-      expect(find.text(message).hitTestable(), findsOneWidget);
+    expect(find.text(message), findsOneWidget);
+    expect(find.text(message).hitTestable(), findsOneWidget);
     await _capture(tester, 'swap-reserved-phone');
   });
 
