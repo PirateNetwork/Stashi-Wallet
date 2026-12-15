@@ -774,6 +774,9 @@ void main() {
     final rejected = await orchestrator.reconcile(duplicate);
     expect(rejected.status, SwapIntentStatus.recoveryRequired);
     expect(rejected.journal['settlementIssue'], 'fillOwnership');
+    final stopped = await orchestrator.stopAutomaticSettlement(rejected);
+    expect(stopped.status, SwapIntentStatus.cancelled);
+    expect(stopped.manualServiceFee, isNull);
     expect(engine.preparations, 2);
     expect(engine.broadcasts, hasLength(2));
   });
@@ -1465,6 +1468,50 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  test('manual delivery releases proceeds and retains only the verified fee across restart', () async {
+    final intent = await started();
+    engine.expensiveAsset = SwapAsset.arrr;
+    final failed = await orchestrator.reconcile(intent);
+    expect(failed.canRequestManualSettlement, isTrue);
+    final manual = await orchestrator.stopAutomaticSettlement(failed);
+    expect(manual.hasPendingManualFee, isTrue);
+    expect(engine.broadcasts.single.coin, 'LTC');
+    expect(engine.broadcasts.single.amount, d('0.003713'));
+    expect(await service.currentArrrBalance('wallet'), engine.balance);
+    expect(
+      await service.currentLtcDepositBalance('wallet'),
+      engine.balance - d('0.003813'),
+    );
+    orchestrator.dispose();
+    engine.confirmed = true;
+    final restarted = SwapOrchestrator(
+      service: AtomicSwapService(engine: engine, intentStore: store),
+    );
+    addTearDown(restarted.dispose);
+    final done = await restarted.reconcile(manual);
+    expect(done.status, SwapIntentStatus.cancelled);
+    expect(done.settlementStopped, isTrue);
+    expect(done.journal['fee-settlement'], containsPair('confirmed', true));
+    expect(engine.broadcasts, hasLength(1));
+  });
+
+  test(
+    'a fee above the transfer budget remains pending without holding proceeds',
+    () async {
+      final intent = await started();
+      engine.expensiveAsset = SwapAsset.ltc;
+      final failed = await orchestrator.reconcile(intent);
+      final stopped = await orchestrator.stopAutomaticSettlement(failed);
+      expect(stopped.status, SwapIntentStatus.recoveryRequired);
+      expect(stopped.hasPendingManualFee, isTrue);
+      expect(engine.broadcasts, isEmpty);
+      expect(await service.currentArrrBalance('wallet'), engine.balance);
+      engine.expensiveAsset = null;
+      await orchestrator.reconcile(stopped, checkRecovery: true);
+      expect(engine.broadcasts.single.coin, 'LTC');
+    },
+  );
+
   test(
     'a lost confirmation restores the reservation without immediate relay',
     () async {
@@ -1749,6 +1796,7 @@ void main() {
         final intent = await started();
         engine.expensiveAsset = expensiveAsset;
         final result = await orchestrator.reconcile(intent);
+        expect(result.hasSignedSettlement, isFalse);
         expect(result.status, SwapIntentStatus.recoveryRequired);
         expect(engine.broadcasts, isEmpty);
       },

@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "سيظل Stashi يحاول تحصيل رسوم الخدمة التي وافقت عليها إذا تمكّن من التحقق من قيمتها.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "لا تشمل الأرصدة المتاحة الأموال المحجوزة للأوامر وعمليات السحب المعلّقة.",
   "Withdrawal": "سحب",
   "Stop automatic settlement": "إيقاف التسوية التلقائية",

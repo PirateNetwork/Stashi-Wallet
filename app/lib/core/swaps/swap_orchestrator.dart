@@ -301,6 +301,7 @@ class SwapOrchestrator {
 
   Future<SwapIntent> stopAutomaticSettlement(SwapIntent intent) async {
     final stopped = await _service.stopAutomaticSettlement(intent);
+    if (stopped.hasPendingManualFee) return reconcile(stopped);
     _release(stopped.id);
     return stopped;
   }
@@ -704,7 +705,7 @@ class SwapOrchestrator {
       throw StateError('Unlock the wallet to resume its existing swap.');
     }
     final initial = await _service.reload(supplied);
-    if (initial.settlementStopped) {
+    if (initial.settlementStopped && !initial.hasPendingManualFee) {
       _release(initial.id);
       return initial;
     }
@@ -724,7 +725,23 @@ class SwapOrchestrator {
       jobId,
       () => _service.withWallet(supplied.walletId, () async {
         var intent = await _service.reload(supplied);
-        if (intent.settlementStopped) return;
+        if (intent.settlementStopped) {
+          if (intent.hasPendingManualFee) {
+            try {
+              await _service.reconcileManualFee(
+                intent,
+                checkRecovery: checkRecovery,
+              );
+            } catch (_) {
+              await _service.markIntentFailed(
+                intent,
+                'The fill is confirmed. Stashi could not prepare the service fee transfer. Check recovery to try again.'
+                    .tr,
+              );
+            }
+          }
+          return;
+        }
         if (intent.executionVersion != 2 ||
             intent.status == SwapIntentStatus.completed ||
             intent.status == SwapIntentStatus.cancelled) {
@@ -1009,24 +1026,25 @@ class SwapOrchestrator {
             );
             return;
           }
-          if (!intent.plan.keepRelInSwapBalance) {
+          // An over-budget fee must not leave a half-prepared batch that
+          // prevents recovery even though neither transfer was dispatched.
+          final prepared = <String, dynamic>{};
+          if (!intent.plan.keepRelInSwapBalance &&
+              !intent.journal.containsKey('payout-settlement')) {
             failureMessage = 'The fill is confirmed. Stashi could not prepare delivery to the receiving address. Check recovery to try again.'
                 .tr;
-            await _service.prepareDelivery(
-              intent,
-              action: 'payout-settlement',
+            prepared['payout-settlement'] = await _service.prepareDelivery(
               asset: receive,
               address: address,
               amount: net,
               maxNetworkFee: payoutReserve,
             );
           }
-          if (fee.appFee.amount > Decimal.zero) {
+          if (fee.appFee.amount > Decimal.zero &&
+              !intent.journal.containsKey('fee-settlement')) {
             failureMessage = 'The fill is confirmed. Stashi could not prepare the service fee transfer. Check recovery to try again.'
                 .tr;
-            await _service.prepareDelivery(
-              intent,
-              action: 'fee-settlement',
+            prepared['fee-settlement'] = await _service.prepareDelivery(
               asset: fee.payAsset,
               address: fee.appFeeRecipient,
               amount: fee.appFee.amount,
@@ -1045,8 +1063,20 @@ class SwapOrchestrator {
           }
           failureMessage = 'The fill is confirmed. Stashi could not finish sending or verifying the final transfers. Check recovery to try again.'
               .tr;
-          intent = await _service.reload(intent);
-          if (_disposed || intent.settlementStopped) {
+          intent = prepared.isEmpty
+              ? await _service.reload(intent)
+              : await _service.update(
+                  intent,
+                  (latest) =>
+                      latest.settlementStopped || latest.status.isTerminal
+                      ? latest
+                      : latest.copyWith(
+                          journal: {...prepared, ...latest.journal},
+                        ),
+                );
+          if (_disposed ||
+              intent.settlementStopped ||
+              intent.status.isTerminal) {
             return;
           }
           // A signed payload is immutable even after a lost acknowledgement.

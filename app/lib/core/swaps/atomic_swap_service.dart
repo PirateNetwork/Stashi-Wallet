@@ -1848,9 +1848,7 @@ class AtomicSwapService {
     final payoutReserve = approved.networkFees
         .where((entry) => entry.source == 'delivery')
         .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
-    final feeReserve = approved.networkFees
-        .where((entry) => entry.source == 'app_fee_transfer')
-        .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
+    final feeReserve = approved.appFeeTransferReserve;
     // Pro-rate the exchange amount for a cancelled partial order, then
     // deduct the single fixed delivery reserve once (not per child).
     final batchGrossMinimum = intent.side == SwapSide.buyArrr
@@ -1982,6 +1980,21 @@ class AtomicSwapService {
     return _engine.activatePair(intent.pair);
   }
 
+  void _checkFillOwnership(SwapIntent intent, List<SwapIntent> history) {
+    // A completed order still owns its fills. They cannot authorize
+    // another delivery or reserve a second service fee.
+    final children = intent.childSwapUuids.toSet();
+    if (history.any(
+      (other) =>
+          other.id != intent.id && other.childSwapUuids.any(children.contains),
+    )) {
+      throw SwapSettlementError(
+        SettlementIssue.fillOwnership,
+        'A matched swap belongs to multiple saved orders.',
+      );
+    }
+  }
+
   /// Two signed transactions can select the same input even if their
   /// amounts fit. Wait for earlier deliveries of these coins before signing
   /// a new batch. Matching and observation can continue in the meantime.
@@ -1989,18 +2002,10 @@ class AtomicSwapService {
     SwapIntent intent,
     Set<SwapAsset> assets,
   ) async {
-    final children = intent.childSwapUuids.toSet();
-    for (final other in await _store.load(intent.walletId)) {
-      if (other.id == intent.id) continue;
-      // A fill previously delivered by another order cannot authorize a
-      // second payment, even after that order has left the active list.
-      if (other.childSwapUuids.any(children.contains)) {
-        throw SwapSettlementError(
-          SettlementIssue.fillOwnership,
-          'A matched swap belongs to multiple saved orders.',
-        );
-      }
-      if (other.status.isTerminal) continue;
+    final history = await _store.load(intent.walletId);
+    _checkFillOwnership(intent, history);
+    for (final other in history) {
+      if (other.id == intent.id || other.status.isTerminal) continue;
       for (final key in [
         SwapIntent.recoveryDeliveryKey,
         'fee-settlement',
@@ -2017,17 +2022,13 @@ class AtomicSwapService {
     return true;
   }
 
-  Future<void> prepareDelivery(
-    SwapIntent intent, {
-    required String action,
+  Future<Map<String, dynamic>> prepareDelivery({
     required SwapAsset asset,
     required String address,
     required Decimal amount,
     required Decimal maxNetworkFee,
     ({KdfSwapExecution fill, SwapFeeAssessment approved})? standaloneLtcFee,
   }) async {
-    final latest = await reload(intent);
-    if (latest.journal[action] != null) return;
     final prepared = await _engine.prepareWithdrawal(
       asset: asset,
       address: address,
@@ -2052,10 +2053,7 @@ class AtomicSwapService {
         throw const SwapDeliveryFeeLimitExceeded();
       }
     }
-    await journal.patch(latest, action, {
-      ...prepared.toJson(),
-      'broadcast': false,
-    });
+    return {...prepared.toJson(), 'broadcast': false};
   }
 
   Future<List<SwapIntent>> loadIntentHistory(String walletId) async {
@@ -2096,7 +2094,7 @@ class AtomicSwapService {
     SwapIntent supplied,
   ) => withWallet(supplied.walletId, () async {
     var intent = await reload(supplied);
-    if (intent.status.isTerminal) return intent;
+    if (intent.status.isTerminal || intent.settlementStopped) return intent;
     if (intent.plan.executionLegs.isNotEmpty) {
       if (SwapUnfilledCancellation.forIntent(intent) ==
           SwapUnfilledCancellation.noneRemaining) {
@@ -2299,6 +2297,14 @@ class AtomicSwapService {
       }
       final fees = plan.feeAssessment!;
       final paying = asset == fees.payAsset;
+      if (order.hasPendingManualFee) {
+        // The user is free to withdraw the proceeds. The only remaining
+        // commitment is the verified fee and its approved transfer cost.
+        if (paying) {
+          total += order.manualServiceFee! + fees.appFeeTransferReserve;
+        }
+        continue;
+      }
       // Once all fills are reconciled, their principal is spent. Only
       // the signed delivery and fee transfers can still debit this order.
       final settlement = order.journal['fill-settlement'];
@@ -2605,12 +2611,33 @@ class AtomicSwapService {
         if (!reviewed.canRequestManualSettlement || !matchesReview(intent)) {
           throw const SwapRecoveryNotReady();
         }
-        await _verifyManualRecovery(intent);
+        final successful = await _verifyManualRecovery(intent);
+        Decimal? serviceFee;
+        try {
+          _checkFillOwnership(intent, await _store.load(intent.walletId));
+          final terms = await settlementTerms(intent, successful);
+          if (terms.fee.appFee.amount > Decimal.zero) {
+            serviceFee = terms.fee.appFee.amount;
+          }
+        } catch (error) {
+          // Confirmed proceeds may be recovered even if the fee cannot be
+          // substantiated. Never use the quoted fee as a fallback.
+          if (error is! SwapSettlementError &&
+              error is! SwapFeePolicyException) {
+            rethrow;
+          }
+        }
         await update(intent, (latest) {
           if (!matchesReview(latest)) throw const SwapRecoveryNotReady();
           return latest.copyWith(
-            status: SwapIntentStatus.cancelled,
-            journal: {...latest.journal, 'automaticSettlementAbandoned': true},
+            status: serviceFee == null
+                ? SwapIntentStatus.cancelled
+                : SwapIntentStatus.settling,
+            journal: {
+              ...latest.journal,
+              'automaticSettlementAbandoned': true,
+              if (serviceFee != null) 'manualServiceFee': serviceFee.toString(),
+            },
             lastError: 'Received funds stay in your swap balance.'.tr,
           );
         });
@@ -2619,7 +2646,71 @@ class AtomicSwapService {
     return reload(reviewed);
   }
 
-  Future<void> _verifyManualRecovery(SwapIntent intent) async {
+  /// This path cannot create a payout, place an order or change the fee.
+  /// Recheck the fill evidence before signing. Once signed, the existing
+  /// receipt is sufficient to monitor the transfer across restarts.
+  Future<void> reconcileManualFee(
+    SwapIntent intent, {
+    required bool checkRecovery,
+  }) async {
+    final amount = intent.manualServiceFee;
+    final approved = intent.acceptedQuote?.plan.feeAssessment;
+    if (!intent.hasPendingManualFee ||
+        amount == null ||
+        approved == null ||
+        !approved.isCurrentPolicy ||
+        amount > approved.totalServiceFee.amount ||
+        intent.journal.containsKey('payout-settlement')) {
+      throw const SwapRecoveryNotReady();
+    }
+    const action = 'fee-settlement';
+    final asset = approved.payAsset;
+    var current = intent;
+    if (!intent.journal.containsKey(action)) {
+      final fills = await _verifyManualRecovery(intent);
+      final terms = await settlementTerms(intent, fills);
+      if (terms.fee.appFee.amount != amount || terms.fee.payAsset != asset) {
+        throw const SwapRecoveryNotReady();
+      }
+      if (!await canPrepareSettlement(intent, {asset})) return;
+      final prepared = await prepareDelivery(
+        asset: asset,
+        address: approved.appFeeRecipient,
+        amount: amount,
+        maxNetworkFee: terms.feeReserve,
+      );
+      current = await journal.patch(intent, action, prepared);
+    } else {
+      await _engine.activateAsset(asset);
+    }
+    final signed = PreparedKdfWithdrawal.fromJson(
+      Map<String, dynamic>.from(current.journal[action] as Map),
+    );
+    if (signed.amount != amount ||
+        signed.coin != asset.ticker ||
+        signed.address != approved.appFeeRecipient ||
+        signed.networkFee == null ||
+        signed.networkFee! > approved.appFeeTransferReserve) {
+      throw const SwapRecoveryNotReady();
+    }
+    final observation = await reconcileDelivery(
+      current,
+      action,
+      checkRecovery: checkRecovery,
+    );
+    final status = switch (observation) {
+      KdfWithdrawalObservation.confirmed => SwapIntentStatus.cancelled,
+      KdfWithdrawalObservation.broadcast => SwapIntentStatus.settling,
+      KdfWithdrawalObservation.unknown => SwapIntentStatus.recoveryRequired,
+    };
+    if (current.status != status) {
+      await update(current, (latest) => latest.copyWith(status: status));
+    }
+  }
+
+  Future<List<KdfSwapExecution>> _verifyManualRecovery(
+    SwapIntent intent,
+  ) async {
     final message = 'Finish or cancel the existing order before withdrawing its reserved funds. Pending swaps and signed deliveries must be reconciled first.'
         .tr;
     await _engine.activatePair(intent.pair);
@@ -2649,21 +2740,22 @@ class AtomicSwapService {
         !children.containsAll(intent.childSwapUuids)) {
       throw StateError(message);
     }
-    var hasProceeds = false;
+    final successful = <KdfSwapExecution>[];
     for (final child in children) {
       final fill = await inspectIntentFill(intent, child);
       if (fill.uuid != child || !recoveryMatchesOrder(intent, fill)) {
         throw StateError(message);
       }
       if (fill.isSuccessful && fill.receiveConfirmed) {
-        hasProceeds = true;
+        successful.add(fill);
       } else if (!(fill.phase == KdfSwapPhase.refunded &&
               fill.refundConfirmed ||
           fill.failedBeforeFunding)) {
         throw StateError(message);
       }
     }
-    if (!hasProceeds) throw StateError(message);
+    if (successful.isEmpty) throw StateError(message);
+    return successful;
   }
 
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>

@@ -1381,6 +1381,30 @@ void main() {
     expect(find.text('Automatic settlement stopped'), findsOneWidget);
     await _capture(tester, 'settlement-stopped');
 
+    ProviderScope.containerOf(tester.element(find.byType(SwapScreen)))
+        .read(swapViewModelProvider.notifier)
+        .resumeIntent(
+          intent.copyWith(
+            status: SwapIntentStatus.cancelled,
+            journal: {
+              ...intent.journal,
+              'automaticSettlementAbandoned': true,
+              'manualServiceFee': '0.000009',
+              'fee-settlement': {
+                'confirmed': true,
+                'broadcast': true,
+                'txHash': 'a' * 64,
+              },
+            },
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Stashi service fee · 0.000009'),
+      findsOneWidget,
+    );
+    await _capture(tester, 'manual-fee-confirmed');
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
       _app(

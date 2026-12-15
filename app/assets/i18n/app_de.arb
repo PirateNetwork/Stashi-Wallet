@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi versucht weiterhin, die genehmigte Servicegebühr einzuziehen, wenn der Betrag überprüft werden kann.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Die verfügbaren Guthaben schließen Beträge für offene Aufträge und ausstehende Auszahlungen aus.",
   "Withdrawal": "Auszahlung",
   "Stop automatic settlement": "Automatische Abwicklung stoppen",

@@ -1293,8 +1293,13 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         title: Text('Stop automatic settlement'.tr),
         constraints: const BoxConstraints(maxWidth: 480),
         content: Text(
-          'This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.'
-              .tr,
+          [
+            'This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.'
+                .tr,
+            if (intent.plan.feeAssessment?.isMaker != true)
+              'Stashi will still try to collect the approved service fee if it can verify the amount.'
+                  .tr,
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(

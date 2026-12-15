@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi akan tetap mencoba menagih biaya layanan yang disetujui jika jumlahnya dapat diverifikasi.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Saldo tersedia tidak termasuk dana yang dicadangkan untuk pesanan dan penarikan yang tertunda.",
   "Withdrawal": "Penarikan",
   "Stop automatic settlement": "Hentikan penyelesaian otomatis",

@@ -233,6 +233,10 @@ class SwapFeeAssessment {
   final List<SwapFeeAmount> networkFees;
   final String appFeeRecipient;
 
+  Decimal get appFeeTransferReserve => networkFees
+      .where((entry) => entry.source == 'app_fee_transfer')
+      .fold(Decimal.zero, (sum, entry) => sum + entry.amount);
+
   Decimal networkFeeFor(SwapAsset asset, {bool? paidFromTradingVolume}) =>
       networkFees
           .where(
@@ -1206,6 +1210,16 @@ class SwapIntent {
   String get withdrawalTicker => journal['asset'] as String? ?? '';
 
   bool get settlementStopped => journal['automaticSettlementAbandoned'] == true;
+
+  /// Only new manual recoveries with a verified taker fee have this field.
+  /// Never infer a charge from an older stopped order.
+  Decimal? get manualServiceFee {
+    final amount = journal['manualServiceFee'];
+    return settlementStopped && amount is String ? Decimal.parse(amount) : null;
+  }
+
+  bool get hasPendingManualFee =>
+      !status.isTerminal && (manualServiceFee ?? Decimal.zero) > Decimal.zero;
 
   bool get hasDispatchedOrder =>
       marketSwapUuid != null ||

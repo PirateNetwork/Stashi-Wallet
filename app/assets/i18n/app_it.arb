@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi continuerà a provare a riscuotere la commissione di servizio approvata se può verificarne l’importo.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "I saldi disponibili escludono i fondi riservati agli ordini e ai prelievi in sospeso.",
   "Withdrawal": "Prelievo",
   "Stop automatic settlement": "Interrompi il regolamento automatico",

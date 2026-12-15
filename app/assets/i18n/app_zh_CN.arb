@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "如果能够核实金额，Stashi 仍会尝试收取您已批准的服务费。",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "可用余额不包括为待处理的订单和提现预留的资金。",
   "Withdrawal": "提现",
   "Stop automatic settlement": "停止自动结算",

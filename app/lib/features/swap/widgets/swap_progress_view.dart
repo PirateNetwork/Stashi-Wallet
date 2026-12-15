@@ -118,7 +118,9 @@ class SwapProgressView extends StatelessWidget {
               title:
                   (_isBuy ? 'Buy ARRR with {ticker}' : 'Sell ARRR for {ticker}')
                       .trArgs({'ticker': pair.relTicker}),
-              status: stage == SwapProgressStage.withdrawing
+              status: settlementStopped
+                  ? title
+                  : stage == SwapProgressStage.withdrawing
                   ? 'Final settlement pending'.tr
                   : isComplete || isCancelled || isError || isOpenOrder
                   ? title

@@ -1,4 +1,5 @@
 {
+  "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi は金額を確認できた場合、引き続き承認済みのサービス手数料の徴収を試みます。",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "利用可能残高には、処理中の注文や出金のために確保された資金は含まれません。",
   "Withdrawal": "出金",
   "Stop automatic settlement": "自動決済を停止",

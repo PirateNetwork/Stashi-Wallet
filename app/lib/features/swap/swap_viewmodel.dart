@@ -1842,7 +1842,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       SwapIntentStatus.refunded,
       SwapIntentStatus.refundPending,
     }.contains(intent.status);
-    final message = switch (intent.status) {
+    final baseMessage = switch (intent.status) {
       SwapIntentStatus.completed when intent.isRecoveryWithdrawal =>
         'Confirmed'.tr,
       SwapIntentStatus.cancelled when intent.settlementStopped =>
@@ -1873,6 +1873,21 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 : 'Delivery or matching is still being confirmed. This swap remains recoverable.'
                       .tr),
     };
+    final fee = intent.manualServiceFee;
+    final transfer = intent.journal['fee-settlement'];
+    final feeConfirmed = transfer is Map && transfer['confirmed'] == true;
+    final ticker = intent.side == SwapSide.buyArrr
+        ? intent.pair.relTicker
+        : SwapAsset.arrr.ticker;
+    final message = fee == null
+        ? baseMessage
+        : [
+            'Received funds stay in your swap balance.'.tr,
+            '${'Stashi service fee'.tr} · ${formatSwapAmount(fee, fractionDigits: 8)} $ticker · ${feeConfirmed ? 'Confirmed'.tr : 'Pending'.tr}',
+            if (needsRecovery &&
+                baseMessage != 'Received funds stay in your swap balance.'.tr)
+              baseMessage,
+          ].join('\n');
     state = state.copyWith(
       activeIntent: intent,
       step: complete || cancelled
