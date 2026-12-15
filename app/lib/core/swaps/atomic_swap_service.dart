@@ -1793,34 +1793,77 @@ class AtomicSwapService {
     );
   }
 
-  Future<Map<String, dynamic>> deliver(
-    SwapIntent intent, {
-    required String action,
-    required SwapAsset asset,
-    required String address,
-    required Decimal amount,
-    required Decimal maxNetworkFee,
-  }) => journal.send(
-    intent: intent,
-    action: action,
-    prepare: () async {
-      final prepared = await _engine.prepareWithdrawal(
-        asset: asset,
-        address: address,
-        amount: amount,
+  /// Observe a previously validated transfer. An unknown transaction may
+  /// already be mined. Only the saved bytes may be relayed again.
+  Future<KdfWithdrawalObservation> reconcileDelivery(
+    SwapIntent intent,
+    String action, {
+    required bool checkRecovery,
+    bool allowBroadcast = true,
+  }) async {
+    final record = Map<String, dynamic>.from(intent.journal[action] as Map);
+    final signed = PreparedKdfWithdrawal.fromJson(record);
+    var observation = await _engine.withdrawalStatus(signed);
+    if (observation == KdfWithdrawalObservation.unknown &&
+        allowBroadcast &&
+        record['confirmed'] != true) {
+      final now = DateTime.now().toUtc();
+      final previous = DateTime.tryParse(
+        record['lastAttemptAt'] as String? ??
+            record['broadcastAt'] as String? ??
+            '',
       );
-      if (prepared.networkFee == null || prepared.networkFee! > maxNetworkFee) {
-        throw StateError(
-          'The current delivery fee exceeds the approved blockchain reserve. Review updated costs before broadcasting.',
-        );
+      final attempts = record['relayAttempts'] as int? ?? 0;
+      // Persist the attempt before the RPC. A lost response or restart must
+      // not turn a temporary indexing failure into a broadcast every poll.
+      if (previous != null &&
+              now.difference(previous) < const Duration(minutes: 5) ||
+          attempts >= 3 && !checkRecovery) {
+        return observation;
       }
-      return prepared.toJson();
-    },
-    alreadyBroadcast: (record) async =>
-        await deliveryStatus(record) != KdfWithdrawalObservation.unknown,
-    broadcast: (record) =>
-        _engine.broadcastWithdrawal(PreparedKdfWithdrawal.fromJson(record)),
-  );
+      final attempt = {
+        ...record,
+        'lastAttemptAt': now.toIso8601String(),
+        'relayAttempts': attempts + 1,
+      };
+      await journal.patch(intent, action, attempt);
+      final String hash;
+      try {
+        hash = await _engine.broadcastWithdrawal(signed);
+      } on KdfSwapEngineException {
+        // The RPC may have failed after submission. Still observe the other
+        // transfer without authorizing an additional payment.
+        return KdfWithdrawalObservation.unknown;
+      }
+      if (hash.toLowerCase() != signed.txHash.toLowerCase()) {
+        throw StateError('Broadcast returned a different transaction ID.');
+      }
+      observation = await _engine.withdrawalStatus(signed);
+      await journal.patch(intent, action, {
+        ...attempt,
+        'broadcast': true,
+        'broadcastAt': now.toIso8601String(),
+        'confirmed': observation == KdfWithdrawalObservation.confirmed,
+      });
+      return observation == KdfWithdrawalObservation.unknown
+          ? KdfWithdrawalObservation.broadcast
+          : observation;
+    }
+    final confirmed = observation == KdfWithdrawalObservation.confirmed;
+    if (observation != KdfWithdrawalObservation.unknown &&
+        (record['broadcast'] != true ||
+            (record['confirmed'] == true) != confirmed)) {
+      await journal.patch(intent, action, {
+        ...record,
+        'broadcast': true,
+        'broadcastAt':
+            record['broadcastAt'] ?? DateTime.now().toUtc().toIso8601String(),
+        'confirmed': confirmed,
+      });
+    }
+    return observation;
+  }
+
   Future<KdfWithdrawalObservation> deliveryStatus(
     Map<String, dynamic> record,
   ) => _engine.withdrawalStatus(PreparedKdfWithdrawal.fromJson(record));
@@ -1861,6 +1904,7 @@ class AtomicSwapService {
       ]) {
         final transfer = other.journal[key];
         if (transfer is Map &&
+            transfer['confirmed'] != true &&
             assets.any((asset) => asset.ticker == transfer['coin'])) {
           return false;
         }
@@ -2146,7 +2190,6 @@ class AtomicSwapService {
           plan.pair != order.pair ||
           !plan.hasCurrentFeeAssessment ||
           (order.limitOrderUuid == null && order.marketSwapUuid == null) ||
-          order.status == SwapIntentStatus.recoveryRequired ||
           order.status == SwapIntentStatus.refundPending) {
         return null;
       }
@@ -2155,7 +2198,9 @@ class AtomicSwapService {
       // Once all fills are reconciled, their principal is spent. Only
       // the signed delivery and fee transfers can still debit this order.
       final settlement = order.journal['fill-settlement'];
-      if (settlement is Map && order.status == SwapIntentStatus.settling) {
+      if (settlement is Map &&
+          (order.status == SwapIntentStatus.settling ||
+              order.status == SwapIntentStatus.recoveryRequired)) {
         final transfer =
             order.journal[paying ? 'fee-settlement' : 'payout-settlement'];
         if (transfer == null &&
@@ -2163,6 +2208,7 @@ class AtomicSwapService {
           continue;
         }
         if (transfer is! Map || transfer['broadcast'] != true) return null;
+        if (transfer['confirmed'] == true) continue;
         final signed = PreparedKdfWithdrawal.fromJson(
           Map<String, dynamic>.from(transfer),
         );
@@ -2174,7 +2220,8 @@ class AtomicSwapService {
           return null;
         }
         total += signed.amount + fee;
-      } else if (order.hasSignedSettlement) {
+      } else if (order.hasSignedSettlement ||
+          order.status == SwapIntentStatus.recoveryRequired) {
         return null;
       } else if (paying) {
         // Includes the unfilled remainder and all pay-side costs. Never

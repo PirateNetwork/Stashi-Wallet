@@ -1465,6 +1465,64 @@ void main() {
     expect(engine.broadcasts, isEmpty);
   });
 
+  for (final missing in ['ARRR', 'LTC']) {
+    test(
+      'only the missing $missing transfer is relayed again after restart',
+      () async {
+        final intent = await started();
+        final pending = await orchestrator.reconcile(intent);
+        final original = engine.broadcasts.singleWhere(
+          (tx) => tx.coin == missing,
+        );
+        engine.unindexed.add(missing);
+        engine.confirmed = true;
+        final observed = await orchestrator.reconcile(pending);
+        final confirmedKey = missing == 'ARRR'
+            ? 'fee-settlement'
+            : 'payout-settlement';
+        expect(observed.journal[confirmedKey]['confirmed'], isTrue);
+        expect(observed.status, SwapIntentStatus.recoveryRequired);
+        expect(engine.broadcasts, hasLength(2));
+
+        final key = missing == 'ARRR' ? 'payout-settlement' : 'fee-settlement';
+        await store.upsert(
+          observed.copyWith(
+            journal: {
+              ...observed.journal,
+              key: {
+                ...observed.journal[key] as Map,
+                'lastAttemptAt': '2020-01-01T00:00:00Z',
+              },
+            },
+          ),
+        );
+        orchestrator.dispose();
+        final restarted = SwapOrchestrator(
+          service: AtomicSwapService(engine: engine, intentStore: store),
+        );
+        addTearDown(restarted.dispose);
+        await restarted.reconcile(observed);
+        await restarted.reconcile(observed);
+        expect(engine.broadcasts, hasLength(3));
+        expect(engine.broadcasts.last.toJson(), original.toJson());
+        expect(
+          await service.currentFundingBalance(
+            'wallet',
+            asset: missing == 'ARRR' ? SwapAsset.ltc : SwapAsset.arrr,
+          ),
+          engine.balance,
+        );
+        expect(engine.preparations, 2);
+        engine.unindexed.clear();
+        expect(
+          (await restarted.reconcile(observed)).status,
+          SwapIntentStatus.completed,
+        );
+        expect(engine.broadcasts, hasLength(3));
+      },
+    );
+  }
+
   test(
     'delivery and fee await confirmation; restart never repeats either payment',
     () async {
@@ -1696,6 +1754,7 @@ class _Engine extends KdfSwapEngine {
   int preparations = 0;
   int dispatches = 0;
   final List<PreparedKdfWithdrawal> broadcasts = [];
+  final unindexed = <String>{};
   Future<KdfRecoveryReceipt> Function(String)? onRecover;
   bool recoveryCreditConfirmed = false;
   int recoveryCalls = 0;
@@ -1918,7 +1977,9 @@ class _Engine extends KdfSwapEngine {
   @override
   Future<KdfWithdrawalObservation> withdrawalStatus(
     PreparedKdfWithdrawal transaction,
-  ) async => broadcasts.any((entry) => entry.txHash == transaction.txHash)
+  ) async =>
+      !unindexed.contains(transaction.coin) &&
+          broadcasts.any((entry) => entry.txHash == transaction.txHash)
       ? confirmed
             ? KdfWithdrawalObservation.confirmed
             : KdfWithdrawalObservation.broadcast

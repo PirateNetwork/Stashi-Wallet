@@ -734,21 +734,42 @@ class SwapOrchestrator {
         if (intent.isRecoveryWithdrawal) {
           final delivery = intent.journal[SwapIntent.recoveryDeliveryKey];
           if (delivery is! Map) return;
-          final observation = await _service.deliveryStatus(
+          final signed = PreparedKdfWithdrawal.fromJson(
             Map<String, dynamic>.from(delivery),
+          );
+          // Older records can still be observed when they lack the original
+          // request needed to authorize a relay.
+          final matchesRequest =
+              signed.coin == intent.withdrawalTicker &&
+              signed.address == intent.destinationRelAddress &&
+              (intent.journal['withdrawalMax'] == true ||
+                  signed.amount.toString() ==
+                      intent.journal['withdrawalAmount']);
+          final observation = await _service.reconcileDelivery(
+            intent,
+            SwapIntent.recoveryDeliveryKey,
+            checkRecovery: checkRecovery,
+            allowBroadcast: matchesRequest && delivery['broadcast'] == true,
           );
           final status = switch (observation) {
             KdfWithdrawalObservation.confirmed => SwapIntentStatus.completed,
             KdfWithdrawalObservation.broadcast
                 when intent.status == SwapIntentStatus.recoveryRequired =>
               SwapIntentStatus.settling,
-            KdfWithdrawalObservation.broadcast ||
-            KdfWithdrawalObservation.unknown => intent.status,
+            KdfWithdrawalObservation.broadcast => intent.status,
+            KdfWithdrawalObservation.unknown =>
+              SwapIntentStatus.recoveryRequired,
           };
           if (status != intent.status) {
             await _service.update(intent, (latest) {
               if (latest.status != intent.status) return latest;
-              return latest.copyWith(status: status);
+              return latest.copyWith(
+                status: status,
+                lastError: status == SwapIntentStatus.recoveryRequired
+                    ? 'Stashi could not confirm whether this withdrawal was sent.'
+                          .tr
+                    : null,
+              );
             });
           }
           return;
@@ -1110,41 +1131,40 @@ class SwapOrchestrator {
               );
             }
           }
-          // Both legs were validated and persisted before either is broadcast.
+          // Observe both transfers independently. An unresolved payout must
+          // not authorize a new fee broadcast or hide a confirmed fee.
           final payout = intent.plan.keepRelInSwapBalance
               ? null
-              : await _service.deliver(
+              : await _service.reconcileDelivery(
                   intent,
-                  action: 'payout-settlement',
-                  asset: receive,
-                  address: address,
-                  amount: net,
-                  maxNetworkFee: payoutReserve,
+                  'payout-settlement',
+                  checkRecovery: checkRecovery,
                 );
-          Map<String, dynamic>? feeDelivery;
-          if (fee.appFee.amount > Decimal.zero) {
-            feeDelivery = await _service.deliver(
-              intent,
-              action: 'fee-settlement',
-              asset: fee.payAsset,
-              address: fee.appFeeRecipient,
-              amount: fee.appFee.amount,
-              maxNetworkFee: feeReserve,
-            );
-          }
+          final feeDelivery = fee.appFee.amount == Decimal.zero
+              ? null
+              : await _service.reconcileDelivery(
+                  intent,
+                  'fee-settlement',
+                  checkRecovery: checkRecovery,
+                  allowBroadcast: payout != KdfWithdrawalObservation.unknown,
+                );
           final confirmed =
               (payout == null ||
-                  await _service.deliveryStatus(payout) ==
-                      KdfWithdrawalObservation.confirmed) &&
+                  payout == KdfWithdrawalObservation.confirmed) &&
               (feeDelivery == null ||
-                  await _service.deliveryStatus(feeDelivery) ==
-                      KdfWithdrawalObservation.confirmed);
+                  feeDelivery == KdfWithdrawalObservation.confirmed);
+          final uncertain =
+              payout == KdfWithdrawalObservation.unknown ||
+              feeDelivery == KdfWithdrawalObservation.unknown;
           intent = await _service.update(
             intent,
             (latest) => latest.copyWith(
               status: confirmed
                   ? SwapIntentStatus.completed
+                  : uncertain
+                  ? SwapIntentStatus.recoveryRequired
                   : SwapIntentStatus.settling,
+              lastError: uncertain ? failureMessage : null,
               actualPayAmount: fee.executedPayAmount,
               actualReceiveAmount: net,
               journal: {
@@ -1165,10 +1185,14 @@ class SwapOrchestrator {
           _emit(
             onProgress,
             intent,
-            confirmed
+            uncertain
+                ? SwapProgressStage.failed
+                : confirmed
                 ? SwapProgressStage.complete
                 : SwapProgressStage.withdrawing,
-            confirmed
+            uncertain
+                ? failureMessage
+                : confirmed
                 ? intent.plan.keepRelInSwapBalance
                       ? 'Swap settled. Received funds are available in your swap balance.'
                             .tr
