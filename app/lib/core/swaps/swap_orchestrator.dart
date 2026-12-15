@@ -290,6 +290,12 @@ class SwapOrchestrator {
     return result;
   }
 
+  Future<SwapIntent> stopAutomaticSettlement(SwapIntent intent) async {
+    final stopped = await _service.stopAutomaticSettlement(intent);
+    _release(stopped.id);
+    return stopped;
+  }
+
   Future<SwapIntent> failIntent(SwapIntent intent, String error) =>
       _service.markIntentFailed(intent, error);
 
@@ -676,7 +682,7 @@ class SwapOrchestrator {
       throw StateError('Unlock the wallet to resume its existing swap.');
     }
     final initial = await _service.reload(supplied);
-    if (initial.journal['automaticSettlementAbandoned'] == true) {
+    if (initial.settlementStopped) {
       _release(initial.id);
       return initial;
     }
@@ -696,7 +702,7 @@ class SwapOrchestrator {
       jobId,
       () => _service.withWallet(supplied.walletId, () async {
         var intent = await _service.reload(supplied);
-        if (intent.journal['automaticSettlementAbandoned'] == true) return;
+        if (intent.settlementStopped) return;
         if (intent.executionVersion != 2 ||
             intent.status == SwapIntentStatus.completed ||
             intent.status == SwapIntentStatus.cancelled) {
@@ -1044,8 +1050,7 @@ class SwapOrchestrator {
           failureMessage = 'The fill is confirmed. Stashi could not finish sending or verifying the final transfers. Check recovery to try again.'
               .tr;
           intent = await _service.reload(intent);
-          if (_disposed ||
-              intent.journal['automaticSettlementAbandoned'] == true) {
+          if (_disposed || intent.settlementStopped) {
             return;
           }
           // A signed payload is immutable even after a lost acknowledgement.

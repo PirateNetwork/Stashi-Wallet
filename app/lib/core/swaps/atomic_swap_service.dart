@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:rational/rational.dart';
 import 'package:uuid/uuid.dart';
 
@@ -32,6 +32,10 @@ class SwapDeliveryFeeLimitExceeded implements Exception {
 
 class SwapRecoveryNotReady implements Exception {
   const SwapRecoveryNotReady();
+}
+
+class SwapFundsReserved implements Exception {
+  const SwapFundsReserved();
 }
 
 /// Only these categories may leave the wallet in an opt-in diagnostic log.
@@ -622,10 +626,8 @@ class AtomicSwapService {
         SwapIntentStatus.waitingForDeposit,
         SwapIntentStatus.recoveryRequired,
       }.contains(intent.status) &&
-      intent.marketSwapUuid == null &&
-      intent.limitOrderUuid == null &&
-      intent.journal['orderDispatch'] == null &&
-      intent.journal['automaticSettlementAbandoned'] != true &&
+      !intent.hasDispatchedOrder &&
+      !intent.settlementStopped &&
       !intent.hasSignedSettlement;
 
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) => _refreshPlanQuote(
@@ -759,7 +761,7 @@ class AtomicSwapService {
           latest.marketSwapUuid != null ||
           latest.limitOrderUuid != null ||
           latest.journal['orderDispatch'] != null ||
-          latest.journal['automaticSettlementAbandoned'] == true ||
+          latest.settlementStopped ||
           latest.acceptedQuote?.id != accepted.id) {
         throw StateError(
           'This swap changed during quote validation. Resume its saved record before starting another order.',
@@ -845,7 +847,10 @@ class AtomicSwapService {
   /// pending takers' outgoing payments and fees are confirmed and KDF reports
   /// enough spendable balance. A maker remainder requires every taker to close.
   Future<({Set<String> children, bool closed, bool makerOpen})>
-  observeExecutionLegs(SwapIntent supplied) async {
+  observeExecutionLegs(
+    SwapIntent supplied, {
+    bool allowOrderChanges = true,
+  }) async {
     var intent = await reload(supplied);
     if (!intent.plan.hasCurrentFeeAssessment ||
         intent.acceptedQuote == null ||
@@ -878,6 +883,9 @@ class AtomicSwapService {
           : null;
       if (record == null) {
         if (intent.journal['executionCancelled'] == true) continue;
+        if (!allowOrderChanges) {
+          return (children: allChildren, closed: false, makerOpen: makerOpen);
+        }
         if (!allTerminal) {
           if (planned.isMaker || waitingForFunding) {
             return (children: allChildren, closed: false, makerOpen: makerOpen);
@@ -964,7 +972,8 @@ class AtomicSwapService {
           order.rel != null && order.rel != expectedRel) {
         throw StateError('The saved order role or trading pair changed.');
       }
-      if (intent.journal['executionCancelled'] == true &&
+      if (allowOrderChanges &&
+          intent.journal['executionCancelled'] == true &&
           order.cancellable &&
           !{
             KdfOrderPhase.filled,
@@ -1273,7 +1282,7 @@ class AtomicSwapService {
     intent = await update(intent, (latest) {
       if (latest.journal[key] != null ||
           latest.journal['executionCancelled'] == true ||
-          latest.journal['automaticSettlementAbandoned'] == true ||
+          latest.settlementStopped ||
           latest.acceptedQuote?.id != intent.acceptedQuote?.id ||
           !latest.plan.hasCurrentFeeAssessment ||
           {
@@ -2119,7 +2128,19 @@ class AtomicSwapService {
       id,
       () => withWallet(walletId, () async {
         await _engine.activateAsset(asset);
-        final previous = (await loadIntentHistory(walletId)).where(
+        final history = await loadIntentHistory(walletId);
+        // A withdrawal authorizes only its own transfer. Either side of an
+        // unsettled trade can still be needed for a payment, fee or payout.
+        if (history.any(
+          (entry) =>
+              !entry.status.isTerminal &&
+              !entry.isRecoveryWithdrawal &&
+              entry.hasDispatchedOrder &&
+              (asset == entry.pair.baseAsset || asset == entry.pair.relAsset),
+        )) {
+          throw const SwapFundsReserved();
+        }
+        final previous = history.where(
           (entry) =>
               entry.isRecoveryWithdrawal &&
               entry.status != SwapIntentStatus.completed &&
@@ -2133,20 +2154,6 @@ class AtomicSwapService {
               ? await cancelUnpreparedWithdrawal(entry)
               : entry;
           if (!latest.hasUnpreparedRecoveryWithdrawal) pending ??= latest;
-        }
-        final reserved = (await resumeIncompleteIntents(walletId))
-            .where(
-              (entry) =>
-                  !entry.isRecoveryWithdrawal &&
-                  (entry.marketSwapUuid != null ||
-                      entry.limitOrderUuid != null ||
-                      entry.journal['orderDispatch'] != null),
-            )
-            .toList();
-        // A recovery request may abandon automatic collection only after the
-        // engine proves every HTLC is finished and no signed settlement exists.
-        for (final entry in reserved) {
-          await _verifyManualRecovery(entry);
         }
         if (pending != null &&
             (pending.destinationRelAddress != address ||
@@ -2207,26 +2214,6 @@ class AtomicSwapService {
           );
           await _store.upsert(intent);
         }
-        for (final entry in reserved) {
-          await update(entry, (latest) {
-            if (latest.status != SwapIntentStatus.recoveryRequired ||
-                latest.hasSignedSettlement ||
-                latest.marketSwapUuid != entry.marketSwapUuid ||
-                latest.limitOrderUuid != entry.limitOrderUuid) {
-              throw StateError(
-                'The swap changed during recovery. Reconcile it before withdrawing.',
-              );
-            }
-            return latest.copyWith(
-              status: SwapIntentStatus.cancelled,
-              journal: {
-                ...latest.journal,
-                'automaticSettlementAbandoned': true,
-              },
-              lastError: 'Automatic settlement was abandoned for an explicitly requested recovery withdrawal.',
-            );
-          });
-        }
         await journal.send(
           intent: intent,
           action: SwapIntent.recoveryDeliveryKey,
@@ -2256,55 +2243,82 @@ class AtomicSwapService {
             : latest;
       });
 
+  Future<SwapIntent> stopAutomaticSettlement(SwapIntent reviewed) async {
+    bool matchesReview(SwapIntent current) =>
+        current.canRequestManualSettlement &&
+        current.pair == reviewed.pair &&
+        current.side == reviewed.side &&
+        current.marketSwapUuid == reviewed.marketSwapUuid &&
+        current.limitOrderUuid == reviewed.limitOrderUuid &&
+        listEquals(current.childSwapUuids, reviewed.childSwapUuids);
+
+    await jobs.run(
+      reviewed.walletId,
+      'stop-settlement-${reviewed.id}',
+      () => withWallet(reviewed.walletId, () async {
+        final intent = await reload(reviewed);
+        if (!reviewed.canRequestManualSettlement || !matchesReview(intent)) {
+          throw const SwapRecoveryNotReady();
+        }
+        await _verifyManualRecovery(intent);
+        await update(intent, (latest) {
+          if (!matchesReview(latest)) throw const SwapRecoveryNotReady();
+          return latest.copyWith(
+            status: SwapIntentStatus.cancelled,
+            journal: {...latest.journal, 'automaticSettlementAbandoned': true},
+            lastError: 'Received funds stay in your swap balance.'.tr,
+          );
+        });
+      }),
+    );
+    return reload(reviewed);
+  }
+
   Future<void> _verifyManualRecovery(SwapIntent intent) async {
     final message = 'Finish or cancel the existing order before withdrawing its reserved funds. Pending swaps and signed deliveries must be reconciled first.'
         .tr;
-    if (intent.executionVersion != 2 ||
-        intent.status != SwapIntentStatus.recoveryRequired ||
-        intent.hasSignedSettlement ||
-        (intent.plan.executionLegs.isNotEmpty &&
-            intent.journal['executionCancelled'] != true)) {
-      throw StateError(message);
-    }
     await _engine.activatePair(intent.pair);
+    final Set<String> children;
     if (intent.plan.executionLegs.isNotEmpty) {
-      final observation = await observeExecutionLegs(intent);
+      final observation = await observeExecutionLegs(
+        intent,
+        allowOrderChanges: false,
+      );
       if (!observation.closed) throw StateError(message);
-      for (final child in observation.children) {
-        final fill = await inspectIntentFill(intent, child);
-        if (fill.uuid != child ||
-            !(fill.isSuccessful && fill.receiveConfirmed ||
-                fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||
-                fill.failedBeforeFunding)) {
-          throw StateError(message);
-        }
+      children = observation.children;
+    } else {
+      final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
+      if (uuid == null) throw StateError(message);
+      final order = await _engine.inspectOrder(uuid);
+      if (order.uuid != uuid ||
+          !{
+            KdfOrderPhase.filled,
+            KdfOrderPhase.cancelled,
+            KdfOrderPhase.expired,
+          }.contains(order.phase)) {
+        throw StateError(message);
       }
-      return;
+      children = {...intent.childSwapUuids, ...order.startedSwaps};
     }
-    final uuid = intent.limitOrderUuid ?? intent.marketSwapUuid;
-    if (uuid == null) throw StateError(message);
-    final order = await _engine.inspectOrder(uuid);
-    if (order.uuid != uuid ||
-        !{
-          KdfOrderPhase.filled,
-          KdfOrderPhase.cancelled,
-          KdfOrderPhase.expired,
-        }.contains(order.phase)) {
+    if (children.length != intent.childSwapUuids.length ||
+        !children.containsAll(intent.childSwapUuids)) {
       throw StateError(message);
     }
-    final children = {...intent.childSwapUuids, ...order.startedSwaps};
-    if (children.isEmpty && order.phase == KdfOrderPhase.filled) {
-      throw StateError(message);
-    }
+    var hasProceeds = false;
     for (final child in children) {
       final fill = await inspectIntentFill(intent, child);
-      if (fill.uuid != child ||
-          !(fill.isSuccessful && fill.receiveConfirmed ||
-              fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed ||
-              fill.failedBeforeFunding)) {
+      if (fill.uuid != child || !recoveryMatchesOrder(intent, fill)) {
+        throw StateError(message);
+      }
+      if (fill.isSuccessful && fill.receiveConfirmed) {
+        hasProceeds = true;
+      } else if (!(fill.phase == KdfSwapPhase.refunded &&
+              fill.refundConfirmed ||
+          fill.failedBeforeFunding)) {
         throw StateError(message);
       }
     }
+    if (!hasProceeds) throw StateError(message);
   }
 
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>

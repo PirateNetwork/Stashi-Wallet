@@ -320,6 +320,26 @@ void main() {
     expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
   });
 
+  test(
+    'a withdrawal outside the trading pair leaves the order intact',
+    () async {
+      final order = _intent().copyWith(
+        status: SwapIntentStatus.recoveryRequired,
+        marketSwapUuid: 'closed',
+        childSwapUuids: ['fill'],
+      );
+      await store.upsert(order);
+      await service.withdrawFundingAsset(
+        walletId: 'wallet',
+        asset: SwapAsset.varrr,
+        address: 'recipient',
+        amount: Decimal.one,
+      );
+      expect(engine.broadcasts, hasLength(1));
+      expect((await service.reload(order)).toJson(), order.toJson());
+    },
+  );
+
   test('an uncertain order dispatch blocks a recovery withdrawal', () async {
     await store.upsert(
       _intent().copyWith(journal: {'orderDispatch': 'pending acknowledgement'}),
@@ -331,7 +351,7 @@ void main() {
         address: 'recipient',
         amount: Decimal.one,
       ),
-      throwsStateError,
+      throwsA(isA<SwapFundsReserved>()),
     );
     expect(engine.preparations, 0);
     expect(engine.broadcasts, isEmpty);
@@ -352,6 +372,23 @@ void main() {
         startedSwaps: ['fill'],
       );
       engine.execution = _fill(protocol: null);
+      await expectLater(
+        service.withdrawFundingAsset(
+          walletId: 'wallet',
+          asset: SwapAsset.ltc,
+          address: 'recipient',
+          amount: _d('0.01'),
+        ),
+        throwsA(isA<SwapFundsReserved>()),
+      );
+      expect(engine.preparations, 0);
+      expect(
+        (await service.reload(original)).status,
+        SwapIntentStatus.recoveryRequired,
+      );
+      await service.stopAutomaticSettlement(original);
+      expect(engine.preparations, 0);
+      expect(engine.broadcasts, isEmpty);
       await service.withdrawFundingAsset(
         walletId: 'wallet',
         asset: SwapAsset.arrr,
@@ -366,10 +403,42 @@ void main() {
     },
   );
 
+  test('a newly discovered fill invalidates the recovery review', () async {
+    final reviewed = _intent().copyWith(
+      status: SwapIntentStatus.recoveryRequired,
+      marketSwapUuid: 'closed',
+      childSwapUuids: ['fill'],
+    );
+    await store.upsert(reviewed);
+    engine.order = const KdfOrderSnapshot(
+      uuid: 'closed',
+      phase: KdfOrderPhase.filled,
+      startedSwaps: ['fill', 'another'],
+    );
+    await expectLater(
+      service.stopAutomaticSettlement(reviewed),
+      throwsStateError,
+    );
+    expect((await service.reload(reviewed)).settlementStopped, isFalse);
+    await store.upsert(
+      reviewed.copyWith(
+        journal: {
+          'payout-settlement': {'broadcast': false},
+        },
+      ),
+    );
+    await expectLater(
+      service.stopAutomaticSettlement(reviewed),
+      throwsA(isA<SwapRecoveryNotReady>()),
+    );
+    expect((await service.reload(reviewed)).settlementStopped, isFalse);
+  });
+
   test('a live matched HTLC cannot be abandoned for manual recovery', () async {
     final original = _intent().copyWith(
       status: SwapIntentStatus.recoveryRequired,
       marketSwapUuid: 'closed',
+      childSwapUuids: ['fill'],
     );
     await store.upsert(original);
     engine.order = const KdfOrderSnapshot(
@@ -382,13 +451,17 @@ void main() {
       phase: KdfSwapPhase.funding,
     );
     await expectLater(
+      service.stopAutomaticSettlement(original),
+      throwsStateError,
+    );
+    await expectLater(
       service.withdrawFundingAsset(
         walletId: 'wallet',
         asset: SwapAsset.arrr,
         address: 'recipient',
         amount: Decimal.one,
       ),
-      throwsStateError,
+      throwsA(isA<SwapFundsReserved>()),
     );
     expect(
       (await store.find('wallet', original.id))!.status,
@@ -426,13 +499,17 @@ void main() {
         );
         engine.execution = observation;
         await expectLater(
+          service.stopAutomaticSettlement(original),
+          throwsStateError,
+        );
+        await expectLater(
           service.withdrawFundingAsset(
             walletId: 'wallet',
             asset: SwapAsset.arrr,
             address: 'recipient',
             amount: Decimal.one,
           ),
-          throwsStateError,
+          throwsA(isA<SwapFundsReserved>()),
         );
         expect(engine.preparations, 0);
         expect(engine.broadcasts, isEmpty);
@@ -464,7 +541,7 @@ void main() {
           address: 'recipient',
           amount: Decimal.one,
         ),
-        throwsStateError,
+        throwsA(isA<SwapFundsReserved>()),
       );
       expect(
         (await store.find(
@@ -496,7 +573,7 @@ void main() {
           address: 'recipient',
           amount: Decimal.one,
         ),
-        throwsStateError,
+        throwsA(isA<SwapFundsReserved>()),
       );
       expect(engine.broadcasts, isEmpty);
     },

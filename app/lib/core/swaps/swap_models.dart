@@ -1195,6 +1195,32 @@ class SwapIntent {
 
   bool get isRecoveryWithdrawal => journal['recoveryWithdrawal'] == true;
 
+  Decimal? get withdrawalAmount {
+    final delivery = journal[recoveryDeliveryKey];
+    final amount = delivery is Map
+        ? delivery['amount']
+        : journal['withdrawalAmount'];
+    return amount is String ? Decimal.tryParse(amount) : null;
+  }
+
+  String get withdrawalTicker => journal['asset'] as String? ?? '';
+
+  bool get settlementStopped => journal['automaticSettlementAbandoned'] == true;
+
+  bool get hasDispatchedOrder =>
+      marketSwapUuid != null ||
+      limitOrderUuid != null ||
+      journal['orderDispatch'] != null;
+
+  bool get canRequestManualSettlement =>
+      executionVersion == 2 &&
+      status == SwapIntentStatus.recoveryRequired &&
+      !isRecoveryWithdrawal &&
+      !hasSignedSettlement &&
+      !settlementStopped &&
+      hasDispatchedOrder &&
+      childSwapUuids.isNotEmpty;
+
   bool get hasSignedSettlement => journal.keys.any(
     (key) => key.startsWith('fee-') || key.startsWith('payout-'),
   );

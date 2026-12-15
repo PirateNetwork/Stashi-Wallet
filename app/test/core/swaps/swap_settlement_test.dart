@@ -130,7 +130,7 @@ void main() {
       expect((sent.journal[key] as Map)['tx_hash'], 'f' * 64);
       await expectLater(
         service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
-        throwsStateError,
+        throwsA(isA<SwapFundsReserved>()),
       );
 
       final reopened = InMemorySwapIntentStore();
@@ -1161,7 +1161,7 @@ void main() {
       expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
       await expectLater(
         service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
-        throwsA(isA<StateError>()),
+        throwsA(isA<SwapFundsReserved>()),
       );
       expect(engine.preparations, 0);
       expect(engine.broadcasts, isEmpty);
