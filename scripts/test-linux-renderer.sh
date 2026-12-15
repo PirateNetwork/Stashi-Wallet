@@ -18,10 +18,10 @@ case "$(uname -m)" in
   *) echo "Unsupported test architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 
-for required in cmake ninja pkg-config xvfb-run timeout; do
+for required in cmake ninja pkg-config xvfb-run timeout fc-list; do
   command -v "$required" >/dev/null
 done
-pkg-config --exists gtk+-3.0 epoxy
+pkg-config --exists gtk+-3.0 epoxy fontconfig
 
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/stashi-linux-renderer.XXXXXX")"
 cleanup() {
@@ -87,6 +87,25 @@ run_case() {
 }
 
 run_case healthy 'opengl IMPELLER=1'
+
+# Reproduce flutter/flutter#193732 without changing the desktop's font cache.
+mkdir -p "$test_root/malformed/fonts"
+cp "$test_root/application/assets/Sora.ttf" "$test_root/malformed/fonts/missing-family.ttf"
+cat > "$test_root/fonts.conf" <<'EOF'
+<fontconfig>
+  <include>/etc/fonts/fonts.conf</include>
+  <match target="scan">
+    <test name="file" compare="contains"><string>missing-family.ttf</string></test>
+    <edit name="family" mode="delete_all"/>
+  </match>
+</fontconfig>
+EOF
+XDG_DATA_HOME="$test_root/malformed" FONTCONFIG_FILE="$test_root/fonts.conf" \
+  fc-list -f '%{file} [%{family}]\n' \
+  | grep -F 'missing-family.ttf []'
+run_case missing-family 'opengl IMPELLER=1' XDG_DATA_HOME="$test_root/malformed" \
+  FONTCONFIG_FILE="$test_root/fonts.conf"
+
 run_case gles2 'software IMPELLER=0' MESA_GLES_VERSION_OVERRIDE=2.0 \
   'MESA_EXTENSION_OVERRIDE=-GL_ARB_framebuffer_object -GL_EXT_framebuffer_blit -GL_NV_framebuffer_blit'
 run_case explicit-software 'software IMPELLER=0' FLUTTER_LINUX_RENDERER=software

@@ -477,8 +477,7 @@ EOF
 build_deb() {
     log "Creating Debian package..."
 
-    # The runner links to libgcc_s and to libsecret on both architectures.
-    local deb_depends="libgtk-3-0, libglib2.0-0, libsqlite3-0, libsecret-1-0, libgcc-s1"
+    local deb_depends="libgtk-3-0, libglib2.0-0, libsqlite3-0, libsecret-1-0, libgcc-s1, libfontconfig1"
     if [[ "$DEB_ARCH" == arm64 ]]; then
         # ARM64 KDF also needs libudev and glibc 2.35 or newer.
         deb_depends+=", libudev1, libc6 (>= 2.35)"
