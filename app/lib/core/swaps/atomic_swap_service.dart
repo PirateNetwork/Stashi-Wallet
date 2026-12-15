@@ -34,6 +34,31 @@ class SwapRecoveryNotReady implements Exception {
   const SwapRecoveryNotReady();
 }
 
+/// Only these categories may leave the wallet in an opt-in diagnostic log.
+enum SettlementIssue {
+  missingTerms,
+  missingLimit,
+  invalidFill,
+  fillOwnership,
+  roleChanged,
+  legCosts,
+  belowLimit,
+  protocolReceipt,
+  makerFee,
+  receiveCredit,
+  duplicateCredit,
+  receiveCosts,
+  feePolicy,
+  approvedCosts,
+  missingRecipient,
+  belowMinimum,
+}
+
+class SwapSettlementError extends StateError {
+  SwapSettlementError(this.issue, super.message);
+  final SettlementIssue issue;
+}
+
 class AtomicSwapService {
   AtomicSwapService({
     required this._engine,
@@ -1566,7 +1591,8 @@ class AtomicSwapService {
         : intent.pair.relAsset;
     final approvedFees = intent.plan.feeAssessment;
     if (fills.isEmpty || approvedFees == null) {
-      throw StateError(
+      throw SwapSettlementError(
+        SettlementIssue.missingTerms,
         'Verified execution amounts are unavailable. No service fee was collected.',
       );
     }
@@ -1577,7 +1603,10 @@ class AtomicSwapService {
         : null;
     if (standaloneMaker &&
         (makerLimitPrice == null || makerLimitPrice <= Decimal.zero)) {
-      throw StateError('The approved maker limit price is unavailable.');
+      throw SwapSettlementError(
+        SettlementIssue.missingLimit,
+        'The approved maker limit price is unavailable.',
+      );
     }
     final maker = fills.every((fill) => fill.role == 'maker');
     var principal = Decimal.zero;
@@ -1603,7 +1632,8 @@ class AtomicSwapService {
           (batch
               ? !{'maker', 'taker'}.contains(fill.role)
               : fill.role != (maker ? 'maker' : 'taker'))) {
-        throw StateError(
+        throw SwapSettlementError(
+          SettlementIssue.invalidFill,
           'Verified execution amounts are unavailable. No service fee was collected.',
         );
       }
@@ -1619,7 +1649,8 @@ class AtomicSwapService {
             )
             .toList();
         if (owners.length != 1) {
-          throw StateError(
+          throw SwapSettlementError(
+            SettlementIssue.fillOwnership,
             'A matched swap is not uniquely owned by this saved order.',
           );
         }
@@ -1627,7 +1658,10 @@ class AtomicSwapService {
           Map<String, dynamic>.from((owners.single.value as Map)['leg'] as Map),
         );
         if (leg.isMaker != fillMaker) {
-          throw StateError('The matched swap role changed.');
+          throw SwapSettlementError(
+            SettlementIssue.roleChanged,
+            'The matched swap role changed.',
+          );
         }
         final approved = leg.feeAssessment;
         if (approved == null ||
@@ -1635,7 +1669,8 @@ class AtomicSwapService {
             fill.netReceivedAmount == null ||
             fill.otherAmount! - fill.netReceivedAmount! >
                 approved.receiveDeduction(receive)) {
-          throw StateError(
+          throw SwapSettlementError(
+            SettlementIssue.legCosts,
             'The received amount or blockchain cost exceeds the reviewed fill terms.',
           );
         }
@@ -1649,7 +1684,8 @@ class AtomicSwapService {
           decimals: receive.decimals,
         );
         if (fill.otherAmount! < minimumGross) {
-          throw StateError(
+          throw SwapSettlementError(
+            SettlementIssue.belowLimit,
             'A confirmed maker fill is below the approved limit price.',
           );
         }
@@ -1659,14 +1695,16 @@ class AtomicSwapService {
               fill.protocolFee! < Decimal.zero ||
               fill.protocolFee !=
                   fill.protocolFee!.truncate(scale: pay.decimals))) {
-        throw StateError(
+        throw SwapSettlementError(
+          SettlementIssue.protocolReceipt,
           'The engine must expose the protocol fee paid for this fill before Stashi can settle its fee. Funds remain recoverable.',
         );
       }
       if (fillMaker &&
           fill.protocolFee != null &&
           fill.protocolFee != Decimal.zero) {
-        throw StateError(
+        throw SwapSettlementError(
+          SettlementIssue.makerFee,
           'The engine reported a protocol fee for a maker fill. Review the execution before settlement.',
         );
       }
@@ -1676,7 +1714,8 @@ class AtomicSwapService {
           fill.netReceivedAmount! > fill.otherAmount! ||
           fill.netReceivedAmount !=
               fill.netReceivedAmount!.truncate(scale: receive.decimals)) {
-        throw StateError(
+        throw SwapSettlementError(
+          SettlementIssue.receiveCredit,
           'The received amount has not been reconciled with the chain. No service fee was collected.',
         );
       }
@@ -1684,7 +1723,8 @@ class AtomicSwapService {
       // cannot each account for that same credit without output-level evidence.
       final receipt = fill.receiveTxHash;
       if (receipt != null && !seenReceipts.add(receipt.toLowerCase())) {
-        throw StateError(
+        throw SwapSettlementError(
+          SettlementIssue.duplicateCredit,
           'Multiple fills claim the same wallet-history credit.',
         );
       }
@@ -1699,7 +1739,8 @@ class AtomicSwapService {
     if ((batch || standaloneMaker) &&
         receivingCosts >
             approvedFees.receiveDeduction(receive) - deliveryReserve) {
-      throw StateError(
+      throw SwapSettlementError(
+        SettlementIssue.receiveCosts,
         'Received blockchain costs exceed the approved order reserve. No service fee was collected.',
       );
     }
@@ -2002,16 +2043,22 @@ class AtomicSwapService {
       );
     });
   });
-  Future<SwapIntent> markIntentFailed(SwapIntent intent, String error) =>
-      update(
-        intent,
-        (latest) => latest.status.isTerminal
-            ? latest
-            : latest.copyWith(
-                status: SwapIntentStatus.recoveryRequired,
-                lastError: error,
-              ),
-      );
+  Future<SwapIntent> markIntentFailed(
+    SwapIntent intent,
+    String error, {
+    SettlementIssue? issue,
+  }) => update(
+    intent,
+    (latest) => latest.status.isTerminal
+        ? latest
+        : latest.copyWith(
+            status: SwapIntentStatus.recoveryRequired,
+            lastError: error,
+            journal: issue == null
+                ? null
+                : {...latest.journal, 'settlementIssue': issue.name},
+          ),
+  );
 
   Future<Decimal> currentFundingBalance(
     String walletId, {

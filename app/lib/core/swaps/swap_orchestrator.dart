@@ -7,9 +7,11 @@ import 'package:decimal/decimal.dart';
 import '../ffi/ffi_bridge.dart';
 import '../ffi/generated/models.dart';
 import '../i18n/arb_text_localizer.dart';
+import '../logging/debug_event_log.dart';
 import 'atomic_swap_service.dart';
 import 'kdf_swap_engine.dart';
 import 'swap_amount_utils.dart';
+import 'swap_fee_policy.dart';
 import 'swap_models.dart';
 
 typedef SwapSignCallback = Future<SignedTx> Function(PendingTx pending);
@@ -668,6 +670,7 @@ class SwapOrchestrator {
   Future<SwapIntent> reconcile(
     SwapIntent supplied, {
     SwapProgressCallback? onProgress,
+    bool checkRecovery = false,
   }) async {
     if (_disposed) {
       throw StateError('Unlock the wallet to resume its existing swap.');
@@ -948,7 +951,8 @@ class SwapOrchestrator {
               fee.totalServiceFee.amount > approved.totalServiceFee.amount ||
               (intent.plan.executionLegs.isEmpty &&
                   fee.isMaker != (intent.limitOrderUuid != null))) {
-            throw StateError(
+            throw SwapSettlementError(
+              SettlementIssue.approvedCosts,
               'Executed costs exceed the reviewed service-fee terms. Automatic collection stopped.',
             );
           }
@@ -959,7 +963,10 @@ class SwapOrchestrator {
               ? intent.arrReceivingAddress
               : intent.destinationRelAddress;
           if (address == null || address.isEmpty) {
-            throw StateError('The approved receiving address is missing.');
+            throw SwapSettlementError(
+              SettlementIssue.missingRecipient,
+              'The approved receiving address is missing.',
+            );
           }
           final gross = successful.fold(
             Decimal.zero,
@@ -995,7 +1002,8 @@ class SwapOrchestrator {
                   (net + payoutReserve) * approved.executedPayAmount <
                       (accepted.minimumReceiveAmount + payoutReserve) *
                           fee.executedPayAmount)) {
-            throw StateError(
+            throw SwapSettlementError(
+              SettlementIssue.belowMinimum,
               'Confirmed proceeds are below the reviewed minimum after blockchain costs. Review recovery before any service fee is collected.',
             );
           }
@@ -1102,7 +1110,8 @@ class SwapOrchestrator {
               actualPayAmount: fee.executedPayAmount,
               actualReceiveAmount: net,
               journal: {
-                ...latest.journal,
+                for (final entry in latest.journal.entries)
+                  if (entry.key != 'settlementIssue') entry.key: entry.value,
                 'fill-settlement': {
                   'pay': fee.executedPayAmount.toString(),
                   'receive': net.toString(),
@@ -1134,10 +1143,26 @@ class SwapOrchestrator {
             'The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.'
                 .tr,
           );
-        } catch (_) {
+        } catch (error) {
           // Engine/RPC errors may contain transaction data. Persist only a
           // fixed, actionable message; signed recovery bytes stay in the journal.
-          await _service.markIntentFailed(intent, failureMessage);
+          final issue = switch (error) {
+            SwapSettlementError(:final issue) => issue,
+            SwapFeePolicyException() => SettlementIssue.feePolicy,
+            _ => null,
+          };
+          if (issue != null &&
+              (checkRecovery ||
+                  intent.journal['settlementIssue'] != issue.name)) {
+            unawaited(
+              appendDebugEvent(
+                id: 'log_swap_settlement_check',
+                message: 'Swap settlement check failed',
+                fields: {'diagnostic_code': issue.name},
+              ),
+            );
+          }
+          await _service.markIntentFailed(intent, failureMessage, issue: issue);
         }
       }),
     );

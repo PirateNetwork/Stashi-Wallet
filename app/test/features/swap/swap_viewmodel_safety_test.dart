@@ -1500,6 +1500,7 @@ class _RecoveryOrchestrator extends _ControlledOrchestrator {
   Future<SwapIntent> reconcile(
     SwapIntent supplied, {
     SwapProgressCallback? onProgress,
+    bool checkRecovery = false,
   }) {
     reconciliations.add(supplied.id);
     return recoveryResult?.future ?? Future.value(supplied);

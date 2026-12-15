@@ -1250,7 +1250,13 @@ void main() {
     engine.protocol = null;
     final result = await orchestrator.reconcile(intent);
     expect(result.status, SwapIntentStatus.recoveryRequired);
+    expect(result.journal['settlementIssue'], 'protocolReceipt');
     expect(engine.broadcasts, isEmpty);
+    engine.protocol = d('0.001287');
+    engine.confirmed = true;
+    final retried = await orchestrator.reconcile(result);
+    expect(retried.status, SwapIntentStatus.completed);
+    expect(retried.journal.containsKey('settlementIssue'), isFalse);
   });
 
   test('two fills cannot claim the same wallet-history credit', () async {
@@ -1413,6 +1419,7 @@ void main() {
       final intent = await started();
       engine.fills = {'fill': engine.fill('fill', gross: '99', net: '98.9999')};
       final result = await orchestrator.reconcile(intent);
+      expect(result.journal['settlementIssue'], 'belowMinimum');
       expect(result.status, SwapIntentStatus.recoveryRequired);
       expect(engine.broadcasts, isEmpty);
       expect(engine.preparations, 0);

@@ -2122,6 +2122,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     try {
       final current = await _orchestrator.reconcile(
         intent,
+        checkRecovery: checkRecovery,
         onProgress: (progress) => _onProgress(intent, generation, progress),
       );
       if (_sameWallet(intent.walletId, generation) && _isShowingOrder(intent)) {
