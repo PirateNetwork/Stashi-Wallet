@@ -887,6 +887,60 @@ void main() {
       expect(find.text('Done'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _capture(tester, 'withdrawal-never-sent-$label');
+      final confirmed = withdrawal.copyWith(
+        status: SwapIntentStatus.completed,
+        journal: {
+          ...withdrawal.journal,
+          SwapIntent.recoveryDeliveryKey: {
+            'amount': '0.01',
+            'broadcast': true,
+            'txHash': 'a' * 64,
+          },
+        },
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(history: [confirmed]),
+          advanced: false,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Recent swaps'));
+      await tester.pumpAndSettle();
+      expect(find.text('Withdrawal'), findsOneWidget);
+      expect(find.textContaining('0.01\u00a0LTC'), findsOneWidget);
+      await _capture(tester, 'withdrawal-history-$label');
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+      );
+      container.read(swapViewModelProvider.notifier).resumeIntent(confirmed);
+      await tester.pumpAndSettle();
+      expect(find.text('Withdrawal'), findsOneWidget);
+      expect(find.text('Confirmed'), findsOneWidget);
+      expect(find.text('Swap complete'), findsNothing);
+      await _capture(tester, 'withdrawal-confirmed-$label');
+
+      final pending = confirmed.copyWith(status: SwapIntentStatus.settling);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _app(
+          SwapViewModelState(history: [pending], incompleteIntents: [pending]),
+          advanced: false,
+          usePreviewWallet: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Orders & settlement'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Withdrawal').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Awaiting confirmation'), findsWidgets);
+      await tester.ensureVisible(find.text('Orders & settlement'));
+      await tester.pumpAndSettle();
+      expect(find.text('Trade amount'), findsNothing);
+      await _capture(tester, 'withdrawal-pending-$label');
     });
   }
 
@@ -1250,6 +1304,7 @@ void main() {
         'The fill is confirmed. Stashi could not verify a final transfer fee within the amount you approved. Check recovery to try again.';
     final intent = SwapIntent(
       id: 'checking-delivery-preview',
+      childSwapUuids: const ['fill'],
       walletId: quote.walletId,
       side: quote.side,
       pair: quote.pair,
@@ -1288,6 +1343,43 @@ void main() {
     expect(tester.widget<PButton>(button).onPressed, isNull);
     expect(tester.takeException(), isNull);
     await _capture(tester, 'single-swap-recovery-check');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _app(
+        _fundedState(quote).copyWith(
+          step: SwapUiStep.error,
+          activeIntent: intent,
+          progress: SwapProgressStage.failed,
+          executionError: recoveryMessage,
+        ),
+        advanced: false,
+        usePreviewWallet: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    await _capture(tester, 'settlement-menu');
+    await tester.tap(find.text('Stop automatic settlement'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await _capture(tester, 'settlement-confirmation');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Final settlement pending'), findsOneWidget);
+
+    ProviderScope.containerOf(tester.element(find.byType(SwapScreen)))
+        .read(swapViewModelProvider.notifier)
+        .resumeIntent(
+          intent.copyWith(
+            status: SwapIntentStatus.cancelled,
+            journal: {...intent.journal, 'automaticSettlementAbandoned': true},
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('Automatic settlement stopped'), findsOneWidget);
+    await _capture(tester, 'settlement-stopped');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
@@ -2145,6 +2237,32 @@ void main() {
       await _capture(tester, 'use-max-applied-$label');
     });
   }
+
+  testWidgets('the funding panel explains how to review reserved funds', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.002502'));
+    const message =
+        'A pending order reserves this asset. Open the order and check recovery or review More actions.';
+    await tester.pumpWidget(
+      _app(
+          _fundedState(quote).copyWith(fundingActionMessage: message),
+        advanced: false,
+      ),
+    );
+    final manage = find.text('Manage swap funds');
+    await tester.ensureVisible(manage);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(manage);
+    await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(find.text(message).hitTestable(), findsOneWidget);
+    await _capture(tester, 'swap-reserved-phone');
+  });
 
   testWidgets(
     'funding shows available balances and retains explicit withdrawal',

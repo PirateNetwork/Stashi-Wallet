@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "निकासी",
+  "Stop automatic settlement": "स्वचालित निपटान रोकें",
+  "Automatic settlement stopped": "स्वचालित निपटान रोक दिया गया",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "इस ऑर्डर के लिए स्वचालित हस्तांतरण हमेशा के लिए बंद हो जाएगा। पूरे हुए ट्रेड वापस नहीं लिए जा सकते। ‘स्वैप फ़ंड प्रबंधित करें’ से राशि खुद निकालें।",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "यह संपत्ति एक लंबित ऑर्डर के लिए आरक्षित है। ऑर्डर खोलकर रिकवरी जाँचें या ‘और कार्रवाइयाँ’ देखें।",
   "{amount} within your {percent}% limit": "आपकी {percent}% की सीमा में {amount}",
   "Try {percent}% for the full amount. You may get a worse price.": "पूरी राशि के लिए {percent}% आज़माएँ। आपको कम अनुकूल भाव मिल सकता है।",
   "For the full amount": "पूरी राशि के लिए",

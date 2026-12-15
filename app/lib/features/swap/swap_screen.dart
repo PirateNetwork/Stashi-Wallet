@@ -365,6 +365,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           message: state.executionError ?? state.progressMessage,
           isError: state.step == SwapUiStep.error,
           isRecoveryWithdrawal: intent?.isRecoveryWithdrawal ?? false,
+          settlementStopped: intent?.settlementStopped ?? false,
+          onStopSettlement: intent != null && intent.canRequestManualSettlement
+              ? () => _confirmStopSettlement(vm, intent)
+              : null,
           side: intent?.side ?? state.side,
           pair: intent?.pair ?? state.pair,
           payAmount: intent?.actualPayAmount?.toString(),
@@ -570,7 +574,8 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
               isMaxApplied: state.isMaxApplied,
               quoteError: state.quoteError,
               capNotice: state.capNotice,
-              editingReceive: state.amountInputMode == SwapAmountInputMode.receive,
+              editingReceive:
+                  state.amountInputMode == SwapAmountInputMode.receive,
               walletBalance: walletBalance,
               ltcPayoutAddress: state.ltcPayoutAddress,
               useSwapReceivingAddress: state.useSwapReceivingAddress,
@@ -734,12 +739,14 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
           : entry.key.startsWith('payout-')
           ? 'Delivery'.tr
           : entry.key == SwapIntent.recoveryDeliveryKey
-          ? 'Recovery'.tr
+          ? 'Withdrawal'.tr
           : null;
       if (label == null || entry.value is! Map) continue;
       final action = Map<String, dynamic>.from(entry.value as Map);
       final hash = action['txHash'];
-      if (action['broadcast'] == true &&
+      if ((action['broadcast'] == true ||
+              (intent.isRecoveryWithdrawal &&
+                  intent.status == SwapIntentStatus.completed)) &&
           hash is String &&
           RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(hash)) {
         receipts['$label ${receipts.length + 1}'] = hash;
@@ -1258,6 +1265,35 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
         current.recoverableFillUuids.contains(uuid)) {
       await vm.recoverFill(current, uuid);
     }
+  }
+
+  Future<void> _confirmStopSettlement(
+    SwapViewModel vm,
+    SwapIntent intent,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('Stop automatic settlement'.tr),
+        constraints: const BoxConstraints(maxWidth: 480),
+        content: Text(
+          'This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.'
+              .tr,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Cancel'.tr),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Stop automatic settlement'.tr),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await vm.stopAutomaticSettlement(intent);
   }
 
   Future<void> _confirmCancelUnfilled(

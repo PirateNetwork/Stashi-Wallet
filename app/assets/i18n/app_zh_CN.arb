@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "提现",
+  "Stop automatic settlement": "停止自动结算",
+  "Automatic settlement stopped": "已停止自动结算",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "此操作将永久停止该订单的自动转账。已完成的交易无法撤销。请在“管理兑换资金”中自行提取所得款项。",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "此资产已被待处理的订单预留。请打开订单检查恢复状态或查看“更多操作”。",
   "{amount} within your {percent}% limit": "在 {percent}% 的限制内可兑换 {amount}",
   "Try {percent}% for the full amount. You may get a worse price.": "如需兑换全部金额，请尝试 {percent}% 的限额。成交价格可能更差。",
   "For the full amount": "兑换全部金额",

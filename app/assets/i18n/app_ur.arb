@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "رقم نکلوانا",
+  "Stop automatic settlement": "خودکار تصفیہ روکیں",
+  "Automatic settlement stopped": "خودکار تصفیہ روک دیا گیا",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "اس آرڈر کی خودکار منتقلی مستقل طور پر رک جائے گی۔ مکمل شدہ سودے واپس نہیں لیے جا سکتے۔ سویپ فنڈز کے انتظام سے رقم خود نکالیں۔",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "یہ اثاثہ ایک زیر التوا آرڈر کے لیے مختص ہے۔ آرڈر کھول کر بازیابی چیک کریں یا مزید اقدامات دیکھیں۔",
   "{amount} within your {percent}% limit": "آپ کی {percent}٪ حد کے اندر {amount}",
   "Try {percent}% for the full amount. You may get a worse price.": "پوری رقم کے لیے {percent}% آزمائیں۔ آپ کو کم سازگار قیمت مل سکتی ہے۔",
   "For the full amount": "پوری رقم کے لیے",

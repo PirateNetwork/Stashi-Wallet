@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "سحب",
+  "Stop automatic settlement": "إيقاف التسوية التلقائية",
+  "Automatic settlement stopped": "تم إيقاف التسوية التلقائية",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "سيؤدي هذا إلى إيقاف التسليم التلقائي لهذا الطلب نهائيًا. لا يمكن عكس الصفقات المكتملة. اسحب العائدات بنفسك من «إدارة أموال المبادلة».",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "هذا الأصل محجوز لطلب معلّق. افتح الطلب وتحقق من الاسترداد أو راجع «المزيد من الإجراءات».",
   "{amount} within your {percent}% limit": "{amount} ضمن حدّك البالغ {percent}٪",
   "Try {percent}% for the full amount. You may get a worse price.": "جرّب حدًا قدره {percent}٪ للمبلغ الكامل. قد تحصل على سعر أسوأ.",
   "For the full amount": "للمبلغ الكامل",

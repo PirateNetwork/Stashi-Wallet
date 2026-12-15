@@ -104,7 +104,9 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
               child: ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: Text(
-                  '${intent.side == SwapSide.buyArrr ? 'Buy'.tr : 'Sell'.tr} ${intent.pair.displayName}',
+                  intent.isRecoveryWithdrawal
+                      ? 'Withdrawal'.tr
+                      : '${intent.side == SwapSide.buyArrr ? 'Buy'.tr : 'Sell'.tr} ${intent.pair.displayName}',
                   style: PTypography.titleSmall(color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
@@ -112,11 +114,17 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                   style: PTypography.bodySmall(color: status.color),
                 ),
                 children: [
-                  _OrderDetail(
-                    label: 'Trade amount'.tr,
-                    value:
-                        '${formatSwapAmount(intent.plan.plannedPayAmount)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
-                  ),
+                  if (intent.isRecoveryWithdrawal)
+                    _OrderDetail(
+                      label: 'Amount'.tr,
+                      value: _withdrawalSummary(intent),
+                    )
+                  else
+                    _OrderDetail(
+                      label: 'Trade amount'.tr,
+                      value:
+                          '${formatSwapAmount(intent.plan.plannedPayAmount)} ${intent.side == SwapSide.buyArrr ? intent.pair.relTicker : 'ARRR'}',
+                    ),
                   if (intent.plan.limitPriceRelPerArrr != null)
                     _OrderDetail(
                       label: 'Limit price'.tr,
@@ -551,6 +559,13 @@ class _EmptyHistoryFilter extends StatelessWidget {
   }
 }
 
+String _withdrawalSummary(SwapIntent intent) {
+  final amount = intent.withdrawalAmount;
+  return amount == null
+      ? intent.withdrawalTicker
+      : '${formatSwapAmount(amount, fractionDigits: 8)}\u00a0${intent.withdrawalTicker}';
+}
+
 class _HistoryRow extends StatelessWidget {
   const _HistoryRow({required this.intent, this.onResume});
 
@@ -563,10 +578,11 @@ class _HistoryRow extends StatelessWidget {
     final status = _statusFor(intent);
     final payTicker = isBuy ? intent.pair.relTicker : 'ARRR';
     final receiveTicker = isBuy ? 'ARRR' : intent.pair.relTicker;
-    final summary =
-        intent.status == SwapIntentStatus.completed &&
-            intent.actualPayAmount != null &&
-            intent.actualReceiveAmount != null
+    final summary = intent.isRecoveryWithdrawal
+        ? _withdrawalSummary(intent)
+        : intent.status == SwapIntentStatus.completed &&
+              intent.actualPayAmount != null &&
+              intent.actualReceiveAmount != null
         ? '${formatSwapAmount(intent.actualPayAmount!)}\u00a0$payTicker → '
               '${formatSwapAmount(intent.actualReceiveAmount!)}\u00a0$receiveTicker'
         : '${'Trade amount'.tr} · ${formatSwapAmount(intent.plan.plannedPayAmount)}\u00a0$payTicker';
@@ -577,7 +593,11 @@ class _HistoryRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isBuy ? 'Buy ARRR'.tr : 'Sell ARRR'.tr,
+          intent.isRecoveryWithdrawal
+              ? 'Withdrawal'.tr
+              : isBuy
+              ? 'Buy ARRR'.tr
+              : 'Sell ARRR'.tr,
           style: PTypography.titleSmall(color: AppColors.textPrimary),
         ),
         const SizedBox(height: 2),
@@ -687,12 +707,16 @@ class _HistoryRow extends StatelessWidget {
       ),
       SwapIntentStatus.cancelled => (
         color: AppColors.textSecondary,
-        label: 'Cancelled'.tr,
+        label: intent.settlementStopped
+            ? 'Automatic settlement stopped'.tr
+            : 'Cancelled'.tr,
       ),
       SwapIntentStatus.failed => (color: AppColors.error, label: 'Failed'.tr),
       SwapIntentStatus.settling => (
         color: AppColors.accentPrimary,
-        label: 'Settling'.tr,
+        label: intent.isRecoveryWithdrawal
+            ? 'Awaiting confirmation'.tr
+            : 'Settling'.tr,
       ),
       SwapIntentStatus.refundPending => (
         color: AppColors.warning,

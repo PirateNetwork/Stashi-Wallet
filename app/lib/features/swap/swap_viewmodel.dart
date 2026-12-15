@@ -8,7 +8,7 @@ import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/swaps/ltc_address.dart';
 import '../../core/swaps/atomic_swap_service.dart'
-    show SwapQuoteChanged, SwapRecoveryNotReady;
+    show SwapFundsReserved, SwapQuoteChanged, SwapRecoveryNotReady;
 import '../../core/swaps/kdf_orderbook_parser.dart' show KdfOrderbook;
 import '../../core/swaps/swap_amount_utils.dart';
 import '../../core/swaps/swap_error_messages.dart';
@@ -1385,6 +1385,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
             : 'Sending ${formatSwapAmount(amount, fractionDigits: 8)} ${asset.ticker} from the swap funding wallet. It will appear after the network confirms it.',
       );
       await refreshFundingBalances(clearMessages: false);
+    } on SwapFundsReserved {
+      if (!_sameWallet(walletId, generation)) return;
+      state = state.copyWith(
+        isFundingActionPending: false,
+        fundingActionMessage: 'A pending order reserves this asset. Open the order and check recovery or review More actions.'
+            .tr,
+      );
     } catch (error) {
       if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
@@ -1498,13 +1505,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
                 SwapIntentStatus.waitingForDeposit,
                 SwapIntentStatus.recoveryRequired,
               }.contains(existing.status) ||
-              existing.marketSwapUuid != null ||
-              existing.limitOrderUuid != null ||
-              existing.journal['orderDispatch'] != null ||
-              existing.journal['automaticSettlementAbandoned'] == true ||
-              existing.journal.keys.any(
-                (key) => key.startsWith('fee-') || key.startsWith('payout-'),
-              ))) {
+              existing.hasDispatchedOrder ||
+              existing.settlementStopped ||
+              existing.hasSignedSettlement)) {
         throw StateError(
           'Resume the existing swap before preparing another funding request.',
         );
@@ -1837,6 +1840,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       SwapIntentStatus.refundPending,
     }.contains(intent.status);
     final message = switch (intent.status) {
+      SwapIntentStatus.completed when intent.isRecoveryWithdrawal =>
+        'Confirmed'.tr,
+      SwapIntentStatus.cancelled when intent.settlementStopped =>
+        'Received funds stay in your swap balance.'.tr,
       SwapIntentStatus.completed =>
         intent.plan.keepRelInSwapBalance
             ? 'Received funds stay in your swap balance.'.tr
@@ -1961,6 +1968,36 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     );
     final walletId = ref.read(activeWalletProvider);
     if (walletId != null) _refreshOrdersAndBalances(walletId);
+  }
+
+  Future<void> stopAutomaticSettlement(SwapIntent reviewed) async {
+    if (!_isShowingOrder(reviewed) ||
+        state.isCancelling ||
+        state.isCheckingRecovery ||
+        state.isRecoveringFunds ||
+        ref.read(activeWalletProvider) != reviewed.walletId) {
+      return;
+    }
+    final generation = _walletGeneration;
+    state = state.copyWith(isCancelling: true);
+    try {
+      final updated = await _orchestrator.stopAutomaticSettlement(reviewed);
+      if (!_sameWallet(reviewed.walletId, generation)) return;
+      if (_isShowingOrder(reviewed)) _presentIntent(updated);
+      _refreshOrdersAndBalances(reviewed.walletId);
+    } catch (_) {
+      if (_sameWallet(reviewed.walletId, generation) &&
+          _isShowingOrder(reviewed)) {
+        state = state.copyWith(
+          executionError: 'Finish or cancel the existing order before withdrawing its reserved funds. Pending swaps and signed deliveries must be reconciled first.'
+              .tr,
+        );
+      }
+    } finally {
+      if (_sameWallet(reviewed.walletId, generation)) {
+        state = state.copyWith(isCancelling: false);
+      }
+    }
   }
 
   Future<void> cancelUnfilledOrders() async {

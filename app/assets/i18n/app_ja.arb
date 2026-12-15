@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "出金",
+  "Stop automatic settlement": "自動決済を停止",
+  "Automatic settlement stopped": "自動決済を停止しました",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "この注文の自動送金を永久に停止します。成立済みの取引は取り消せません。「スワップ資金の管理」からご自身で出金してください。",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "この資産は保留中の注文用に確保されています。注文を開き、復旧状況または「その他の操作」を確認してください。",
   "{amount} within your {percent}% limit": "上限 {percent}% で交換可能な数量は {amount} です",
   "Try {percent}% for the full amount. You may get a worse price.": "全額を交換するには {percent}% をお試しください。価格が不利になる場合があります。",
   "For the full amount": "全額を交換する場合",

@@ -11,7 +11,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
 import 'swap_order_progress_details.dart';
 
-enum _OrderAction { back, cancelUnfilled }
+enum _OrderAction { back, cancelUnfilled, stopSettlement }
 
 class SwapProgressView extends StatelessWidget {
   const SwapProgressView({
@@ -31,6 +31,8 @@ class SwapProgressView extends StatelessWidget {
     this.limitPrice,
     this.transactionIds = const {},
     this.onCancelUnfilled,
+    this.onStopSettlement,
+    this.settlementStopped = false,
     this.noUnfilledOrders = false,
     this.isCancelling = false,
     this.isCheckingRecovery = false,
@@ -59,6 +61,8 @@ class SwapProgressView extends StatelessWidget {
   final String? limitPrice;
   final Map<String, String> transactionIds;
   final VoidCallback? onCancelUnfilled;
+  final VoidCallback? onStopSettlement;
+  final bool settlementStopped;
   final bool noUnfilledOrders;
   final bool isCancelling;
   final bool isCheckingRecovery;
@@ -87,6 +91,8 @@ class SwapProgressView extends StatelessWidget {
     final showCancel = onCancelUnfilled != null || noUnfilledOrders;
     final recovery = canReview ? _reviewRecovery(context) : null;
     final title = switch (intentStatus) {
+      _ when isRecoveryWithdrawal => 'Withdrawal'.tr,
+      _ when settlementStopped => 'Automatic settlement stopped'.tr,
       SwapIntentStatus.refundPending
           when manualRecoveryPending || onRecoverFunds != null =>
         'Recovery'.tr,
@@ -590,6 +596,8 @@ class SwapProgressView extends StatelessWidget {
             onDone();
           case _OrderAction.cancelUnfilled:
             if (!_busy && !noUnfilledOrders) onCancelUnfilled?.call();
+          case _OrderAction.stopSettlement:
+            if (!_busy) onStopSettlement?.call();
         }
       },
       itemBuilder: (context) => [
@@ -597,6 +605,12 @@ class SwapProgressView extends StatelessWidget {
           value: _OrderAction.back,
           child: Text(backLabel ?? 'Back'.tr),
         ),
+        if (onStopSettlement != null)
+          PopupMenuItem(
+            value: _OrderAction.stopSettlement,
+            enabled: !_busy,
+            child: Text('Stop automatic settlement'.tr),
+          ),
         if (onCancelUnfilled != null || noUnfilledOrders)
           PopupMenuItem(
             value: _OrderAction.cancelUnfilled,

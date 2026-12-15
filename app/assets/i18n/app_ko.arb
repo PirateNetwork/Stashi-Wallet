@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "출금",
+  "Stop automatic settlement": "자동 정산 중지",
+  "Automatic settlement stopped": "자동 정산 중지됨",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "이 주문의 자동 전송이 영구적으로 중지됩니다. 완료된 거래는 되돌릴 수 없습니다. 스왑 자금 관리에서 직접 출금하세요.",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "대기 중인 주문에 이 자산이 예약되어 있습니다. 주문을 열고 복구 상태 또는 추가 작업을 확인하세요.",
   "{amount} within your {percent}% limit": "한도 {percent}% 내에서 {amount} 교환 가능",
   "Try {percent}% for the full amount. You may get a worse price.": "전체 금액을 거래하려면 {percent}%를 시도해 보세요. 가격이 불리해질 수 있습니다.",
   "For the full amount": "전체 금액 기준",

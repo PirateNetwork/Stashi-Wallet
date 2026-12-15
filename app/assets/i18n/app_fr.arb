@@ -1,4 +1,9 @@
 {
+  "Withdrawal": "Retrait",
+  "Stop automatic settlement": "Arrêter le règlement automatique",
+  "Automatic settlement stopped": "Règlement automatique arrêté",
+  "This permanently stops automatic delivery for this order. Completed trades cannot be reversed. Withdraw the proceeds yourself from Manage swap funds.": "Cette action arrête définitivement le transfert automatique de cet ordre. Les échanges exécutés sont irréversibles. Retirez vous-même les fonds depuis « Gérer les fonds d’échange ».",
+  "A pending order reserves this asset. Open the order and check recovery or review More actions.": "Un ordre en attente réserve cet actif. Ouvrez l’ordre et vérifiez la récupération ou consultez « Plus d’actions ».",
   "{amount} within your {percent}% limit": "{amount} dans votre limite de {percent} %",
   "Try {percent}% for the full amount. You may get a worse price.": "Essayez {percent} % pour le montant total. Le prix peut être moins favorable.",
   "For the full amount": "Pour le montant total",
