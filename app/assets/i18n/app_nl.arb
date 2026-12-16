@@ -186,8 +186,6 @@
   "Birthday height saved.": "Startblokhoogte opgeslagen.",
   "Birthday {height}": "Startblok: {height}",
   "Block #{height}": "Blokkeer #{height}",
-  "Block 0": "Blok 0",
-  "Block 0 / {targetHeight}": "Blok 0 / {targetHeight}",
   "Block height": "Blok hoogte",
   "Block height cannot be higher than the network tip.": "De blokhoogte kan niet hoger zijn dan de netwerkpunt.",
   "Block height to start scanning": "Blokhoogte om het scannen te starten",

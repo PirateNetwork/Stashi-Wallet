@@ -226,8 +226,6 @@
   "Birthday picker": "Birthday picker",
   "Birthday {height}": "Birthday {height}",
   "Block #{height}": "Block #{height}",
-  "Block 0": "Block 0",
-  "Block 0 / {targetHeight}": "Block 0 / {targetHeight}",
   "Block height": "Block height",
   "Block height cannot be higher than the network tip.": "Block height cannot be higher than the network tip.",
   "Block height to start scanning": "Block height to start scanning",

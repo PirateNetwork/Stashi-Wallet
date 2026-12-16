@@ -289,6 +289,42 @@ void main() {
     );
   });
 
+  testWidgets('Home waits for the wallet height after unlocking', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final updates = StreamController<SyncStatus>();
+    addTearDown(updates.close);
+    await tester.pumpWidget(_testApp(syncStatuses: updates.stream));
+    await tester.pump();
+
+    expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
+    expect(find.text('Preparing sync'), findsOneWidget);
+    expect(find.text('0.0%'), findsNothing);
+
+    SyncStatus preparing(int local) => SyncStatus(
+      localHeight: BigInt.from(local),
+      targetHeight: BigInt.from(4210500),
+      percent: 0,
+      stage: SyncStage.preparing,
+      blocksPerSecond: 0,
+      notesDecrypted: BigInt.zero,
+      lastBatchMs: BigInt.zero,
+    );
+    updates.add(preparing(0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
+    expect(find.text('0.0%'), findsNothing);
+
+    updates.add(preparing(2423000));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('2,423,000'), findsOneWidget);
+    expect(find.text('0.0%'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
   testWidgets('desktop Home distinguishes a checkpoint resume from a rewind', (
     tester,
   ) async {

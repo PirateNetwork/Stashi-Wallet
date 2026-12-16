@@ -186,8 +186,6 @@
   "Birthday height saved.": "शुरुआती ब्लॉक ऊंचाई सहेज दी गई।",
   "Birthday {height}": "शुरुआती ब्लॉक: {height}",
   "Block #{height}": "#{height} को ब्लॉक करें",
-  "Block 0": "ब्लॉक 0",
-  "Block 0 / {targetHeight}": "ब्लॉक 0 / {targetHeight}",
   "Block height": "ब्लॉक की ऊंचाई",
   "Block height cannot be higher than the network tip.": "ब्लॉक की ऊँचाई नेटवर्क टिप से अधिक नहीं हो सकती।",
   "Block height to start scanning": "स्कैनिंग शुरू करने के लिए ऊँचाई को ब्लॉक करें",

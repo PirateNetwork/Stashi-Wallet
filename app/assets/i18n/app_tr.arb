@@ -186,8 +186,6 @@
   "Birthday height saved.": "Başlangıç blok yüksekliği kaydedildi.",
   "Birthday {height}": "Başlangıç yüksekliği {height}",
   "Block #{height}": "Blok #{height}",
-  "Block 0": "Blok 0",
-  "Block 0 / {targetHeight}": "Blok 0 / {targetHeight}",
   "Block height": "Blok yüksekliği",
   "Block height cannot be higher than the network tip.": "Blok yüksekliği ağın güncel blok yüksekliğini aşamaz.",
   "Block height to start scanning": "Taramayı başlatmak için blok yüksekliği",

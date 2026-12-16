@@ -445,16 +445,20 @@ class _HomeSyncIndicator extends ConsumerWidget {
           : const SizedBox.shrink();
     }
     final status = presentation.status;
+    // Each unlocked session starts without an observation. Never borrow
+    // another session's height or present a missing observation as block 0.
+    final percent = presentation.progressPercent;
+    final preparing = status == null && !presentation.connectionBlocked;
 
     return RepaintBoundary(
       child: HomeSyncIndicator(
-        progress: (presentation.progressPercent ?? 0) / 100,
-        currentHeight: presentation.walletHeight?.toInt() ?? 0,
-        targetHeight: presentation.chainHeight?.toInt() ?? 0,
-        stage: presentation.stageName,
+        progress: percent == null ? null : percent / 100,
+        currentHeight: presentation.walletHeight?.toInt(),
+        targetHeight: presentation.chainHeight?.toInt(),
+        stage: preparing ? 'Preparing sync'.tr : presentation.stageName,
         eta: status?.etaFormatted,
         blocksPerSecond: status?.blocksPerSecond ?? 0.0,
-        isSyncing: presentation.isSyncing,
+        isSyncing: preparing || presentation.isSyncing,
         isComplete: false,
         reduceMotion: reduceMotion,
         onOpenSettings: presentation.isRepairPaused

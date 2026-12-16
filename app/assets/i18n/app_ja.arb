@@ -186,8 +186,6 @@
   "Birthday height saved.": "開始ブロック高を保存しました。",
   "Birthday {height}": "開始ブロック: {height}",
   "Block #{height}": "ブロック #{height}",
-  "Block 0": "ブロック0",
-  "Block 0 / {targetHeight}": "ブロック0 / {targetHeight}",
   "Block height": "ブロックの高さ",
   "Block height cannot be higher than the network tip.": "ブロックの高さはネットワークの先端より高くすることはできません。",
   "Block height to start scanning": "スキャンを開始するブロックの高さ",

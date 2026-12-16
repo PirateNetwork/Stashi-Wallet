@@ -186,8 +186,6 @@
   "Birthday height saved.": "起始区块高度已保存。",
   "Birthday {height}": "起始区块 {height}",
   "Block #{height}": "区块#{height}",
-  "Block 0": "区块 0",
-  "Block 0 / {targetHeight}": "区块 0 / {targetHeight}",
   "Block height": "区块高度",
   "Block height cannot be higher than the network tip.": "区块高度不能超过网络最新区块高度。",
   "Block height to start scanning": "开始扫描的区块高度",

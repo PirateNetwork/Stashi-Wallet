@@ -25,9 +25,9 @@ class HomeSyncIndicator extends StatelessWidget {
     super.key,
   });
 
-  final double progress;
-  final int currentHeight;
-  final int targetHeight;
+  final double? progress;
+  final int? currentHeight;
+  final int? targetHeight;
   final String stage;
   final String? eta;
   final double blocksPerSecond;
@@ -46,7 +46,15 @@ class HomeSyncIndicator extends StatelessWidget {
     // Completed status lives in the shell footer or the compact mobile action.
     if (isComplete) return const SizedBox.shrink();
     final colors = AppColors.of(context);
-    final showProgress = isSyncing && targetHeight > currentHeight;
+    final height = currentHeight;
+    final target = targetHeight;
+    final fraction = progress;
+    final showProgress =
+        isSyncing &&
+        height != null &&
+        target != null &&
+        target > height &&
+        fraction != null;
     final repairPaused = onOpenSettings != null;
     final icon = repairPaused
         ? Icons.info_outline
@@ -58,16 +66,17 @@ class HomeSyncIndicator extends StatelessWidget {
         : isSyncing
         ? colors.gradientAStart
         : colors.textSecondary;
-    final blockProgressText = (targetHeight > 0 && currentHeight > 0)
-        ? 'Block {currentHeight} / {targetHeight}'.trArgs({
-            'currentHeight': currentHeight,
-            'targetHeight': targetHeight,
-          })
-        : (currentHeight > 0)
-        ? 'Block {currentHeight}'.trArgs({'currentHeight': currentHeight})
-        : (targetHeight > 0)
-        ? 'Block 0 / {targetHeight}'.trArgs({'targetHeight': targetHeight})
-        : 'Block 0'.tr;
+    final blockProgressText = switch ((height, target)) {
+      (null, _) => null,
+      (final local?, null) => 'Block {currentHeight}'.trArgs({
+        'currentHeight': local,
+      }),
+      (final local?, final tip?) =>
+        'Block {currentHeight} / {targetHeight}'.trArgs({
+          'currentHeight': local,
+          'targetHeight': tip,
+        }),
+    };
     return Semantics(
       container: true,
       liveRegion: true,
@@ -110,7 +119,7 @@ class HomeSyncIndicator extends StatelessWidget {
                 if (showProgress) ...[
                   const SizedBox(width: PSpacing.sm),
                   Text(
-                    '${(progress * 100).toStringAsFixed(1)}%',
+                    '${(fraction * 100).toStringAsFixed(1)}%',
                     style: PTypography.caption().copyWith(
                       color: AppColors.of(context).gradientAStart,
                       fontWeight: FontWeight.bold,
@@ -124,7 +133,7 @@ class HomeSyncIndicator extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
-                  value: progress.clamp(0.0, 1.0),
+                  value: fraction.clamp(0.0, 1.0),
                   backgroundColor: AppColors.of(context).backgroundElevated,
                   valueColor: AlwaysStoppedAnimation<Color>(
                     AppColors.of(context).gradientAStart,
@@ -134,8 +143,8 @@ class HomeSyncIndicator extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: PSpacing.sm),
             if (repairPaused) ...[
+              const SizedBox(height: PSpacing.sm),
               Text(
                 'In Settings, go to Advanced and choose Rescan blockchain.'.tr,
                 style: PTypography.bodySmall(color: colors.textSecondary),
@@ -147,13 +156,15 @@ class HomeSyncIndicator extends StatelessWidget {
                 size: PButtonSize.small,
                 text: 'Open settings'.tr,
               ),
-            ] else
+            ] else if (height != null) ...[
+              const SizedBox(height: PSpacing.sm),
               _SyncMetrics(
-                currentHeight: currentHeight,
-                targetHeight: targetHeight,
+                currentHeight: height,
+                targetHeight: target,
                 statusText: showProgress ? eta ?? 'Calculating...'.tr : null,
                 blocksPerSecond: showProgress ? blocksPerSecond : 0,
               ),
+            ],
           ],
         ),
       ),
@@ -170,7 +181,7 @@ class _SyncMetrics extends StatelessWidget {
   });
 
   final int currentHeight;
-  final int targetHeight;
+  final int? targetHeight;
   final String? statusText;
   final double blocksPerSecond;
 
@@ -184,11 +195,11 @@ class _SyncMetrics extends StatelessWidget {
         value: localizations.formatDecimal(currentHeight),
         valueKey: HomeSyncIndicator.currentHeightKey,
       ),
-      if (targetHeight > 0)
+      if (targetHeight case final tip?)
         _SyncMetric(
           label: 'Target'.tr,
           tooltip: 'Current chain tip'.tr,
-          value: localizations.formatDecimal(targetHeight),
+          value: localizations.formatDecimal(tip),
           valueKey: HomeSyncIndicator.targetHeightKey,
         ),
       if (statusText != null)

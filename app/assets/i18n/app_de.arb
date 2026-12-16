@@ -186,8 +186,6 @@
   "Birthday height saved.": "Startblockhöhe gespeichert.",
   "Birthday {height}": "Startblock: {height}",
   "Block #{height}": "#{height} blockieren",
-  "Block 0": "Block 0",
-  "Block 0 / {targetHeight}": "Block 0 / {targetHeight}",
   "Block height": "Blockhöhe",
   "Block height cannot be higher than the network tip.": "Die Blockhöhe darf nicht höher sein als die Netzwerkspitze.",
   "Block height to start scanning": "Blockhöhe, um mit dem Scannen zu beginnen",

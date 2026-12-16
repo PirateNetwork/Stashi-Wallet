@@ -186,8 +186,6 @@
   "Birthday height saved.": "ابتدائی بلاک کی اونچائی محفوظ کر دی گئی۔",
   "Birthday {height}": "ابتدائی بلاک: {height}",
   "Block #{height}": "بلاک #{height}",
-  "Block 0": "بلاک 0",
-  "Block 0 / {targetHeight}": "بلاک 0 / {targetHeight}",
   "Block height": "بلاک کی اونچائی",
   "Block height cannot be higher than the network tip.": "بلاک کی اونچائی نیٹ ورک ٹپ سے زیادہ نہیں ہوسکتی ہے۔",
   "Block height to start scanning": "اسکیننگ شروع کرنے کے لیے اونچائی کو مسدود کریں۔",

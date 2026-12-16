@@ -186,8 +186,6 @@
   "Birthday height saved.": "Altura de bloque inicial guardada.",
   "Birthday {height}": "Altura inicial {height}",
   "Block #{height}": "Bloque #{height}",
-  "Block 0": "Bloque 0",
-  "Block 0 / {targetHeight}": "Bloque 0 / {targetHeight}",
   "Block height": "Altura del bloque",
   "Block height cannot be higher than the network tip.": "La altura del bloque no puede superar la altura actual de la red.",
   "Block height to start scanning": "Altura del bloque para comenzar a escanear",

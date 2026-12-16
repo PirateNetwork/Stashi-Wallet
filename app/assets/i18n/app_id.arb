@@ -186,8 +186,6 @@
   "Birthday height saved.": "Tinggi blok pembuatan disimpan.",
   "Birthday {height}": "Pembuatan {height}",
   "Block #{height}": "Blok #{height}",
-  "Block 0": "Blok 0",
-  "Block 0 / {targetHeight}": "Blok 0 / {targetHeight}",
   "Block height": "Tinggi blok",
   "Block height cannot be higher than the network tip.": "Tinggi blok tidak boleh lebih tinggi dari ujung jaringan saat ini.",
   "Block height to start scanning": "Tinggi blok untuk mulai memindai",

@@ -186,8 +186,6 @@
   "Birthday height saved.": "시작 블록 높이가 저장되었습니다.",
   "Birthday {height}": "시작 블록: {height}",
   "Block #{height}": "블록 #{height}",
-  "Block 0": "블록 0",
-  "Block 0 / {targetHeight}": "블록 0 / {targetHeight}",
   "Block height": "블록 높이",
   "Block height cannot be higher than the network tip.": "블록 높이는 네트워크 팁보다 높을 수 없습니다.",
   "Block height to start scanning": "스캔을 시작하기 위한 블록 높이",

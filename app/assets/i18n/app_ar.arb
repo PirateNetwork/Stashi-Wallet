@@ -186,8 +186,6 @@
   "Birthday height saved.": "تم حفظ ارتفاع كتلة البداية.",
   "Birthday {height}": "ارتفاع البداية {height}",
   "Block #{height}": "بلوك #{height}",
-  "Block 0": "بلوك 0",
-  "Block 0 / {targetHeight}": "بلوك 0 / {targetHeight}",
   "Block height": "ارتفاع الكتلة",
   "Block height cannot be higher than the network tip.": "لا يمكن أن يتجاوز ارتفاع الكتلة أحدث ارتفاع للشبكة.",
   "Block height to start scanning": "ارتفاع الكتلة لبدء المسح",
