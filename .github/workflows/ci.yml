@@ -1119,6 +1119,8 @@ jobs:
       - name: Build Qortal JNI library
         shell: bash
         env:
+          # Use the installed toolchain without syncing optional editor components.
+          RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}
           CARGO_INCREMENTAL: "0"
           QORTAL_JNI_TARGET: ${{ matrix.target }}
         run: |
