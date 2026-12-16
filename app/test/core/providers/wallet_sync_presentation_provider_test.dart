@@ -157,6 +157,22 @@ void main() {
     },
   );
 
+  test('preparation and a missing height cannot establish zero progress', () {
+    final preparing = WalletSyncPresentation(
+      status: _status(stage: SyncStage.preparing, local: 500, percent: 0),
+    );
+    expect(preparing.walletHeight, BigInt.from(500));
+    expect(preparing.progressPercent, isNull);
+    final missing = WalletSyncPresentation(
+      status: _status(stage: SyncStage.headers, local: 0, percent: 0),
+    );
+    expect(missing.progressPercent, isNull);
+    final started = WalletSyncPresentation(
+      status: _status(stage: SyncStage.headers, local: 1, percent: 0),
+    );
+    expect(started.progressPercent, 0);
+  });
+
   test('progress stays below complete and omits invalid percentages', () {
     final active = WalletSyncPresentation(
       status: _status(stage: SyncStage.notes, local: 500, percent: 50),

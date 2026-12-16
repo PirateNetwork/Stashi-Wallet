@@ -50,6 +50,8 @@ class WalletSyncPresentation {
     final current = status;
     if (current == null ||
         !isSyncing ||
+        current.stage == SyncStage.preparing ||
+        walletHeight == null ||
         current.hasReachedTip ||
         chainHeight == null ||
         !current.percent.isFinite) {
