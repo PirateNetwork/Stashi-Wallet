@@ -298,7 +298,7 @@ void main() {
     final updates = StreamController<SyncStatus>();
     addTearDown(updates.close);
     await tester.pumpWidget(_testApp(syncStatuses: updates.stream));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
     expect(find.text('Preparing sync'), findsOneWidget);
@@ -314,7 +314,7 @@ void main() {
       lastBatchMs: BigInt.zero,
     );
     updates.add(preparing(0));
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
     expect(find.byKey(HomeSyncIndicator.currentHeightKey), findsNothing);
     expect(find.text('0.0%'), findsNothing);
 

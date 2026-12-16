@@ -89,11 +89,11 @@ class HomeSyncIndicator extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (isSyncing)
+                // Waiting for the first wallet observation is not scan activity.
+                if (isSyncing && height != null && !reduceMotion)
                   RepeatingAnimationBuilder<double>(
                     animatable: Tween<double>(begin: 0, end: 1),
                     duration: const Duration(seconds: 2),
-                    paused: reduceMotion || !isSyncing,
                     builder: (context, value, child) {
                       return Transform.rotate(
                         angle: value * 2 * math.pi,
