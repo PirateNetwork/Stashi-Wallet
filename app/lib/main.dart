@@ -36,7 +36,6 @@ import 'features/settings/providers/preferences_providers.dart';
 import 'features/settings/providers/theme_preferences.dart';
 import 'features/settings/providers/transport_providers.dart';
 import 'routes/app_router.dart';
-import 'core/providers/rust_init_provider.dart';
 import 'ui/molecules/p_overlay_toast.dart';
 import 'ui/organisms/linux_window_resize_frame.dart';
 
@@ -191,7 +190,6 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   bool _closing = false;
   Color? _lastWindowBackground;
   DesktopShutdownCoordinator? _desktopShutdown;
-  ProviderSubscription<AsyncValue<void>>? _rustInitSubscription;
   String? _lastArbLocale;
   MobileAppLock? _mobileAppLock;
   DesktopMenuBridge? _desktopMenu;
@@ -281,15 +279,8 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
         ..setPreventClose(true);
     }
 
-    _rustInitSubscription = ref.listenManual<AsyncValue<void>>(
-      rustInitProvider,
-      (_, next) {
-        if (next.hasValue) {
-          unawaited(ref.read(transportConfigProvider.notifier).refresh());
-        }
-      },
-      fireImmediately: true,
-    );
+    // Start transport selection before the wallet is unlocked.
+    ref.read(transportConfigProvider);
   }
 
   @override
@@ -300,7 +291,6 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
     if (_isDesktop) {
       windowManager.removeListener(this);
     }
-    _rustInitSubscription?.close();
     unawaited(_releaseSingleInstanceLock());
     super.dispose();
   }

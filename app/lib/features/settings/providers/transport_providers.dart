@@ -10,6 +10,7 @@ import '../../../core/background/background_sync_manager.dart' as bg;
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/ffi/generated/models.dart'
     show TunnelMode, TunnelMode_Tor;
+import '../../../core/providers/rust_init_provider.dart';
 import '../../../core/providers/wallet_providers.dart';
 import '../../../core/security/app_secure_storage.dart';
 
@@ -345,16 +346,23 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
   Future<void> _applyQueue = Future.value();
   int _applyRequestId = 0;
   int _stateRevision = 0;
+  bool _loaded = false;
 
   @override
   TransportConfig build() {
     _storage = appSecureStorage;
     ref.listen<WalletId?>(activeWalletProvider, (previous, next) {
-      if (next != null && next != previous) {
+      // Loading the configuration will apply it to the then-active wallet.
+      // Do not apply the placeholder Tor settings while Keychain is pending.
+      if ((_loaded || _stateRevision != 0) &&
+          next != null &&
+          next != previous) {
         unawaited(_applyTunnel(state));
       }
     });
-    _load();
+    ref.listen(rustInitProvider, (_, next) {
+      if (next is AsyncData<void> && _stateRevision == 0) unawaited(_load());
+    }, fireImmediately: true);
     return _defaultConfig;
   }
 
@@ -414,8 +422,6 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
     await _persist();
   }
 
-  Future<void> refresh() => _load();
-
   Future<void> _persist() async {
     try {
       final encoded = jsonEncode(state.toJson());
@@ -428,25 +434,17 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
 
   Future<void> _load() async {
     final revision = _stateRevision;
-    var loadedFromStorage = false;
-    TransportConfig nextState = _defaultConfig;
-    String? raw;
+    var nextState = _defaultConfig;
     try {
-      raw = await _storage.read(key: _storageKey);
-    } catch (_) {
-      raw = null;
-    }
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        nextState = TransportConfig.fromJson(decoded);
-        loadedFromStorage = true;
-      } catch (_) {
-        nextState = _defaultConfig;
+      final raw = await _storage.read(key: _storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        nextState = TransportConfig.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
       }
-    }
-    if (!loadedFromStorage) {
-      nextState = _defaultConfig;
+    } catch (_) {
+      // The fallback is for this session only. Never write it over a
+      // protected configuration that we could not read.
     }
     if (nextState.mode == 'socks5') {
       nextState = nextState.copyWith(
@@ -457,18 +455,10 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
       );
     }
 
-    if (revision != _stateRevision) return;
+    if (!ref.mounted || revision != _stateRevision) return;
+    _loaded = true;
     state = nextState;
-
-    try {
-      // Startup source-of-truth is the stored user preference.
-      // Apply stored mode to backend first; do not pre-override from backend.
-      await _applyTunnel(nextState);
-      if (revision != _stateRevision) return;
-      await _persist();
-    } catch (_) {
-      // Keep current backend untouched when mode cannot be resolved yet.
-    }
+    await _applyTunnel(nextState);
   }
 
   Future<void> _reconcileTunnelMode(int revision) async {
@@ -635,7 +625,12 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
         ) ??
         endpoints.LightdEndpoint.tryParse(configuredI2pEndpoint);
     endpoints.LightdEndpoint? storedEndpoint;
-    if (mode != 'i2p') {
+    if (mode != 'i2p' &&
+        current.isConfigured &&
+        currentEndpoint != null &&
+        !currentEndpoint.supportsTransport(mode) &&
+        (currentEndpoint.route == endpoints.LightdRoute.i2p ||
+            !currentEndpoint.automaticFailover)) {
       String? storedUrl;
       String? storedPin;
       bool storedAuto = false;
