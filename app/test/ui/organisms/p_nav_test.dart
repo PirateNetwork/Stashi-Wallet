@@ -361,6 +361,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Android navigation reserves the system bar inset once', (
+    tester,
+  ) async {
+    for (final bottom in [0.0, 24.0, 48.0]) {
+      await pumpNav(
+        tester,
+        platform: TargetPlatform.android,
+        size: const Size(390, 840),
+        safePadding: EdgeInsets.only(bottom: bottom),
+      );
+      final bar = tester.getRect(find.byType(PNav));
+      final controls = tester.getRect(find.byKey(PNav.mobileNavigationKey));
+      expect(bar.bottom - controls.bottom, bottom);
+    }
+  });
+
   testWidgets('landscape safe-area insets participate in navigation reflow', (
     tester,
   ) async {
