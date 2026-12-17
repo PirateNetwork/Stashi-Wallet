@@ -360,6 +360,9 @@ fn stream_failure_can_recover(kind: ErrorKind) -> bool {
             | ErrorKind::RemoteNetworkTimeout
             | ErrorKind::TorNetworkTimeout
             | ErrorKind::CircuitCollapse
+            // Arti includes failures to introduce a circuit to the service.
+            // A missing descriptor or invalid client authorization is distinct.
+            | ErrorKind::OnionServiceConnectionFailed
             | ErrorKind::RemoteStreamClosed
             | ErrorKind::RemoteStreamReset
             | ErrorKind::RemoteStreamError
@@ -655,10 +658,10 @@ impl TorClient {
         let (result, recoverable) = match result {
             Ok(Ok(stream)) => (Ok(stream), false),
             Ok(Err(error)) => {
-                let recoverable = stream_failure_can_recover(error.kind());
+                let kind = error.kind();
                 (
-                    Err(Error::Tor(format!("Tor connect failed: {}", error))),
-                    recoverable,
+                    Err(Error::Tor(format!("Tor connect failed: {kind:?}"))),
+                    stream_failure_can_recover(kind),
                 )
             }
             Err(_) => (
@@ -1071,11 +1074,17 @@ mod tests {
             ErrorKind::RemoteConnectionRefused,
             ErrorKind::ExitPolicyRejected,
             ErrorKind::CircuitCollapse,
+            ErrorKind::OnionServiceConnectionFailed,
         ] {
             assert!(stream_failure_can_recover(kind), "{kind:?}");
         }
         for kind in [
             ErrorKind::RelayIdMismatch,
+            ErrorKind::OnionServiceNotFound,
+            ErrorKind::OnionServiceNotRunning,
+            ErrorKind::OnionServiceProtocolViolation,
+            ErrorKind::OnionServiceMissingClientAuth,
+            ErrorKind::OnionServiceWrongClientAuth,
             ErrorKind::TorProtocolViolation,
             ErrorKind::InvalidConfig,
             ErrorKind::FsPermissions,
