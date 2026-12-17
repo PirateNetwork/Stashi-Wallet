@@ -99,6 +99,8 @@ const CORRELATING_FIELDS: &[&str] = &[
     "cwd",
     "db_path",
     "endpoint",
+    "target",
+    "proxy",
     "url",
     "host",
     "server",
@@ -187,6 +189,39 @@ static CORRELATING_JSON_FIELD: Lazy<Regex> = Lazy::new(|| {
     ))
     .expect("valid correlating-field redaction regex")
 });
+
+// Network events carry space-delimited assignments inside a JSON string.
+static NETWORK_ADDRESS: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)\b(endpoint|host|target|proxy|tls_pin)=(\S+)")
+        .expect("valid network address regex")
+});
+
+fn public_lightd_address(value: &str) -> bool {
+    use crate::lightd::{DEV_LIGHTD_HOST, IRONWOOD_TESTNET_LIGHTD_HOSTS, MAINNET_LIGHTD_HOSTS};
+
+    // Match the complete authority. Never log userinfo, paths, queries or
+    // arbitrary domains that happen to contain a public server name.
+    let address = value.strip_suffix('/').unwrap_or(value);
+    let authority = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))
+        .unwrap_or(address);
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    if host == DEV_LIGHTD_HOST {
+        return matches!(port, "" | "9067" | "8067");
+    }
+    let testnet = IRONWOOD_TESTNET_LIGHTD_HOSTS.contains(&host);
+    if !testnet && !MAINNET_LIGHTD_HOSTS.contains(&host) {
+        return false;
+    }
+    let hidden = host.ends_with(".onion") || host.ends_with(".i2p");
+    let expected_port = match (hidden, testnet) {
+        (false, _) => "443",
+        (true, false) => "9067",
+        (true, true) => "8067",
+    };
+    port.is_empty() || port == expected_port
+}
 
 static RAW_SECRET_ASSIGNMENT: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
@@ -308,6 +343,8 @@ fn redact_json_value(value: &mut serde_json::Value) {
                     key if PRIVATE_FIELDS.contains(&key) => {
                         *value = Value::String("[REDACTED_SECRET]".to_string());
                     }
+                    "endpoint" | "host" | "target" | "tls_server_name"
+                        if value.as_str().is_some_and(public_lightd_address) => {}
                     key if CORRELATING_FIELDS.contains(&key) => {
                         *value = Value::String("[REDACTED]".to_string());
                     }
@@ -316,6 +353,21 @@ fn redact_json_value(value: &mut serde_json::Value) {
             }
         }
         Value::Array(values) => values.iter_mut().for_each(redact_json_value),
+        Value::String(text) if text.contains('=') => {
+            if let std::borrow::Cow::Owned(redacted) =
+                NETWORK_ADDRESS.replace_all(text, |caps: &Captures<'_>| {
+                    if matches!(&caps[1], "host" | "target" | "endpoint")
+                        && public_lightd_address(&caps[2])
+                    {
+                        caps[0].to_owned()
+                    } else {
+                        "[REDACTED]".to_owned()
+                    }
+                })
+            {
+                *text = redacted;
+            }
+        }
         _ => {}
     }
 }
@@ -338,12 +390,17 @@ fn redact_log_text(text: &str) -> String {
                 Err(_) if PANIC_DIAGNOSTIC_JSON_KEY.is_match(body) => {
                     format!("[REDACTED_MALFORMED_PANIC_EVENT]{newline}")
                 }
-                Err(_) => line.to_string(),
+                Err(_) => {
+                    let text = redact_json_field(
+                        line.to_string(),
+                        &PRIVATE_JSON_FIELD,
+                        "[REDACTED_SECRET]",
+                    );
+                    redact_json_field(text, &CORRELATING_JSON_FIELD, "[REDACTED]")
+                }
             }
         })
         .collect::<String>();
-    let text = redact_json_field(text, &PRIVATE_JSON_FIELD, "[REDACTED_SECRET]");
-    let text = redact_json_field(text, &CORRELATING_JSON_FIELD, "[REDACTED]");
     let text = redact_secret_assignment(text);
     let text = PIRATE_ADDRESS
         .replace_all(&text, "[REDACTED_ADDRESS]")
@@ -555,6 +612,53 @@ where
 #[cfg(test)]
 mod tests {
     use super::{panic_diagnostics, redact_log_text};
+
+    #[test]
+    fn retain_public_lightwalletd_addresses_only_in_server_fields() {
+        let raw = serde_json::json!({
+            "endpoint": "https://lightd1.pirate.black:443",
+            "tls_server_name": "lightd1.pirate.black",
+            "host": "64.23.167.130",
+            "proxy": "lightd1.pirate.black:443",
+            "data": "host=lightd1.pirate.black target=lightd1.pirate.black:443 proxy=lightd1.pirate.black:443",
+            "other": [
+                {"host": "lightd1.pirate.black.private"},
+                {"endpoint": "https://user@lightd1.pirate.black:443"},
+                {"endpoint": "https://lightd1.pirate.black:443/private"},
+                {"target": "lightd1.pirate.black:9000"},
+                {"tls_pin": "lightd1.pirate.black"},
+            ]
+        });
+        let event: serde_json::Value =
+            serde_json::from_str(&redact_log_text(&raw.to_string())).unwrap();
+        for field in ["endpoint", "tls_server_name", "host"] {
+            assert_eq!(event[field], raw[field]);
+        }
+        assert_eq!(event["proxy"], "[REDACTED]");
+        assert_eq!(
+            event["data"],
+            "host=lightd1.pirate.black target=lightd1.pirate.black:443 [REDACTED]"
+        );
+        for field in event["other"].as_array().unwrap() {
+            assert_eq!(
+                field.as_object().unwrap().values().next().unwrap(),
+                "[REDACTED]"
+            );
+        }
+    }
+
+    #[test]
+    fn network_diagnostics_preserve_failure_kinds_without_addresses() {
+        let raw = serde_json::json!({
+            "data": "mode=Tor endpoint=https://example.invalid/ host=example.invalid target=example.onion:9067 proxy=[::1]:1080 error=OnionServiceConnectionFailed",
+        });
+        let text = redact_log_text(&raw.to_string());
+        let event: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            event["data"],
+            "mode=Tor [REDACTED] [REDACTED] [REDACTED] [REDACTED] error=OnionServiceConnectionFailed"
+        );
+    }
 
     #[test]
     fn classifies_known_panics_without_exposing_payloads_or_paths() {

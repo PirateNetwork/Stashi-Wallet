@@ -1070,7 +1070,6 @@ pub(super) async fn start_sync_with_guard(
     // sync that never reaches a server leaves the tip unknown and
     // `validate_import_birthday` keeps refusing imports.
     let endpoint_config = get_lightd_endpoint_config(wallet_id.clone())?;
-    let endpoint_url = endpoint_config.url();
     let client_config = tunnel::light_client_config_for_endpoint(
         &endpoint_config,
         RetryConfig::default(),
@@ -1078,14 +1077,11 @@ pub(super) async fn start_sync_with_guard(
         std::time::Duration::from_secs(180),
     );
     let tls_enabled = endpoint_config.use_tls;
-    let host = endpoint_config.host.clone();
-    let tls_server_name = endpoint::tls_server_name(&endpoint_config);
     let automatic_failover = endpoint_config.automatic_failover;
     let failover_count = client_config.failover_endpoints.len();
 
     tracing::info!(
-        "start_sync: Using endpoint {} (TLS: {}, transport: {:?})",
-        endpoint_url,
+        "start_sync: Connecting (TLS: {}, transport: {:?})",
         tls_enabled,
         client_config.transport
     );
@@ -1100,19 +1096,21 @@ pub(super) async fn start_sync_with_guard(
             .chars()
             .take(8)
             .collect::<String>();
-        let _ = writeln!(
-            file,
-            r#"{{"id":"log_{}","timestamp":{},"location":"api.rs:1964","message":"start_sync config","data":{{"endpoint":"{}","tls_enabled":{},"transport":"{:?}","host":"{}","tls_server_name":"{:?}","automatic_failover":{},"failover_count":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"C"}}"#,
-            id,
-            ts,
-            endpoint_url,
-            tls_enabled,
-            client_config.transport,
-            host,
-            tls_server_name,
-            automatic_failover,
-            failover_count
-        );
+        let event = serde_json::json!({
+            "id": format!("log_{id}"),
+            "timestamp": ts,
+            "location": "sync_control.rs:start_sync",
+            "message": "start_sync config",
+            "data": {
+                "endpoint": endpoint_config.url(),
+                "tls_server_name": endpoint::tls_server_name(&endpoint_config),
+                "tls_enabled": tls_enabled,
+                "transport": format!("{:?}", client_config.transport),
+                "automatic_failover": automatic_failover,
+                "failover_count": failover_count,
+            },
+        });
+        let _ = writeln!(file, "{event}");
     });
 
     let network_type = wallet_network_type(&wallet_id)?;
@@ -2650,7 +2648,6 @@ async fn rescan_with_request(
     }
 
     let endpoint_config = get_lightd_endpoint_config(wallet_id.clone())?;
-    let endpoint_url = endpoint_config.url();
     let tls_enabled = endpoint_config.use_tls;
     let client_config = tunnel::light_client_config_for_endpoint(
         &endpoint_config,
@@ -2662,8 +2659,7 @@ async fn rescan_with_request(
     let failover_count = client_config.failover_endpoints.len();
 
     tracing::info!(
-        "rescan: Using endpoint {} (TLS: {}, transport: {:?}, automatic failover: {}, alternates: {})",
-        endpoint_url,
+        "rescan: Connecting (TLS: {}, transport: {:?}, automatic failover: {}, alternates: {})",
         tls_enabled,
         client_config.transport,
         automatic_failover,

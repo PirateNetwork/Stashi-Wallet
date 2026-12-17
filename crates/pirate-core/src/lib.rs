@@ -13,6 +13,7 @@ pub mod diversifier;
 pub mod error;
 pub mod fees;
 pub mod keys;
+pub mod lightd;
 pub mod memo;
 pub mod mnemonic;
 pub mod notes;

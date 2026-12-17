@@ -1,9 +1,50 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pirate_wallet/config/endpoints.dart';
 import 'package:pirate_wallet/core/logging/debug_log_controller.dart';
 
 void main() {
+  test('export discards legacy malformed TLS records', () {
+    const raw = '{"tls_server_name":"Some("private.example")"}';
+    expect(
+      DebugLogController.redactDebugLogText(raw),
+      '[REDACTED_MALFORMED_TLS_EVENT]',
+    );
+  });
+
+  test('export keeps public servers and Tor failures together', () {
+    for (final server in LightdEndpoint.allPresets) {
+      final raw = jsonEncode({
+        'endpoint': server.url,
+        'host': server.host,
+        'data':
+            'target=${server.displayString} error=OnionServiceConnectionFailed',
+      });
+      expect(
+        jsonDecode(DebugLogController.redactDebugLogText(raw)),
+        jsonDecode(raw),
+      );
+    }
+  });
+
+  test('public names cannot exempt private fields or custom URLs', () {
+    final raw = jsonEncode({
+      'host': '64.23.167.130',
+      'tls_pin': 'private-pin',
+      'proxy': 'lightd1.pirate.black:443',
+      'endpoint': 'https://user:pass@lightd1.pirate.black:443/private',
+      'data': 'host=lightd1.pirate.black.private proxy=[::1]:1080 target=custom.onion:9067',
+    });
+    expect(jsonDecode(DebugLogController.redactDebugLogText(raw)), {
+      'host': '64.23.167.130',
+      'tls_pin': '[REDACTED]',
+      'proxy': '[REDACTED]',
+      'endpoint': '[REDACTED]',
+      'data': '[REDACTED] [REDACTED] [REDACTED]',
+    });
+  });
+
   test('export retains safe panic metadata and redacts raw diagnostics', () {
     final raw = jsonEncode({
       'id': 'log_rust_panic',

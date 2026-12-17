@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../../config/endpoints.dart';
 import 'debug_log_native.dart';
 import 'debug_log_path.dart';
 import 'debug_log_preference_store.dart';
@@ -88,6 +89,8 @@ const _correlatingFields = {
   'cwd',
   'db_path',
   'endpoint',
+  'target',
+  'proxy',
   'url',
   'host',
   'server',
@@ -105,12 +108,45 @@ final _privateFieldAssignment = RegExp(
   caseSensitive: false,
 );
 final _correlatingFieldAssignment = RegExp(
+  r'\b(endpoint|host|target|proxy|tls_pin)=(\S+)|'
   '("?(?:${_correlatingFields.join('|')})"?'
   r'\s*[:=]\s*)("[^"\\]*(?:\\.[^"\\]*)*"|[^,}\n]+)',
   caseSensitive: false,
 );
 
+final _publicServers = <String>{
+  for (final preset in LightdEndpoint.allPresets) ...[
+    preset.host,
+    preset.displayString,
+    preset.url,
+    '${preset.url}/',
+  ],
+  // Legacy public development server and its TLS name.
+  '64.23.167.130',
+  '64.23.167.130:9067',
+  '64.23.167.130:8067',
+  'lightd1.piratechain.com',
+};
+
+bool _isPublicServer(String key, Object? value) =>
+    const {'endpoint', 'host', 'target', 'tls_server_name'}.contains(key) &&
+    _publicServers.contains(value);
+
+String _redactAssignments(String text) => text
+    .replaceAllMapped(
+      _privateFieldAssignment,
+      (match) => '${match[1]}"[REDACTED_SECRET]"',
+    )
+    .replaceAllMapped(_correlatingFieldAssignment, (match) {
+      final key = match[1];
+      if (key != null) {
+        return _isPublicServer(key, match[2]) ? match[0]! : '[REDACTED]';
+      }
+      return '${match[3]}"[REDACTED]"';
+    });
+
 Object? _redactJsonValue(Object? value) {
+  if (value is String) return _redactAssignments(value);
   if (value is List) {
     return value.map(_redactJsonValue).toList();
   }
@@ -130,6 +166,8 @@ Object? _redactJsonValue(Object? value) {
       default:
         if (_privateFields.contains(normalizedKey)) {
           sanitized = '[REDACTED_SECRET]';
+        } else if (_isPublicServer(normalizedKey, metadata)) {
+          sanitized = metadata;
         } else if (_correlatingFields.contains(normalizedKey)) {
           sanitized = '[REDACTED]';
         } else {
@@ -210,21 +248,18 @@ class DebugLogController {
           try {
             return jsonEncode(_redactJsonValue(jsonDecode(line)));
           } on FormatException {
-            // A malformed panic entry cannot safely preserve arbitrary tail text.
-            return _panicMetadataKey.hasMatch(line)
-                ? '[REDACTED_MALFORMED_PANIC_EVENT]'
-                : line;
+            if (_panicMetadataKey.hasMatch(line)) {
+              return '[REDACTED_MALFORMED_PANIC_EVENT]';
+            }
+            // Older clients logged Some("host") inside an unescaped JSON
+            // string. A partial field match leaves the hostname behind.
+            if (line.contains('"tls_server_name"')) {
+              return '[REDACTED_MALFORMED_TLS_EVENT]';
+            }
+            return _redactAssignments(line);
           }
         })
         .join('\n');
-    text = text.replaceAllMapped(
-      _privateFieldAssignment,
-      (match) => '${match[1]}"[REDACTED_SECRET]"',
-    );
-    text = text.replaceAllMapped(
-      _correlatingFieldAssignment,
-      (match) => '${match[1]}"[REDACTED]"',
-    );
     text = text.replaceAll(
       RegExp(
         r'\b(?:zs1|ztestsapling1|zregtestsapling1|pirate1|pirate-test1|pirate-regtest1)[a-z0-9_-]{20,}\b',
