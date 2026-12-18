@@ -1789,7 +1789,6 @@
   "Account actions": "계정 작업",
   "Accounts reappear when Stashi discovers funds.": "Stashi가 자금을 발견하면 계정이 다시 표시됩니다.",
   "All orders in view": "표시 범위 내 모든 주문",
-  "Amount reduced to what the order book can fill within your slippage limit.": "호가창에서 설정한 슬리피지 한도 내에 체결할 수 있는 수량으로 줄였습니다.",
   "Archived seed accounts": "보관된 복구 문구 계정",
   "Available for swaps: {amount} {ticker}": "스왑 가능: {amount} {ticker}",
   "Browse swap markets": "스왑 시장 둘러보기",

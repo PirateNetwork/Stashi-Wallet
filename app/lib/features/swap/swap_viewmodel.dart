@@ -40,7 +40,8 @@ typedef SwapQuickAmountPreview = ({
 });
 
 /// An amount the order book can cover at the selected price limit.
-/// A balance shortcut already selected it. Typed amounts need explicit consent.
+/// A non-null percentage preserves the requested budget across limit changes.
+/// The available amount is a suggestion until the user selects it.
 typedef SwapDepthNotice = ({
   Decimal payAmount,
   Decimal? fullAmountLimitPercent,
@@ -1072,6 +1073,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
     if (state.step == SwapUiStep.compose &&
         (state.quoteError != null ||
+            state.capNotice != null ||
             (!_limit && quote.plan.hasLimitRemainder))) {
       return;
     }
@@ -1137,12 +1139,15 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
   void backToCompose() {
     if (state.step == SwapUiStep.review) {
       if (state.isExecuting || _confirming) return;
+      final needsQuote = state.reviewRefreshError != null;
       _invalidateQuote();
       state = state.copyWith(
         step: SwapUiStep.compose,
         isQuoting: false,
+        clearQuote: needsQuote,
         clearErrors: true,
       );
+      if (needsQuote) _scheduleQuote();
       return;
     }
     _stopDepositPolling();
@@ -1571,6 +1576,13 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!current()) return (quote: quote, fundingFee: null);
       if (shown.plan.limitPriceRelPerArrr == null &&
           quote.plan.hasLimitRemainder) {
+        final wider = quote.fullAmountLimitPercent;
+        if (wider != null) {
+          throw SwapQuoteUnavailableException(
+            'Try {percent}% for the full amount. You may get a worse price.'
+                .trArgs({'percent': wider.toStringAsFixed(1)}),
+          );
+        }
         throw const SwapOrchestratorException(
           'Not enough liquidity for this amount. Go back to adjust the swap.',
         );
@@ -2488,6 +2500,21 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         );
         return;
       }
+      if (result.cappedByLiquidity) {
+        state = state.copyWith(
+          isQuoting: false,
+          amountInputMode: SwapAmountInputMode.pay,
+          payAmountText: formatSwapAmount(budget),
+          receiveAmountText: '',
+          clearQuote: true,
+          capNotice: (
+            payAmount: quote.plan.marketPayAmount,
+            fullAmountLimitPercent: result.fullAmountLimitPercent,
+            balancePercent: percent,
+          ),
+        );
+        return;
+      }
       state = state.copyWith(
         isQuoting: false,
         amountInputMode: SwapAmountInputMode.pay,
@@ -2505,13 +2532,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         quoteExpiresAt: quote.expiresAt,
         minReceiveAmountText: formatSwapAmount(quote.minimumReceiveAmount),
         fundingNetworkFee: result.fundingFee,
-        capNotice: result.cappedByLiquidity
-            ? (
-                payAmount: quote.plan.marketPayAmount,
-                fullAmountLimitPercent: result.fullAmountLimitPercent,
-                balancePercent: percent,
-              )
-            : null,
+        clearCapNotice: true,
       );
       if (batch != null) unawaited(_warmQuickAmounts(batch, percent, snapshot));
     } catch (error) {
@@ -2820,7 +2841,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     return (
       quote: approved.quote,
       fundingFee: approved.fundingFee,
-      cappedByLiquidity: marketCeiling < budget,
+      // Fees can make the affordable principal smaller than the available
+      // depth. In that case raising slippage cannot increase the payment.
+      cappedByLiquidity:
+          marketCeiling < budget &&
+          approved.quote.plan.marketPayAmount == marketCeiling &&
+          approved.quote.plan.feeAssessment!.requiredPayAmount +
+                  approved.fundingFee <
+              budget,
       fullAmountLimitPercent: fullAmountLimitPercent,
     );
   }
@@ -2964,6 +2992,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           var attempt = 0;
           attempt < 3 &&
               quote.plan.feeAssessment != null &&
+              quote.plan.expectedReceiveAmount > Decimal.zero &&
               quote.plan.expectedReceiveAmount < amount &&
               !quote.plan.hasLimitRemainder;
           attempt++
@@ -2975,6 +3004,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
             scale: snapshot.payAsset.decimals,
           );
           quote = await quotePay(principal);
+        }
+        // A moving book can exhaust the estimates without reaching the
+        // requested credit. Never replace that input with a smaller quote.
+        if (!quote.plan.hasLimitRemainder &&
+            quote.plan.expectedReceiveAmount < amount) {
+          throw SwapQuoteUnavailableException(
+            'Swap conditions changed. Select an amount again.'.tr,
+          );
         }
       }
       if (!current()) return;
@@ -3012,6 +3049,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       if (!current()) return;
       state = state.copyWith(
         isQuoting: false,
+        payAmountText: snapshot.amountInputMode == SwapAmountInputMode.receive
+            ? ''
+            : null,
         receiveAmountText: snapshot.amountInputMode == SwapAmountInputMode.pay
             ? ''
             : null,

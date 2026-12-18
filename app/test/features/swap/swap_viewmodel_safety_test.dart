@@ -72,6 +72,64 @@ void main() {
     },
   );
 
+  test(
+    'a changing market cannot silently lower the requested credit',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..asks = [
+          SwapOrderbookLevel(
+            priceLtcPerArrr: Decimal.parse('0.01'),
+            arrrAmount: Decimal.fromInt(100),
+          ),
+        ]
+        ..deferQuotes = true;
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.updateReceiveAmount('10');
+      for (var i = 0; i < 4; i++) {
+        await _until(() => engine.quotes.length > i);
+        engine.quotes[i].complete(
+          _quote(Decimal.parse('0.1'), arrrAmount: Decimal.fromInt(9)),
+        );
+      }
+      await _until(() => harness.state.quoteError != null);
+      expect(harness.state.receiveAmountText, '10');
+      expect(harness.state.payAmountText, isEmpty);
+      expect(harness.state.quote, isNull);
+    },
+  );
+
+  test('a partial refresh cannot replace the reviewed payment', () async {
+    final engine = _ControlledOrchestrator()
+      ..balanceOverride = Decimal.fromInt(20);
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    harness.vm.updatePayAmount('10');
+    await _until(() => harness.state.quote != null);
+    await harness.vm.goToReview();
+    final shown = harness.state.quote!;
+    engine.reviewRefresh = Completer<SwapQuote>();
+    final refresh = harness.vm.refreshReviewQuote(shown);
+    engine.reviewRefresh!.complete(
+      _quote(
+        Decimal.parse('9.5'),
+        remainderLtc: Decimal.parse('0.5'),
+        fullAmountLimitPercent: Decimal.fromInt(2),
+      ),
+    );
+    await refresh;
+    expect(harness.state.reviewRefreshError, contains('2.0%'));
+    await harness.vm.confirmReviewedQuote(shown);
+    expect(engine.acceptCalls, 0);
+    harness.vm.backToCompose();
+    expect(harness.state.quote, isNull);
+    expect(harness.state.payAmountText, '10');
+    await _until(() => harness.state.quote != null);
+    expect(harness.state.quote!.plan.marketPayAmount, Decimal.fromInt(10));
+  });
+
   test('going back retires a pending review refresh', () async {
     final engine = _ControlledOrchestrator();
     final harness = _Harness(engine);
@@ -1070,7 +1128,9 @@ void main() {
       await harness.ready();
       harness.vm.setSide(SwapSide.sellArrr);
       await harness.vm.usePayBalancePortion(50);
-      expect(harness.state.payAmountText, '60');
+      expect(harness.state.payAmountText, '100');
+      expect(harness.state.quote, isNull);
+      expect(harness.state.capNotice!.payAmount, Decimal.fromInt(60));
       engine.sellMarketCapacity = Decimal.fromInt(120);
       harness.vm.updateSlippage(2.4);
       await _until(() => harness.state.quote != null);
@@ -1086,7 +1146,7 @@ void main() {
   );
 
   test(
-    'market sell Max uses the available depth within the slippage limit',
+    'market sell Max requires consent to use less than the requested budget',
     () async {
       final marketCapacity = Decimal.parse('275.62');
       final engine = _ControlledOrchestrator()
@@ -1102,7 +1162,14 @@ void main() {
       expect(harness.state.quoteError, isNull);
       expect(harness.state.capNotice!.balancePercent, 100);
       expect(harness.state.capNotice!.payAmount, marketCapacity);
-      expect(harness.state.payAmountText, '275.62');
+      expect(harness.state.payAmountText, '351.2516');
+      expect(harness.state.receiveAmountText, isEmpty);
+      expect(harness.state.quote, isNull);
+      await harness.vm.goToReview();
+      expect(harness.state.step, SwapUiStep.compose);
+      harness.vm.updatePayAmount('275.62');
+      await _until(() => harness.state.quote != null);
+      expect(harness.state.capNotice, isNull);
       final quote = harness.state.quote!;
       expect(quote.plan.hasLimitRemainder, isFalse);
       expect(
@@ -1112,6 +1179,29 @@ void main() {
       await harness.vm.goToReview();
       expect(harness.state.step, SwapUiStep.review);
       expect(engine.executeCalls, 0);
+    },
+  );
+
+  test(
+    'Max reserves fees without prompting for unnecessary slippage',
+    () async {
+      final engine = _ControlledOrchestrator()
+        ..balanceOverride = Decimal.fromInt(100)
+        ..sellMarketCapacity = Decimal.parse('99.99');
+      final harness = _Harness(engine);
+      addTearDown(harness.dispose);
+      await harness.ready();
+      harness.vm.setSide(SwapSide.sellArrr);
+      await harness.vm.usePayBalancePortion(100);
+      expect(harness.state.capNotice, isNull);
+      expect(
+        harness.state.quote!.plan.marketPayAmount,
+        lessThan(engine.sellMarketCapacity!),
+      );
+      expect(
+        await engine.fundingRequirement(harness.state.quote!),
+        lessThanOrEqualTo(Decimal.fromInt(100)),
+      );
     },
   );
 
@@ -1149,6 +1239,8 @@ SwapQuote _quote(
   String id = 'quote',
   SwapSide side = SwapSide.buyArrr,
   Decimal? remainderArrr,
+  Decimal? remainderLtc,
+  Decimal? fullAmountLimitPercent,
   Decimal? arrrAmount,
 }) {
   final buy = side == SwapSide.buyArrr;
@@ -1166,6 +1258,7 @@ SwapQuote _quote(
   return SwapQuote(
     id: id,
     walletId: 'wallet-a',
+    fullAmountLimitPercent: fullAmountLimitPercent,
     side: side,
     baseAsset: SwapAsset.arrr,
     relAsset: SwapAsset.ltc,
@@ -1178,7 +1271,7 @@ SwapQuote _quote(
       marketArrrAmount:
           arrrAmount ?? (buy ? principal * Decimal.fromInt(100) : principal),
       marketLtcAmount: buy ? principal : principal * Decimal.parse('0.01'),
-      remainderLtcAmount: Decimal.zero,
+      remainderLtcAmount: remainderLtc ?? Decimal.zero,
       remainderArrrAmount: remainderArrr ?? Decimal.zero,
       slippageCap: Decimal.parse('0.05'),
       realizedSlippage: Decimal.zero,
@@ -1309,6 +1402,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   Completer<Decimal>? blockedVarrrBalance;
   Decimal? balanceOverride;
   Decimal? sellMarketCapacity;
+  List<SwapOrderbookLevel> asks = [];
   bool deferQuotes = false;
   final quotes = <Completer<SwapQuote>>[];
   final quoteMayContinue = <bool Function()?>[];
@@ -1330,7 +1424,7 @@ class _ControlledOrchestrator extends SwapOrchestrator {
   @override
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
   loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) async =>
-      (asks: <SwapOrderbookLevel>[], bids: <SwapOrderbookLevel>[]);
+      (asks: asks, bids: <SwapOrderbookLevel>[]);
 
   @override
   Future<String> getFundingDepositAddress(

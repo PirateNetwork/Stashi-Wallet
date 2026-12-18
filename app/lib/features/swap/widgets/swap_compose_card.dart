@@ -159,7 +159,7 @@ class SwapComposeCard extends StatelessWidget {
     final pending = pendingQuickAmount;
     final grossReceive = pending?.grossReceive;
     final shortfall = balanceShortfall;
-    final partial = capNotice != null && capNotice!.balancePercent == null;
+    final partial = capNotice != null;
     final protection = SwapPriceProtection(
       percent: slippagePercent,
       onChanged: onSlippageChanged,

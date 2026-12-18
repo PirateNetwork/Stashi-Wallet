@@ -1789,7 +1789,6 @@
   "Account actions": "账户操作",
   "Accounts reappear when Stashi discovers funds.": "Stashi 发现资金后，账户会重新显示。",
   "All orders in view": "当前视图中的所有订单",
-  "Amount reduced to what the order book can fill within your slippage limit.": "金额已下调至订单簿在您的滑点上限内可成交的数量。",
   "Archived seed accounts": "已归档的助记词账户",
   "Available for swaps: {amount} {ticker}": "可用于兑换：{amount} {ticker}",
   "Browse swap markets": "浏览兑换市场",

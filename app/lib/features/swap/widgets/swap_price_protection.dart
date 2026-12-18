@@ -150,9 +150,6 @@ class _DepthNoticeState extends State<_DepthNotice> {
             fullLimit != null
                 ? 'Try {percent}% for the full amount. You may get a worse price.'
                       .trArgs({'percent': fullLimit.toStringAsFixed(1)})
-                : depth.balancePercent != null
-                ? 'Amount reduced to what the order book can fill within your slippage limit.'
-                      .tr
                 : 'No full quote is available within the allowed limits. Try a smaller amount.'
                       .tr,
             style: PTypography.bodySmall(color: colors.textSecondary),
@@ -163,12 +160,11 @@ class _DepthNoticeState extends State<_DepthNotice> {
             runSpacing: PSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (depth.balancePercent == null)
-                PButton(
-                  size: PButtonSize.small,
-                  onPressed: widget.onUse,
-                  text: 'Use available amount'.tr,
-                ),
+              PButton(
+                size: PButtonSize.small,
+                onPressed: widget.onUse,
+                text: 'Use available amount'.tr,
+              ),
               PButton(
                 size: PButtonSize.small,
                 variant: PButtonVariant.outline,

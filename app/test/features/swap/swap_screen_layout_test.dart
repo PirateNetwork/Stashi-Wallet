@@ -2604,13 +2604,11 @@ void main() {
   }
 
   testWidgets(
-    'desktop Trade shows the capped Max and the rounded limit suggestion',
+    'desktop Trade requires consent before reducing Max to the available depth',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1560, 1120);
       addTearDown(tester.view.reset);
-      const capNotice =
-          'Amount reduced to what the order book can fill within your slippage limit.';
       final bestBid = Decimal.parse('0.00271366');
       final capacity = Decimal.parse('275.62');
       final quote = _fundedQuote(
@@ -2621,12 +2619,14 @@ void main() {
       );
       final ticket = _fundedState(quote).copyWith(
         fundingArrrBalance: Decimal.parse('351.2516'),
+        clearQuote: true,
+        payAmountText: '351.2516',
         capNotice: (
           payAmount: capacity,
-          fullAmountLimitPercent: null,
+          fullAmountLimitPercent: Decimal.parse('2.4'),
           balancePercent: 100,
         ),
-        receiveAmountText: formatSwapAmount(quote.plan.expectedReceiveAmount),
+        receiveAmountText: '',
         orderbookBids: [
           SwapOrderbookLevel(priceLtcPerArrr: bestBid, arrrAmount: capacity),
           SwapOrderbookLevel(
@@ -2650,15 +2650,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Depth').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Service fee'));
-      await tester.pumpAndSettle();
-      expect(find.text(capNotice), findsOneWidget);
-      expect(
-        find.textContaining('0.5% applies to matched taker amounts'),
-        findsNothing,
-      );
+      expect(find.textContaining('Try 2.4%'), findsOneWidget);
+      expect(find.text('Use available amount'), findsOneWidget);
       final action = find.widgetWithText(PButton, 'Sell ARRR');
-      expect(tester.widget<PButton>(action).onPressed, isNotNull);
+      expect(tester.widget<PButton>(action).onPressed, isNull);
       await _capture(tester, 'trade-market-max');
 
       await tester.pumpWidget(const SizedBox.shrink());

@@ -1789,7 +1789,6 @@
   "Account actions": "खाता कार्रवाइयाँ",
   "Accounts reappear when Stashi discovers funds.": "Stashi को धन मिलने पर खाते फिर दिखाई देते हैं।",
   "All orders in view": "दृश्य में सभी ऑर्डर",
-  "Amount reduced to what the order book can fill within your slippage limit.": "राशि घटाकर उतनी कर दी गई है जितनी ऑर्डर बुक आपकी स्लिपेज सीमा के भीतर पूरी कर सकती है।",
   "Archived seed accounts": "संग्रहीत रिकवरी वाक्यांश खाते",
   "Available for swaps: {amount} {ticker}": "स्वैप के लिए उपलब्ध: {amount} {ticker}",
   "Browse swap markets": "स्वैप बाज़ार देखें",

@@ -1789,7 +1789,6 @@
   "Account actions": "Hesap işlemleri",
   "Accounts reappear when Stashi discovers funds.": "Stashi fon bulduğunda hesaplar yeniden görünür.",
   "All orders in view": "Görünümdeki tüm emirler",
-  "Amount reduced to what the order book can fill within your slippage limit.": "Tutar, emir defterinin fiyat kayması sınırınız dahilinde karşılayabileceği miktara düşürüldü.",
   "Archived seed accounts": "Arşivlenen kurtarma ifadesi hesapları",
   "Available for swaps: {amount} {ticker}": "Takas için kullanılabilir: {amount} {ticker}",
   "Browse swap markets": "Takas piyasalarına göz at",

@@ -1789,7 +1789,6 @@
   "Account actions": "إجراءات الحساب",
   "Accounts reappear when Stashi discovers funds.": "تظهر الحسابات مجددًا عندما يعثر Stashi على أموال.",
   "All orders in view": "كل الطلبات في العرض",
-  "Amount reduced to what the order book can fill within your slippage limit.": "خُفّض المبلغ إلى ما يمكن تنفيذه من دفتر الطلبات ضمن حد الانزلاق السعري.",
   "Archived seed accounts": "حسابات عبارة الاسترداد المؤرشفة",
   "Available for swaps: {amount} {ticker}": "متاح للمبادلة: {amount} {ticker}",
   "Browse swap markets": "تصفح أسواق المبادلة",

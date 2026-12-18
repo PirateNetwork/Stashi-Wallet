@@ -1789,7 +1789,6 @@
   "Account actions": "Accountacties",
   "Accounts reappear when Stashi discovers funds.": "Accounts verschijnen opnieuw wanneer Stashi tegoeden vindt.",
   "All orders in view": "Alle zichtbare orders",
-  "Amount reduced to what the order book can fill within your slippage limit.": "Het bedrag is verlaagd tot wat het orderboek binnen je slippagelimiet kan uitvoeren.",
   "Archived seed accounts": "Gearchiveerde seedaccounts",
   "Available for swaps: {amount} {ticker}": "Beschikbaar voor swaps: {amount} {ticker}",
   "Browse swap markets": "Swapmarkten bekijken",

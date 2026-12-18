@@ -1789,7 +1789,6 @@
   "Account actions": "Kontoaktionen",
   "Accounts reappear when Stashi discovers funds.": "Konten werden wieder angezeigt, wenn Stashi Guthaben findet.",
   "All orders in view": "Alle angezeigten Orders",
-  "Amount reduced to what the order book can fill within your slippage limit.": "Der Betrag wurde auf die innerhalb des Slippage-Limits im Orderbuch ausführbare Menge reduziert.",
   "Archived seed accounts": "Archivierte Seed-Konten",
   "Available for swaps: {amount} {ticker}": "Zum Tauschen verfügbar: {amount} {ticker}",
   "Browse swap markets": "Tauschmärkte durchsuchen",

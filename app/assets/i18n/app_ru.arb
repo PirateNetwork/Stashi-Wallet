@@ -1789,7 +1789,6 @@
   "Account actions": "Действия со счётом",
   "Accounts reappear when Stashi discovers funds.": "Счета снова появятся, когда Stashi обнаружит средства.",
   "All orders in view": "Все видимые ордера",
-  "Amount reduced to what the order book can fill within your slippage limit.": "Сумма уменьшена до объёма, который можно исполнить по книге ордеров в пределах допустимого проскальзывания.",
   "Archived seed accounts": "Архивные счета фразы восстановления",
   "Available for swaps: {amount} {ticker}": "Доступно для обмена: {amount} {ticker}",
   "Browse swap markets": "Обзор рынков обмена",

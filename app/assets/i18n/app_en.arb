@@ -1811,7 +1811,6 @@
   "Back to Swap": "Back to Swap",
   "Account actions": "Account actions",
   "Accounts reappear when Stashi discovers funds.": "Accounts reappear when Stashi discovers funds.",
-  "Amount reduced to what the order book can fill within your slippage limit.": "Amount reduced to what the order book can fill within your slippage limit.",
   "Archived seed accounts": "Archived seed accounts",
   "Browse swap markets": "Browse swap markets",
   "Confirmed swap amounts could not be reconciled with the approved order. Check recovery to try again.": "Confirmed swap amounts could not be reconciled with the approved order. Check recovery to try again.",
