@@ -28,8 +28,9 @@ class SwapQuoteEngine {
   /// the live book still need to be checked before the user can accept it.
   Decimal? fullAmountLimitPercent(
     SwapPlan plan,
-    List<SwapOrderbookLevel> offers,
-  ) {
+    List<SwapOrderbookLevel> offers, {
+    Decimal? minimumPayment,
+  }) {
     final maximum = Decimal.fromInt(maxSwapSlippagePercent).shift(-2);
     if (!plan.hasLimitRemainder ||
         plan.slippageCap >= maximum ||
@@ -38,9 +39,7 @@ class SwapQuoteEngine {
     }
     final SwapPlan wider;
     try {
-      wider = _marketAtLimit(plan, offers, maximum);
-    } on UncollectibleTakerFee {
-      return null;
+      wider = _marketAtLimit(plan, offers, maximum, minimumPayment);
     } on SwapQuoteUnavailableException {
       return null;
     }
@@ -61,25 +60,44 @@ class SwapQuoteEngine {
 
   SwapPlan withMarketExecutionLegs(
     SwapPlan indicative,
-    List<SwapOrderbookLevel> offers,
-  ) {
-    if (indicative.fills.length < 2) {
-      final pay = indicative.side == SwapSide.buyArrr
-          ? indicative.pair.relAsset
-          : indicative.pair.baseAsset;
-      if (indicative.hasMarketFill &&
-          indicative.marketPayAmount < SwapFeePolicy.minimumTakerPayment(pay)) {
-        throw const UncollectibleTakerFee();
-      }
+    List<SwapOrderbookLevel> offers, {
+    Decimal? minimumPayment,
+  }) {
+    final pay = indicative.side == SwapSide.buyArrr
+        ? indicative.pair.relAsset
+        : indicative.pair.baseAsset;
+    final minimum = minimumPayment ?? SwapFeePolicy.minimumTakerPayment(pay);
+    if (indicative.plannedPayAmount < minimum) {
+      throw UncollectibleTakerFee(pay, minimum);
+    }
+    if (minimumPayment == null &&
+        indicative.fills.length == 1 &&
+        indicative.marketPayAmount >= minimum) {
       return indicative;
     }
-    return _marketAtLimit(indicative, offers, indicative.slippageCap);
+    final plan = _marketAtLimit(
+      indicative,
+      offers,
+      indicative.slippageCap,
+      minimum,
+    );
+    if (plan.hasMarketFill) return plan;
+
+    // Do not let an unusable best price silently widen the user's limit.
+    final wider = fullAmountLimitPercent(plan, offers, minimumPayment: minimum);
+    throw SwapQuoteUnavailableException(
+      wider == null
+          ? 'No available orders'.tr
+          : 'Try {percent}% for the full amount. You may get a worse price.'
+                .trArgs({'percent': wider.toStringAsFixed(1)}),
+    );
   }
 
   SwapPlan _marketAtLimit(
     SwapPlan indicative,
     List<SwapOrderbookLevel> offers,
     Decimal cap,
+    Decimal? minimumPayment,
   ) {
     final buy = indicative.side == SwapSide.buyArrr;
     final reference = indicative.referencePriceRelPerArrr;
@@ -91,15 +109,11 @@ class SwapQuoteEngine {
       price: reference * (buy ? Decimal.one + cap : Decimal.one - cap),
       offers: offers,
       market: true,
+      minimumPayment: minimumPayment,
     );
-    if (legs.isEmpty) {
-      throw const SwapQuoteUnavailableException(
-        'Some offers cannot fill this amount. Reduce the amount or place a limit order.',
-      );
-    }
     final arrr = legs.fold(Decimal.zero, (sum, leg) => sum + leg.arrrAmount);
     final rel = legs.fold(Decimal.zero, (sum, leg) => sum + leg.relAmount);
-    final average = _divide(rel, arrr, scale: 12);
+    final average = legs.isEmpty ? reference : _divide(rel, arrr, scale: 12);
     return SwapPlan(
       side: indicative.side,
       pair: indicative.pair,
@@ -182,12 +196,16 @@ class SwapQuoteEngine {
     required Decimal price,
     required List<SwapOrderbookLevel> offers,
     required bool market,
+    Decimal? minimumPayment,
   }) {
     final buy = side == SwapSide.buyArrr;
     final priceLimit = price.toRational();
-    final minimumPayment = SwapFeePolicy.minimumTakerPayment(
-      buy ? pair.relAsset : pair.baseAsset,
-    ).toRational();
+    final floor =
+        (minimumPayment ??
+                SwapFeePolicy.minimumTakerPayment(
+                  buy ? pair.relAsset : pair.baseAsset,
+                ))
+            .toRational();
     final sorted = offers.toList()
       ..sort((a, b) {
         final priceOrder = buy
@@ -198,7 +216,6 @@ class SwapQuoteEngine {
             : (a.orderId ?? '').compareTo(b.orderId ?? '');
       });
     var remaining = amount;
-    var belowFeeMinimum = false;
     final matches = <_Match>[];
     final seen = <String>{};
     for (final offer in sorted) {
@@ -234,11 +251,7 @@ class SwapQuoteEngine {
       }
       // Maker limits are in ARRR. For a buy, convert the payment floor at
       // this offer's exact price before reserving volume for later fills.
-      final feeMinimum = buy ? minimumPayment / exactPrice : minimumPayment;
-      if (maximum < feeMinimum || amount.toRational() < minimumPayment) {
-        belowFeeMinimum = true;
-        continue;
-      }
+      final feeMinimum = buy ? floor / exactPrice : floor;
       final min = makerMinimum > feeMinimum ? makerMinimum : feeMinimum;
       // Taking a complete inverse bid must preserve its exact maker volume.
       // Rounding to eight places before matching can put it below a min=max
@@ -270,8 +283,7 @@ class SwapQuoteEngine {
         }
         if (_reserveForLastFill(matches, side, needed - remaining)) {
           remaining = needed;
-        } else if (amount <= fullPay &&
-            amount.toRational() < minimumPayment + minimumPayment) {
+        } else if (amount <= fullPay && remaining.toRational() < floor) {
           // When the budget cannot support two minima, a single later
           // offer within the original price limit can still fill it.
           volume = matchingVolume(amount);
@@ -298,9 +310,6 @@ class SwapQuoteEngine {
       matches.add((uuid: uuid, minimum: min, amounts: matching));
       remaining -= buy ? rel : arrr;
     }
-    if (market && matches.isEmpty && belowFeeMinimum) {
-      throw const UncollectibleTakerFee();
-    }
     return [
       for (final match in matches)
         SwapExecutionLeg(
@@ -324,6 +333,7 @@ class SwapQuoteEngine {
     required Decimal price,
     required List<SwapOrderbookLevel> offers,
     bool keepRelInSwapBalance = false,
+    Decimal? minimumPayment,
   }) {
     _validateQuoteInput(amount, Decimal.zero);
     if (amount <= Decimal.zero || price <= Decimal.zero) {
@@ -339,6 +349,7 @@ class SwapQuoteEngine {
       price: price,
       offers: offers,
       market: false,
+      minimumPayment: minimumPayment,
     );
     final fills = _fills(legs);
     final marketArrr = legs.fold(

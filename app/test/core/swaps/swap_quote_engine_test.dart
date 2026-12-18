@@ -115,7 +115,13 @@ void main() {
       );
       expect(
         () => engine.withMarketExecutionLegs(request, asks),
-        throwsA(isA<UncollectibleTakerFee>()),
+        throwsA(
+          isA<SwapQuoteUnavailableException>().having(
+            (e) => e.message,
+            'price limit',
+            contains('4.0%'),
+          ),
+        ),
       );
     });
 
@@ -134,7 +140,7 @@ void main() {
       );
       expect(
         () => plan(SwapPair.arrrLtc),
-        throwsA(isA<UncollectibleTakerFee>()),
+        throwsA(isA<SwapQuoteUnavailableException>()),
       );
       expect(plan(SwapPair.arrrVarrr).executionLegs, hasLength(2));
     });

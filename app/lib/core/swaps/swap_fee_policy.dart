@@ -10,8 +10,11 @@ class SwapFeePolicyException implements Exception {
 }
 
 class UncollectibleTakerFee extends SwapFeePolicyException {
-  const UncollectibleTakerFee()
+  const UncollectibleTakerFee(this.asset, this.minimumPayment)
     : super('This fill cannot cover both fees within the 0.5% service fee.');
+
+  final SwapAsset asset;
+  final Decimal minimumPayment;
 }
 
 /// Quotes and settles the service fee in the taker's pay asset.
@@ -31,9 +34,13 @@ class SwapFeePolicy {
         SwapAsset.arrr || SwapAsset.varrr => 1000,
       }).shift(-asset.decimals);
 
-  static Decimal minimumTakerPayment(SwapAsset asset) =>
-      (minimumOutput(asset) * Decimal.fromInt(2) / totalTakerFeeRate)
-          .toDecimal();
+  static Decimal minimumTakerPayment(SwapAsset asset, [Decimal? protocolFee]) {
+    final output = minimumOutput(asset);
+    final protocol = protocolFee != null && protocolFee > output
+        ? protocolFee
+        : output;
+    return ((output + protocol) / totalTakerFeeRate).toDecimal();
+  }
 
   SwapFeeAssessment assessTaker({
     required SwapAsset payAsset,
@@ -56,9 +63,9 @@ class SwapFeePolicy {
     );
     // Apply admission rules only before dispatch. Settlement must still
     // reconcile historical fills under the terms the user approved.
-    if (executedPayAmount < minimumTakerPayment(payAsset) ||
-        assessment.appFee.amount < minimumOutput(payAsset)) {
-      throw const UncollectibleTakerFee();
+    final minimum = minimumTakerPayment(payAsset, protocol.amount);
+    if (executedPayAmount < minimum) {
+      throw UncollectibleTakerFee(payAsset, minimum);
     }
     return assessment;
   }
@@ -161,7 +168,10 @@ class SwapFeePolicy {
       );
     }
     if (protocolFee.amount > target) {
-      throw const UncollectibleTakerFee();
+      throw UncollectibleTakerFee(
+        payAsset,
+        minimumTakerPayment(payAsset, protocolFee.amount),
+      );
     }
     final appAmount = target - protocolFee.amount;
     return SwapFeeAssessment(

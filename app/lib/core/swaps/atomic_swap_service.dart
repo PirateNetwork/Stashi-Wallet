@@ -172,6 +172,11 @@ class AtomicSwapService {
             plan,
             estimateArrrPayout,
             shouldContinue,
+            (minimum) => _planner.withMarketExecutionLegs(
+              plan,
+              offers,
+              minimumPayment: minimum,
+            ),
           );
           return _newQuote(walletId, pair, assessed.plan, assessed.preimage);
         }
@@ -206,21 +211,39 @@ class AtomicSwapService {
     }
   }
 
-  Future<({SwapPlan plan, Map<String, dynamic> preimage})> _assessLegs(
+  Future<({SwapPlan plan, Map<String, dynamic>? preimage})> _assessLegs(
     SwapPlan plan,
     Future<Decimal> Function() estimateArrrPayout,
     bool Function()? shouldContinue,
+    SwapPlan Function(Decimal minimumPayment) replan,
   ) {
     var expired = false;
-    final appraisal = _feePreviewTail.then((_) {
-      return _assessLegBatches(plan, estimateArrrPayout, () {
+    final appraisal = _feePreviewTail.then((_) async {
+      void requireCurrent() {
         if (expired) {
           throw SwapQuoteUnavailableException(
             'Fee estimates took too long. Try again.'.tr,
           );
         }
         _requireCurrentQuote(shouldContinue);
-      });
+      }
+
+      try {
+        return await _assessLegBatches(
+          plan,
+          estimateArrrPayout,
+          requireCurrent,
+        );
+      } on UncollectibleTakerFee catch (error) {
+        // KDF prices the payment, not the maker ID. Rematch once with
+        // the observed floor, inside the original deadline and price cap.
+        requireCurrent();
+        final revised = replan(error.minimumPayment);
+        if (revised.limitPriceRelPerArrr == null && revised.hasLimitRemainder) {
+          return (plan: revised, preimage: null);
+        }
+        return _assessLegBatches(revised, estimateArrrPayout, requireCurrent);
+      }
     });
     // Keep this queue tied to the real batch, even if the result has timed
     // out for the caller. Read-only RPCs already sent may still be draining.
@@ -347,14 +370,16 @@ class AtomicSwapService {
     final buy = side == SwapSide.buyArrr;
     final book = await _engine.loadOrderbook(pair);
     _requireCurrentQuote(shouldContinue);
-    var plan = _planner.planLimit(
+    SwapPlan match([Decimal? minimum]) => _planner.planLimit(
       side: side,
       pair: pair,
       amount: amount,
       price: price,
       offers: buy ? book.asks : book.bids,
+      minimumPayment: minimum,
       keepRelInSwapBalance: !buy && keepRelInSwapBalance,
     );
+    var plan = match();
     Map<String, dynamic>? preimage;
     try {
       final pay = buy ? pair.relAsset : pair.baseAsset;
@@ -386,6 +411,7 @@ class AtomicSwapService {
         plan,
         estimateArrrPayout,
         shouldContinue,
+        match,
       );
       plan = assessed.plan;
       preimage = assessed.preimage;

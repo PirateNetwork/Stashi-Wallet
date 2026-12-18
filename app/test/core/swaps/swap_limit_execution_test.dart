@@ -287,6 +287,27 @@ void main() {
     },
   );
 
+  test('a higher live fee skips the first bid and requotes the next', () async {
+    engine.bids = [
+      offer(1, '0.005', '0.0045', minimum: '0'),
+      offer(2, '100', '0.0044'),
+    ];
+    engine.protocolMinimum = d('0.00003');
+    final market = await service.quoteSellArrr(
+      walletId: 'wallet',
+      arrrAmount: d('80'),
+      keepRelInSwapBalance: true,
+    );
+    expect(market.plan.executionLegs.single.orderId, engine.bids.last.orderId);
+    expect(market.plan.marketPayAmount, d('80'));
+    expect(market.plan.hasCurrentFeeAssessment, isTrue);
+    final limit = await quote();
+    expect(limit.plan.executionLegs.first.orderId, engine.bids.last.orderId);
+    expect(limit.plan.takerPayAmount, d('80'));
+    expect(limit.plan.hasCurrentFeeAssessment, isTrue);
+    expect(engine.dispatched, isEmpty);
+  });
+
   test('a sell skips a bid below the ARRR fee floor', () async {
     engine.bids = [
       offer(1, '0.00399999', '0.0045', minimum: '0'),
@@ -1141,6 +1162,7 @@ class _Engine extends KdfSwapEngine {
   final List<PreparedKdfWithdrawal> withdrawals = [];
   Decimal receiveFee = Decimal.zero;
   Decimal protocolRate = d('0.001');
+  Decimal protocolMinimum = Decimal.zero;
   Decimal spendable = d('1000');
   Decimal? makerMinimum;
   int previews = 0;
@@ -1200,12 +1222,13 @@ class _Engine extends KdfSwapEngine {
       'amount': amount.toString(),
       'paid_from_trading_vol': deducted,
     };
+    final protocol = (leg.payAmount(side) * protocolRate).floor(scale: 8);
     return {
       'result': {
         if (!leg.isMaker)
           'taker_fee': fee(
             pay,
-            (leg.payAmount(side) * protocolRate).floor(scale: 8),
+            protocol < protocolMinimum ? protocolMinimum : protocol,
             deducted: false,
           ),
         'base_coin_fee': fee(pay, Decimal.zero, deducted: false),
