@@ -453,7 +453,11 @@ jobs:
         run: |
           set -euo pipefail
           cd crates
-          # Arti's ssh-key-fork-arti still requires rsa 0.9.
+          # Recheck Arti's rsa dependency before the next release.
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != v1.3.3 && "$GITHUB_REF_NAME" != v1.3.3-* ]]; then
+            echo 'Review the RUSTSEC-2023-0071 exception before releasing beyond v1.3.3.' >&2
+            exit 1
+          fi
           audit_args=(--ignore RUSTSEC-2023-0071)
           packages=$(cargo tree --locked --workspace --all-features --target all --prefix none)
           test -n "$packages"

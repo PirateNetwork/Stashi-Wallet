@@ -3,7 +3,7 @@
 [advisories]
 # Fail on any vulnerability
 ignore = [
-    # RUSTSEC-2023-0071 affects rsa via Arti; no fixed upgrade is available yet.
+    # Through v1.3.3. Arti still requires rsa 0.9. CI checks the release tag.
     "RUSTSEC-2023-0071",
 ]
 

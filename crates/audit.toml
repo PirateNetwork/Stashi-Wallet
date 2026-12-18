@@ -1,2 +1,3 @@
 [advisories]
+# Through v1.3.3. Arti still requires rsa 0.9. CI checks the release tag.
 ignore = ["RUSTSEC-2023-0071"]

@@ -9,7 +9,7 @@ unmaintained = "workspace"
 # Error on unsound advisories for workspace deps only.
 unsound = "workspace"
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "Arti's ssh-key-fork-arti requires rsa 0.9, which excludes the fix in 0.10." },
+    { id = "RUSTSEC-2023-0071", reason = "Through v1.3.3. Arti's tor-llcrypto and ssh-key-fork-arti require rsa 0.9, excluding the fix in 0.10." },
 ]
 
 [licenses]
