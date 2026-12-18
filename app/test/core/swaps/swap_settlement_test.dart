@@ -894,24 +894,24 @@ void main() {
   test(
     'an atomic-unit reduction in principal can keep the same rounded fee',
     () async {
-      engine.quotedProtocolFee = '0.00002';
-      final active = await started(amount: '0.02004002');
+      engine.quotedProtocolFee = '0.0000546';
+      final active = await started(amount: '0.02204002');
       final intent = active.copyWith(status: SwapIntentStatus.recoveryRequired);
       await store.upsert(intent);
       final gross = intent.plan.marketArrrAmount;
       engine.fills['fill'] = engine.fill(
         'fill',
-        principal: '0.02004001',
+        principal: '0.02204001',
         gross: gross.toString(),
         net: (gross - d('0.0001')).toString(),
-        protocolAmount: '0.00002',
+        protocolAmount: '0.0000546',
       );
       engine.confirmed = true;
       final completed = await orchestrator.reconcile(intent);
       expect(completed.status, SwapIntentStatus.completed);
-      expect(completed.actualPayAmount, d('0.02004001'));
+      expect(completed.actualPayAmount, d('0.02204001'));
       final fee = engine.broadcasts.singleWhere((tx) => tx.coin == 'LTC');
-      expect(fee.amount + d('0.00002'), d('0.00010020'));
+      expect(fee.amount + d('0.0000546'), d('0.00011020'));
       await orchestrator.reconcile(intent);
       expect(engine.broadcasts, hasLength(2));
     },

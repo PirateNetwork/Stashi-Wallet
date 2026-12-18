@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 // Read and close the SDK's temporary database in the upgrade test.
@@ -14,10 +15,23 @@ import 'package:komodo_coins/komodo_coins.dart';
 import 'package:komodo_defi_rpc_methods/komodo_defi_rpc_methods.dart';
 import 'package:komodo_defi_types/komodo_defi_types.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_servers.dart';
+import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('fee output floors match the KDF startup registry', () async {
+    final coins = await StartupCoinsProvider.fetchRawCoinsForStartup();
+    for (final asset in SwapAsset.values) {
+      final coin = coins.singleWhere((entry) => entry['coin'] == asset.ticker);
+      final atoms = coin['dust'] as int? ?? 1000;
+      expect(
+        SwapFeePolicy.minimumOutput(asset),
+        Decimal.fromInt(atoms).shift(-asset.decimals),
+      );
+    }
+  });
 
   final bundled = rootBundle.loadString('assets/swaps/servers-v1.json');
 

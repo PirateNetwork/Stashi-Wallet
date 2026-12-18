@@ -9,6 +9,11 @@ class SwapFeePolicyException implements Exception {
   String toString() => message;
 }
 
+class UncollectibleTakerFee extends SwapFeePolicyException {
+  const UncollectibleTakerFee()
+    : super('This fill cannot cover both fees within the 0.5% service fee.');
+}
+
 /// Quotes and settles the service fee in the taker's pay asset.
 ///
 /// The protocol amount comes from KDF, including its minimum/discount rules.
@@ -16,6 +21,19 @@ class SwapFeePolicyException implements Exception {
 /// the app never exceeds the disclosed 0.5% through rounding.
 class SwapFeePolicy {
   const SwapFeePolicy();
+
+  // KDF uses the configured dust amount (default 1000 atoms) as the
+  // protocol fee floor on netid 8762. Reserve a second output of at least
+  // that size for Stashi, even if this is the only fill that succeeds.
+  static Decimal minimumOutput(SwapAsset asset) =>
+      Decimal.fromInt(switch (asset) {
+        SwapAsset.ltc => 5460,
+        SwapAsset.arrr || SwapAsset.varrr => 1000,
+      }).shift(-asset.decimals);
+
+  static Decimal minimumTakerPayment(SwapAsset asset) =>
+      (minimumOutput(asset) * Decimal.fromInt(2) / totalTakerFeeRate)
+          .toDecimal();
 
   SwapFeeAssessment assessTaker({
     required SwapAsset payAsset,
@@ -25,7 +43,7 @@ class SwapFeePolicy {
   }) {
     final result = _result(preimage);
     final protocol = _readFee(result, 'taker_fee', SwapFeeKind.protocol);
-    return assessExecuted(
+    final assessment = assessExecuted(
       payAsset: payAsset,
       executedPayAmount: executedPayAmount,
       protocolFee: protocol,
@@ -36,6 +54,13 @@ class SwapFeePolicy {
       ],
       pair: pair,
     );
+    // Apply admission rules only before dispatch. Settlement must still
+    // reconcile historical fills under the terms the user approved.
+    if (executedPayAmount < minimumTakerPayment(payAsset) ||
+        assessment.appFee.amount < minimumOutput(payAsset)) {
+      throw const UncollectibleTakerFee();
+    }
+    return assessment;
   }
 
   SwapFeeAssessment assessMaker({
@@ -136,9 +161,7 @@ class SwapFeePolicy {
       );
     }
     if (protocolFee.amount > target) {
-      throw const SwapFeePolicyException(
-        'The protocol minimum exceeds the 0.5% service fee. Increase the trade amount.',
-      );
+      throw const UncollectibleTakerFee();
     }
     final appAmount = target - protocolFee.amount;
     return SwapFeeAssessment(

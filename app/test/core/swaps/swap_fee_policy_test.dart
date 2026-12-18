@@ -88,11 +88,27 @@ void main() {
     );
   });
 
-  test('protocol minimum equal to the cap leaves zero app fee', () {
-    final terms = policy.assessTaker(
+  test('a new taker must leave a transferable service fee', () {
+    SwapFeeAssessment quote(String protocol) => policy.assessTaker(
       payAsset: SwapAsset.ltc,
       executedPayAmount: Decimal.one,
-      preimage: _preimage(protocol: '0.005'),
+      preimage: _preimage(protocol: protocol),
+    );
+    expect(() => quote('0.005'), throwsA(isA<UncollectibleTakerFee>()));
+    expect(() => quote('0.00494541'), throwsA(isA<UncollectibleTakerFee>()));
+    expect(quote('0.00494540').appFee.amount, Decimal.parse('0.00005460'));
+  });
+
+  test('previously executed zero-share fills still reconcile', () {
+    final terms = policy.assessExecuted(
+      payAsset: SwapAsset.ltc,
+      executedPayAmount: Decimal.one,
+      protocolFee: SwapFeeAmount(
+        asset: SwapAsset.ltc,
+        kind: SwapFeeKind.protocol,
+        amount: Decimal.parse('0.005'),
+      ),
+      networkFees: const [],
     );
     expect(terms.appFee.amount, Decimal.zero);
     expect(terms.totalServiceFee.amount, Decimal.parse('0.005'));
