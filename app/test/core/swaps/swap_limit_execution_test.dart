@@ -287,6 +287,35 @@ void main() {
     },
   );
 
+  test(
+    'a fee rematch uses the same floor for the full amount suggestion',
+    () async {
+      engine.bids = [
+        offer(1, '9.5', '1'),
+        offer(2, '0.5', '1', minimum: '0'),
+        offer(3, '0.5', '1.015', minimum: '0'),
+        offer(4, '10', '1.02', minimum: '0'),
+      ];
+      // The last 0.5 LTC fits before KDF reports its higher minimum.
+      engine.protocolMinimum = d('0.0025');
+      Future<SwapQuote> buy(String cap) => service.quoteBuyArrr(
+        walletId: 'wallet',
+        ltcAmount: d('10'),
+        slippageCap: d(cap),
+      );
+      final partial = await buy('0.01');
+      expect(partial.plan.plannedPayAmount, d('10'));
+      expect(partial.plan.marketPayAmount, d('9.5'));
+      expect(partial.plan.hasCurrentFeeAssessment, isFalse);
+      expect(partial.fullAmountLimitPercent, d('2'));
+      final full = await buy('0.02');
+      expect(full.plan.marketPayAmount, d('10'));
+      expect(full.plan.hasCurrentFeeAssessment, isTrue);
+      expect(full.plan.executionLegs.last.orderId, engine.bids[3].orderId);
+      expect(engine.dispatched, isEmpty);
+    },
+  );
+
   test('a higher live fee skips the first bid and requotes the next', () async {
     engine.bids = [
       offer(1, '0.005', '0.0045', minimum: '0'),

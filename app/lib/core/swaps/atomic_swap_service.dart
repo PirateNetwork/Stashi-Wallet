@@ -153,31 +153,40 @@ class AtomicSwapService {
           );
     final offers = side == SwapSide.buyArrr ? book.asks : book.bids;
     plan = _planner.withMarketExecutionLegs(plan, offers);
-    if (plan.hasLimitRemainder) {
-      // Partial market quotes cannot be accepted. Estimate fees only after
-      // the user selects a fillable amount or changes the price limit.
-      return _newQuote(
-        walletId,
-        pair,
-        plan,
-        null,
-        fullAmountLimitPercent: _planner.fullAmountLimitPercent(plan, offers),
-      );
-    }
+    // A wider price limit must still exclude fills ruled out by KDF.
+    SwapQuote partial(SwapPlan matched, {Decimal? minimumPayment}) => _newQuote(
+      walletId,
+      pair,
+      matched,
+      null,
+      fullAmountLimitPercent: _planner.fullAmountLimitPercent(
+        matched,
+        offers,
+        minimumPayment: minimumPayment,
+      ),
+    );
+    if (plan.hasLimitRemainder) return partial(plan);
     Map<String, dynamic>? preimage;
     if (plan.hasMarketFill) {
       try {
         if (plan.executionLegs.isNotEmpty) {
+          Decimal? observedMinimum;
           final assessed = await _assessLegs(
             plan,
             estimateArrrPayout,
             shouldContinue,
-            (minimum) => _planner.withMarketExecutionLegs(
-              plan,
-              offers,
-              minimumPayment: minimum,
-            ),
+            (minimum) {
+              observedMinimum = minimum;
+              return _planner.withMarketExecutionLegs(
+                plan,
+                offers,
+                minimumPayment: minimum,
+              );
+            },
           );
+          if (assessed.plan.hasLimitRemainder) {
+            return partial(assessed.plan, minimumPayment: observedMinimum);
+          }
           return _newQuote(walletId, pair, assessed.plan, assessed.preimage);
         }
         preimage = await _engine.tradePreimageForPlan(plan, pair: pair);
