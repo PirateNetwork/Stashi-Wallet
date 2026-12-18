@@ -75,10 +75,85 @@ void main() {
       expect(plan.hasLimitRemainder, isTrue);
     });
 
+    test('a small best ask does not block an otherwise fillable buy', () {
+      final asks = [
+        offer(1, '0.0041475323', min: '0.15', size: '0.248807375'),
+        offer(2, '0.00415838', size: '400'),
+      ];
+      final request = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.parse('1.5'),
+        asks: asks,
+      );
+      final plan = engine.withMarketExecutionLegs(request, asks);
+      expect(plan.executionLegs.single.orderId, asks.last.orderId);
+      expect(plan.marketPayAmount, Decimal.parse('1.5'));
+      expect(plan.referencePriceRelPerArrr, asks.first.priceRelPerArrr);
+    });
+
+    test('one eligible offer can replace two subminimum fills', () {
+      final asks = [
+        offer(1, '1', min: '0', size: '0.022'),
+        offer(2, '1.01', min: '0'),
+      ];
+      final request = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.parse('0.03'),
+        asks: asks,
+      );
+      final plan = engine.withMarketExecutionLegs(request, asks);
+      expect(plan.executionLegs.single.orderId, asks.last.orderId);
+      expect(plan.marketPayAmount, Decimal.parse('0.03'));
+    });
+
+    test('a small best ask cannot widen the price limit', () {
+      final asks = [
+        offer(1, '1', min: '0', size: '0.001'),
+        offer(2, '1.04', min: '0'),
+      ];
+      final request = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.one,
+        asks: asks,
+      );
+      expect(
+        () => engine.withMarketExecutionLegs(request, asks),
+        throwsA(isA<UncollectibleTakerFee>()),
+      );
+    });
+
+    test('multiple small offers cannot pool their fee budgets', () {
+      final asks = [
+        offer(1, '1', min: '0', size: '0.015'),
+        offer(2, '1', min: '0', size: '0.015'),
+      ];
+      SwapPlan plan(SwapPair pair) => engine.withMarketExecutionLegs(
+        engine.planBuyArrr(
+          relAmount: Decimal.parse('0.03'),
+          asks: asks,
+          pair: pair,
+        ),
+        asks,
+      );
+      expect(
+        () => plan(SwapPair.arrrLtc),
+        throwsA(isA<UncollectibleTakerFee>()),
+      );
+      expect(plan(SwapPair.arrrVarrr).executionLegs, hasLength(2));
+    });
+
+    test('a buy reserves both fees for the final fill', () {
+      final asks = [offer(1, '1', min: '0'), offer(2, '1', min: '0')];
+      final request = engine.planBuyArrrWithLtc(
+        ltcAmount: Decimal.parse('10.001'),
+        asks: asks,
+      );
+      final plan = engine.withMarketExecutionLegs(request, asks);
+      expect(plan.executionLegs.last.relAmount, Decimal.parse('0.02184'));
+      expect(plan.marketPayAmount, Decimal.parse('10.001'));
+    });
+
     test('a buy reserves the last maker minimum in quote-coin atoms', () {
-      final asks = [offer(1, '0.0025'), offer(2, '0.00256')];
+      final asks = [offer(1, '0.025'), offer(2, '0.0256')];
       SwapPlan buy(String cap) => engine.planBuyArrrWithLtc(
-        ltcAmount: Decimal.parse('0.025256'),
+        ltcAmount: Decimal.parse('0.25256'),
         asks: asks,
         slippageCap: Decimal.parse(cap),
       );
@@ -89,8 +164,8 @@ void main() {
       final plan = engine.withMarketExecutionLegs(buy('0.024'), asks);
       expect(plan.hasLimitRemainder, isFalse);
       expect(plan.executionLegs.last.arrrAmount, Decimal.one);
-      expect(plan.executionLegs.first.relAmount, Decimal.parse('0.022696'));
-      expect(plan.marketPayAmount, Decimal.parse('0.025256'));
+      expect(plan.executionLegs.first.relAmount, Decimal.parse('0.22696'));
+      expect(plan.marketPayAmount, Decimal.parse('0.25256'));
     });
 
     test('two earlier fills can share the cost of a final minimum', () {

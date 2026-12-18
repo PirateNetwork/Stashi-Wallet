@@ -109,7 +109,10 @@ void main() {
     );
     final fills = SwapOrderProgress.recoveryFills(saved);
     expect(fills.keys, ['second', 'maker-a', 'maker-b']);
-    expect(fills['second'], (number: 2, payAmount: intent.plan.executionLegs[1].arrrAmount));
+    expect(fills['second'], (
+      number: 2,
+      payAmount: intent.plan.executionLegs[1].arrrAmount,
+    ));
     expect(fills['maker-a'], (number: 3, payAmount: null));
     expect(fills['maker-b'], (number: 4, payAmount: null));
     final ambiguous = saved.copyWith(
@@ -121,7 +124,10 @@ void main() {
         },
       },
     );
-    expect(SwapOrderProgress.recoveryFills(ambiguous)['second']!.payAmount, isNull);
+    expect(
+      SwapOrderProgress.recoveryFills(ambiguous)['second']!.payAmount,
+      isNull,
+    );
   });
 
   test('one full matching maker produces taker fees rather than a zero-fee maker label', () async {
@@ -280,6 +286,28 @@ void main() {
       expect(engine.dispatched, isEmpty);
     },
   );
+
+  test('a sell skips a bid below the ARRR fee floor', () async {
+    engine.bids = [
+      offer(1, '0.00399999', '0.0045', minimum: '0'),
+      offer(2, '0.004', '0.0044', minimum: '0'),
+    ];
+    engine.protocolRate = d('0.0025');
+    final plan = (await quote()).plan;
+    expect(plan.takerPayAmount, d('0.004'));
+    expect(plan.executionLegs.first.orderId, engine.bids.last.orderId);
+    expect(plan.executionLegs.last.isMaker, isTrue);
+    expect(plan.feeAssessment!.appFee.amount, d('0.00001'));
+  });
+
+  test('a new protocol fee can rule out a taker leg before dispatch', () async {
+    engine.bids = [offer(1, '40', '0.0043')];
+    final intent = await accept(await quote(amount: '20'));
+    engine.protocolRate = d('0.005');
+    await service.dispatch(intent, maker: false);
+    expect(engine.dispatched.single.isMaker, isTrue);
+    expect(engine.dispatched.single.arrrAmount, d('20'));
+  });
 
   test(
     'exact minimum changed after review prevents dispatch of the old volume',
@@ -1068,11 +1096,17 @@ void main() {
     expect(full.plan.hasCurrentFeeAssessment, isTrue);
     expect(full.plan.marketPayAmount, d('64.6'));
     expect(full.plan.marketRelAmount, d('0.16144'));
-    expect(full.plan.executionLegs.map((leg) => leg.arrrAmount), [d('63.6'), d('1')]);
+    expect(full.plan.executionLegs.map((leg) => leg.arrrAmount), [
+      d('63.6'),
+      d('1'),
+    ]);
     expect(full.plan.executionLegs.any((leg) => leg.isMaker), isFalse);
     expect(engine.dispatched, isEmpty);
 
-    engine.bids = [offer(1, '64.5', '0.0025', minimum: '64.5'), engine.bids.last];
+    engine.bids = [
+      offer(1, '64.5', '0.0025', minimum: '64.5'),
+      engine.bids.last,
+    ];
     expect((await sell('0.01')).fullAmountLimitPercent, isNull);
   });
 
@@ -1106,6 +1140,7 @@ class _Engine extends KdfSwapEngine {
   final confirmedFunding = <String>{};
   final List<PreparedKdfWithdrawal> withdrawals = [];
   Decimal receiveFee = Decimal.zero;
+  Decimal protocolRate = d('0.001');
   Decimal spendable = d('1000');
   Decimal? makerMinimum;
   int previews = 0;
@@ -1170,7 +1205,7 @@ class _Engine extends KdfSwapEngine {
         if (!leg.isMaker)
           'taker_fee': fee(
             pay,
-            (leg.payAmount(side) * d('0.001')).floor(scale: 8),
+            (leg.payAmount(side) * protocolRate).floor(scale: 8),
             deducted: false,
           ),
         'base_coin_fee': fee(pay, Decimal.zero, deducted: false),

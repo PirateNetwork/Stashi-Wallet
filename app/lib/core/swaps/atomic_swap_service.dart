@@ -1225,6 +1225,9 @@ class AtomicSwapService {
               preimage: preview,
               pair: intent.pair,
             );
+    } on UncollectibleTakerFee {
+      // The fresh preimage ruled out this leg before submission.
+      return skip();
     } on KdfSwapEngineException catch (error) {
       if (overlapsSettlement && isKdfInsufficientBalanceError(error)) {
         return null;
