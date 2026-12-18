@@ -1,4 +1,5 @@
 {
+  "Minimum market payment per fill is {amount}.": "Il pagamento minimo per ogni esecuzione a mercato è di {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi continuerà a provare a riscuotere la commissione di servizio approvata se può verificarne l’importo.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "I saldi disponibili escludono i fondi riservati agli ordini e ai prelievi in sospeso.",
   "Withdrawal": "Prelievo",

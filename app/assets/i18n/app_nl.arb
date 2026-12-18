@@ -1,4 +1,5 @@
 {
+  "Minimum market payment per fill is {amount}.": "De minimale betaling per marktuitvoering is {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi blijft proberen de goedgekeurde servicekosten te innen als het bedrag kan worden geverifieerd.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Beschikbare saldi zijn exclusief bedragen die zijn gereserveerd voor openstaande orders en opnames.",
   "Withdrawal": "Opname",

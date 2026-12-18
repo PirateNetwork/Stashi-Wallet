@@ -7,9 +7,15 @@
 library;
 
 import '../i18n/arb_text_localizer.dart';
+import 'swap_fee_policy.dart';
 import 'swap_keychain_access.dart';
 
 String friendlySwapError(Object? error) {
+  if (error is UncollectibleTakerFee) {
+    return 'Minimum market payment per fill is {amount}.'.trArgs({
+      'amount': '${error.minimumPayment} ${error.asset.ticker}',
+    });
+  }
   if (error == null) return 'Something went wrong with the swap.'.tr;
   if (error is SwapKeychainAccessDeclined) {
     return 'Keychain access was declined. Select Retry to open the macOS prompt again.'

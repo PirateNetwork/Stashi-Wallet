@@ -1,4 +1,5 @@
 {
+  "Minimum market payment per fill is {amount}.": "시장가 주문의 체결 건당 최소 결제액은 {amount}입니다.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi는 금액을 확인할 수 있으면 승인된 서비스 수수료 청구를 계속 시도합니다.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "사용 가능 잔액에는 대기 중인 주문 및 출금을 위해 확보된 금액이 포함되지 않습니다.",
   "Withdrawal": "출금",

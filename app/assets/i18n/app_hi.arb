@@ -1,4 +1,5 @@
 {
+  "Minimum market payment per fill is {amount}.": "हर बाज़ार सौदे के लिए न्यूनतम भुगतान {amount} है।",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "अगर Stashi राशि की पुष्टि कर सकता है, तो वह स्वीकृत सेवा शुल्क लेने की कोशिश जारी रखेगा।",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "उपलब्ध शेष राशि में लंबित ऑर्डर और निकासी के लिए आरक्षित धन शामिल नहीं है।",
   "Withdrawal": "निकासी",

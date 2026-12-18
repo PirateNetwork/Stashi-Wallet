@@ -1,4 +1,5 @@
 {
+  "Minimum market payment per fill is {amount}.": "Her piyasa işlemi için minimum ödeme {amount} tutarındadır.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi tutarı doğrulayabilirse onaylanan hizmet ücretini tahsil etmeyi denemeye devam edecek.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Kullanılabilir bakiyelere bekleyen emirler ve para çekme işlemleri için ayrılan tutarlar dahil değildir.",
   "Withdrawal": "Para çekme",
