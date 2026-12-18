@@ -23,6 +23,24 @@ class SwapQuoteEngine {
 
   static final Decimal defaultSlippageCap = Decimal.parse('0.03');
 
+  /// How much of the larger request can the smaller quote's makers fill?
+  /// Recompute from their advertised volumes: reserving the final maker's
+  /// minimum may have reduced the preceding fills in the larger quote.
+  Decimal marketCapacityForMakers(
+    SwapPlan request,
+    List<SwapMarketFill> fills,
+    List<SwapOrderbookLevel> offers,
+  ) {
+    final ids = fills.map((fill) => fill.orderId).whereType<String>().toSet();
+    final selected = offers.where((offer) => ids.contains(offer.orderId));
+    return _marketAtLimit(
+      request,
+      selected.toList(),
+      request.slippageCap,
+      null,
+    ).marketPayAmount;
+  }
+
   /// The smallest selectable limit covering the requested principal in this
   /// snapshot. Use the same matching rules as a fresh market quote. Fees and
   /// the live book still need to be checked before the user can accept it.

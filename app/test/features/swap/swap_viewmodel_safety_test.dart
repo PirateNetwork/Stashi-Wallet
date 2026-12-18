@@ -14,6 +14,7 @@ import 'package:pirate_wallet/core/swaps/swap_models.dart';
 import 'package:pirate_wallet/core/swaps/swap_order_progress.dart';
 import 'package:pirate_wallet/core/swaps/swap_orchestrator.dart';
 import 'package:pirate_wallet/core/swaps/swap_providers.dart';
+import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:pirate_wallet/features/swap/swap_viewmodel.dart';
 import 'package:test/test.dart';
 
@@ -983,6 +984,53 @@ void main() {
     },
   );
 
+  for (final (capacity, secondMaker, expected, needsConsent) in [
+    ('5.44556', '1', '5.44556', false),
+    ('5.44556', '0.022', '5.44556', false),
+    ('5.44555', '1', '5.44555107', false),
+    ('5.44557097', null, '5.44557097', false),
+    ('5.44557096', null, '5.44557096', false),
+    ('5.44557095', null, '5.44557095', true),
+  ]) {
+    test(
+      'Max with $capacity LTC of depth and second maker $secondMaker',
+      () async {
+        final balance = Decimal.parse('5.47282882');
+        final engine = _MakerFees()
+          ..balanceOverride = balance
+          ..asks = [
+            for (final (i, size) in [capacity, ?secondMaker].indexed)
+              SwapOrderbookLevel(
+                priceLtcPerArrr: Decimal.parse('0.01'),
+                arrrAmount: Decimal.parse(size).shift(2),
+                orderId: '00000000-0000-4000-8000-00000000000$i',
+                raw: {'base_min_volume': '1'},
+              ),
+          ];
+        final harness = _Harness(engine);
+        addTearDown(harness.dispose);
+        await harness.ready();
+        harness.vm.setFundingSource(SwapFundingSource.swapBalance);
+        await harness.vm.usePayBalancePortion(100);
+        final state = harness.state;
+        expect(state.quoteError, isNull);
+        if (needsConsent) {
+          expect(state.quote, isNull);
+          expect(state.capNotice!.payAmount, Decimal.parse(expected));
+        } else {
+          expect(state.capNotice, isNull);
+          final quote = state.quote!;
+          expect(quote.plan.marketPayAmount, Decimal.parse(expected));
+          expect(
+            await engine.fundingRequirement(quote),
+            lessThanOrEqualTo(balance),
+          );
+          expect(quote.plan.hasCurrentFeeAssessment, isTrue);
+        }
+      },
+    );
+  }
+
   test('Max treats funded swap balance as an all-in budget including service and miner fees', () async {
     final engine = _ControlledOrchestrator();
     final harness = _Harness(engine);
@@ -1236,6 +1284,7 @@ void main() {
 
 SwapQuote _quote(
   Decimal principal, {
+  List<SwapMarketFill> fills = const [],
   String id = 'quote',
   SwapSide side = SwapSide.buyArrr,
   Decimal? remainderArrr,
@@ -1253,7 +1302,12 @@ SwapQuote _quote(
       amount: (principal * Decimal.parse('0.0013')).floor(scale: 8),
       kind: SwapFeeKind.protocol,
     ),
-    networkFees: [SwapFeeAmount(asset: pay, amount: Decimal.parse('0.00003'))],
+    networkFees: [
+      SwapFeeAmount(
+        asset: pay,
+        amount: Decimal.parse(fills.length > 1 ? '0.00005' : '0.00003'),
+      ),
+    ],
   );
   return SwapQuote(
     id: id,
@@ -1275,7 +1329,7 @@ SwapQuote _quote(
       remainderArrrAmount: remainderArrr ?? Decimal.zero,
       slippageCap: Decimal.parse('0.05'),
       realizedSlippage: Decimal.zero,
-      fills: const [],
+      fills: fills,
       appFeeArrrAmount: Decimal.zero,
       feeAssessment: fees,
     ),
@@ -1598,6 +1652,28 @@ class _RecoveryOrchestrator extends _ControlledOrchestrator {
   }) {
     reconciliations.add(supplied.id);
     return recoveryResult?.future ?? Future.value(supplied);
+  }
+}
+
+class _MakerFees extends _ControlledOrchestrator {
+  @override
+  Future<SwapQuote> quoteBuy({
+    required String walletId,
+    required Decimal ltcAmount,
+    Decimal? slippageCap,
+    SwapPair pair = SwapPair.arrrLtc,
+    bool Function()? shouldContinue,
+  }) async {
+    final plan = const SwapQuoteEngine().planBuyArrrWithLtc(
+      ltcAmount: ltcAmount,
+      asks: asks,
+      slippageCap: slippageCap,
+    );
+    return _quote(
+      plan.marketPayAmount,
+      fills: plan.fills,
+      remainderLtc: plan.remainderLtcAmount,
+    );
   }
 }
 

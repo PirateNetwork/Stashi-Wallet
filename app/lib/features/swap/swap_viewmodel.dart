@@ -2765,8 +2765,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     var principal = budget;
     var marketCeiling = budget;
     Decimal? fullAmountLimitPercent;
-    ({SwapQuote quote, Decimal fundingFee})? approved;
-    for (var attempt = 0; attempt < 5; attempt++) {
+    ({SwapQuote quote, Decimal fundingFee, Decimal total})? approved;
+    var checkingBoundary = false;
+    // Allow for an initial depth check, five fee estimates, and one final
+    // quote if the fee changes at a maker boundary.
+    for (var attempt = 0; attempt < 7; attempt++) {
       _requireCurrentPortion(current);
       final quote = limit
           ? await orchestrator.quoteLimit(
@@ -2797,6 +2800,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
             );
       _requireCurrentPortion(current);
       if (!limit && quote.plan.hasLimitRemainder) {
+        if (checkingBoundary) break;
         final fillable = quote.plan.marketPayAmount.floor(scale: pay.decimals);
         if (fillable <= Decimal.zero || fillable >= principal) {
           throw const SwapOrchestratorException(
@@ -2816,7 +2820,8 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           ? (await orchestrator.previewNativeFunding(quote)).networkFee
           : Decimal.zero;
       _requireCurrentPortion(current);
-      final affordable = (principal + budget - required - fundingFee).floor(
+      final total = required + fundingFee;
+      final affordable = (principal + budget - total).floor(
         scale: pay.decimals,
       );
       final next = affordable < marketCeiling ? affordable : marketCeiling;
@@ -2824,13 +2829,41 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
         throw StateError('This balance does not cover the blockchain costs.');
       }
       if (quote.plan.hasCurrentFeeAssessment &&
-          required + fundingFee <= budget &&
+          total <= budget &&
           (approved == null ||
               quote.plan.plannedPayAmount >
                   approved.quote.plan.plannedPayAmount)) {
-        approved = (quote: quote, fundingFee: fundingFee);
+        approved = (quote: quote, fundingFee: fundingFee, total: total);
       }
-      if (next == principal) break;
+      if (checkingBoundary || next == principal) break;
+      // The higher fee can send the next estimate back to a payment we
+      // already know fits. Try the last amount before the extra fill, using
+      // the same quote and funding checks as every other candidate.
+      if (!limit &&
+          total > budget &&
+          approved != null &&
+          next <= approved.quote.plan.marketPayAmount &&
+          quote.plan.fills.length > approved.quote.plan.fills.length) {
+        final book = await orchestrator.loadOrderbook(
+          walletId,
+          pair: snapshot.pair,
+        );
+        _requireCurrentPortion(current);
+        final boundary = ref
+            .read(swapQuoteEngineProvider)
+            .marketCapacityForMakers(
+              quote.plan,
+              approved.quote.plan.fills,
+              snapshot.isBuy ? book.asks : book.bids,
+            );
+        if (boundary <= approved.quote.plan.marketPayAmount ||
+            boundary >= principal) {
+          break;
+        }
+        checkingBoundary = true;
+        principal = boundary;
+        continue;
+      }
       principal = next;
     }
     if (approved == null) {
@@ -2841,14 +2874,11 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     return (
       quote: approved.quote,
       fundingFee: approved.fundingFee,
-      // Fees can make the affordable principal smaller than the available
-      // depth. In that case raising slippage cannot increase the payment.
+      // Only unused budget may be rounded away. Never permit an overspend.
       cappedByLiquidity:
           marketCeiling < budget &&
           approved.quote.plan.marketPayAmount == marketCeiling &&
-          approved.quote.plan.feeAssessment!.requiredPayAmount +
-                  approved.fundingFee <
-              budget,
+          budget - approved.total > Decimal.one.shift(-pay.decimals),
       fullAmountLimitPercent: fullAmountLimitPercent,
     );
   }
