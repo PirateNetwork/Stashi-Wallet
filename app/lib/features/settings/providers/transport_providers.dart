@@ -13,6 +13,7 @@ import '../../../core/ffi/generated/models.dart'
 import '../../../core/logging/keychain_diagnostics.dart';
 import '../../../core/providers/rust_init_provider.dart';
 import '../../../core/providers/wallet_providers.dart';
+import '../../../core/security/app_preference_storage.dart';
 import '../../../core/security/app_secure_storage.dart';
 
 /// Tor status details for UI.
@@ -344,6 +345,30 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
       transportPath: null,
     ),
   );
+  // Only these complete configurations can be reconstructed without reading
+  // Keychain. Even inactive proxy credentials or bridge lines exclude a match.
+  static const _profileKey = 'ui_transport_profile_v1';
+  static final _profiles = {
+    for (final mode in ['tor', 'direct'])
+      for (final fallback in [true, false])
+        '${mode}_$fallback': _defaultConfig.copyWith(
+          mode: mode,
+          torBridge: _defaultConfig.torBridge.copyWith(
+            fallbackToBridges: fallback,
+          ),
+        ),
+  };
+
+  final AppPreferenceStorage? _profilesStore;
+  final Future<TunnelMode> Function() _savedTunnel;
+
+  TransportConfigNotifier({
+    AppPreferenceStorage? profilesStore,
+    Future<TunnelMode> Function()? savedTunnel,
+  }) : _profilesStore =
+           profilesStore ?? (Platform.isMacOS ? appPreferenceStorage : null),
+       _savedTunnel = savedTunnel ?? FfiBridge.getTunnel;
+
   Future<void> _applyQueue = Future.value();
   int _applyRequestId = 0;
   int _stateRevision = 0;
@@ -423,30 +448,76 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
     await _persist();
   }
 
+  Future<void> _rememberProfile(String encoded, int revision) async {
+    final store = _profilesStore;
+    if (store == null || !ref.mounted || revision != _stateRevision) return;
+    for (final profile in _profiles.entries) {
+      if (jsonEncode(profile.value.toJson()) == encoded) {
+        await store.write(key: _profileKey, value: profile.key);
+        return;
+      }
+    }
+  }
+
   Future<void> _persist() async {
+    final revision = _stateRevision;
     try {
       final encoded = jsonEncode(state.toJson());
+      // Invalidate before changing the authoritative record. An interrupted
+      // write must never leave a shortcut past a protected configuration.
+      final store = _profilesStore;
+      if (store != null) {
+        await store.write(key: _profileKey, value: 'protected');
+        if (revision != _stateRevision) return;
+      }
       await KeychainOperation.writeTransport.run(
         () => _storage.write(key: _storageKey, value: encoded),
       );
+      await _rememberProfile(encoded, revision);
     } catch (_) {
       // Secure storage may be unavailable on some unsigned macOS builds.
       // Keep transport behavior functional even if persistence fails.
     }
   }
 
+  Future<TransportConfig> _readConfig(int revision) async {
+    final store = _profilesStore;
+    if (store != null) {
+      TransportConfig? profile;
+      try {
+        profile = _profiles[await store.read(key: _profileKey)];
+      } catch (_) {
+        // A missing preference channel still permits a normal Keychain read.
+      }
+      // UserDefaults alone must never authorize a switch to Direct.
+      if (profile != null) {
+        final mode = await _savedTunnel();
+        if (mode == const TunnelMode.tor() && profile.mode == 'tor' ||
+            mode == const TunnelMode.direct() && profile.mode == 'direct') {
+          return profile;
+        }
+      }
+    }
+    final raw = await KeychainOperation.readTransport.run(
+      () => _storage.read(key: _storageKey),
+    );
+    if (raw == null || raw.isEmpty) return _defaultConfig;
+    final config = TransportConfig.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+    try {
+      await _rememberProfile(raw, revision);
+    } catch (_) {
+      // A cache write failure does not invalidate a successful Keychain read.
+    }
+    return config;
+  }
+
   Future<void> _load() async {
     final revision = _stateRevision;
     var nextState = _defaultConfig;
     try {
-      final raw = await KeychainOperation.readTransport.run(
-        () => _storage.read(key: _storageKey),
-      );
-      if (raw != null && raw.isNotEmpty) {
-        nextState = TransportConfig.fromJson(
-          jsonDecode(raw) as Map<String, dynamic>,
-        );
-      }
+      nextState = await _readConfig(revision);
     } catch (_) {
       // The fallback is for this session only. Never write it over a
       // protected configuration that we could not read.

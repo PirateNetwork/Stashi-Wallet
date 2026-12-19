@@ -6,6 +6,21 @@ import Security
 
 class RunnerTests: XCTestCase {
 
+  func testTransportProfileCannotContainTheKeychainRecord() {
+    let suite = "StashiPreferenceTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = MacPreferenceStorage(defaults: defaults) { _ in
+      XCTFail("Profile reads should never access Keychain")
+      return .missing
+    }
+    let key = "ui_transport_profile_v1"
+    XCTAssertNil(store.read(key: key))
+    store.write(key: key, value: "tor_false")
+    store.write(key: key, value: "unexpected data")
+    XCTAssertEqual(store.read(key: key), "tor_false")
+  }
+
   func testPreferenceMigrationRunsOnceAndKeepsNewSelections() {
     let suite = "StashiPreferenceTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!

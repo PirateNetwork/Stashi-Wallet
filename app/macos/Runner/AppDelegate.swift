@@ -23,6 +23,8 @@ final class MacPreferenceStorage {
     guard Self.allowedKeys.contains(key) else { return nil }
     let defaultsKey = "stashi.preferences.\(key)"
     if let value = defaults.string(forKey: defaultsKey) { return value }
+    // This marker never lived in Keychain. The transport record stays there.
+    if key == "ui_transport_profile_v1" { return nil }
     switch legacyRead(key) {
     case .value(let value):
       defaults.set(value, forKey: defaultsKey)
@@ -40,6 +42,10 @@ final class MacPreferenceStorage {
 
   func write(key: String, value: String) {
     guard Self.allowedKeys.contains(key) else { return }
+    if key == "ui_transport_profile_v1",
+       !["protected", "tor_true", "tor_false", "direct_true", "direct_false"].contains(value) {
+      return
+    }
     defaults.set(value, forKey: "stashi.preferences.\(key)")
   }
 
@@ -66,7 +72,7 @@ final class MacPreferenceStorage {
   // This allowlist is a security boundary: no key material, passphrases, wallet
   // history, endpoint credentials or arbitrary Keychain items belong here.
   static let allowedKeys: Set<String> = [
-    "ui_theme_mode_v1", "ui_theme_style_v1", "ui_currency_pref_v1",
+    "ui_transport_profile_v1", "ui_theme_mode_v1", "ui_theme_style_v1", "ui_currency_pref_v1",
     "ui_swap_interface_pref_v1", "ui_locale_pref_v1", "seed_phrase_language_pref_v1",
     "ui_biometrics_enabled_v1", "ui_balance_primary_fiat_v1", "ui_capture_allowed_v1",
     "ui_external_api_master_v1", "ui_external_api_prices_v1",
