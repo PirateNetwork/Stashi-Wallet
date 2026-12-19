@@ -311,6 +311,10 @@ impl TransportManager {
             }
         };
 
+        #[cfg(feature = "embedded-tor")]
+        if let Ok(_guard) = self.broadcast_lock.try_write() {
+            client.retry_failed_access().await;
+        }
         let status = client.status().await;
         if matches!(status, TorStatus::Ready) {
             if token.is_cancelled() {

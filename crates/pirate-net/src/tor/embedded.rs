@@ -352,6 +352,17 @@ impl TorStreamState {
     }
 }
 
+fn io_error_cause(
+    mut error: &(dyn std::error::Error + 'static),
+) -> Option<(std::io::ErrorKind, Option<i32>)> {
+    loop {
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            return Some((io.kind(), io.raw_os_error()));
+        }
+        error = error.source()?;
+    }
+}
+
 fn stream_failure_can_recover(kind: ErrorKind) -> bool {
     matches!(
         kind,
@@ -381,6 +392,8 @@ struct TorClientState {
     // They are diagnostics, not permission to attempt a Tor connection.
     observed_status: Option<TorStatus>,
     bootstrap_complete: bool,
+    access_failures: u8,
+    retried_access: bool,
     generation: u64,
     shutdown_requested: bool,
     cancelled: CancellationToken,
@@ -393,6 +406,8 @@ impl TorClientState {
             status: TorStatus::NotStarted,
             observed_status: None,
             bootstrap_complete: false,
+            access_failures: 0,
+            retried_access: false,
             generation: 0,
             shutdown_requested: false,
             cancelled: CancellationToken::new(),
@@ -407,6 +422,8 @@ impl TorClientState {
         self.status = TorStatus::NotStarted;
         self.observed_status = None;
         self.bootstrap_complete = false;
+        self.access_failures = 0;
+        self.retried_access = false;
     }
 
     fn check_generation(&self, generation: u64) -> Result<()> {
@@ -527,7 +544,7 @@ fn _assert_tor_client_send_sync() {
 impl TorClient {
     /// Create new Tor client
     pub fn new(config: TorConfig) -> Result<Self> {
-        info!("Creating Tor client with config: {:?}", config);
+        info!("Creating Tor client");
         Ok(Self {
             config: Arc::new(Mutex::new(config)),
             state: Arc::new(Mutex::new(TorClientState::new())),
@@ -618,6 +635,25 @@ impl TorClient {
         self.state.lock().await.status.clone()
     }
 
+    /// Called with the transport's broadcast lock held exclusively. Reopen
+    /// the same state directory at most once until a stream succeeds.
+    pub(crate) async fn retry_failed_access(&self) {
+        let mut state = self.state.lock().await;
+        if state.bootstrap_complete
+            && !state.retried_access
+            && matches!(state.status, TorStatus::Error(_))
+        {
+            state.reset(false);
+            state.retried_access = true;
+            self.streams.lock().await.invalidate_results();
+            log_debug_event(
+                "tor.rs:retry_failed_access",
+                "tor_access_recovery",
+                "action=rebootstrap",
+            );
+        }
+    }
+
     /// Get bootstrap status from an owned handle.
     pub async fn status_owned(self) -> TorStatus {
         self.state.lock_owned().await.status.clone()
@@ -626,7 +662,10 @@ impl TorClient {
     /// Check whether a successfully bootstrapped client is available.
     pub async fn is_ready(&self) -> bool {
         let state = self.state.lock().await;
-        state.bootstrap_complete && !state.shutdown_requested && state.client.is_some()
+        state.bootstrap_complete
+            && !state.shutdown_requested
+            && state.client.is_some()
+            && matches!(state.status, TorStatus::Ready)
     }
 
     /// Connect to a target host/port using Tor
@@ -653,26 +692,44 @@ impl TorClient {
         let target = format!("{}:{}", host, port);
         // Classify Arti's typed stream error before TLS or any application RPC.
         // Certificate, pin and chain-validation failures never reach this policy.
+        let started = Instant::now();
         let result =
             tokio::time::timeout(connect_timeout, client.connect_with_prefs(target, &prefs)).await;
-        let (result, recoverable) = match result {
-            Ok(Ok(stream)) => (Ok(stream), false),
+        let (result, failure, io) = match result {
+            Ok(Ok(stream)) => (Ok(stream), None, None),
             Ok(Err(error)) => {
                 let kind = error.kind();
                 (
                     Err(Error::Tor(format!("Tor connect failed: {kind:?}"))),
-                    stream_failure_can_recover(kind),
+                    Some(kind),
+                    io_error_cause(&error),
                 )
             }
             Err(_) => (
                 Err(Error::Tor(format!(
-                    "Tor connect timed out to {}:{} (port may be blocked by Tor exits)",
-                    host, port
+                    "Tor connect timed out after {} ms",
+                    connect_timeout.as_millis()
                 ))),
-                true,
+                Some(ErrorKind::TorNetworkTimeout),
+                None,
             ),
         };
-        self.record_stream_result(generation, epoch, result.is_ok(), recoverable)
+        if let Some(kind) = failure {
+            // Never format the source chain: it can contain relay addresses,
+            // paths, and private destinations.
+            let status = client.bootstrap_status();
+            log_debug_event(
+                "tor.rs:connect_stream",
+                "tor_stream_failure",
+                &format!(
+                    "kind={kind:?} elapsed_ms={} gen={generation} epoch={epoch} ready={} blocked={:?} io={io:?}",
+                    started.elapsed().as_millis(),
+                    status.ready_for_traffic(),
+                    status.blocked().map(|b| b.kind()),
+                ),
+            );
+        }
+        self.record_stream_result(generation, epoch, failure)
             .await?;
         result
     }
@@ -681,17 +738,35 @@ impl TorClient {
         &self,
         generation: u64,
         epoch: u64,
-        succeeded: bool,
-        recoverable: bool,
+        failure: Option<ErrorKind>,
     ) -> Result<()> {
         // Hold the generation guard until accounting completes, so shutdown or
         // reconfiguration cannot let an old stream rotate the new client.
-        let state = self.state.lock().await;
+        let mut state = self.state.lock().await;
         state.check_generation(generation)?;
         let mut streams = self.streams.lock().await;
-        if succeeded {
+        if epoch != streams.epoch {
+            return Ok(());
+        }
+        let Some(kind) = failure else {
             streams.record_success(epoch);
-        } else if streams.record_failure(epoch, recoverable, Instant::now()) {
+            state.access_failures = 0;
+            state.retried_access = false;
+            state.status = TorStatus::Ready;
+            return Ok(());
+        };
+        // An unreachable destination does not imply loss of Tor access.
+        // Allow the first pair of failures to rotate stream isolation before
+        // escalating repeated network access failures to transport recovery.
+        if kind == ErrorKind::TorAccessFailed {
+            state.access_failures = state.access_failures.saturating_add(1);
+            if state.access_failures >= 2 * STREAM_RECOVERY_FAILURES {
+                state.status = TorStatus::Error("TorAccessFailed".into());
+            }
+        } else {
+            state.access_failures = 0;
+        }
+        if streams.record_failure(epoch, stream_failure_can_recover(kind), Instant::now()) {
             log_debug_event(
                 "tor.rs:TorClient::record_stream_result",
                 "tor_stream_recovery",
@@ -1104,7 +1179,9 @@ mod tests {
         for _ in 0..8 {
             let client = client.clone();
             tasks.push(tokio::spawn(async move {
-                client.record_stream_result(0, 0, false, true).await
+                client
+                    .record_stream_result(0, 0, Some(ErrorKind::TorAccessFailed))
+                    .await
             }));
         }
         for task in tasks {
@@ -1115,15 +1192,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn destination_errors_do_not_trigger_a_client_restart() {
+        let client = TorClient::new(TorConfig::default()).unwrap();
+        client.state.lock().await.status = TorStatus::Ready;
+        for _ in 0..6 {
+            let epoch = client.streams.lock().await.epoch;
+            client
+                .record_stream_result(0, epoch, Some(ErrorKind::OnionServiceConnectionFailed))
+                .await
+                .unwrap();
+        }
+        assert_eq!(client.status().await, TorStatus::Ready);
+    }
+
+    #[tokio::test]
+    async fn repeated_access_failure_allows_one_rebootstrap_until_success() {
+        let client = TorClient::new(TorConfig::default()).unwrap();
+        for attempt in 0..2 {
+            let mut state = client.state.lock().await;
+            state.bootstrap_complete = true;
+            state.status = TorStatus::Ready;
+            let generation = state.generation;
+            drop(state);
+            for _ in 0..4 {
+                let epoch = client.streams.lock().await.epoch;
+                client
+                    .record_stream_result(generation, epoch, Some(ErrorKind::TorAccessFailed))
+                    .await
+                    .unwrap();
+            }
+            assert!(matches!(client.status().await, TorStatus::Error(_)));
+            client.retry_failed_access().await;
+            if attempt == 0 {
+                assert_eq!(client.status().await, TorStatus::NotStarted);
+                assert!(client
+                    .record_stream_result(generation, 0, None)
+                    .await
+                    .is_err());
+            } else {
+                assert!(matches!(client.status().await, TorStatus::Error(_)));
+                let epoch = client.streams.lock().await.epoch;
+                client
+                    .record_stream_result(generation, epoch, None)
+                    .await
+                    .unwrap();
+                assert_eq!(client.status().await, TorStatus::Ready);
+                assert!(!client.state.lock().await.retried_access);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn superseded_stream_result_cannot_rotate_new_generation() {
         let client = TorClient::new(TorConfig::default()).expect("wrapper");
         client
-            .record_stream_result(0, 0, false, true)
+            .record_stream_result(0, 0, Some(ErrorKind::TorAccessFailed))
             .await
             .expect("first failure");
         client.clone().update_config(TorConfig::default()).await;
         assert!(client
-            .record_stream_result(0, 0, false, true)
+            .record_stream_result(0, 0, Some(ErrorKind::TorAccessFailed))
             .await
             .is_err());
         let streams = client.streams.lock().await;
