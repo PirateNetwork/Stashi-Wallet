@@ -2,6 +2,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart';
 
 void main() {
+  test('Tor can retry lost access without reporting a usable route', () {
+    final lost = TorStatusDetails.fromRaw(
+      '{"status":"error","error":"TorAccessFailed"}',
+    );
+    expect(lost.isReady, isFalse);
+    expect(lost.canAttemptSync, isTrue);
+    expect(
+      const TorStatusDetails(
+        status: 'bootstrapping',
+        progress: 85,
+      ).canAttemptSync,
+      isTrue,
+    );
+    for (final other in [
+      const TorStatusDetails(status: 'error', error: 'configuration'),
+      const TorStatusDetails(status: 'bootstrapping', blocked: 'disabled'),
+      const TorStatusDetails(status: 'not_started'),
+    ]) {
+      expect(other.canAttemptSync, isFalse);
+    }
+  });
+
   test('a paused repair does not restart until the pause is cleared', () {
     final policy = SyncRestartBackoff();
     final now = DateTime.utc(2026, 8, 24);

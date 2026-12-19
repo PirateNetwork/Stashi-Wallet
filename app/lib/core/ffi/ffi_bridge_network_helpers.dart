@@ -17,6 +17,13 @@ class TorStatusDetails {
 
   bool get isReady => status == 'ready';
 
+  // A Tor stream can establish connectivity after a cached bootstrap or
+  // recover from loss of network access. Keep retrying on the selected route.
+  bool get canAttemptSync =>
+      isReady ||
+      (status == 'bootstrapping' && (blocked?.trim().isEmpty ?? true)) ||
+      (status == 'error' && error == 'TorAccessFailed');
+
   factory TorStatusDetails.fromRaw(String raw) {
     final trimmed = raw.trim();
     if (trimmed.startsWith('{')) {
@@ -244,14 +251,7 @@ class _FfiBridgeNetworkHelper {
     if (mode is TunnelMode_Tor) {
       try {
         final status = await FfiBridge.getTorStatusDetails();
-        if (status.status == 'ready') return true;
-        // Allow sync to proceed while Tor is actively bootstrapping; the sync
-        // engine already retries network operations until the transport is up.
-        if (status.status == 'bootstrapping') {
-          final blocked = status.blocked?.trim();
-          return blocked == null || blocked.isEmpty;
-        }
-        return false;
+        return status.canAttemptSync;
       } catch (_) {
         return false;
       }
