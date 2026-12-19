@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../ffi/ffi_bridge.dart';
 import '../ffi/generated/models.dart' show WalletMeta;
+import '../logging/keychain_diagnostics.dart';
 import '../security/app_secure_storage.dart';
 
 class BirthdayUpdateService {
@@ -147,7 +148,9 @@ class BirthdayUpdateService {
   }
 
   static Future<Map<String, int>> _readPending() async {
-    final raw = await _storage.read(key: _storageKey);
+    final raw = await KeychainOperation.readPendingUpdates.run(
+      () => _storage.read(key: _storageKey),
+    );
     if (raw == null || raw.isEmpty) {
       return <String, int>{};
     }

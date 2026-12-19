@@ -10,6 +10,7 @@ import '../../../core/background/background_sync_manager.dart' as bg;
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/ffi/generated/models.dart'
     show TunnelMode, TunnelMode_Tor;
+import '../../../core/logging/keychain_diagnostics.dart';
 import '../../../core/providers/rust_init_provider.dart';
 import '../../../core/providers/wallet_providers.dart';
 import '../../../core/security/app_secure_storage.dart';
@@ -425,7 +426,9 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
   Future<void> _persist() async {
     try {
       final encoded = jsonEncode(state.toJson());
-      await _storage.write(key: _storageKey, value: encoded);
+      await KeychainOperation.writeTransport.run(
+        () => _storage.write(key: _storageKey, value: encoded),
+      );
     } catch (_) {
       // Secure storage may be unavailable on some unsigned macOS builds.
       // Keep transport behavior functional even if persistence fails.
@@ -436,7 +439,9 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
     final revision = _stateRevision;
     var nextState = _defaultConfig;
     try {
-      final raw = await _storage.read(key: _storageKey);
+      final raw = await KeychainOperation.readTransport.run(
+        () => _storage.read(key: _storageKey),
+      );
       if (raw != null && raw.isNotEmpty) {
         nextState = TransportConfig.fromJson(
           jsonDecode(raw) as Map<String, dynamic>,
@@ -467,7 +472,6 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
       if (revision != _stateRevision) return;
       if (state.mode != appliedMode) {
         state = state.copyWith(mode: appliedMode);
-        await _persist();
       }
     } catch (_) {
       // Best-effort reconciliation only.

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../logging/keychain_diagnostics.dart';
 import '../security/app_secure_storage.dart';
 import 'swap_intent_store.dart';
 import 'swap_keychain_access.dart';
@@ -49,7 +50,12 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
         );
       }
     }
-    return _decode(walletId, await _storage.read(key: _key(walletId)));
+    return _decode(
+      walletId,
+      await KeychainOperation.readSwapState.run(
+        () => _storage.read(key: _key(walletId)),
+      ),
+    );
   }
 
   List<SwapIntent> _decode(String walletId, String? raw) {
@@ -118,7 +124,9 @@ class SecureStorageSwapIntentStore extends SwapIntentStore {
     final encoded = jsonEncode(
       intents.map((intent) => intent.toJson()).toList(),
     );
-    await _storage.write(key: _key(walletId), value: encoded);
+    await KeychainOperation.writeSwapState.run(
+      () => _storage.write(key: _key(walletId), value: encoded),
+    );
   }
 
   String _key(String walletId) => '$_keyPrefix.$walletId';

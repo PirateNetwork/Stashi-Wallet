@@ -33,6 +33,7 @@ import '../ffi/generated/models.dart'
 import '../i18n/arb_text_localizer.dart';
 import '../logging/debug_event_log.dart';
 import '../logging/debug_log_controller.dart';
+import '../logging/keychain_diagnostics.dart';
 import '../network/transport_change_barrier.dart';
 import '../security/app_secure_storage.dart';
 import 'kdf_arrr_activation_progress.dart';
@@ -2155,7 +2156,9 @@ class KdfSwapEngine {
     var originalSeed = await FfiBridge.exportSeedRaw(walletId);
     final passwordKey = '$_walletPasswordKeyPrefix.$walletId';
     try {
-      final savedPassword = await _storage.read(key: passwordKey);
+      final savedPassword = await KeychainOperation.readSwapCredentials.run(
+        () => _storage.read(key: passwordKey),
+      );
       final wallets = await FfiBridge.listWallets();
       final wallet = wallets.where((meta) => meta.id == walletId).firstOrNull;
       if (wallet == null) {
@@ -2164,7 +2167,9 @@ class KdfSwapEngine {
         );
       }
       final scanKey = '$_walletScanStartKeyPrefix.$walletId';
-      final storedStart = await _storage.read(key: scanKey);
+      final storedStart = await KeychainOperation.readSwapState.run(
+        () => _storage.read(key: scanKey),
+      );
       Future<void> startWith(String password, {String? recoveredPasswordKey}) {
         if (generation != _lifecycleGeneration) return Future.value();
         final int? previousHeight;
