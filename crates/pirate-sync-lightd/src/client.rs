@@ -2870,8 +2870,18 @@ impl LightClient {
             let id = format!("{:08x}", ts);
             let _ = writeln!(
                 file,
-                r#"{{"id":"log_{}","timestamp":{},"location":"client.rs:448","message":"try_connect entry","data":{{"endpoint":"{}","tls_enabled":{},"transport":"{:?}","server_name":"{:?}"}},"sessionId":"debug-session","runId":"run1","hypothesisId":"A"}}"#,
-                id, ts, endpoint_url, config.tls.enabled, config.transport, config.tls.server_name
+                "{}",
+                serde_json::json!({
+                    "id": format!("log_{id}"),
+                    "timestamp": ts,
+                    "message": "try_connect entry",
+                    "data": {
+                        "endpoint": endpoint_url,
+                        "tls_enabled": config.tls.enabled,
+                        "transport": format!("{:?}", config.transport),
+                        "tls_server_name": config.tls.server_name,
+                    }
+                })
             );
         });
         // #endregion

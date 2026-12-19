@@ -253,7 +253,8 @@ class DebugLogController {
             }
             // Older clients logged Some("host") inside an unescaped JSON
             // string. A partial field match leaves the hostname behind.
-            if (line.contains('"tls_server_name"')) {
+            if (line.contains('"tls_server_name"') ||
+                line.contains('"server_name"')) {
               return '[REDACTED_MALFORMED_TLS_EVENT]';
             }
             return _redactAssignments(line);

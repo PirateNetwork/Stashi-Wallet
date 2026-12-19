@@ -6,11 +6,13 @@ import 'package:pirate_wallet/core/logging/debug_log_controller.dart';
 
 void main() {
   test('export discards legacy malformed TLS records', () {
-    const raw = '{"tls_server_name":"Some("private.example")"}';
-    expect(
-      DebugLogController.redactDebugLogText(raw),
-      '[REDACTED_MALFORMED_TLS_EVENT]',
-    );
+    for (final field in ['tls_server_name', 'server_name']) {
+      final raw = '{"$field":"Some("private.example")"}';
+      expect(
+        DebugLogController.redactDebugLogText(raw),
+        '[REDACTED_MALFORMED_TLS_EVENT]',
+      );
+    }
   });
 
   test('export keeps public servers and Tor failures together', () {

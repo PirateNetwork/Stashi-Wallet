@@ -2629,11 +2629,13 @@ impl SyncEngine {
             let id = format!("{:08x}", ts);
             let _ = writeln!(
                 file,
-                r#"{{"id":"log_{}","timestamp":{},"location":"sync.rs:283","message":"connect result","data":{{"success":{},"error":"{:?}"}},"sessionId":"debug-session","runId":"run1","hypothesisId":"A"}}"#,
-                id,
-                ts,
-                connect_result.is_ok(),
-                connect_result.as_ref().err()
+                "{}",
+                serde_json::json!({
+                    "id": format!("log_{id}"),
+                    "timestamp": ts,
+                    "message": "connect result",
+                    "data": {"success": connect_result.is_ok()}
+                })
             );
         });
         // #endregion
