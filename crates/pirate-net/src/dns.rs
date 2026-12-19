@@ -98,6 +98,18 @@ impl DnsResolver {
     /// Resolve an owned hostname without retaining a borrowed resolver across
     /// awaits. This is used by detached endpoint health probes.
     pub async fn resolve_owned(self, hostname: String) -> Result<Vec<IpAddr>> {
+        // A transport switch can race a probe using the previous route.
+        // Neither the system resolver nor DoH may see overlay destinations.
+        let suffix = hostname
+            .trim_end_matches('.')
+            .rsplit('.')
+            .next()
+            .unwrap_or_default();
+        if suffix.eq_ignore_ascii_case("onion") || suffix.eq_ignore_ascii_case("i2p") {
+            return Err(crate::Error::Dns(
+                "Overlay addresses require their own transport".into(),
+            ));
+        }
         debug!(
             "Resolving hostname: {} via {}",
             hostname,
@@ -265,6 +277,27 @@ fn parse_doh_response(body: &str) -> Vec<IpAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn overlay_destinations_never_reach_dns() {
+        for provider in [DnsProvider::System, DnsProvider::CloudflareDoH] {
+            let resolver = DnsResolver::new(DnsConfig {
+                provider,
+                ..DnsConfig::default()
+            });
+            for host in [
+                "service.onion",
+                "SERVICE.OnIoN.",
+                "example.b32.I2P.",
+                "onion",
+            ] {
+                assert!(matches!(
+                    resolver.resolve(host).await,
+                    Err(crate::Error::Dns(_))
+                ));
+            }
+        }
+    }
 
     #[test]
     fn test_dns_provider_urls() {

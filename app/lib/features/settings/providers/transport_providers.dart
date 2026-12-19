@@ -510,11 +510,6 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
           // Endpoint snapshots are best-effort; keep applying transport.
         }
       }
-      try {
-        await _ensureEndpointCompatibleWithMode(mode, config.i2pEndpoint);
-      } catch (_) {
-        // Keep applying the transport; connection status will surface failures.
-      }
       if (requestId != _applyRequestId) {
         return;
       }
@@ -558,6 +553,18 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
       // Keep silent to avoid UI noise during startup, but don't resume sync if
       // the requested mode was not applied.
     } finally {
+      // Publishing an endpoint can immediately start sync. Revoke the old
+      // route before making the new destination visible to the wallet.
+      if (applied && requestId == _applyRequestId) {
+        try {
+          await _ensureEndpointCompatibleWithMode(
+            config.mode,
+            config.i2pEndpoint,
+          );
+        } catch (_) {
+          // Keep the selected transport. Endpoint health reports failures.
+        }
+      }
       if (applied && requestId == _applyRequestId) {
         if (Platform.isAndroid || Platform.isIOS) {
           try {
@@ -612,6 +619,7 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null) return;
 
+    final request = _applyRequestId;
     final current = await ref.read(lightdEndpointConfigProvider.future);
     final currentEndpoint = endpoints.LightdEndpoint.tryParse(
       current.url,
@@ -664,6 +672,12 @@ class TransportConfigNotifier extends Notifier<TransportConfig> {
             mode,
           );
     if (target == null || currentEndpoint == target) return;
+    // Reading a saved endpoint may wait for Keychain authorization.
+    if (!ref.mounted ||
+        request != _applyRequestId ||
+        walletId != ref.read(activeWalletProvider)) {
+      return;
+    }
     await ref.read(setLightdEndpointSelectionProvider)(target);
   }
 
