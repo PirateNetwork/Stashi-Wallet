@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/swaps/atomic_swap_service.dart';
 import 'package:pirate_wallet/core/swaps/kdf_swap_engine.dart';
+import 'package:pirate_wallet/core/swaps/swap_execution_journal.dart';
 import 'package:pirate_wallet/core/swaps/swap_fee_policy.dart';
 import 'package:pirate_wallet/core/swaps/swap_intent_store.dart';
 import 'package:pirate_wallet/core/swaps/swap_models.dart';
@@ -177,6 +178,29 @@ void main() {
         service.assessFills(_intent(), [unknown]),
         throwsStateError,
       );
+    },
+  );
+
+  test(
+    'a prepared order can be cancelled until dispatch is recorded',
+    () async {
+      final prepared = _intent();
+      await store.upsert(prepared);
+      expect(
+        SwapUnfilledCancellation.forIntent(prepared),
+        SwapUnfilledCancellation.available,
+      );
+      expect(
+        SwapUnfilledCancellation.forIntent(
+          prepared.copyWith(journal: {'orderDispatch': 'pending'}),
+        ),
+        SwapUnfilledCancellation.unavailable,
+      );
+      expect(
+        (await service.cancelIntent(prepared)).status,
+        SwapIntentStatus.cancelled,
+      );
+      expect(engine.dispatches, 0);
     },
   );
 

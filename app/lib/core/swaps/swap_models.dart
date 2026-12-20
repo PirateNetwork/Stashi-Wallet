@@ -1226,6 +1226,21 @@ class SwapIntent {
       limitOrderUuid != null ||
       journal['orderDispatch'] != null;
 
+  bool get canReprepare =>
+      executionVersion == 2 &&
+      !isRecoveryWithdrawal &&
+      {
+        SwapIntentStatus.prepared,
+        SwapIntentStatus.waitingForDeposit,
+        SwapIntentStatus.recoveryRequired,
+      }.contains(status) &&
+      !hasDispatchedOrder &&
+      childSwapUuids.isEmpty &&
+      journal['executionCancelled'] != true &&
+      journal['remainderCancelled'] != true &&
+      !settlementStopped &&
+      !hasSignedSettlement;
+
   bool get canRequestManualSettlement =>
       executionVersion == 2 &&
       status == SwapIntentStatus.recoveryRequired &&

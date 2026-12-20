@@ -6,7 +6,21 @@ enum SwapUnfilledCancellation {
   available,
   noneRemaining;
 
+  // Dispatch is recorded before submitting an order to KDF. A missing
+  // acknowledgement alone does not establish that nothing was submitted.
+  static bool canCancelLocally(SwapIntent intent) =>
+      intent.status == SwapIntentStatus.prepared &&
+      !intent.isRecoveryWithdrawal &&
+      !intent.settlementStopped &&
+      !intent.hasSignedSettlement &&
+      !intent.hasDispatchedOrder &&
+      intent.childSwapUuids.isEmpty &&
+      !intent.journal.keys.any(
+        (key) => key.startsWith(SwapExecutionJournal.legKeyPrefix),
+      );
+
   factory SwapUnfilledCancellation.forIntent(SwapIntent intent) {
+    if (canCancelLocally(intent)) return available;
     if (intent.status.isTerminal ||
         intent.journal['executionCancelled'] == true ||
         intent.journal['remainderCancelled'] == true) {

@@ -556,7 +556,7 @@ class AtomicSwapService {
         (stored.walletId != quote.walletId ||
             stored.pair != quote.pair ||
             stored.side != quote.side ||
-            !_canReprepare(stored))) {
+            !stored.canReprepare)) {
       throw StateError('This quote does not belong to the funded swap.');
     }
     return withWallet(quote.walletId, () async {
@@ -630,7 +630,7 @@ class AtomicSwapService {
         return intent;
       }
       return update(stored, (latest) {
-        if (!_canReprepare(latest)) {
+        if (!latest.canReprepare) {
           throw StateError(
             'This swap changed while reviewing its quote. Resume its saved record before continuing.',
           );
@@ -652,18 +652,6 @@ class AtomicSwapService {
       });
     });
   }
-
-  bool _canReprepare(SwapIntent intent) =>
-      intent.executionVersion == 2 &&
-      !intent.isRecoveryWithdrawal &&
-      {
-        SwapIntentStatus.prepared,
-        SwapIntentStatus.waitingForDeposit,
-        SwapIntentStatus.recoveryRequired,
-      }.contains(intent.status) &&
-      !intent.hasDispatchedOrder &&
-      !intent.settlementStopped &&
-      !intent.hasSignedSettlement;
 
   Future<SwapQuote> refreshIntentQuote(SwapIntent intent) => _refreshPlanQuote(
     intent.walletId,
@@ -2133,6 +2121,24 @@ class AtomicSwapService {
   ) => withWallet(supplied.walletId, () async {
     var intent = await reload(supplied);
     if (intent.status.isTerminal || intent.settlementStopped) return intent;
+    // Discarding an undispatched plan does not require a still-executable
+    // quote. Serialize the decision with the first dispatch checkpoint.
+    if (SwapUnfilledCancellation.canCancelLocally(intent)) {
+      return update(intent, (latest) {
+        if (latest.status.isTerminal) return latest;
+        if (!SwapUnfilledCancellation.canCancelLocally(latest)) {
+          throw StateError('This order changed before cancellation.');
+        }
+        return latest.copyWith(
+          status: SwapIntentStatus.cancelled,
+          journal: {
+            ...latest.journal,
+            'executionCancelled': true,
+            'remainderCancelled': true,
+          },
+        );
+      });
+    }
     if (intent.plan.executionLegs.isNotEmpty) {
       if (SwapUnfilledCancellation.forIntent(intent) ==
           SwapUnfilledCancellation.noneRemaining) {

@@ -65,6 +65,28 @@ void main() {
     destination: q.plan.keepRelInSwapBalance ? 'funding-LTC' : 'custom-LTC',
   );
 
+  test(
+    'cancel an undispatched plan without revalidating an old quote',
+    () async {
+      final prepared = await accept(await quote());
+      expect(prepared.plan.executionLegs, isNotEmpty);
+      final restored = SwapIntent.fromJson(
+        prepared.toJson()..remove('acceptedQuote'),
+      );
+      expect(restored.acceptedQuote, isNull);
+      await store.upsert(restored);
+      expect(
+        SwapUnfilledCancellation.forIntent(restored),
+        SwapUnfilledCancellation.available,
+      );
+      await service.cancelIntent(restored);
+      expect(
+        (await store.find(restored.walletId, restored.id))!.status,
+        SwapIntentStatus.cancelled,
+      );
+    },
+  );
+
   test('crossing sell takes each compatible offer and previews maker remainder honestly', () async {
     final q = await quote();
     expect(q.plan.marketArrrAmount, d('70'));
