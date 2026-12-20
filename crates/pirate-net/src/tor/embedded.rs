@@ -363,6 +363,64 @@ fn io_error_cause(
     }
 }
 
+// Arti aggregates circuit attempts rather than exposing each through
+// Error::source. Report only a fixed category for the last attempt. Neither
+// relay identities nor the contents of an onion request belong in the log.
+fn circuit_failure_stage(error: &tor_circmgr::Error) -> &'static str {
+    use tor_circmgr::Error as CircuitError;
+    use tor_guardmgr::PickGuardError;
+
+    match error {
+        CircuitError::RequestFailed(attempts) => attempts
+            .sources()
+            .last()
+            .map_or("circuit", |e| circuit_failure_stage(e)),
+        CircuitError::Guard(PickGuardError::AllGuardsDown { pending, .. })
+            if pending.n_rejected > 0 =>
+        {
+            "guard_pending"
+        }
+        CircuitError::Guard(PickGuardError::AllGuardsDown { running, .. })
+            if running.n_rejected > 0 =>
+        {
+            "guard_unreachable"
+        }
+        CircuitError::Guard(PickGuardError::AllFallbacksDown { .. }) => "fallback_selection",
+        CircuitError::Guard(_) => "guard_selection",
+        CircuitError::Channel { .. } => "relay_channel",
+        CircuitError::CircTimeout(_) | CircuitError::RequestTimeout => "circuit_timeout",
+        _ => "circuit",
+    }
+}
+
+fn stream_failure_stage(mut error: &(dyn std::error::Error + 'static)) -> &'static str {
+    use tor_hsclient::{ConnError, DescriptorErrorDetail};
+
+    loop {
+        if let Some(circuit) = error.downcast_ref::<tor_circmgr::Error>() {
+            return circuit_failure_stage(circuit);
+        }
+        if let Some(onion) = error.downcast_ref::<ConnError>() {
+            return match onion {
+                ConnError::DescriptorDownload(attempts) => {
+                    match attempts.sources().last().map(|e| &e.0.error) {
+                        Some(DescriptorErrorDetail::Circuit(circuit)) => {
+                            circuit_failure_stage(circuit)
+                        }
+                        _ => "onion_descriptor",
+                    }
+                }
+                ConnError::Failed(_) => "onion_introduction_or_rendezvous",
+                _ => "onion_service",
+            };
+        }
+        let Some(source) = error.source() else {
+            return "stream";
+        };
+        error = source;
+    }
+}
+
 fn stream_failure_can_recover(kind: ErrorKind) -> bool {
     matches!(
         kind,
@@ -709,14 +767,15 @@ impl TorClient {
         let started = Instant::now();
         let result =
             tokio::time::timeout(connect_timeout, client.connect_with_prefs(target, &prefs)).await;
-        let (result, failure, io) = match result {
-            Ok(Ok(stream)) => (Ok(stream), None, None),
+        let (result, failure, io, stage) = match result {
+            Ok(Ok(stream)) => (Ok(stream), None, None, "connected"),
             Ok(Err(error)) => {
                 let kind = error.kind();
                 (
                     Err(Error::Tor(format!("Tor connect failed: {kind:?}"))),
                     Some(kind),
                     io_error_cause(&error),
+                    stream_failure_stage(&error),
                 )
             }
             Err(_) => (
@@ -726,6 +785,7 @@ impl TorClient {
                 ))),
                 Some(ErrorKind::TorNetworkTimeout),
                 None,
+                "stream_deadline",
             ),
         };
         if let Some(kind) = failure {
@@ -736,7 +796,7 @@ impl TorClient {
                 "tor.rs:connect_stream",
                 "tor_stream_failure",
                 &format!(
-                    "kind={kind:?} elapsed_ms={} gen={generation} epoch={epoch} ready={} blocked={:?} io={io:?}",
+                    "kind={kind:?} elapsed_ms={} gen={generation} epoch={epoch} ready={} blocked={:?} io={io:?} stage={stage}",
                     started.elapsed().as_millis(),
                     status.ready_for_traffic(),
                     status.blocked().map(|b| b.kind()),
@@ -1128,6 +1188,32 @@ impl Default for TorClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_diagnostics_distinguish_guard_selection_from_circuit_timeouts() {
+        let mut guard = tor_guardmgr::PickGuardError::AllGuardsDown {
+            retry_at: None,
+            running: Default::default(),
+            pending: Default::default(),
+            suitable: Default::default(),
+            filtered: Default::default(),
+        };
+        if let tor_guardmgr::PickGuardError::AllGuardsDown { pending, .. } = &mut guard {
+            pending.n_rejected = 1;
+        }
+        assert_eq!(
+            stream_failure_stage(&tor_circmgr::Error::Guard(guard)),
+            "guard_pending"
+        );
+        assert_eq!(
+            stream_failure_stage(&tor_circmgr::Error::RequestTimeout),
+            "circuit_timeout"
+        );
+        assert_eq!(
+            stream_failure_stage(&std::io::Error::other("sensitive")),
+            "stream"
+        );
+    }
 
     #[test]
     fn stream_recovery_requires_repeated_transient_failures() {

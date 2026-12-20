@@ -8,7 +8,7 @@ repository.workspace = true
 
 [features]
 default = ["embedded-tor", "embedded-i2p"]
-embedded-tor = ["dep:arti-client", "dep:tor-rtcompat", "dep:liblzma-sys"]
+embedded-tor = ["dep:arti-client", "dep:tor-rtcompat", "dep:tor-circmgr", "dep:tor-guardmgr", "dep:tor-hsclient", "dep:liblzma-sys"]
 embedded-i2p = []
 
 [dependencies]
@@ -18,6 +18,9 @@ pirate-core = { path = "../pirate-core", default-features = false }
 # Bundle SQLite when this crate is used without the wallet's SQLCipher library.
 arti-client = { workspace = true, features = ["bridge-client", "onion-service-client", "pt-client", "static-sqlite"], optional = true }
 tor-rtcompat = { workspace = true, optional = true }
+tor-circmgr = { workspace = true, optional = true }
+tor-guardmgr = { workspace = true, optional = true }
+tor-hsclient = { workspace = true, optional = true }
 
 tokio = { workspace = true }
 tokio-util = { version = "0.7", features = ["rt"] }
