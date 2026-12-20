@@ -67,7 +67,7 @@ pub struct TorConfig {
     pub connect_timeout: Duration,
     /// Use bridges immediately when bootstrapping
     pub use_bridges: bool,
-    /// Retry with bridges if direct bootstrap fails
+    /// Allow bridge fallback if unbridged Tor bootstrap fails or Tor access is lost
     pub fallback_to_bridges: bool,
     /// Bridge configuration (required for bridge usage)
     pub bridges: Option<TorBridgeConfig>,

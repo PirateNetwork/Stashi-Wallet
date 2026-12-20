@@ -451,6 +451,8 @@ struct TorClientState {
     observed_status: Option<TorStatus>,
     bootstrap_complete: bool,
     access_failures: u8,
+    // Preference for the next bootstrap only when bridge fallback is enabled.
+    prefer_bridges: bool,
     access_recovery_started: Option<Instant>,
     generation: u64,
     shutdown_requested: bool,
@@ -465,6 +467,7 @@ impl TorClientState {
             observed_status: None,
             bootstrap_complete: false,
             access_failures: 0,
+            prefer_bridges: false,
             access_recovery_started: None,
             generation: 0,
             shutdown_requested: false,
@@ -482,6 +485,20 @@ impl TorClientState {
         self.bootstrap_complete = false;
         self.access_failures = 0;
         self.access_recovery_started = None;
+    }
+
+    fn bootstrap_attempts(&self, config: &TorConfig) -> &'static [bool] {
+        if config.use_bridges {
+            &[true]
+        } else if config.fallback_to_bridges && config.bridges.is_some() {
+            if self.prefer_bridges {
+                &[true, false]
+            } else {
+                &[false, true]
+            }
+        } else {
+            &[false]
+        }
     }
 
     fn check_generation(&self, generation: u64) -> Result<()> {
@@ -512,6 +529,7 @@ impl TorClientState {
     fn finish_bootstrap(
         &mut self,
         generation: u64,
+        use_bridges: bool,
         result: Result<Arc<ArtiClient<PreferredRuntime>>>,
     ) -> Result<()> {
         self.check_generation(generation)?;
@@ -519,6 +537,9 @@ impl TorClientState {
             Ok(client) => {
                 self.client = Some(client);
                 self.bootstrap_complete = true;
+                // If this route loses access, try the other permitted route
+                // before accepting the same cached directory again.
+                self.prefer_bridges = !use_bridges;
                 // A cached directory can be available before the first guard
                 // connection. Parallel probes must not tear down that attempt.
                 self.access_recovery_started = Some(Instant::now());
@@ -632,6 +653,7 @@ impl TorClient {
         let mut state = self.state.lock().await;
         *config_guard = config;
         state.reset(false);
+        state.prefer_bridges = false;
         self.streams.lock().await.invalidate_results();
         log_debug_event(
             "tor.rs:TorClient::update_config",
@@ -643,7 +665,7 @@ impl TorClient {
     /// Bootstrap Tor connection (blocking until ready or error)
     pub async fn bootstrap(self) -> Result<()> {
         let _guard = self.bootstrap_lock.clone().lock_owned().await;
-        let (config, mut expected_generation) = {
+        let (config, mut expected_generation, attempts) = {
             let config = self.config.lock().await;
             let state = self.state.lock().await;
             state.check_generation(state.generation)?;
@@ -653,21 +675,15 @@ impl TorClient {
             if state.bootstrap_complete && state.client.is_some() {
                 return Ok(());
             }
-            (config.clone(), state.generation)
+            (
+                config.clone(),
+                state.generation,
+                state.bootstrap_attempts(&config),
+            )
         };
 
-        let mut attempts = Vec::new();
-        if config.use_bridges && config.bridges.is_some() {
-            attempts.push(true);
-        } else {
-            attempts.push(false);
-            if config.fallback_to_bridges && config.bridges.is_some() {
-                attempts.push(true);
-            }
-        }
-
         let mut last_error = Error::Tor("Tor bootstrap failed".to_string());
-        for use_bridges in attempts {
+        for &use_bridges in attempts {
             let generation = self.state.lock().await.start_attempt(expected_generation)?;
             expected_generation = generation;
             log_debug_event(
@@ -975,7 +991,11 @@ impl TorClient {
         };
         // Validate and publish the client, completion and status together. A
         // shutdown or configuration update cannot race a stale success write.
-        let result = self.state.lock().await.finish_bootstrap(generation, result);
+        let result = self
+            .state
+            .lock()
+            .await
+            .finish_bootstrap(generation, use_bridges, result);
         match &result {
             Ok(()) => log_debug_event(
                 "tor.rs:TorClient::bootstrap_with_config",
@@ -1514,6 +1534,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn access_recovery_respects_the_configured_bridge_policy() {
+        let (arti, base) = tokio::task::spawn_blocking(create_test_arti_client)
+            .await
+            .unwrap();
+        let mut config = TorConfig {
+            bridges: Some(TorBridgeConfig {
+                transport: TorBridgeTransport::Snowflake,
+                bridge_lines: vec![],
+                transport_path: None,
+            }),
+            ..TorConfig::default()
+        };
+        let client = TorClient::new(config.clone()).unwrap();
+        let mut now = Instant::now();
+        for bridged in [false, true] {
+            let generation = {
+                let mut state = client.state.lock().await;
+                assert_eq!(state.bootstrap_attempts(&config), &[bridged, !bridged]);
+                let current = state.generation;
+                let generation = state.start_attempt(current).unwrap();
+                state
+                    .finish_bootstrap(generation, bridged, Ok(arti.clone()))
+                    .unwrap();
+                generation
+            };
+            for _ in 0..4 {
+                let epoch = client.streams.lock().await.epoch;
+                client
+                    .record_stream_result(generation, epoch, Some(ErrorKind::TorAccessFailed))
+                    .await
+                    .unwrap();
+            }
+            now += STREAM_RECOVERY_COOLDOWN + Duration::from_secs(1);
+            client.retry_failed_access(now).await;
+            let state = client.state.lock().await;
+            assert_eq!(state.status, TorStatus::NotStarted);
+            assert_eq!(state.bootstrap_attempts(&config), &[!bridged, bridged]);
+            config.fallback_to_bridges = false;
+            assert_eq!(state.bootstrap_attempts(&config), &[false]);
+            config.use_bridges = true;
+            assert_eq!(state.bootstrap_attempts(&config), &[true]);
+            config.use_bridges = false;
+            config.fallback_to_bridges = true;
+        }
+        client.shutdown().await;
+        drop(arti);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[tokio::test]
     async fn cached_bootstrap_can_connect_before_observed_channel_ready() {
         // No network is used: inject the result of a successful cached-directory
         // bootstrap, then replay the user's subsequent 85% connectivity event.
@@ -1525,7 +1595,7 @@ mod tests {
             let mut state = client.state.lock().await;
             let generation = state.start_attempt(0).expect("attempt");
             state
-                .finish_bootstrap(generation, Ok(arti))
+                .finish_bootstrap(generation, false, Ok(arti))
                 .expect("cached bootstrap success");
             assert!(state.observe_status(generation, incomplete_connectivity()));
             assert_eq!(state.observed_status, Some(incomplete_connectivity()));
@@ -1609,7 +1679,11 @@ mod tests {
         let mut state = TorClientState::new();
         let generation = state.start_attempt(0).expect("attempt");
         state
-            .finish_bootstrap(generation, Err(Error::Tor("test failure".to_string())))
+            .finish_bootstrap(
+                generation,
+                false,
+                Err(Error::Tor("test failure".to_string())),
+            )
             .expect_err("bootstrap fails");
         let failure = state.status.clone();
 
@@ -1636,7 +1710,11 @@ mod tests {
         });
         queued_rx.await.expect("observer queued behind state lock");
         guard
-            .finish_bootstrap(previous_generation, Err(Error::Tor("retry".to_string())))
+            .finish_bootstrap(
+                previous_generation,
+                false,
+                Err(Error::Tor("retry".to_string())),
+            )
             .expect_err("first attempt fails");
         let retry_generation = guard
             .start_attempt(previous_generation)
@@ -1676,7 +1754,7 @@ mod tests {
             .state
             .lock()
             .await
-            .finish_bootstrap(generation, Ok(arti))
+            .finish_bootstrap(generation, false, Ok(arti))
             .expect_err("stale success must not publish a client");
         assert_eq!(client.status().await, TorStatus::NotStarted);
         assert!(!client.is_ready().await);
@@ -1694,7 +1772,7 @@ mod tests {
             let mut state = client.state.lock().await;
             let generation = state.start_attempt(0).expect("attempt");
             state
-                .finish_bootstrap(generation, Ok(Arc::clone(&arti)))
+                .finish_bootstrap(generation, false, Ok(Arc::clone(&arti)))
                 .expect("bootstrap success");
             generation
         };
