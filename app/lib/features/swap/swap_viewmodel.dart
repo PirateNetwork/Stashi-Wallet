@@ -241,6 +241,16 @@ class SwapViewModelState {
   };
   SwapAsset get receiveAsset => isBuy ? SwapAsset.arrr : pair.relAsset;
   String get relTicker => pair.relTicker;
+  bool get isViewingPreparedOrder =>
+      step == SwapUiStep.executing &&
+      !isExecuting &&
+      activeIntent?.status == SwapIntentStatus.prepared;
+
+  bool get canEditPreparedOrder =>
+      isViewingPreparedOrder &&
+      activeIntent!.canReprepare &&
+      (isAdvanced || activeIntent!.plan.limitPriceRelPerArrr == null);
+
   bool get isLimit =>
       isAdvanced && advancedOrderType == SwapAdvancedOrderType.limit;
 
@@ -1507,15 +1517,7 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           (receiving == null || receiving.isEmpty)) {
         throw StateError('The wallet receiving address is unavailable.');
       }
-      if (existing != null &&
-          (!{
-                SwapIntentStatus.prepared,
-                SwapIntentStatus.waitingForDeposit,
-                SwapIntentStatus.recoveryRequired,
-              }.contains(existing.status) ||
-              existing.hasDispatchedOrder ||
-              existing.settlementStopped ||
-              existing.hasSignedSettlement)) {
+      if (existing != null && !existing.canReprepare) {
         throw StateError(
           'Resume the existing swap before preparing another funding request.',
         );
@@ -1854,7 +1856,14 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       SwapIntentStatus.refunded,
       SwapIntentStatus.refundPending,
     }.contains(intent.status);
+    final prepared = intent.status == SwapIntentStatus.prepared;
     final baseMessage = switch (intent.status) {
+      SwapIntentStatus.prepared =>
+        intent.lastError ??
+            (intent.side == SwapSide.buyArrr
+                    ? 'Buy ARRR with {ticker}'
+                    : 'Sell ARRR for {ticker}')
+                .trArgs({'ticker': intent.pair.relTicker}),
       SwapIntentStatus.completed when intent.isRecoveryWithdrawal =>
         'Confirmed'.tr,
       SwapIntentStatus.cancelled when intent.settlementStopped =>
@@ -1907,7 +1916,10 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
           : needsRecovery
           ? SwapUiStep.error
           : SwapUiStep.executing,
-      progress: complete
+      clearProgress: prepared,
+      progress: prepared
+          ? null
+          : complete
           ? SwapProgressStage.complete
           : maker
           ? SwapProgressStage.placingLimitRemainder
@@ -2148,31 +2160,50 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     }
 
     if (intent.status.isTerminal ||
-        intent.status == SwapIntentStatus.limitOrderPlaced) {
+        intent.status == SwapIntentStatus.limitOrderPlaced ||
+        intent.status == SwapIntentStatus.prepared) {
+      _invalidateQuote();
       _presentIntent(intent);
       unawaited(refreshOrders());
+    }
+  }
+
+  void editPreparedIntent() {
+    final intent = state.activeIntent;
+    if (intent == null ||
+        ref.read(activeWalletProvider) != intent.walletId ||
+        state.isCancelling ||
+        !state.canEditPreparedOrder) {
       return;
     }
-
-    if (intent.status == SwapIntentStatus.prepared) {
-      state = state.copyWith(
-        activeIntent: intent,
-        pair: intent.pair,
-        side: intent.side,
-        ltcPayoutAddress: intent.destinationLtcAddress ?? '',
-        useSwapReceivingAddress: intent.plan.keepRelInSwapBalance,
-        fundingSource: SwapFundingSource.values.firstWhere(
-          (source) => source.name == intent.journal['source'],
-          orElse: () => SwapFundingSource.swapBalance,
-        ),
-        step: SwapUiStep.compose,
-        payAmountText: formatSwapAmount(intent.requestedPayAmount),
-        receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
-        amountInputMode: SwapAmountInputMode.pay,
-        clearErrors: true,
-        clearQuote: true,
-      );
-    }
+    final price = intent.plan.limitPriceRelPerArrr;
+    setPair(intent.pair);
+    _invalidateQuote();
+    _limitPriceWasEdited = price != null;
+    state = state.copyWith(
+      activeIntent: intent,
+      advancedOrderType: price == null
+          ? SwapAdvancedOrderType.market
+          : SwapAdvancedOrderType.limit,
+      limitPriceText: price?.toString() ?? '',
+      clearLimitPriceError: true,
+      isQuoting: false,
+      side: intent.side,
+      ltcPayoutAddress: intent.destinationLtcAddress ?? '',
+      useSwapReceivingAddress: intent.plan.keepRelInSwapBalance,
+      fundingSource: SwapFundingSource.values.firstWhere(
+        (source) => source.name == intent.journal['source'],
+        orElse: () => SwapFundingSource.swapBalance,
+      ),
+      step: SwapUiStep.compose,
+      payAmountText: formatSwapAmount(intent.requestedPayAmount),
+      receiveAmountText: formatSwapAmount(intent.expectedReceiveAmount),
+      amountInputMode: SwapAmountInputMode.pay,
+      clearErrors: true,
+      clearQuote: true,
+      clearProgress: true,
+    );
+    _scheduleQuote();
   }
 
   Future<void> _continueStartedSwap(

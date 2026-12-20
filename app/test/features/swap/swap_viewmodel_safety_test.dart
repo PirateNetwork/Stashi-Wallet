@@ -652,6 +652,28 @@ void main() {
     expect(harness.state.activeIntent, isNull);
   });
 
+  test('viewing a prepared order only edits it on explicit resume', () async {
+    final engine = _ControlledOrchestrator();
+    final harness = _Harness(engine);
+    addTearDown(harness.dispose);
+    await harness.ready();
+    final intent = _intent(status: SwapIntentStatus.prepared);
+    engine.saved = intent;
+    harness.vm.resumeIntent(intent);
+    expect(harness.state.step, SwapUiStep.executing);
+    expect(harness.state.isExecuting, isFalse);
+    expect(harness.state.progress, isNull);
+    harness.vm.editPreparedIntent();
+    expect(harness.state.step, SwapUiStep.compose);
+    expect(harness.state.activeIntent?.id, intent.id);
+    expect(harness.state.quote, isNull);
+    final uncertain = intent.copyWith(journal: {'orderDispatch': 'pending'});
+    engine.saved = uncertain;
+    harness.vm.resumeIntent(uncertain);
+    harness.vm.editPreparedIntent();
+    expect(harness.state.step, SwapUiStep.executing);
+  });
+
   test('cancellation failure keeps the durable intent instead of returning to compose', () async {
     final engine = _ControlledOrchestrator()
       ..cancelResult = Completer<SwapIntent>();

@@ -1783,6 +1783,74 @@ void main() {
     },
   );
 
+  for (final advanced in [false, true]) {
+    testWidgets(
+      'prepared history opens details before cancellation (advanced=$advanced)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = advanced
+            ? const Size(1450, 940)
+            : const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+        final now = DateTime.utc(2026, 12, 10);
+        final intent = SwapIntent(
+          id: 'prepared-order',
+          walletId: _previewWallet.id,
+          side: quote.side,
+          status: SwapIntentStatus.prepared,
+          createdAt: now,
+          updatedAt: now,
+          plan: quote.plan,
+        );
+        final restored = SwapIntent.fromJson(intent.toJson());
+        await tester.pumpWidget(
+          _app(
+            SwapViewModelState(
+              history: [restored],
+              incompleteIntents: [restored],
+            ),
+            advanced: advanced,
+            usePreviewWallet: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final model = ProviderScope.containerOf(
+          tester.element(find.byType(SwapScreen)),
+          listen: false,
+        ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+        final row = find.text('Prepared').last;
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final cancel = find.text('Cancel unfilled order');
+        expect(cancel, findsOneWidget);
+        expect(find.text('Prepared'), findsOneWidget);
+        expect(find.textContaining('Trade amount'), findsOneWidget);
+        expect(find.text('Swap in progress'), findsNothing);
+        expect(model.cancellations, 0);
+        await tester.ensureVisible(cancel);
+        await tester.pumpAndSettle();
+        await _capture(
+          tester,
+          advanced ? 'prepared-desktop' : 'prepared-phone',
+        );
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Keep order'));
+        await tester.pumpAndSettle();
+        expect(model.cancellations, 0);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel order'));
+        await tester.pumpAndSettle();
+        expect(model.cancellations, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'history and open orders both open details and Back returns to Trade',
     (tester) async {

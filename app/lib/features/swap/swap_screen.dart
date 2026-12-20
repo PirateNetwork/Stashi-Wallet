@@ -180,7 +180,10 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
     final screenWidth = screenSize.width;
     final isMobile = PSpacing.isHandset(screenSize);
     final orderProgress = _trackedOrderProgress(state);
-    final maxWidth = isAdvanced || orderProgress != null ? 1440.0 : 520.0;
+    final compactOrder = state.isViewingPreparedOrder && orderProgress == null;
+    final maxWidth = !compactOrder && (isAdvanced || orderProgress != null)
+        ? 1440.0
+        : 520.0;
 
     final quote = state.swapBalanceShortfall == null ? state.quote : null;
     final rateLabel = quote == null ? null : _tradeRateLabel(quote);
@@ -357,10 +360,18 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
       case SwapUiStep.complete:
       case SwapUiStep.error:
         final intent = state.activeIntent;
-        final cancellation = intent == null
+        final cancellation =
+            intent == null ||
+                (state.isExecuting &&
+                    intent.status == SwapIntentStatus.prepared &&
+                    !intent.hasDispatchedOrder)
             ? SwapUnfilledCancellation.unavailable
             : SwapUnfilledCancellation.forIntent(intent);
         return SwapProgressView(
+          isPrepared: state.isViewingPreparedOrder,
+          onResumePrepared: state.canEditPreparedOrder
+              ? vm.editPreparedIntent
+              : null,
           stage: state.progress,
           message: state.executionError ?? state.progressMessage,
           isError: state.step == SwapUiStep.error,

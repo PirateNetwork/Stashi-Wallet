@@ -30,6 +30,8 @@ class SwapProgressView extends StatelessWidget {
     this.requestedPayAmount,
     this.limitPrice,
     this.transactionIds = const {},
+    this.isPrepared = false,
+    this.onResumePrepared,
     this.onCancelUnfilled,
     this.onStopSettlement,
     this.settlementStopped = false,
@@ -60,6 +62,8 @@ class SwapProgressView extends StatelessWidget {
   final String? requestedPayAmount;
   final String? limitPrice;
   final Map<String, String> transactionIds;
+  final bool isPrepared;
+  final VoidCallback? onResumePrepared;
   final VoidCallback? onCancelUnfilled;
   final VoidCallback? onStopSettlement;
   final bool settlementStopped;
@@ -104,6 +108,7 @@ class SwapProgressView extends StatelessWidget {
             : 'Funds need attention'.tr,
       SwapIntentStatus.completed => 'Swap complete'.tr,
       SwapIntentStatus.cancelled => 'Cancelled'.tr,
+      _ when isPrepared => 'Prepared'.tr,
       SwapIntentStatus.limitOrderPlaced => 'Limit order open'.tr,
       _ when isError => 'Swap needs attention'.tr,
       _ => 'Swap in progress'.tr,
@@ -122,7 +127,11 @@ class SwapProgressView extends StatelessWidget {
                   ? title
                   : stage == SwapProgressStage.withdrawing
                   ? 'Final settlement pending'.tr
-                  : isComplete || isCancelled || isError || isOpenOrder
+                  : isComplete ||
+                        isCancelled ||
+                        isError ||
+                        isPrepared ||
+                        isOpenOrder
                   ? title
                   : null,
               receiveTicker: _isBuy ? pair.baseTicker : pair.relTicker,
@@ -147,7 +156,7 @@ class SwapProgressView extends StatelessWidget {
                         ? Icons.error_outline
                         : isComplete || isRefunded
                         ? Icons.check_circle_outline
-                        : isOpenOrder
+                        : isPrepared || isOpenOrder
                         ? Icons.receipt_long_outlined
                         : isCancelled
                         ? Icons.cancel_outlined
@@ -192,7 +201,7 @@ class SwapProgressView extends StatelessWidget {
             const SizedBox(height: PSpacing.lg),
             recovery,
           ],
-          if (isOpenOrder &&
+          if ((isPrepared || isOpenOrder) &&
               (requestedPayAmount != null || limitPrice != null)) ...[
             const SizedBox(height: PSpacing.lg),
             Wrap(
@@ -214,6 +223,7 @@ class SwapProgressView extends StatelessWidget {
           ],
           if (details == null &&
               !isRecoveryWithdrawal &&
+              !isPrepared &&
               !isOpenOrder &&
               !isCancelled &&
               !isRefunded &&
@@ -308,7 +318,7 @@ class SwapProgressView extends StatelessWidget {
               ),
             ),
           ],
-          if (!isComplete && !isCancelled && !isError) ...[
+          if (!isPrepared && !isComplete && !isCancelled && !isError) ...[
             const SizedBox(height: PSpacing.lg),
             Container(
               padding: const EdgeInsets.all(PSpacing.md),
@@ -433,6 +443,14 @@ class SwapProgressView extends StatelessWidget {
               (isComplete || isCancelled || isError || isRefunded)) ...[
             const SizedBox(height: PSpacing.xl),
             PButton(text: 'Done'.tr, fullWidth: true, onPressed: onDone),
+          ],
+          if (onResumePrepared != null) ...[
+            const SizedBox(height: PSpacing.lg),
+            PButton(
+              text: 'Resume'.tr,
+              fullWidth: true,
+              onPressed: _busy ? null : onResumePrepared,
+            ),
           ],
           if (details != null &&
               !isComplete &&
