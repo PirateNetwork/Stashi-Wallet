@@ -451,7 +451,7 @@ struct TorClientState {
     observed_status: Option<TorStatus>,
     bootstrap_complete: bool,
     access_failures: u8,
-    last_access_retry: Option<Instant>,
+    access_recovery_started: Option<Instant>,
     generation: u64,
     shutdown_requested: bool,
     cancelled: CancellationToken,
@@ -465,7 +465,7 @@ impl TorClientState {
             observed_status: None,
             bootstrap_complete: false,
             access_failures: 0,
-            last_access_retry: None,
+            access_recovery_started: None,
             generation: 0,
             shutdown_requested: false,
             cancelled: CancellationToken::new(),
@@ -481,7 +481,7 @@ impl TorClientState {
         self.observed_status = None;
         self.bootstrap_complete = false;
         self.access_failures = 0;
-        self.last_access_retry = None;
+        self.access_recovery_started = None;
     }
 
     fn check_generation(&self, generation: u64) -> Result<()> {
@@ -519,6 +519,9 @@ impl TorClientState {
             Ok(client) => {
                 self.client = Some(client);
                 self.bootstrap_complete = true;
+                // A cached directory can be available before the first guard
+                // connection. Parallel probes must not tear down that attempt.
+                self.access_recovery_started = Some(Instant::now());
                 // A cached directory permits stream attempts even while Arti
                 // is still establishing connectivity to the network.
                 if let Some(status) = &self.observed_status {
@@ -711,12 +714,12 @@ impl TorClient {
         let mut state = self.state.lock().await;
         if state.bootstrap_complete
             && state
-                .last_access_retry
+                .access_recovery_started
                 .is_none_or(|last| now.saturating_duration_since(last) >= STREAM_RECOVERY_COOLDOWN)
             && matches!(state.status, TorStatus::Error(_))
         {
             state.reset(false);
-            state.last_access_retry = Some(now);
+            state.access_recovery_started = Some(now);
             self.streams.lock().await.invalidate_results();
             log_debug_event(
                 "tor.rs:retry_failed_access",
@@ -825,7 +828,7 @@ impl TorClient {
         let Some(kind) = failure else {
             streams.record_success(epoch);
             state.access_failures = 0;
-            state.last_access_retry = None;
+            state.access_recovery_started = None;
             state.status = TorStatus::Ready;
             return Ok(());
         };
@@ -1348,7 +1351,7 @@ mod tests {
                     .await
                     .unwrap();
                 assert_eq!(client.status().await, TorStatus::Ready);
-                assert!(client.state.lock().await.last_access_retry.is_none());
+                assert!(client.state.lock().await.access_recovery_started.is_none());
             }
         }
     }
@@ -1542,6 +1545,28 @@ mod tests {
             .expect("an explicit Tor connection is allowed");
         assert_eq!(connection_generation, generation);
         drop(connection_client);
+        // Two concurrent onion probes failed twice on a cached bootstrap.
+        // The first recovery poll arrived eight seconds after startup.
+        for _ in 0..4 {
+            let epoch = client.streams.lock().await.epoch;
+            client
+                .record_stream_result(generation, epoch, Some(ErrorKind::TorAccessFailed))
+                .await
+                .unwrap();
+        }
+        client
+            .retry_failed_access(Instant::now() + Duration::from_secs(8))
+            .await;
+        assert_eq!(
+            client.clone().initialized_client().await.unwrap().1,
+            generation
+        );
+        let epoch = client.streams.lock().await.epoch;
+        client
+            .record_stream_result(generation, epoch, None)
+            .await
+            .unwrap();
+        assert!(client.is_ready().await);
         for _ in 0..4 {
             let epoch = client.streams.lock().await.epoch;
             client
