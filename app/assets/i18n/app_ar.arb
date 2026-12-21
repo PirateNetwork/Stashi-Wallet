@@ -1088,6 +1088,7 @@
   "The following data will be automatically redacted:": "سيتم تنقيح البيانات التالية تلقائيًا:",
   "The network rejected this transaction. Please try again later.": "رفضت الشبكة هذه المعاملة. يرجى المحاولة مرة أخرى في وقت لاحق.",
   "The swap could not be completed. Please try again.": "لا يمكن إكمال عملية المبادلة. يرجى المحاولة مرة أخرى.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "يتعذر على محرك المبادلة استخدام المنفذ المحلي. أغلق محافظ المبادلة الأخرى وأعد المحاولة. إذا ظل المنفذ مشغولًا، فأعد تشغيل الكمبيوتر.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "محرك المبادلة غير جاهز بعد. انتظر لحظة حتى يتصل ثم حاول مرة أخرى.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "تستغرق تسوية المبادلة وقتًا أطول من المتوقع، لكنها قد تكتمل لاحقًا. تحقق من الأوامر المفتوحة والأرصدة قبل إعادة المحاولة.",
   "Theme": "الموضوع",

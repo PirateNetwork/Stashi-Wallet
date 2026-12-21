@@ -1094,6 +1094,7 @@
   "The following data will be automatically redacted:": "नीचे दी गई जानकारी अपने आप हटा या छिपा दी जाएगी:",
   "The network rejected this transaction. Please try again later.": "नेटवर्क ने इस लेनदेन को अस्वीकार कर दिया. कृपया बाद में पुन: प्रयास करें।",
   "The swap could not be completed. Please try again.": "अदला-बदली पूरी नहीं हो सकी. कृपया पुन: प्रयास करें।",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "स्वैप इंजन स्थानीय पोर्ट का उपयोग नहीं कर सकता। दूसरे स्वैप वॉलेट बंद करके फिर कोशिश करें। पोर्ट व्यस्त रहे तो कंप्यूटर रीस्टार्ट करें।",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "स्वैप इंजन अभी तैयार नहीं है. इसे कनेक्ट करने के लिए कुछ समय दें और पुनः प्रयास करें।",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "स्वैप के निपटान में अपेक्षा से अधिक समय लग रहा है। यह अभी भी पूरा हो सकता है। दोबारा प्रयास करने से पहले खुले ऑर्डर और बैलेंस जांचें।",
   "Theme": "थीम",

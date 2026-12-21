@@ -1088,6 +1088,7 @@
   "The following data will be automatically redacted:": "Следующие данные будут автоматически удалены:",
   "The network rejected this transaction. Please try again later.": "Сеть отклонила эту транзакцию. Пожалуйста, повторите попытку позже.",
   "The swap could not be completed. Please try again.": "Не удалось завершить обмен. Пожалуйста, попробуйте еще раз.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "Локальный порт обмена недоступен. Закройте другие кошельки и повторите попытку. Если порт всё ещё занят, перезагрузите компьютер.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "Механизм обмена еще не готов. Дайте ему время подключиться и повторите попытку.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "Расчет обмена занимает больше времени, чем ожидалось. Он все еще может завершиться — проверьте свои открытые ордера и балансы, прежде чем повторять попытку.",
   "Theme": "Тема",

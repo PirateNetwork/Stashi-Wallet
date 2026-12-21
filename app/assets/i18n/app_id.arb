@@ -1094,6 +1094,7 @@
   "The following data will be automatically redacted:": "Data berikut akan secara otomatis disamarkan:",
   "The network rejected this transaction. Please try again later.": "Jaringan menolak transaksi ini. Silakan coba lagi nanti.",
   "The swap could not be completed. Please try again.": "Swap tidak dapat diselesaikan. Silakan coba lagi.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "Port lokal untuk swap tidak tersedia. Tutup dompet swap lain dan coba lagi. Jika port masih sibuk, mulai ulang komputer.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "Mesin swap belum siap. Berikan waktu sejenak untuk terhubung dan coba lagi.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "Proses penyelesaian swap memakan waktu lebih lama dari yang diperkirakan. Proses ini mungkin masih selesai - periksa pesanan terbuka dan saldo Anda sebelum mencoba lagi.",
   "Theme": "Tema",

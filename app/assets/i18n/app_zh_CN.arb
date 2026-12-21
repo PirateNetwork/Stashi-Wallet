@@ -1094,6 +1094,7 @@
   "The following data will be automatically redacted:": "以下数据将被自动编辑：",
   "The network rejected this transaction. Please try again later.": "网络拒绝了此交易。请稍后重试。",
   "The swap could not be completed. Please try again.": "兑换无法完成。请再试一次。",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "兑换引擎无法使用本地端口。请关闭其他兑换钱包后重试。如果端口仍被占用，请重启电脑。",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "兑换引擎尚未准备好。请稍等片刻进行连接，然后重试。",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "兑换的结算时间比预期要长。它可能仍会完成 - 请在重试之前检查您的未结订单和余额。",
   "Theme": "主题",

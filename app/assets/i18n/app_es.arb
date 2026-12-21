@@ -1088,6 +1088,7 @@
   "The following data will be automatically redacted:": "Los siguientes datos serán redactados automáticamente:",
   "The network rejected this transaction. Please try again later.": "La red rechazó esta transacción. Inténtelo de nuevo más tarde.",
   "The swap could not be completed. Please try again.": "El intercambio no se pudo completar. Por favor inténtalo de nuevo.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "El puerto local de intercambio no está disponible. Cierra otras carteras y reintenta. Si sigue ocupado, reinicia el equipo.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "El motor de intercambio aún no está listo. Dale un momento para conectarse y vuelve a intentarlo.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "El intercambio está tardando más de lo esperado en liquidarse. Es posible que aún se complete; verifique sus órdenes y saldos abiertos antes de volver a intentarlo.",
   "Theme": "Tema",

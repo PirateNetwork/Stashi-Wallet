@@ -1088,6 +1088,7 @@
   "The following data will be automatically redacted:": "Aşağıdaki veriler otomatik olarak düzenlenecektir:",
   "The network rejected this transaction. Please try again later.": "Ağ bu işlemi reddetti. Lütfen daha sonra tekrar deneyin.",
   "The swap could not be completed. Please try again.": "Takas tamamlanamadı. Lütfen tekrar deneyin.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "Takas motoru yerel bağlantı noktasını kullanamıyor. Diğer takas cüzdanlarını kapatıp tekrar deneyin. Gerekirse bilgisayarı yeniden başlatın.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "Takas motoru henüz hazır değil. Bağlanması için biraz zaman tanıyın ve tekrar deneyin.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "Takasın gerçekleşmesi beklenenden daha uzun sürüyor. İşlem yine de tamamlanabilir; yeniden denemeden önce açık emirlerinizi ve bakiyelerinizi kontrol edin.",
   "Theme": "Tema",

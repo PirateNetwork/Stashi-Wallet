@@ -1429,6 +1429,7 @@
   "The spending key could not be validated. Check that you copied the entire key.": "The spending key could not be validated. Check that you copied the entire key.",
   "The swap could not be completed. Please try again.": "The swap could not be completed. Please try again.",
   "The swap did not complete. Refunded funds are available in your swap balance. Network fees already spent are not returned.": "The swap did not complete. Refunded funds are available in your swap balance. Network fees already spent are not returned.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "The swap engine isn't ready yet. Give it a moment to connect and try again.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.",
   "The viewing key could not be validated. Check that you copied the entire key.": "The viewing key could not be validated. Check that you copied the entire key.",

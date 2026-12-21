@@ -1094,6 +1094,7 @@
   "The following data will be automatically redacted:": "다음 데이터는 자동으로 제거되거나 가려집니다:",
   "The network rejected this transaction. Please try again later.": "네트워크가 이 거래를 거부했습니다. 나중에 다시 시도해 주세요.",
   "The swap could not be completed. Please try again.": "교환을 완료할 수 없습니다. 다시 시도해 주세요.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "스왑 엔진이 로컬 포트를 사용할 수 없습니다. 다른 스왑 지갑을 닫고 다시 시도하세요. 포트가 계속 사용 중이면 컴퓨터를 다시 시작하세요.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "스왑 엔진이 아직 준비되지 않았습니다. 잠시 기다려 연결한 후 다시 시도해 보세요.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "스왑 정산이 예상보다 오래 걸리고 있지만 완료될 수 있습니다. 다시 시도하기 전에 열린 주문과 잔액을 확인하세요.",
   "Theme": "테마",

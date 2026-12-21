@@ -1088,6 +1088,7 @@
   "The following data will be automatically redacted:": "De volgende gegevens worden automatisch verwijderd of afgeschermd:",
   "The network rejected this transaction. Please try again later.": "Het netwerk heeft deze transactie afgewezen. Probeer het later opnieuw.",
   "The swap could not be completed. Please try again.": "De ruil kon niet worden voltooid. Probeer het opnieuw.",
+  "The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.": "De lokale poort voor swaps is niet beschikbaar. Sluit andere swapwallets en probeer opnieuw. Herstart zo nodig je computer.",
   "The swap engine isn't ready yet. Give it a moment to connect and try again.": "De swap-engine is nog niet klaar. Geef het even de tijd om verbinding te maken en probeer het opnieuw.",
   "The swap is taking longer than expected to settle. It may still complete - check your open orders and balances before retrying.": "Het afwikkelen van de swap duurt langer dan verwacht. De swap kan nog worden voltooid. Controleer je open orders en saldi voordat je opnieuw probeert.",
   "Theme": "Thema",
