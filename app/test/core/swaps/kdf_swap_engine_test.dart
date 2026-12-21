@@ -234,6 +234,39 @@ void main() {
       },
     );
 
+    test('Quit joins a transport change already stopping KDF', () async {
+      final barrier = TransportChangeBarrier();
+      final stopping = Completer<kdf_framework.StopStatus>();
+      final started = Completer<void>();
+      var stops = 0;
+      final engine = KdfSwapEngine(
+        stopForTesting: () {
+          if (++stops == 1) started.complete();
+          return stopping.future;
+        },
+      );
+      barrier.register(
+        engine.stopForTransportChange,
+        shutdown: engine.shutdown,
+      );
+      var applied = false;
+      final change = expectLater(
+        barrier.run(() async => applied = true),
+        throwsStateError,
+      );
+      await started.future;
+      final exit = barrier.shutdown();
+      await Future<void>.delayed(Duration.zero);
+      stopping.complete(kdf_framework.StopStatus.ok);
+      await Future.wait([change, exit]);
+      expect(stops, 1);
+      expect(applied, isFalse);
+      await expectLater(
+        engine.ensureStarted('wallet'),
+        throwsA(isA<KdfSwapEngineException>()),
+      );
+    });
+
     test('transport changes wait for every superseded startup', () async {
       final starter = _StartupRecorder();
       final engine = KdfSwapEngine(startupForTesting: starter.start);

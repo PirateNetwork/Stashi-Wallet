@@ -333,6 +333,7 @@ class KdfSwapEngine {
   KdfSwapNetworkPolicy? _startupNetworkPolicy;
   final _pendingStartups = <Future<void>>{};
   Future<void>? _sdkDisposal;
+  Future<void>? _stopping;
   Future<void>? _shutdown;
   bool _closing = false;
   int _lifecycleGeneration = 0;
@@ -1893,7 +1894,10 @@ class KdfSwapEngine {
 
   /// Finish stopping current and in-flight SDK sessions before applying a new
   /// transport. SDK disposal alone starts an unawaited desktop process stop.
-  Future<void> stopForTransportChange() async {
+  Future<void> stopForTransportChange() =>
+      _stopping ??= _stopSessions().whenComplete(() => _stopping = null);
+
+  Future<void> _stopSessions() async {
     _assertShutdownVerified();
     final pending = _pendingStartups.toList();
     await Future.wait([

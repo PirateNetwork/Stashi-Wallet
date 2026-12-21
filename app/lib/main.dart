@@ -20,6 +20,7 @@ import 'core/desktop/windows_version.dart';
 import 'core/i18n/arb_text_localizer.dart';
 import 'core/logging/debug_log_controller.dart';
 import 'core/logging/debug_log_writer.dart';
+import 'core/network/transport_change_barrier.dart';
 import 'core/providers/price_providers.dart';
 import 'core/providers/app_version_provider.dart';
 import 'core/platform/platform_utils.dart';
@@ -28,7 +29,6 @@ import 'core/security/mobile_app_lock.dart';
 import 'core/security/screenshot_protection.dart';
 import 'core/providers/wallet_providers.dart';
 import 'core/swaps/swap_availability.dart';
-import 'core/swaps/kdf_reloaded_market_providers.dart';
 import 'core/swaps/swap_providers.dart';
 import 'design/theme.dart';
 import 'design/tokens/colors.dart';
@@ -395,13 +395,7 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
       if (ref.exists(swapOrchestratorProvider)) {
         ref.read(swapOrchestratorProvider).dispose();
       }
-      await Future.wait([
-        if (ref.exists(kdfSwapEngineProvider))
-          ref.read(kdfSwapEngineProvider).shutdown(),
-        if (kKdfReloadedPreviewEnabled &&
-            ref.exists(kdfReloadedSessionProvider))
-          ref.read(kdfReloadedSessionProvider).close(),
-      ]);
+      await transportChangeBarrier.shutdown();
     } finally {
       await _shutdownTransports();
     }

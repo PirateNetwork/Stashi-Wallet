@@ -49,6 +49,7 @@ final kdfSwapEngineProvider = Provider<KdfSwapEngine>((ref) {
   );
   final unregister = transportChangeBarrier.register(
     engine.stopForTransportChange,
+    shutdown: engine.shutdown,
   );
   ref.onDispose(() {
     unawaited(

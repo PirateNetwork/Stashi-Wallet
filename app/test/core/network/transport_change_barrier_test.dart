@@ -4,6 +4,34 @@ import 'package:pirate_wallet/core/network/transport_change_barrier.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'exit drains retiring and current sessions without reopening the network',
+    () async {
+      final barrier = TransportChangeBarrier();
+      final retired = Completer<void>();
+      final calls = <String>[];
+      final unregister = barrier.register(() => retired.future);
+      barrier.register(
+        () async => calls.add('stop'),
+        shutdown: () async => calls.add('shutdown'),
+      );
+      final closing = barrier.shutdown().then((_) => calls.add('exit'));
+      expect(barrier.isChanging, isTrue);
+      unregister();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, ['shutdown']);
+      retired.complete();
+      await closing;
+      await barrier.shutdown();
+      await expectLater(
+        barrier.run(() async => calls.add('apply')),
+        throwsStateError,
+      );
+      expect(calls, ['shutdown', 'exit']);
+      expect(barrier.isChanging, isTrue);
+    },
+  );
+
   test('waits for owned sessions to stop before applying transport', () async {
     final barrier = TransportChangeBarrier();
     final stopping = Completer<void>();
