@@ -197,6 +197,7 @@ enum _KdfSeedMatch { canonical, legacyLocalized, mismatch }
 enum _KdfStartupPhase {
   stoppingPreviousSession,
   checkingNetwork,
+  checkingRpcPort,
   loadingServers,
   loadingWalletIdentity,
   initializingSdk,
@@ -2049,7 +2050,13 @@ class KdfSwapEngine {
         failureCode = switch (cause) {
           kdf_types.AuthException(:final type) => type.name,
           TimeoutException() => 'timeout',
+          SocketException() when phase == _KdfStartupPhase.checkingRpcPort =>
+            'rpcPortUnavailable',
           SocketException() => 'socket',
+          null
+              when phase == _KdfStartupPhase.checkingNetwork &&
+                  failure is KdfSwapEngineException =>
+            'networkPolicy',
           FileSystemException() => 'filesystem',
           PlatformException() => 'platform',
           MissingPluginException() => 'missingPlugin',
@@ -2138,8 +2145,12 @@ class KdfSwapEngine {
       );
     }
     if (generation != _lifecycleGeneration) return;
-    await _assertDesktopRpcPortAvailable();
-    if (generation != _lifecycleGeneration) return;
+    if (desktopProcess != null) {
+      observe(_KdfStartupPhase.checkingRpcPort);
+      await checkDesktopRpcPort(_rpcPort);
+      if (generation != _lifecycleGeneration) return;
+      observe(_KdfStartupPhase.checkingNetwork);
+    }
     _currentNetworkPolicy().assertSupported();
     // The server-list refresh uses a separate direct HTTP client. Keep that
     // request out of Tor wallet sessions and use the local list for KDF.
@@ -2263,6 +2274,19 @@ class KdfSwapEngine {
     required KdfReloadedArrrScan arrrScan,
     required Future<void> Function() saveScanStart,
   }) async {
+    // Keychain access can leave the earlier port check stale for as long
+    // as the prompt is open. Check again before creating the local SDK.
+    if (desktopProcess != null) {
+      observe(_KdfStartupPhase.checkingRpcPort);
+      await checkDesktopRpcPort(_rpcPort);
+      if (generation != _lifecycleGeneration) return;
+    }
+    observe(_KdfStartupPhase.checkingNetwork);
+    if (!_sameNetworkPolicy(policy, _currentNetworkPolicy())) {
+      throw const KdfSwapEngineException(
+        'Swaps are paused while the network connection changes.',
+      );
+    }
     final rpcPassword = _randomSecret(32);
     final walletName = _kdfWalletName(walletId);
     observe(_KdfStartupPhase.initializingSdk);
@@ -2408,24 +2432,30 @@ class KdfSwapEngine {
     }
   }
 
-  Future<void> _assertDesktopRpcPortAvailable() async {
-    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
-    final Socket listener;
-    try {
-      // The SDK uses this fixed loopback port and treats any responding
-      // version RPC as its own engine. Check before exporting a wallet seed.
-      listener = await Socket.connect(
-        InternetAddress.loopbackIPv4,
-        _rpcPort,
-        timeout: const Duration(milliseconds: 500),
-      );
-    } on SocketException {
-      return;
+  /// The desktop SDK uses a fixed RPC port. Never issue an RPC to find
+  /// out whether the listener belongs to us. Give an exiting process a
+  /// bounded opportunity to release the port before refusing startup.
+  @visibleForTesting
+  static Future<void> checkDesktopRpcPort(int port) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final probe = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          port,
+        );
+        await probe.close();
+        return;
+      } on SocketException catch (error) {
+        if (attempt == 4) {
+          throw KdfSwapEngineException(
+            'The swap engine cannot use its local port. Close other swap wallets and retry. If it stays busy, restart your computer.'
+                .tr,
+            error,
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
     }
-    listener.destroy();
-    throw const KdfSwapEngineException(
-      'Another swap engine is still running. Close the other wallet and try again. If the previous Stashi session did not shut down, restart your device.',
-    );
   }
 
   Future<void> _openSwapWallet({

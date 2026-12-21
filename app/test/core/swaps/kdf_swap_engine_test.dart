@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,38 @@ import 'package:pirate_wallet/core/swaps/swap_quote_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('desktop swap engine restart', () {
+    test('waits for the previous listener to release the RPC port', () async {
+      final previous = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = previous.port;
+      final check = KdfSwapEngine.checkDesktopRpcPort(port);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await previous.close();
+      await check;
+      final next = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+      await next.close();
+    });
+
+    test('refuses a persistent listener without contacting it', () async {
+      final other = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(other.close);
+      other.listen((socket) {
+        socket.destroy();
+        fail('Startup contacted an unknown listener.');
+      });
+      await expectLater(
+        KdfSwapEngine.checkDesktopRpcPort(other.port),
+        throwsA(
+          isA<KdfSwapEngineException>().having(
+            (error) => error.cause,
+            'cause',
+            isA<SocketException>(),
+          ),
+        ),
+      );
+    });
+  });
+
   group('KDF trading balances', () {
     for (final (asset, accountPath) in [
       (SwapAsset.ltc, "m/44'/2'/0'"),
