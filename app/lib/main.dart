@@ -417,6 +417,17 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
   }
 
   @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    // Quit from the application menu or Dock can bypass windowShouldClose.
+    if (Platform.isMacOS && _desktopShutdown != null) {
+      _closing = true;
+      FfiBridge.setAppActive(false);
+      await _desktopShutdown!.prepareForExit();
+    }
+    return AppExitResponse.exit;
+  }
+
+  @override
   void onWindowClose() {
     unawaited(_closeDesktop());
   }

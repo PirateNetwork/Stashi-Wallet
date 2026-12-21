@@ -37,6 +37,42 @@ void main() {
     ]);
   });
 
+  for (final windowFirst in [false, true]) {
+    test(
+      'Quit waits for cleanup and shares it with window close (windowFirst=$windowFirst)',
+      () async {
+        final calls = <String>[];
+        final stopped = Completer<void>();
+        final coordinator = DesktopShutdownCoordinator(
+          hideWindow: () async => calls.add('hide'),
+          cleanUp: () async {
+            calls.add('stop');
+            await stopped.future;
+          },
+          releaseInstanceLock: () async => calls.add('release'),
+          allowWindowClose: () async => calls.add('allow'),
+          closeWindow: () async => calls.add('close'),
+          forceDestroyWindow: () async => calls.add('destroy'),
+        );
+        final close = windowFirst ? coordinator.close() : null;
+        final quit = coordinator.prepareForExit().then(
+          (_) => calls.add('quit'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(calls, ['hide', 'stop']);
+        stopped.complete();
+        await quit;
+        await close;
+        expect(calls.take(3), ['hide', 'stop', 'release']);
+        expect(
+          calls.where((call) => call == 'close').length,
+          windowFirst ? 1 : 0,
+        );
+        expect(calls, hasLength(windowFirst ? 6 : 4));
+      },
+    );
+  }
+
   test('coalesces repeated close requests', () async {
     var cleanupCalls = 0;
     var closeCalls = 0;
