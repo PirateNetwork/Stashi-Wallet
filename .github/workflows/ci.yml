@@ -323,7 +323,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: java-kotlin
           build-mode: manual
@@ -349,7 +349,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:java-kotlin/qortal-jni
 
@@ -823,7 +823,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag' && matrix.codeql != ''
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.codeql }}
           build-mode: manual
@@ -947,7 +947,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag' && matrix.codeql != ''
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:${{ matrix.codeql }}/wallet-${{ matrix.platform }}
 
@@ -1249,7 +1249,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: swift
           build-mode: manual
@@ -1268,7 +1268,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:swift/ios-sdk
 
@@ -1334,7 +1334,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: java-kotlin
           build-mode: manual
@@ -1356,7 +1356,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:java-kotlin/android-sdk
 
@@ -1483,7 +1483,7 @@ jobs:
 
       - name: Initialize CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: java-kotlin
           build-mode: manual
@@ -1503,7 +1503,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: github.ref_type != 'tag'
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:java-kotlin/react-native
 
