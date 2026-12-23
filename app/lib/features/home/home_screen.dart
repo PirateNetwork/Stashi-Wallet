@@ -680,7 +680,7 @@ class _TransactionItemWithLabel extends ConsumerWidget {
       amountText:
           '${formatArrrAtomic(BigInt.from(amountValue), showPositiveSign: true)} ARRR',
       timestamp: timestamp,
-      memo: tx.memo,
+      memo: ref.watch(transactionMemosProvider.select(tx.displayMemo)),
       onTap: onTap,
     );
   }

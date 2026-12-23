@@ -121,7 +121,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     return _confirmationsForTx(tx, currentHeight) >= 1;
   }
 
-  List<TxInfo> _applyFilters(List<TxInfo> transactions, int? currentHeight) {
+  List<TxInfo> _applyFilters(
+    List<TxInfo> transactions,
+    int? currentHeight,
+    Map<MemoRequest, String> memos,
+  ) {
     Iterable<TxInfo> filtered = transactions;
 
     switch (_filter) {
@@ -146,7 +150,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final query = _query.trim().toLowerCase();
     if (query.isNotEmpty) {
       filtered = filtered.where((tx) {
-        final memo = tx.memo?.toLowerCase() ?? '';
+        final memo = tx.displayMemo(memos)?.toLowerCase() ?? '';
         // TxInfo doesn't have toAddress - search by txid and memo only
         return tx.txid.toLowerCase().contains(query) || memo.contains(query);
       });
@@ -192,6 +196,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final balancesHidden = ref.watch(balancesHiddenProvider);
     final size = MediaQuery.of(context).size;
     final historyAsync = ref.watch(activityHistoryProvider);
+    final memos = ref.watch(transactionMemosProvider);
     // Decryption speed/ETA updates do not change transaction confirmation state.
     // Observe just the chain height instead of rebuilding/filtering every tick.
     final progressHeight = ref.watch(
@@ -211,7 +216,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       maxWidth: 920,
       builder: (context, padding) => historyAsync.when(
         data: (history) {
-          final filtered = _applyFilters(history.transactions, currentHeight);
+          final filtered = _applyFilters(
+            history.transactions,
+            currentHeight,
+            memos,
+          );
           _fillViewportIfNeeded(history);
           const headerCount = 4;
           final bodyCount = filtered.isEmpty ? 1 : filtered.length;
@@ -335,7 +344,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                       amountText:
                           '${formatArrrAtomic(BigInt.from(tx.amount.toInt()), minimumFractionDigits: 0, groupThousands: true, showPositiveSign: true)} ARRR',
                       timestamp: date,
-                      memo: tx.memo,
+                      memo: tx.displayMemo(memos),
                       onTap: () => context.push(
                         '/transaction/${tx.txid}?amount=${tx.amount.toInt()}',
                         extra: tx,

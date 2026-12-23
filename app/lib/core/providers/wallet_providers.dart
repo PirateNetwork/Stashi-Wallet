@@ -769,92 +769,146 @@ class ActivityHistoryNotifier extends AsyncNotifier<ActivityHistoryState> {
 /// Recent transactions used by compact surfaces such as Home.
 final transactionsProvider = FutureProvider<List<TxInfo>>((ref) async {
   final walletId = ref.watch(activeWalletProvider);
-  if (walletId == null) return [];
+  if (walletId == null || !ref.watch(appUnlockedProvider)) return [];
 
+  final memoWallet = ref.watch(_memoWalletProvider);
+  ref.watch(walletRescanGenerationProvider);
   final transactions = await FfiBridge.listTransactions(
     walletId,
     limit: _recentTransactionLimit,
   );
-  _prefetchRecentMemos(ref, walletId, transactions);
+  if (ref.mounted && memoWallet == walletId) {
+    ref
+        .read(transactionMemosProvider.notifier)
+        .prefetch(walletId, transactions);
+  }
   return transactions;
 });
 
-const int _memoPrefetchLimit = 100;
-const int _memoPrefetchConcurrency = 3;
-final Set<String> _memoPrefetchInFlight = <String>{};
-final Set<String> _memoPrefetchComplete = <String>{};
+typedef MemoRequest = ({String txid, int? height});
 
-String _memoPrefetchKey(WalletId walletId, String txid) {
-  return '$walletId:$txid';
+extension TransactionMemo on TxInfo {
+  MemoRequest get memoRequest => (txid: txid, height: height);
+
+  String? displayMemo(Map<MemoRequest, String> results) =>
+      memo?.isNotEmpty == true ? memo : results[memoRequest];
 }
 
-void _prefetchRecentMemos(
-  Ref ref,
-  WalletId walletId,
-  List<TxInfo> transactions,
-) {
-  final candidates = transactions
-      .where((tx) => tx.memo == null || tx.memo!.isEmpty)
-      .take(_memoPrefetchLimit)
-      .toList();
-  if (candidates.isEmpty) {
-    return;
+typedef MemoLoader = Future<String?> Function(WalletId walletId, String txid);
+
+final memoLoaderProvider = Provider<MemoLoader>(
+  (ref) =>
+      (walletId, txid) =>
+          FfiBridge.fetchTransactionMemo(walletId: walletId, txid: txid),
+);
+
+final _memoWalletProvider = Provider<WalletId?>((ref) {
+  if (!ref.watch(appUnlockedProvider) || ref.watch(decoyModeProvider)) {
+    return null;
+  }
+  return ref.watch(activeWalletProvider);
+});
+
+final transactionMemosProvider =
+    NotifierProvider<TransactionMemos, Map<MemoRequest, String>>(
+      TransactionMemos.new,
+    );
+
+/// Publish only displayable text. Remember successful empty lookups separately
+/// so that they do not cause the activity list to be filtered again.
+class TransactionMemos extends Notifier<Map<MemoRequest, String>> {
+  final _pending = <MemoRequest, Future<String?>>{};
+  final _queued = <MemoRequest>{};
+  final _empty = <MemoRequest>{};
+  int _workers = 0;
+  WalletId? _wallet;
+
+  @override
+  Map<MemoRequest, String> build() {
+    _wallet = ref.watch(_memoWalletProvider);
+    ref.watch(walletRescanGenerationProvider);
+    ref.onDispose(() {
+      _pending.clear();
+      _queued.clear();
+      _empty.clear();
+      _workers = 0;
+    });
+    return const {};
   }
 
-  final pending = <String>[];
-  for (final tx in candidates) {
-    final key = _memoPrefetchKey(walletId, tx.txid);
-    if (_memoPrefetchComplete.contains(key) ||
-        _memoPrefetchInFlight.contains(key)) {
-      continue;
-    }
-    _memoPrefetchInFlight.add(key);
-    pending.add(tx.txid);
-  }
-  if (pending.isEmpty) {
-    return;
-  }
-
-  // Best-effort memo prefetch so memo badges can show without opening details.
-  unawaited(() async {
-    var memoFetched = false;
-    for (var i = 0; i < pending.length; i += _memoPrefetchConcurrency) {
-      final chunk = pending.sublist(
-        i,
-        i + _memoPrefetchConcurrency > pending.length
-            ? pending.length
-            : i + _memoPrefetchConcurrency,
-      );
-      final results = await Future.wait(
-        chunk.map((txid) async {
-          final key = _memoPrefetchKey(walletId, txid);
-          try {
-            final memo = await FfiBridge.fetchTransactionMemo(
-              walletId: walletId,
-              txid: txid,
-            );
-            _memoPrefetchComplete.add(key);
-            return memo != null && memo.isNotEmpty;
-          } catch (_) {
-            // Ignore failures; memo can still be fetched when opening details.
-            return false;
-          } finally {
-            _memoPrefetchInFlight.remove(key);
+  Future<String?> lookup(MemoRequest request) {
+    _queued.remove(request);
+    final wallet = _wallet;
+    if (wallet == null || _empty.contains(request)) return Future.value();
+    if (state.containsKey(request)) return Future.value(state[request]);
+    final session = ref;
+    return _pending.putIfAbsent(request, () async {
+      try {
+        final memo = await Future.sync(
+          () => session.read(memoLoaderProvider)(wallet, request.txid),
+        );
+        if (!session.mounted) return null;
+        if (memo == null || memo.isEmpty) {
+          _empty.add(request);
+          if (_empty.length > _recentTransactionLimit) {
+            _empty.remove(_empty.first);
           }
-        }),
-      );
-      if (results.any((fetched) => fetched)) {
-        memoFetched = true;
+          return null;
+        }
+        final results = {...state, request: memo};
+        if (results.length > _recentTransactionLimit) {
+          results.remove(results.keys.first);
+        }
+        state = Map.unmodifiable(results);
+        return memo;
+      } finally {
+        if (session.mounted) unawaited(_pending.remove(request));
+      }
+    });
+  }
+
+  void prefetch(WalletId wallet, List<TxInfo> transactions) {
+    if (_wallet != wallet) return;
+    final session = ref;
+    // Refreshes replace queued work. A detail request can take its item
+    // out of the queue or join an already running lookup.
+    _queued.clear();
+    for (final tx in transactions.take(_recentTransactionLimit)) {
+      final key = tx.memoRequest;
+      if (tx.displayMemo(state) == null &&
+          !_empty.contains(key) &&
+          !_pending.containsKey(key)) {
+        _queued.add(key);
       }
     }
-    if (!ref.mounted) {
-      return;
+
+    Future<void> worker() async {
+      _workers++;
+      try {
+        while (session.mounted && _queued.isNotEmpty) {
+          try {
+            await lookup(_queued.first);
+          } catch (_) {
+            // A failed request may be retried when the transaction is opened.
+          }
+        }
+      } finally {
+        if (session.mounted) _workers--;
+      }
     }
-    if (memoFetched) {
-      ref.invalidate(transactionsProvider);
+
+    while (_workers < 3 && _queued.isNotEmpty) {
+      unawaited(worker());
     }
-  }());
+  }
 }
+
+final transactionMemoProvider = FutureProvider.autoDispose
+    .family<String?, ({WalletId walletId, MemoRequest key})>((ref, request) {
+      if (ref.watch(_memoWalletProvider) != request.walletId) return null;
+      ref.watch(walletRescanGenerationProvider);
+      return ref.read(transactionMemosProvider.notifier).lookup(request.key);
+    }, retry: (_, _) => null);
 
 /// Transaction stream (new transactions)
 final transactionStreamProvider = StreamProvider<TxInfo?>((ref) async* {
