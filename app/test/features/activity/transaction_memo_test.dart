@@ -2,8 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/design/theme.dart';
+import 'package:pirate_wallet/features/activity/payment_disclosures_provider.dart';
+import 'package:pirate_wallet/features/activity/transaction_detail_screen.dart';
+import 'package:pirate_wallet/ui/organisms/p_skeleton.dart';
 
 class _Wallet extends ActiveWalletNotifier {
   @override
@@ -32,13 +37,21 @@ void main() {
   late ProviderContainer container;
   late List<String> calls;
   late List<Completer<String?>> results;
+  late int proofRequests;
   setUp(() {
+    proofRequests = 0;
     calls = [];
     results = [];
     container = ProviderContainer(
       overrides: [
         activeWalletProvider.overrideWith(_Wallet.new),
         appUnlockedProvider.overrideWith(_Unlocked.new),
+        syncProgressStreamProvider.overrideWith((ref) => Stream.value(null)),
+        syncStatusProvider.overrideWith((ref) async => null),
+        paymentDisclosuresProvider.overrideWith((ref, request) async {
+          proofRequests++;
+          return [];
+        }),
         memoLoaderProvider.overrideWithValue((wallet, id) {
           calls.add('$wallet/$id');
           final result = Completer<String?>();
@@ -116,4 +129,94 @@ void main() {
       expect(calls, hasLength(4));
     });
   }
+
+  testWidgets(
+    'a routed transaction shows its prefetched memo on the first frame',
+    (tester) async {
+      final transaction = tx('1');
+      final memos = container.read(transactionMemosProvider.notifier);
+      final lookup = memos.lookup(transaction.memoRequest);
+      results.single.complete('fixture');
+      await lookup;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PTheme.dark(),
+            home: TransactionDetailScreen(
+              txid: transaction.txid,
+              transaction: transaction,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('fixture'), findsOneWidget);
+      expect(find.byType(PSkeleton), findsNothing);
+      expect(calls, hasLength(1));
+      (container.read(activeWalletProvider.notifier) as _Wallet).switchWallet();
+      await tester.pump();
+      expect(find.text('fixture'), findsNothing);
+      expect(find.text(transaction.txid), findsNothing);
+      expect(calls, hasLength(1));
+    },
+  );
+
+  testWidgets('a failed memo lookup can be retried from details', (
+    tester,
+  ) async {
+    final transaction = tx('cold');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: PTheme.dark(),
+          home: TransactionDetailScreen(
+            txid: transaction.txid,
+            transaction: transaction,
+          ),
+        ),
+      ),
+    );
+    expect(calls, ['a/cold']);
+    results.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Retry'));
+    await tester.pump();
+    results.last.complete('recovered');
+    await tester.pumpAndSettle();
+    expect(find.text('recovered'), findsOneWidget);
+    expect(calls, ['a/cold', 'a/cold']);
+  });
+
+  testWidgets('payment proof recovery requires an explicit request', (
+    tester,
+  ) async {
+    final transaction = tx('sent', amount: -100, memo: 'fixture');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: PTheme.dark(),
+          home: TransactionDetailScreen(
+            txid: transaction.txid,
+            transaction: transaction,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final action = find.text('Payment proof');
+    await tester.scrollUntilVisible(
+      action,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(proofRequests, 0);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(proofRequests, 1);
+    expect(find.text('Payment proof unavailable'), findsOneWidget);
+    expect(calls, isEmpty);
+  });
 }

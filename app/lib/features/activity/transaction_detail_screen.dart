@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui/atoms/p_icon.dart';
-import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart';
 import '../../core/providers/wallet_providers.dart';
 
@@ -25,7 +24,7 @@ import '../../core/i18n/arb_text_localizer.dart';
 import 'payment_disclosures_provider.dart';
 
 /// Transaction detail screen.
-class TransactionDetailScreen extends ConsumerWidget {
+class TransactionDetailScreen extends ConsumerStatefulWidget {
   const TransactionDetailScreen({
     super.key,
     required this.txid,
@@ -38,7 +37,26 @@ class TransactionDetailScreen extends ConsumerWidget {
   final TxInfo? transaction;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TransactionDetailScreen> createState() =>
+      _TransactionDetailScreenState();
+}
+
+class _TransactionDetailScreenState
+    extends ConsumerState<TransactionDetailScreen> {
+  late final _wallet = ref.read(activeWalletProvider);
+
+  @override
+  Widget build(BuildContext context) {
+    final txid = widget.txid;
+    final amount = widget.amount;
+    final transaction = widget.transaction;
+    if (_wallet != ref.watch(activeWalletProvider)) {
+      return PScaffold(
+        appBar: PAppBar(title: 'Transaction'.tr, showBackButton: true),
+        body: Center(child: Text('Transaction not found'.tr)),
+      );
+    }
+
     TxInfo? findTransaction(Iterable<TxInfo> transactions) {
       if (amount != null) {
         for (final item in transactions) {
@@ -51,7 +69,7 @@ class TransactionDetailScreen extends ConsumerWidget {
     }
 
     final routedTransaction = transaction != null
-        ? findTransaction([transaction!])
+        ? findTransaction([transaction])
         : null;
     final Widget content;
     if (routedTransaction != null) {
@@ -80,58 +98,11 @@ class TransactionDetailScreen extends ConsumerWidget {
   }
 }
 
-class _TransactionDetails extends ConsumerStatefulWidget {
+class _TransactionDetails extends ConsumerWidget {
   const _TransactionDetails({required this.tx});
 
   final TxInfo tx;
-
-  @override
-  ConsumerState<_TransactionDetails> createState() =>
-      _TransactionDetailsState();
-}
-
-class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
   static const _transactionIdStorageKey = PageStorageKey('transaction-id-text');
-  Future<String?>? _memoFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshMemoFuture();
-  }
-
-  @override
-  void didUpdateWidget(covariant _TransactionDetails oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.tx.txid != widget.tx.txid ||
-        oldWidget.tx.amount != widget.tx.amount ||
-        oldWidget.tx.expired != widget.tx.expired ||
-        (oldWidget.tx.memo ?? '') != (widget.tx.memo ?? '')) {
-      _refreshMemoFuture();
-    }
-  }
-
-  void _refreshMemoFuture() {
-    final walletId = ref.read(activeWalletProvider);
-    if (walletId == null) {
-      _memoFuture = null;
-      return;
-    }
-    if (widget.tx.memo != null && widget.tx.memo!.isNotEmpty) {
-      _memoFuture = null;
-      return;
-    }
-    _memoFuture =
-        FfiBridge.fetchTransactionMemo(
-          walletId: walletId,
-          txid: widget.tx.txid,
-        ).then((memo) {
-          if (mounted && memo != null && memo.isNotEmpty) {
-            ref.invalidate(transactionsProvider);
-          }
-          return memo;
-        });
-  }
 
   /// Convert PlatformInt64 timestamp to DateTime
   DateTime _convertTimestamp(PlatformInt64 timestamp) {
@@ -150,16 +121,14 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final tx = widget.tx;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final memo = ref.watch(transactionMemosProvider.select(tx.displayMemo));
     final isReceived = tx.amount >= 0;
     final walletId = ref.watch(activeWalletProvider);
-    final disclosureProvider = walletId != null && !isReceived && !tx.expired
-        ? paymentDisclosuresProvider((walletId: walletId, txid: tx.txid))
+    final lookup = memo == null && walletId != null
+        ? transactionMemoProvider((walletId: walletId, key: tx.memoRequest))
         : null;
-    final disclosures = disclosureProvider == null
-        ? null
-        : ref.watch(disclosureProvider);
+    final memoFailed = lookup != null && ref.watch(lookup).hasError;
     final showNetworkFee = !isReceived;
     final amountArrr = _formatArrr(tx.amount.abs());
     // The backend resolves missing historical fees; zero can be an exact fee.
@@ -376,23 +345,15 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
               ),
             ),
           ],
-          if (tx.memo != null && tx.memo!.isNotEmpty) ...[
+          if (memo != null && memo.isNotEmpty) ...[
             const SizedBox(height: PSpacing.lg),
-            _MemoCard(memo: tx.memo!),
-          ] else if (_memoFuture != null) ...[
-            const SizedBox(height: PSpacing.lg),
-            FutureBuilder<String?>(
-              future: _memoFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return _MemoLoadingCard();
-                }
-                final memo = snapshot.data;
-                if (memo == null || memo.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return _MemoCard(memo: memo);
-              },
+            _MemoCard(memo: memo),
+          ] else if (memoFailed) ...[
+            const SizedBox(height: PSpacing.sm),
+            TextButton.icon(
+              icon: const PIcon(Icons.refresh, size: 18),
+              label: Text('${'Memo'.tr} · ${'Retry'.tr}'),
+              onPressed: () => ref.invalidate(lookup),
             ),
           ],
           const SizedBox(height: PSpacing.lg),
@@ -466,17 +427,9 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
               ],
             ),
           ),
-          if (disclosures != null) ...[
+          if (walletId != null && !isReceived && !tx.expired) ...[
             const SizedBox(height: PSpacing.lg),
-            disclosures.when(
-              loading: () => const _PaymentDisclosureLoadingCard(),
-              error: (_, _) => _PaymentDisclosureUnavailableCard(
-                onRetry: () => ref.invalidate(disclosureProvider!),
-              ),
-              data: (items) => items.isEmpty
-                  ? const SizedBox.shrink()
-                  : _PaymentDisclosureCard(disclosures: items),
-            ),
+            _PaymentProof(request: (walletId: walletId, txid: tx.txid)),
           ],
         ],
       ),
@@ -485,6 +438,45 @@ class _TransactionDetailsState extends ConsumerState<_TransactionDetails> {
 
   String _formatArrr(int arrrtoshis) {
     return '${formatArrrAtomic(BigInt.from(arrrtoshis), minimumFractionDigits: 0, groupThousands: true)} ARRR';
+  }
+}
+
+/// Recovery may require a full transaction request. Only initiate it
+/// when the user asks for a proof of this payment.
+class _PaymentProof extends ConsumerStatefulWidget {
+  _PaymentProof({required this.request}) : super(key: ValueKey(request));
+
+  final DisclosureRequest request;
+
+  @override
+  ConsumerState<_PaymentProof> createState() => _PaymentProofState();
+}
+
+class _PaymentProofState extends ConsumerState<_PaymentProof> {
+  bool _requested = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_requested) {
+      return OutlinedButton.icon(
+        icon: const PIcon(Icons.receipt_long_outlined, size: 18),
+        label: Text('Payment proof'.tr),
+        onPressed: () => setState(() => _requested = true),
+      );
+    }
+    final provider = paymentDisclosuresProvider(widget.request);
+    final unavailable = _PaymentDisclosureUnavailableCard(
+      onRetry: () => ref.invalidate(provider),
+    );
+    return ref
+        .watch(provider)
+        .when(
+          loading: () => const _PaymentDisclosureLoadingCard(),
+          error: (_, _) => unavailable,
+          data: (items) => items.isEmpty
+              ? unavailable
+              : _PaymentDisclosureCard(disclosures: items),
+        );
   }
 }
 
@@ -741,29 +733,6 @@ class _MemoCard extends StatelessWidget {
               memo,
               style: PTypography.bodySmall(color: AppColors.textSecondary),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MemoLoadingCard extends StatelessWidget {
-  const _MemoLoadingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return PCard(
-      child: Padding(
-        padding: const EdgeInsets.all(PSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            PSkeleton(width: 64, height: 18),
-            SizedBox(height: PSpacing.sm),
-            PSkeleton(width: double.infinity, height: 14),
-            SizedBox(height: PSpacing.xs),
-            PSkeleton(width: 220, height: 14),
           ],
         ),
       ),
