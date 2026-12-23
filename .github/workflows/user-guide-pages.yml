@@ -43,6 +43,11 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/docs/requirements.txt
 
+      - name: Install Pillow build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev
+
       - name: Install guide dependencies
         run: python -m pip install --no-deps --requirement scripts/docs/requirements.txt
 

@@ -1,5 +1,6 @@
 # Keep documentation builds reproducible and independent of runner preinstalls.
 charset-normalizer==3.5.1
-Pillow==13.0.0
+# Return to a release wheel once it includes GHSA-rr9w-vmjp-9cg9's fix.
+Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz#sha256=df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05
 pypdf==7.2.0
 reportlab==4.4.9
