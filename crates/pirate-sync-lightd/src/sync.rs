@@ -1703,6 +1703,78 @@ impl SyncEngine {
         }
     }
 
+    /// Look for a previously scanned spend whose link to an input was lost.
+    /// A broadcast rejection alone is never evidence that an input was spent.
+    pub fn recover_recent_spends(
+        endpoint: &str,
+        repo: &Repository<'_>,
+        account_id: i64,
+        inputs: &[TypedNullifier],
+    ) -> Result<u64> {
+        let cache = BlockCache::for_endpoint(endpoint)?;
+        Self::recover_cached_spends(&cache, repo, account_id, inputs)
+    }
+
+    fn recover_cached_spends(
+        cache: &BlockCache,
+        repo: &Repository<'_>,
+        account_id: i64,
+        inputs: &[TypedNullifier],
+    ) -> Result<u64> {
+        let mut remaining: HashSet<_> = inputs.iter().copied().collect();
+        let mut restored = 0;
+        for height in repo.recent_transaction_heights()? {
+            let height = u64::from(height);
+            if remaining.is_empty() {
+                break;
+            }
+            let range = cache.load_range_for_upgrade(height, height)?;
+            if range.blocks.is_empty() {
+                continue;
+            }
+            Self::validate_compact_block_range(height, height, &range.blocks)?;
+            let block = &range.blocks[0];
+            for tx in &block.transactions {
+                let spends = tx
+                    .spends
+                    .iter()
+                    .map(|s| (StorageNoteType::Sapling, &s.nf))
+                    .chain(
+                        tx.actions
+                            .iter()
+                            .map(|a| (StorageNoteType::Ironwood, &a.nullifier)),
+                    );
+                let matched: Vec<_> = spends
+                    .filter_map(|(pool, bytes)| {
+                        let nf: [u8; 32] = bytes.as_slice().try_into().ok()?;
+                        (nf != [0; 32] && remaining.contains(&(pool, nf))).then_some((pool, nf))
+                    })
+                    .collect();
+                if !matched.is_empty() {
+                    let txid = tx
+                        .hash
+                        .as_slice()
+                        .try_into()
+                        .map_err(|_| Error::Sync("Invalid transaction ID".into()))?;
+                    let count = repo.restore_scanned_inputs(
+                        account_id,
+                        &matched,
+                        txid,
+                        height,
+                        &block.hash,
+                    )?;
+                    restored += count;
+                    if count > 0 {
+                        for input in matched {
+                            remaining.remove(&input);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(restored)
+    }
+
     fn ensure_nullifier_cache(&mut self) -> Result<()> {
         if self.nullifier_cache_loaded {
             return Ok(());

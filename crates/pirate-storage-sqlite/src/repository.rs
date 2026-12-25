@@ -6316,8 +6316,68 @@ impl<'a> Repository<'a> {
         inputs: &[TypedNullifier],
         txid: &[u8; 32],
     ) -> Result<u64> {
-        let inputs: HashSet<_> = inputs.iter().copied().collect();
         let tx = self.db.unchecked_immediate_transaction()?;
+        let count = self.mark_unspent_inputs(inputs, account_id, txid)?;
+        tx.commit()?;
+        Ok(count)
+    }
+
+    /// Return only heights with wallet transactions in the retained chain window.
+    pub fn recent_transaction_heights(&self) -> Result<Vec<u32>> {
+        let mut stmt = self.db.conn().prepare(
+            "SELECT DISTINCT b.height FROM chain_blocks b JOIN transactions t USING (height)
+             WHERE b.height > 0 ORDER BY b.height DESC",
+        )?;
+        let heights = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(heights)
+    }
+
+    /// Restore a missing spend link only while both the block and the mined
+    /// transaction are still part of this wallet's committed scan.
+    pub fn restore_scanned_inputs(
+        &self,
+        account_id: i64,
+        inputs: &[TypedNullifier],
+        txid: &[u8; 32],
+        height: u64,
+        hash: &[u8],
+    ) -> Result<u64> {
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let state = SyncStateStorage::new(&self.db).load_sync_state()?;
+        if state.scan_writes_pending
+            || height > state.local_height
+            || height > state.last_checkpoint_height
+        {
+            return Ok(0);
+        }
+        let known: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chain_blocks b JOIN transactions t USING (height)
+             WHERE b.height = ?1 AND b.hash = ?2 AND t.txid = ?3)",
+            params![
+                i64::try_from(height)
+                    .map_err(|_| crate::error::Error::Storage("Invalid block height".into()))?,
+                hash,
+                hex::encode(txid)
+            ],
+            |row| row.get(0),
+        )?;
+        if !known {
+            return Ok(0);
+        }
+        let count = self.mark_unspent_inputs(inputs, account_id, txid)?;
+        tx.commit()?;
+        Ok(count)
+    }
+
+    fn mark_unspent_inputs(
+        &self,
+        inputs: &[TypedNullifier],
+        account_id: i64,
+        txid: &[u8; 32],
+    ) -> Result<u64> {
+        let inputs: HashSet<_> = inputs.iter().copied().collect();
         let spent = self.encrypt_bool(true)?;
         let spending_txid = self.encrypt_blob(txid)?;
         let mut reserved = 0;
@@ -6327,13 +6387,12 @@ impl<'a> Repository<'a> {
                 continue;
             };
             if inputs.contains(&(note.note_type, nf)) {
-                reserved += tx.execute(
+                reserved += self.db.conn().execute(
                     "UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3",
                     params![spent, spending_txid, id],
                 )? as u64;
             }
         }
-        tx.commit()?;
         Ok(reserved)
     }
 

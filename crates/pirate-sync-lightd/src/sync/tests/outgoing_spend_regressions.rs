@@ -317,3 +317,88 @@ async fn replacement_chain_does_not_release_the_note_spent_by_a_different_paymen
     };
     assert_eq!(summary(&history), summary(&baseline_history));
 }
+
+#[tokio::test]
+async fn recover_a_lost_spend_link_only_from_the_scanned_chain() {
+    let pools = &[StorageNoteType::Sapling];
+    let (_file, db, mut sink) = shardtree_test_database("lost-spend", 104);
+    sink.account_id = pending_payment(&db, pools);
+    let repo = Repository::new(&db);
+    let mut block = payment_block(outgoing_txid(), pools);
+    block.hash = vec![0x44; 32];
+    let mut engine = engine_with_storage(sink.clone());
+    engine.ensure_nullifier_cache().unwrap();
+    engine
+        .apply_spends(std::slice::from_ref(&block), Some(&db), None)
+        .await
+        .unwrap();
+    let row = ChainBlockRow {
+        height: MINED_HEIGHT,
+        hash: block.hash.clone(),
+        prev_hash: block.prev_hash.clone(),
+        time: block.time,
+    };
+    SyncStateStorage::new(&db)
+        .save_sync_progress(
+            &[row],
+            MINED_HEIGHT,
+            MINED_HEIGHT,
+            MINED_HEIGHT,
+            MAX_REORG_SEARCH_DEPTH,
+        )
+        .unwrap();
+
+    // Reproduce the stale write made by older versions after scanning.
+    let mut stale = repo
+        .get_notes_by_txid(sink.account_id, &INPUT_TXID)
+        .unwrap()
+        .remove(0);
+    stale.spent = false;
+    stale.spent_txid = None;
+    repo.update_note_by_id(&stale).unwrap();
+    drop(repo);
+    drop(db);
+
+    let directory = tempfile::tempdir().unwrap();
+    let cache = BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
+    {
+        let db =
+            Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
+        let repo = Repository::new(&db);
+        let recover = |pool| {
+            SyncEngine::recover_cached_spends(
+                &cache,
+                &repo,
+                sink.account_id,
+                &[(pool, TEST_NULLIFIER)],
+            )
+            .unwrap()
+        };
+        assert_eq!(recover(StorageNoteType::Sapling), 0);
+        let mut fork = block.clone();
+        fork.hash = vec![0x99; 32];
+        cache.store_blocks(&[fork]).unwrap();
+        assert_eq!(recover(StorageNoteType::Sapling), 0);
+        cache.store_blocks(&[block]).unwrap();
+        assert_eq!(recover(StorageNoteType::Ironwood), 0);
+        assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 1);
+        assert_eq!(recover(StorageNoteType::Sapling), 1);
+        assert_eq!(recover(StorageNoteType::Sapling), 0);
+    }
+    let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key).unwrap();
+    let repo = Repository::new(&db);
+    assert!(repo.get_unspent_notes(sink.account_id).unwrap().is_empty());
+    assert_eq!(
+        repo.get_notes_by_txid(sink.account_id, &INPUT_TXID)
+            .unwrap()[0]
+            .spent_txid,
+        Some(outgoing_txid().to_vec())
+    );
+    assert_eq!(
+        SyncStateStorage::new(&db)
+            .load_sync_state()
+            .unwrap()
+            .local_height,
+        MINED_HEIGHT
+    );
+}
