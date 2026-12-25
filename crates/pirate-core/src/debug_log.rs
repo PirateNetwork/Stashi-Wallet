@@ -73,6 +73,26 @@ const PRIVATE_FIELDS: &[&str] = &[
 ];
 const CORRELATING_FIELDS: &[&str] = &[
     "wallet_id",
+    "wallet",
+    "previous_wallet_id",
+    "next_wallet_id",
+    "pending_id",
+    "amount",
+    "total_amount",
+    "available_balance",
+    "unspent_sum",
+    "balance",
+    "pending",
+    "spendable",
+    "total",
+    "fee",
+    "value",
+    "received_external",
+    "received_internal",
+    "total_received",
+    "net_amount",
+    "outgoing_amount",
+    "sent",
     "account_id",
     "key_id",
     "address",
@@ -345,6 +365,7 @@ fn redact_json_value(value: &mut serde_json::Value) {
                     }
                     "endpoint" | "host" | "target" | "tls_server_name"
                         if value.as_str().is_some_and(public_lightd_address) => {}
+                    "spendable" | "pending" | "sent" if value.is_boolean() => {}
                     key if CORRELATING_FIELDS.contains(&key) => {
                         *value = Value::String("[REDACTED]".to_string());
                     }
@@ -811,6 +832,21 @@ mod tests {
         for secret in ["wallet-1", "abandon", "alice", "secret-tail"] {
             assert!(!exported.contains(secret));
         }
+    }
+
+    #[test]
+    fn redacts_transfer_values_and_wallet_aliases() {
+        let event = r#"{"wallet":"id","previous_wallet_id":"a","next_wallet_id":"b","data":{"amount":111,"fee":222,"unspent_sum":333,"spendable":444,"pending":555,"total":666},"spendable":true}"#;
+        let logged: serde_json::Value = serde_json::from_str(&redact_log_text(event)).unwrap();
+        for field in ["wallet", "previous_wallet_id", "next_wallet_id"] {
+            assert_eq!(logged[field], "[REDACTED]");
+        }
+        assert!(logged["data"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|value| value == "[REDACTED]"));
+        assert_eq!(logged["spendable"], true);
     }
 
     #[test]

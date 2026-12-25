@@ -4933,10 +4933,6 @@ impl<'a> Repository<'a> {
         }
 
         let mut tx_map: HashMap<String, TxAggregate> = HashMap::new();
-        let mut spent_missing_by_txid: HashMap<String, u64> = HashMap::new();
-        let mut note_counts_by_txid: HashMap<String, u64> = HashMap::new();
-        let mut spent_target_counts: HashMap<String, u64> = HashMap::new();
-
         let mut seen: HashMap<(Vec<u8>, i64, crate::models::NoteType), bool> = HashMap::new();
         for (
             enc_account_id,
@@ -4981,15 +4977,6 @@ impl<'a> Repository<'a> {
             let address_scope = address_id
                 .and_then(|id| address_scopes.get(&id).copied())
                 .unwrap_or(crate::models::AddressScope::External);
-
-            *note_counts_by_txid.entry(txid_hex.clone()).or_insert(0) += 1;
-            if spent && spent_txid.is_none() {
-                *spent_missing_by_txid.entry(txid_hex.clone()).or_insert(0) += 1;
-            }
-            if let Some(spent_txid_bytes) = spent_txid.as_ref() {
-                let spent_txid_hex = txid_hex_from_bytes(spent_txid_bytes);
-                *spent_target_counts.entry(spent_txid_hex).or_insert(0) += 1;
-            }
 
             let key = (txid_bytes.clone(), output_index, note_type);
             let mut process_incoming = false;
@@ -5110,27 +5097,6 @@ impl<'a> Repository<'a> {
         let ts_map = self.get_transaction_timestamps(&txid_lookup_keys)?;
         let memo_map = self.get_transaction_memos(&txid_lookup_keys)?;
         let fee_map = self.get_transaction_fees(&txid_lookup_keys)?;
-        struct TxDebugRow {
-            txid: String,
-            height: i64,
-            received_external: i64,
-            received_internal: i64,
-            sent: i64,
-            total_received: i64,
-            net_amount: i64,
-            outgoing_amount: i64,
-            fee: i64,
-            saw_internal: bool,
-            saw_unknown_scope: bool,
-            can_split: bool,
-            self_transfer: bool,
-            spent_missing: u64,
-            note_count: u64,
-            spent_targets: u64,
-        }
-
-        let mut debug_records: Vec<TxDebugRow> = Vec::new();
-
         for (txid, entry) in tx_map.iter_mut() {
             let alt_txid = reverse_txid_hex(txid);
             let direct_height = heights_map.get(txid).copied().unwrap_or(0);
@@ -5263,35 +5229,6 @@ impl<'a> Repository<'a> {
                 && entry.received_internal == 0
                 && !entry.saw_unknown_scope
                 && net_amount.abs() <= 20_000;
-            if debug_records.len() < 50 {
-                let spent_missing = spent_missing_by_txid.get(&txid).copied().unwrap_or(0);
-                let note_count = note_counts_by_txid.get(&txid).copied().unwrap_or(0);
-                let spent_targets = spent_target_counts.get(&txid).copied().unwrap_or(0);
-                if spent_missing > 0
-                    || entry.sent > 0
-                    || entry.received_internal > 0
-                    || entry.received_external > 0
-                {
-                    debug_records.push(TxDebugRow {
-                        txid: txid.clone(),
-                        height: entry.height,
-                        received_external: entry.received_external,
-                        received_internal: entry.received_internal,
-                        sent: entry.sent,
-                        total_received,
-                        net_amount,
-                        outgoing_amount,
-                        fee: fee_i64,
-                        saw_internal: entry.saw_internal,
-                        saw_unknown_scope: entry.saw_unknown_scope,
-                        can_split,
-                        self_transfer,
-                        spent_missing,
-                        note_count,
-                        spent_targets,
-                    });
-                }
-            }
             if can_split {
                 transactions.push(TransactionRecord {
                     txid: txid.clone(),
@@ -5405,52 +5342,6 @@ impl<'a> Repository<'a> {
                 });
             }
         }
-
-        pirate_core::debug_log::with_locked_file(|file| {
-            let ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let id = format!("{:08x}", ts);
-            let _ = writeln!(
-                file,
-                r#"{{"id":"log_{}","timestamp":{},"location":"repository.rs:get_transactions","message":"tx_aggregate summary","data":{{"tx_count":{},"log_count":{},"split_transfers":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"T"}}"#,
-                id,
-                ts,
-                transactions.len(),
-                debug_records.len(),
-                split_transfers
-            );
-            for row in debug_records {
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis();
-                let id = format!("{:08x}", ts);
-                let _ = writeln!(
-                    file,
-                    r#"{{"id":"log_{}","timestamp":{},"location":"repository.rs:get_transactions","message":"tx_aggregate entry","data":{{"txid":"{}","height":{},"received_external":{},"received_internal":{},"sent":{},"total_received":{},"net_amount":{},"outgoing_amount":{},"fee":{},"saw_internal":{},"saw_unknown_scope":{},"can_split":{},"self_transfer":{},"spent_missing_txid":{},"note_count":{},"spent_target_count":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"T"}}"#,
-                    id,
-                    ts,
-                    row.txid,
-                    row.height,
-                    row.received_external,
-                    row.received_internal,
-                    row.sent,
-                    row.total_received,
-                    row.net_amount,
-                    row.outgoing_amount,
-                    row.fee,
-                    row.saw_internal,
-                    row.saw_unknown_scope,
-                    row.can_split,
-                    row.self_transfer,
-                    row.spent_missing,
-                    row.note_count,
-                    row.spent_targets
-                );
-            }
-        });
 
         // Pending entries are actionable current state, so keep them above the
         // confirmed chain history. Within each group, retain deterministic
