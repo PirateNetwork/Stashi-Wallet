@@ -148,6 +148,14 @@ impl<'a> ScanQueueStorage<'a> {
         let range_start_i64 = to_sql_i64(range_start)?;
         let range_end_i64 = to_sql_i64(range_end)?;
 
+        // A recovery migration may already own the write transaction. In
+        // either case protect the overlap query and replacement together.
+        let tx = self
+            .db
+            .conn()
+            .is_autocommit()
+            .then(|| self.db.unchecked_immediate_transaction())
+            .transpose()?;
         let mut merged_start = range_start_i64;
         let mut merged_end = range_end_i64;
         let mut overlapping_pending_ids = Vec::<i64>::new();
@@ -194,16 +202,14 @@ impl<'a> ScanQueueStorage<'a> {
             return Ok(());
         }
 
-        self.db.conn().execute_batch("BEGIN IMMEDIATE")?;
-        let result = (|| -> Result<()> {
-            for id in overlapping_pending_ids {
-                self.db
-                    .conn()
-                    .execute("DELETE FROM scan_queue WHERE id = ?1", params![id])?;
-            }
+        for id in overlapping_pending_ids {
+            self.db
+                .conn()
+                .execute("DELETE FROM scan_queue WHERE id = ?1", params![id])?;
+        }
 
-            self.db.conn().execute(
-                r#"
+        self.db.conn().execute(
+            r#"
                 INSERT INTO scan_queue (
                     range_start,
                     range_end,
@@ -215,19 +221,13 @@ impl<'a> ScanQueueStorage<'a> {
                 )
                 VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'), datetime('now'))
                 "#,
-                params![merged_start, merged_end, priority, STATUS_PENDING, reason],
-            )?;
+            params![merged_start, merged_end, priority, STATUS_PENDING, reason],
+        )?;
 
-            Ok(())
-        })();
-
-        if result.is_err() {
-            let _ = self.db.conn().execute_batch("ROLLBACK");
-        } else {
-            self.db.conn().execute_batch("COMMIT")?;
+        if let Some(tx) = tx {
+            tx.commit()?;
         }
-
-        result
+        Ok(())
     }
 
     /// Record the observed historic scanned range.
