@@ -2,6 +2,8 @@
 
 mod address;
 mod birthday;
+mod historical_spends;
+pub use historical_spends::{HistoricalSpend, SpendCursor};
 mod payment_disclosure;
 mod seed_ironwood;
 
@@ -6322,117 +6324,6 @@ impl<'a> Repository<'a> {
         Ok(count)
     }
 
-    /// Check once per account for spend links overwritten by older wallet versions.
-    pub fn spend_link_check_pending(&self, account_id: i64) -> Result<bool> {
-        Ok(self.db.conn().query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM migration_state WHERE key = ?1)",
-            [format!("spend_links_v1_{account_id}")],
-            |row| row.get(0),
-        )?)
-    }
-
-    /// Only inspect a stable scan boundary with no outstanding repair.
-    pub fn can_check_spend_links(&self, account_id: i64, tip: u64) -> Result<bool> {
-        let state = SyncStateStorage::new(&self.db).load_sync_state()?;
-        let queue = crate::ScanQueueStorage::new(&self.db);
-        let spendability = crate::SpendabilityStateStorage::new(&self.db);
-        Ok(!state.scan_writes_pending
-            && state.local_height == tip
-            && state.last_checkpoint_height == tip
-            && !queue.repair_is_blocked()?
-            && queue.next_found_note_range()?.is_none()
-            && !spendability.load_state()?.rescan_required
-            && self.spend_link_check_pending(account_id)?)
-    }
-
-    /// Queue a replay for unexplained spend metadata. The marker and the
-    /// obligation must survive a restart together, including on a cache miss.
-    pub fn check_spend_links(&self, account_id: i64, tip: u64, reason: &str) -> Result<()> {
-        let tx = self.db.unchecked_immediate_transaction()?;
-        if !self.can_check_spend_links(account_id, tip)? {
-            return Ok(());
-        }
-
-        if let Some(height) = self.first_unaccounted_spend(account_id, tip)? {
-            crate::SpendabilityStateStorage::new(&self.db).queue_repair_range(
-                height,
-                tip.saturating_add(1),
-                reason,
-            )?;
-        }
-        tx.execute(
-            "INSERT INTO migration_state (key, value, updated_at) VALUES (?1, '1', ?2)",
-            params![format!("spend_links_v1_{account_id}"), crate::now_rfc3339()],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    fn first_unaccounted_spend(&self, account_id: i64, tip: u64) -> Result<Option<u64>> {
-        let mut linked = HashSet::new();
-        let mut earliest_input = None;
-        let mut stmt = self
-            .db
-            .conn()
-            .prepare("SELECT account_id, spent, spent_txid, height FROM notes")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            if self.decrypt_int64(&row.get::<_, Vec<u8>>(0)?)? != account_id {
-                continue;
-            }
-            if self.decrypt_bool(&row.get::<_, Vec<u8>>(1)?)? {
-                if let Some(id) = self.decrypt_optional_blob(row.get(2)?)? {
-                    linked.insert(hex::encode(&id));
-                    linked.insert(txid_hex_from_bytes(&id));
-                }
-            } else {
-                let height = self.decrypt_int64(&row.get::<_, Vec<u8>>(3)?)?;
-                if height > 0 {
-                    earliest_input = Some(earliest_input.unwrap_or(height).min(height));
-                }
-            }
-        }
-        let Some(first) = earliest_input else {
-            return Ok(None);
-        };
-
-        // Incoming payments also have spends. Their foreign inputs are
-        // recorded as unlinked, and do not indicate missing wallet history.
-        for (_, _, id) in self.list_unlinked_spend_nullifiers_with_txid(account_id)? {
-            linked.insert(hex::encode(id));
-            linked.insert(txid_hex_from_bytes(&id));
-        }
-        // apply_spends writes both byte orders at the same height. Treat a
-        // pair only as a replay hint, never as proof that a note was spent.
-        let mut transactions = self
-            .db
-            .conn()
-            .prepare("SELECT txid, height FROM transactions WHERE height >= ?1 ORDER BY height")?;
-        let mut rows = transactions.query([first])?;
-        let mut previous = 0;
-        let mut seen = HashSet::new();
-        while let Some(row) = rows.next()? {
-            let height = u64::from(row.get::<_, u32>(1)?);
-            if height > tip {
-                break;
-            }
-            if height != previous {
-                seen.clear();
-                previous = height;
-            }
-            let id: String = row.get(0)?;
-            if !linked.contains(&id) {
-                if seen.contains(&id) {
-                    return Ok(Some(height));
-                }
-                if let Some(reverse) = reverse_txid_hex(&id) {
-                    seen.insert(reverse);
-                }
-            }
-        }
-        Ok(None)
-    }
-
     /// Return only heights with wallet transactions in the retained chain window.
     pub fn recent_transaction_heights(&self) -> Result<Vec<u32>> {
         let mut stmt = self.db.conn().prepare(
@@ -9841,53 +9732,6 @@ mod tests {
             .unwrap();
         assert_eq!(stored.spent_txid, Some(vec![0x55; 32]));
         assert_eq!(repo.get_unspent_notes(account_id).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn spend_link_check_distinguishes_receipts_from_missing_spends() {
-        let db = test_db();
-        let repo = Repository::new(&db);
-        let account = repo
-            .insert_account(&Account {
-                id: None,
-                name: "Receipts".into(),
-                created_at: 1,
-            })
-            .unwrap();
-        insert_received_note(
-            &repo,
-            account,
-            vec![0x11; 32],
-            NoteType::Sapling,
-            0,
-            100_000,
-            100,
-            None,
-            None,
-            false,
-            0x31,
-        );
-        let mut id = [0x42; 32];
-        id[0] = 0x77;
-        repo.upsert_transaction(&hex::encode(id), 110, 1, 0)
-            .unwrap();
-        assert_eq!(repo.first_unaccounted_spend(account, 120).unwrap(), None);
-        repo.upsert_transaction(&txid_hex_from_bytes(&id), 111, 1, 0)
-            .unwrap();
-        assert_eq!(repo.first_unaccounted_spend(account, 120).unwrap(), None);
-        repo.upsert_transaction(&txid_hex_from_bytes(&id), 110, 1, 0)
-            .unwrap();
-        assert_eq!(repo.first_unaccounted_spend(account, 109).unwrap(), None);
-        assert_eq!(
-            repo.first_unaccounted_spend(account, 120).unwrap(),
-            Some(110)
-        );
-        repo.upsert_unlinked_spend_nullifiers_with_txid(
-            account,
-            &[(NoteType::Sapling, [0x66; 32], id)],
-        )
-        .unwrap();
-        assert_eq!(repo.first_unaccounted_spend(account, 120).unwrap(), None);
     }
 
     #[test]

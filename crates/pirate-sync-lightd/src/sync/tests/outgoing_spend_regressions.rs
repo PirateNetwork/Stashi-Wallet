@@ -386,18 +386,7 @@ async fn recover_a_lost_spend_link_only_from_the_scanned_chain() {
         cache.store_blocks(&[block]).unwrap();
         assert_eq!(recover(StorageNoteType::Ironwood), 0);
         assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 1);
-        SpendabilityStateStorage::new(&db)
-            .mark_validated(MINED_HEIGHT, MINED_HEIGHT)
-            .unwrap();
-        SyncEngine::check_historical_spends(&db, sink.account_id, MINED_HEIGHT, || {
-            BlockCache::for_test(directory.path().join("blocks.sqlite"))
-        })
-        .unwrap();
-        assert!(!repo.spend_link_check_pending(sink.account_id).unwrap());
-        assert!(ScanQueueStorage::new(&db)
-            .next_found_note_range()
-            .unwrap()
-            .is_none());
+        assert_eq!(recover(StorageNoteType::Sapling), 1);
         assert_eq!(recover(StorageNoteType::Sapling), 0);
     }
     let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key).unwrap();
@@ -418,84 +407,90 @@ async fn recover_a_lost_spend_link_only_from_the_scanned_chain() {
     );
 }
 
-#[tokio::test]
-async fn missing_spend_older_than_retained_hashes_queues_one_durable_replay() {
+fn historical_payment(
+    db: &Database,
+    sink: &mut StorageSink,
+    partial: bool,
+) -> Vec<CompactBlockData> {
     let pools = &[StorageNoteType::Sapling, StorageNoteType::Ironwood];
-    let (_file, db, mut sink) = shardtree_test_database("historical-spend", 105);
-    sink.account_id = pending_payment(&db, pools);
-    persist_payment_checkpoint(&db, &sink, MINED_HEIGHT - 1);
-    let mut engine = engine_with_storage(sink.clone());
-    engine.ensure_nullifier_cache().unwrap();
-    let block = payment_block(outgoing_txid(), pools);
-    engine
-        .apply_spends(std::slice::from_ref(&block), Some(&db), None)
-        .await
+    sink.account_id = pending_payment(db, pools);
+    let repo = Repository::new(db);
+    // A spend made with a different wallet has no local intent.
+    db.conn()
+        .execute("DELETE FROM outgoing_transaction_intents", [])
         .unwrap();
-    let tip = MINED_HEIGHT + MAX_REORG_SEARCH_DEPTH + 1;
-    let row = ChainBlockRow {
-        height: tip,
-        hash: vec![7; 32],
-        prev_hash: vec![6; 32],
-        time: 3,
-    };
-    SyncStateStorage::new(&db)
-        .save_sync_progress(&[row], tip, tip, tip, MAX_REORG_SEARCH_DEPTH)
-        .unwrap();
-    let repo = Repository::new(&db);
+    // Only one of the inputs may still point at a confirmed transaction.
     for mut note in repo
         .get_notes_by_txid(sink.account_id, &INPUT_TXID)
         .unwrap()
     {
-        note.spent = false;
-        note.spent_txid = None;
-        repo.update_note_by_id(&note).unwrap();
+        if partial && note.note_type == StorageNoteType::Sapling {
+            repo.upsert_transaction(&hex::encode(outgoing_txid()), MINED_HEIGHT as i64, 2, 0)
+                .unwrap();
+        } else {
+            note.spent = false;
+            note.spent_txid = None;
+            repo.update_note_by_id(&note).unwrap();
+        }
     }
-    SpendabilityStateStorage::new(&db)
+    let tip = MINED_HEIGHT + 2048;
+    let floor = MINED_HEIGHT / 2048 * 2048;
+    let mut blocks = linked_compact_blocks(floor, tip);
+    let mut payment = payment_block(outgoing_txid(), pools);
+    let action = &mut payment.transactions[0].actions[0];
+    action.ephemeral_key = vec![1; 32];
+    action.enc_ciphertext = vec![2; 52];
+    blocks[(MINED_HEIGHT - floor) as usize].transactions = payment.transactions;
+    let last = blocks.last().unwrap();
+    SyncStateStorage::new(db)
+        .save_sync_progress(
+            &[ChainBlockRow {
+                height: tip,
+                hash: last.hash.clone(),
+                prev_hash: last.prev_hash.clone(),
+                time: 3,
+            }],
+            tip,
+            tip,
+            tip,
+            MAX_REORG_SEARCH_DEPTH,
+        )
+        .unwrap();
+    SpendabilityStateStorage::new(db)
         .mark_validated(tip, tip)
         .unwrap();
-    // Failure after queuing must not lose the obligation or leave a partial repair.
+    blocks
+}
+
+#[tokio::test]
+async fn historical_spends_resume_without_transaction_records_or_tree_replay() {
+    let (_file, db, mut sink) = shardtree_test_database("historical-spend", 105);
+    let blocks = historical_payment(&db, &mut sink, false);
+    let tip = blocks.last().unwrap().height;
+    let directory = tempfile::tempdir().unwrap();
+    let cache = || BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
+    cache().store_blocks(&blocks).unwrap();
+    let mut engine = engine_with_storage(sink.clone());
+    // Simulate interruption between writing the lost links and marking the
+    // last batch complete. Only the newer, empty batch should survive.
     db.conn()
         .execute_batch(
-            "CREATE TEMP TRIGGER fail_marker BEFORE INSERT ON migration_state
-        BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+            "CREATE TRIGGER interrupt BEFORE UPDATE ON migration_state
+         WHEN NEW.value = 'null' BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
         )
         .unwrap();
-    assert!(repo
-        .check_spend_links(
-            sink.account_id,
-            tip,
-            SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED
-        )
+    assert!(engine
+        .reconcile_historical_spends(Some(tip), Some(cache()))
+        .await
         .is_err());
-    assert!(ScanQueueStorage::new(&db)
-        .next_found_note_range()
-        .unwrap()
-        .is_none());
-    assert!(repo.spend_link_check_pending(sink.account_id).unwrap());
-    drop(repo);
-    drop(db);
-    let cache_dir = tempfile::tempdir().unwrap();
-    let reopened =
-        Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
-    SyncEngine::check_historical_spends(&reopened, sink.account_id, tip, || {
-        BlockCache::for_test(cache_dir.path().join("blocks.sqlite"))
-    })
-    .unwrap();
-    drop(engine);
-    drop(reopened);
-
-    let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
     let repo = Repository::new(&db);
-    assert!(!repo.spend_link_check_pending(sink.account_id).unwrap());
-    let mut engine = engine_with_storage(sink.clone());
-    SyncEngine::check_historical_spends(&db, sink.account_id, tip, || panic!("already checked"))
-        .unwrap();
-    let repair = SyncEngine::activate_queued_found_note_range_with_db(&db)
-        .unwrap()
-        .unwrap();
+    assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 2);
     assert_eq!(
-        (repair.range_start, repair.range_end),
-        (MINED_HEIGHT, tip + 1)
+        repo.begin_spend_check(sink.account_id, Some(tip))
+            .unwrap()
+            .unwrap()
+            .height,
+        MINED_HEIGHT
     );
     assert!(
         !SpendabilityStateStorage::new(&db)
@@ -503,24 +498,187 @@ async fn missing_spend_older_than_retained_hashes_queues_one_durable_replay() {
             .unwrap()
             .spendable
     );
-    assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 2);
-    assert_eq!(
-        engine
-            .prepare_found_note_replay(&repair, None)
-            .await
-            .unwrap(),
-        MINED_HEIGHT
-    );
+    db.conn().execute_batch("DROP TRIGGER interrupt").unwrap();
+    drop(repo);
+    drop(db);
+    drop(engine);
+    cache().delete_above(MINED_HEIGHT).unwrap();
+    let mut engine = engine_with_storage(sink.clone());
     engine
-        .apply_spends(&[block], Some(&db), None)
+        .reconcile_historical_spends(Some(tip), Some(cache()))
         .await
         .unwrap();
+    let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
+    let repo = Repository::new(&db);
     let notes = repo
         .get_notes_by_txid(sink.account_id, &INPUT_TXID)
         .unwrap();
-    assert_eq!(notes.len(), pools.len());
+    assert_eq!(notes.len(), 2);
     for note in notes {
         assert!(note.spent);
         assert_eq!(note.spent_txid.as_deref(), Some(outgoing_txid().as_slice()));
     }
+    assert!(repo
+        .get_spend_reconciliation_notes(sink.account_id)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        SyncStateStorage::new(&db)
+            .load_sync_state()
+            .unwrap()
+            .local_height,
+        tip
+    );
+    assert!(ScanQueueStorage::new(&db)
+        .next_found_note_range()
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .begin_spend_check(sink.account_id, Some(tip))
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn historical_spends_check_each_input_even_when_the_payment_is_known() {
+    let (_file, db, mut sink) = shardtree_test_database("partial-spend", 106);
+    let blocks = historical_payment(&db, &mut sink, true);
+    let tip = blocks.last().unwrap().height;
+    let directory = tempfile::tempdir().unwrap();
+    let cache = BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
+    cache.store_blocks(&blocks).unwrap();
+    let repo = Repository::new(&db);
+    let inputs = repo
+        .get_spend_reconciliation_notes(sink.account_id)
+        .unwrap();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].note_type, StorageNoteType::Ironwood);
+    let mut engine = engine_with_storage(sink.clone());
+    engine.cancel.cancel();
+    assert!(matches!(
+        engine.reconcile_historical_spends(Some(tip), None).await,
+        Err(Error::Cancelled)
+    ));
+    engine.cancel.reset();
+    engine
+        .reconcile_historical_spends(Some(tip), Some(cache))
+        .await
+        .unwrap();
+    assert!(repo.get_unspent_notes(sink.account_id).unwrap().is_empty());
+    assert!(repo
+        .get_spend_reconciliation_notes(sink.account_id)
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn historical_spend_stream_must_reach_the_verified_chain_before_writing() {
+    let (_file, db, mut sink) = shardtree_test_database("spend-stream", 107);
+    let blocks = historical_payment(&db, &mut sink, false);
+    let tip = blocks.last().unwrap().height;
+    let repo = Repository::new(&db);
+    let account = sink.account_id;
+    let cursor = repo.begin_spend_check(account, Some(tip)).unwrap().unwrap();
+    let engine = engine_with_storage(sink);
+    let inputs = HashMap::from([((StorageNoteType::Sapling, TEST_NULLIFIER), MINED_HEIGHT - 1)]);
+    let stream = |blocks: &[CompactBlockData]| {
+        let (tx, rx) = mpsc::channel(4);
+        for chunk in blocks.chunks(1024) {
+            tx.try_send(Ok(crate::client::CompactBlockChunk {
+                blocks: chunk.to_vec(),
+                encoded_block_bytes: vec![],
+                encoded_bytes: 0,
+                endpoint: String::new(),
+            }))
+            .unwrap();
+        }
+        rx
+    };
+    let start = blocks[0].height;
+    let read =
+        |data: &[CompactBlockData]| engine.read_spend_range(start, &cursor, &inputs, stream(data));
+    assert!(read(&blocks[..blocks.len() - 1]).await.is_err());
+    let mut fork = blocks.clone();
+    fork.last_mut().unwrap().hash = vec![0x83; 32];
+    assert!(read(&fork).await.is_err());
+    let mut gap = blocks.clone();
+    gap[1024].prev_hash = vec![0; 32];
+    assert!(read(&gap).await.is_err());
+    let mut malformed = blocks.clone();
+    malformed[(MINED_HEIGHT - start) as usize].transactions[0].spends[0]
+        .nf
+        .pop();
+    assert!(read(&malformed).await.is_err());
+    let mut duplicate = blocks.clone();
+    let block = &mut duplicate[(MINED_HEIGHT - start) as usize];
+    block.transactions.push(block.transactions[0].clone());
+    assert!(read(&duplicate).await.is_err());
+    let mut foreign = blocks.clone();
+    foreign[(MINED_HEIGHT - start) as usize].transactions[0]
+        .spends
+        .clear();
+    // The Ironwood nullifier has identical bytes to our Sapling input.
+    assert!(read(&foreign).await.unwrap().matches.is_empty());
+    let checked = read(&blocks).await.unwrap();
+    assert_eq!(checked.matches.len(), 1);
+    assert!(checked
+        .matches
+        .contains_key(&(StorageNoteType::Sapling, TEST_NULLIFIER)));
+    // A competing sync replaced the boundary while the request was in flight.
+    SyncStateStorage::new(&db)
+        .save_sync_progress(
+            &[ChainBlockRow {
+                height: tip,
+                hash: vec![0x83; 32],
+                prev_hash: blocks.last().unwrap().prev_hash.clone(),
+                time: 4,
+            }],
+            tip,
+            tip,
+            tip,
+            MAX_REORG_SEARCH_DEPTH,
+        )
+        .unwrap();
+    assert!(repo
+        .commit_spend_check(account, tip, &cursor, None, &checked.matches)
+        .is_err());
+    assert_eq!(repo.get_unspent_notes(account).unwrap().len(), 2);
+    let replacement = repo.begin_spend_check(account, Some(tip)).unwrap().unwrap();
+    assert_eq!(replacement.hash, vec![0x83; 32]);
+}
+
+#[tokio::test]
+async fn historical_spends_require_a_stable_tip_and_leave_unspent_notes_alone() {
+    let (_file, db, mut sink) = shardtree_test_database("unspent", 108);
+    let mut blocks = historical_payment(&db, &mut sink, false);
+    let tip = blocks.last().unwrap().height;
+    let repo = Repository::new(&db);
+    let account = sink.account_id;
+    assert!(repo.begin_spend_check(account, None).unwrap().is_none());
+    assert!(repo
+        .begin_spend_check(account, Some(tip - 1))
+        .unwrap()
+        .is_none());
+    assert!(
+        SpendabilityStateStorage::new(&db)
+            .load_state()
+            .unwrap()
+            .spendable
+    );
+    for block in &mut blocks {
+        block.transactions.clear();
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let cache = BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
+    cache.store_blocks(&blocks).unwrap();
+    let mut engine = engine_with_storage(sink);
+    engine
+        .reconcile_historical_spends(Some(tip), Some(cache))
+        .await
+        .unwrap();
+    assert_eq!(repo.get_unspent_notes(account).unwrap().len(), 2);
+    assert!(repo
+        .begin_spend_check(account, Some(tip))
+        .unwrap()
+        .is_none());
 }

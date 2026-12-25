@@ -93,6 +93,7 @@ use zcash_primitives::transaction::components::sapling::zip212_enforcement;
 use zcash_protocol::consensus::BlockHeight;
 use zip32::Scope as SaplingScope;
 
+mod historical_spends;
 mod shardtree_support;
 
 use self::shardtree_support::{
@@ -1775,44 +1776,7 @@ impl SyncEngine {
         Ok(restored)
     }
 
-    fn check_historical_spends(
-        db: &Database,
-        account_id: i64,
-        tip: u64,
-        cache: impl FnOnce() -> Result<BlockCache>,
-    ) -> Result<()> {
-        let repo = Repository::new(db);
-        if !repo.can_check_spend_links(account_id, tip)?
-            || SyncStateStorage::new(db).load_chain_block(tip)?.is_none()
-        {
-            return Ok(());
-        }
-
-        let inputs: Vec<TypedNullifier> = repo
-            .get_unspent_notes(account_id)?
-            .into_iter()
-            .filter_map(|n| Some((n.note_type, n.nullifier.try_into().ok()?)))
-            .collect();
-        if !inputs.is_empty()
-            && cache()
-                .and_then(|cache| Self::recover_cached_spends(&cache, &repo, account_id, &inputs))
-                .is_err()
-        {
-            tracing::debug!("Cached spend recovery unavailable; checking scanned history");
-        }
-        repo.check_spend_links(
-            account_id,
-            tip,
-            SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED,
-        )?;
-        Ok(())
-    }
-
     fn ensure_nullifier_cache(&mut self) -> Result<()> {
-        self.load_spend_state(None)
-    }
-
-    fn load_spend_state(&mut self, verified_resume: Option<u64>) -> Result<()> {
         if self.nullifier_cache_loaded {
             return Ok(());
         }
@@ -1822,11 +1786,6 @@ impl SyncEngine {
         };
         let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone())?;
         let repo = Repository::new(&db);
-        if let Some(tip) = verified_resume {
-            Self::check_historical_spends(&db, sink.account_id, tip, || {
-                BlockCache::for_endpoint(self.client.endpoint())
-            })?;
-        }
         let notes = repo.get_spend_reconciliation_notes(sink.account_id)?;
         let mut loaded = 0u64;
         for note in notes {
@@ -2832,7 +2791,12 @@ impl SyncEngine {
             && start_height > 1
             && start_height.saturating_sub(1) <= info.block_height)
             .then_some(start_height.saturating_sub(1));
-        self.load_spend_state(verified_resume)?;
+        self.reconcile_historical_spends(
+            verified_resume,
+            BlockCache::for_endpoint(self.client.endpoint()).ok(),
+        )
+        .await?;
+        self.ensure_nullifier_cache()?;
 
         // Initialize progress
         {
