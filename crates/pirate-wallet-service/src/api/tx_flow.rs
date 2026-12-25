@@ -538,7 +538,7 @@ fn build_and_sign_timeout(num_inputs: u32) -> std::time::Duration {
 struct BroadcastContext {
     wallet_id: WalletId,
     account_id: i64,
-    spent_nullifiers: Vec<Vec<u8>>,
+    spent_nullifiers: Vec<(StoredNoteType, [u8; 32])>,
     sent_amount: u64,
     fee: u64,
     change_amount: u64,
@@ -1827,10 +1827,16 @@ fn sign_tx_internal(
 
     clear_pending_sign_context(&pending.id);
 
-    let spent_nullifiers: Vec<Vec<u8>> = signed_core
+    let spent_nullifiers: Vec<(StoredNoteType, [u8; 32])> = signed_core
         .spent_notes
         .iter()
-        .filter_map(|n| n.nullifier.clone())
+        .filter_map(|note| {
+            let pool = match note.note_type {
+                pirate_core::selection::NoteType::Sapling => StoredNoteType::Sapling,
+                pirate_core::selection::NoteType::Ironwood => StoredNoteType::Ironwood,
+            };
+            Some((pool, note.nullifier.as_deref()?.try_into().ok()?))
+        })
         .collect();
     store_broadcast_context(
         &signed_core.txid.to_string(),
@@ -1885,22 +1891,12 @@ fn record_accepted_broadcast(signed: &SignedTx, expiry_height: u32, repo: &Repos
         }
         bytes
     };
-    let entries: Vec<([u8; 32], [u8; 32])> = ctx
-        .spent_nullifiers
-        .iter()
-        .filter_map(|nullifier| {
-            let mut bytes = [0u8; 32];
-            if nullifier.len() == 32 {
-                bytes.copy_from_slice(nullifier);
-                Some((bytes, txid_bytes))
-            } else {
-                None
-            }
-        })
-        .collect();
     let marked = repo
-        .mark_notes_spent_by_nullifiers_with_txid(ctx.account_id, &entries)
-        .unwrap_or(0);
+        .reserve_broadcast_inputs(ctx.account_id, &ctx.spent_nullifiers, &txid_bytes)
+        .unwrap_or_else(|error| {
+            tracing::warn!("Failed to reserve broadcast inputs: {error}");
+            0
+        });
     tracing::info!(
         "Post-broadcast: marked {} notes as spent for tx {}",
         marked,
@@ -1917,7 +1913,7 @@ fn record_accepted_broadcast(signed: &SignedTx, expiry_height: u32, repo: &Repos
             ts,
             signed.txid,
             ctx.wallet_id,
-            entries.len(),
+            ctx.spent_nullifiers.len(),
             marked
         );
     });

@@ -58,7 +58,7 @@ fn accepted_broadcast_keeps_its_reservation_and_intent_when_the_app_locks() {
         BroadcastContext {
             wallet_id: wallet.clone(),
             account_id,
-            spent_nullifiers: vec![nullifier],
+            spent_nullifiers: vec![(StoredNoteType::Sapling, nullifier.try_into().unwrap())],
             sent_amount: 100_000_000,
             fee: 10_000,
             change_amount: 100_000_000,

@@ -6308,6 +6308,35 @@ impl<'a> Repository<'a> {
         Ok(updated_count)
     }
 
+    /// Reserve only inputs that are still unspent when the broadcast returns.
+    /// A late acknowledgement must not replace a mined spend with an expiring intent.
+    pub fn reserve_broadcast_inputs(
+        &self,
+        account_id: i64,
+        inputs: &[TypedNullifier],
+        txid: &[u8; 32],
+    ) -> Result<u64> {
+        let inputs: HashSet<_> = inputs.iter().copied().collect();
+        let tx = self.db.unchecked_immediate_transaction()?;
+        let spent = self.encrypt_bool(true)?;
+        let spending_txid = self.encrypt_blob(txid)?;
+        let mut reserved = 0;
+        for note in self.get_unspent_notes(account_id)? {
+            let (Some(id), Ok(nf)) = (note.id, <[u8; 32]>::try_from(note.nullifier.as_slice()))
+            else {
+                continue;
+            };
+            if inputs.contains(&(note.note_type, nf)) {
+                reserved += tx.execute(
+                    "UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3",
+                    params![spent, spending_txid, id],
+                )? as u64;
+            }
+        }
+        tx.commit()?;
+        Ok(reserved)
+    }
+
     /// Mark notes as spent for any nullifier in the provided set and record the spending txid.
     /// Note: Since all fields are encrypted, we decrypt all notes and filter in memory.
     pub fn mark_notes_spent_by_nullifiers_with_txid(
@@ -9568,6 +9597,66 @@ mod tests {
         assert_eq!(confirmed_send.height, 101);
         assert_eq!(confirmed_send.amount, -250_000_000);
         assert_eq!(confirmed_send.fee, 10_000);
+    }
+
+    #[test]
+    fn a_late_broadcast_cannot_replace_a_mined_spend_or_reserve_the_other_pool() {
+        let db = test_db();
+        let repo = Repository::new(&db);
+        let account_id = repo
+            .insert_account(&Account {
+                id: None,
+                name: "Concurrent broadcast".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        for pool in [NoteType::Sapling, NoteType::Ironwood] {
+            insert_received_note(
+                &repo,
+                account_id,
+                vec![0x11; 32],
+                pool,
+                0,
+                500_000_000,
+                100,
+                None,
+                None,
+                false,
+                0x31,
+            );
+        }
+        let input = [(NoteType::Sapling, [0x31; 32])];
+        let id = repo
+            .get_unspent_notes(account_id)
+            .unwrap()
+            .into_iter()
+            .find(|n| n.note_type == NoteType::Sapling)
+            .unwrap()
+            .id
+            .unwrap();
+        repo.apply_spend_updates_with_txmeta(
+            account_id,
+            &[(id, [0x55; 32])],
+            &[],
+            &[(hex::encode([0x55; 32]), 101, 2, 0)],
+        )
+        .unwrap();
+        assert_eq!(
+            repo.reserve_broadcast_inputs(account_id, &input, &[0x66; 32])
+                .unwrap(),
+            0
+        );
+        let stored = repo
+            .get_note_by_txid_and_index_with_type(
+                account_id,
+                &[0x11; 32],
+                0,
+                Some(NoteType::Sapling),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.spent_txid, Some(vec![0x55; 32]));
+        assert_eq!(repo.get_unspent_notes(account_id).unwrap().len(), 1);
     }
 
     #[test]
