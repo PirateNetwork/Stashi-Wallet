@@ -2026,6 +2026,34 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
 
             let err_lower = err_text.to_ascii_lowercase();
 
+            let conflict = if err_lower.contains("bad-txns-sapling-duplicate-nullifier") {
+                Some(StoredNoteType::Sapling)
+            } else if err_lower.contains("bad-txns-ironwood-duplicate-nullifier") {
+                Some(StoredNoteType::Ironwood)
+            } else {
+                None
+            };
+            if let Some(pool) = conflict {
+                let context = BROADCAST_CONTEXTS.read().get(&signed.txid).cloned();
+                if let Some(mut ctx) = context.filter(|ctx| ctx.wallet_id == wallet_id) {
+                    ctx.spent_nullifiers.retain(|(kind, _)| *kind == pool);
+                    match pirate_sync_lightd::SyncEngine::recover_recent_spends(
+                        &endpoint_url,
+                        &broadcast_repo,
+                        ctx.account_id,
+                        &ctx.spent_nullifiers,
+                    ) {
+                        Ok(0) => {}
+                        Ok(_) => {
+                            sync_control::clear_wallet_data_caches(&wallet_id);
+                            return Err(anyhow!("ERR_SPEND_RECONCILED"));
+                        }
+                        Err(error) => tracing::warn!("Could not reconcile cached spends: {error}"),
+                    }
+                }
+                return Err(anyhow!("Broadcast failed: {}", e));
+            }
+
             if err_lower.contains("unknown-anchor") {
                 let tx_orchard_anchor = extract_orchard_anchor_from_raw_tx(&signed.raw);
                 let tx_sapling_anchor = extract_sapling_anchor_from_raw_tx(&signed.raw);

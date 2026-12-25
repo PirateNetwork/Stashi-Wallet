@@ -1486,6 +1486,7 @@
   "Transaction ID copied": "Transaction ID copied",
   "Transaction ID: {txid}": "Transaction ID: {txid}",
   "Transaction already sent": "Transaction already sent",
+  "Balance updated. Check Activity before sending again.": "Balance updated. Check Activity before sending again.",
   "The node reports that some of these funds were already spent.": "The node reports that some of these funds were already spent.",
   "Rescan the wallet and check Activity before sending again.": "Rescan the wallet and check Activity before sending again.",
   "Could not export the debug log.": "Could not export the debug log.",

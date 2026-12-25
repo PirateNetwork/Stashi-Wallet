@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "Transaktions-ID kopiert",
   "Transaction ID: {txid}": "Transaktions-ID: {txid}",
   "Transaction already sent": "Transaktion bereits gesendet",
+  "Balance updated. Check Activity before sending again.": "Guthaben aktualisiert. Prüfe vor dem erneuten Senden die Aktivitäten.",
   "The node reports that some of these funds were already spent.": "Laut Netzwerkknoten wurde ein Teil dieses Guthabens bereits ausgegeben.",
   "Rescan the wallet and check Activity before sending again.": "Scanne die Wallet erneut und prüfe vor dem erneuten Senden die Aktivitäten.",
   "Could not export the debug log.": "Das Debug-Protokoll konnte nicht exportiert werden.",

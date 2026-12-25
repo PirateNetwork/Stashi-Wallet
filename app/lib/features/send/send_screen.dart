@@ -231,6 +231,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   bool _isApplyingFiatFallback = false;
   String? _errorMessage;
   WalletId? _conflictWallet;
+  bool _reconciledSpend = false;
   String? _txId;
   PendingTx? _pendingTx;
 
@@ -1914,6 +1915,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     if (_pendingTx == null) {
       setState(() {
         _conflictWallet = null;
+        _reconciledSpend = false;
         _errorMessage = 'Transaction not built. Please try again.'.tr;
         _currentStep = SendStep.error;
       });
@@ -1972,8 +1974,16 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Map error to human-readable message
       final txError = TransactionErrorMapper.mapError(e);
+      final reconciled = txError.type == TransactionErrorType.reconciledSpend;
+      if (reconciled) {
+        ref
+          ..invalidate(balanceProvider)
+          ..invalidate(transactionsProvider)
+          ..invalidate(activityHistoryProvider);
+      }
       setState(() {
         _currentStep = SendStep.error;
+        _reconciledSpend = reconciled;
         _conflictWallet = txError.type == TransactionErrorType.spentInput
             ? walletId
             : null;
@@ -2282,7 +2292,13 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       case SendStep.error:
         return _ErrorStep(
           error: _errorMessage ?? 'Unknown error'.tr,
-          action: _conflictWallet != null
+          action: _reconciledSpend
+              ? PButton(
+                  text: 'Activity'.tr,
+                  onPressed: () => context.go('/activity'),
+                  size: PButtonSize.large,
+                )
+              : _conflictWallet != null
               ? _SpendConflictRecovery(walletId: _conflictWallet!)
               : PButton(
                   text: 'Try Again'.tr,
@@ -3796,9 +3812,7 @@ class _SpendConflictRecoveryState
         context: context,
         title: 'Rescan now?'.tr,
         content: Text(
-          'Scan starts at block {height}'.trArgs({
-            'height': birthday.toString(),
-          }),
+          'Rescan the wallet and check Activity before sending again.'.tr,
         ),
         actions: [
           PDialogAction(
@@ -3816,7 +3830,17 @@ class _SpendConflictRecoveryState
           ref.read(activeWalletMetaProvider)?.birthdayHeight != birthday) {
         return;
       }
-      await ref.read(rescanProvider)(birthday);
+      // The backend lowers this bound to include every unspent note and
+      // any required key replay. A birthday scan can be much longer.
+      final status = await ref.refresh(syncStatusProvider.future);
+      if (!mounted ||
+          !ref.read(appUnlockedProvider) ||
+          ref.read(activeWalletProvider) != widget.walletId ||
+          ref.read(activeWalletMetaProvider)?.birthdayHeight != birthday) {
+        return;
+      }
+      final height = status?.localHeight.toInt() ?? 0;
+      await ref.read(rescanProvider)(height > birthday ? height : birthday);
       if (mounted && ref.read(activeWalletProvider) == widget.walletId) {
         context.go('/home');
       }

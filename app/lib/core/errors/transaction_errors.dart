@@ -41,6 +41,9 @@ enum TransactionErrorType {
   /// A node reports a spent input. Local scan data may need reconciliation.
   spentInput,
 
+  /// The wallet restored a spend from a previously scanned transaction.
+  reconciledSpend,
+
   /// Fee too low
   feeTooLow,
 
@@ -235,6 +238,13 @@ class TransactionErrorMapper {
     // Interpret node rejection reasons before generic transport words.
     // "Duplicate" alone does not mean this transaction was accepted: shielded
     // nullifier conflicts refer to funds already used by another transaction.
+    if (errorStr == 'anyhowexception(err_spend_reconciled)' ||
+        errorStr == 'err_spend_reconciled') {
+      return TransactionError(
+        type: TransactionErrorType.reconciledSpend,
+        message: 'Balance updated. Check Activity before sending again.'.tr,
+      );
+    }
     if (errorStr.contains('bad-txns-sapling-duplicate-nullifier') ||
         errorStr.contains('bad-txns-ironwood-duplicate-nullifier')) {
       return TransactionError(

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show AnyhowException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart' show TorStatusDetails;
@@ -66,6 +68,7 @@ class _Api extends RestoredWalletApi {
   int signatures = 0;
   int broadcasts = 0;
   bool rejectSpentInput = false;
+  bool restoredSpend = false;
   final rescans = <int>[];
   Completer<void>? allowSignature;
 
@@ -147,6 +150,7 @@ class _Api extends RestoredWalletApi {
   @override
   Future<String> crateApiBroadcastTx({required SignedTx signed}) async {
     broadcasts++;
+    if (restoredSpend) throw AnyhowException('ERR_SPEND_RECONCILED');
     if (rejectSpentInput) {
       throw StateError(
         'Broadcast failed: 18: bad-txns-sapling-duplicate-nullifier (code -26)',
@@ -197,6 +201,17 @@ void main() {
         connectionStatusLevelProvider.overrideWithValue(
           ConnectionStatusLevel.secure,
         ),
+        syncStatusProvider.overrideWith(
+          (ref) async => SyncStatus(
+            localHeight: BigInt.from(4200000),
+            targetHeight: BigInt.from(4200000),
+            percent: 100,
+            stage: SyncStage.notes,
+            blocksPerSecond: 0,
+            notesDecrypted: BigInt.zero,
+            lastBatchMs: BigInt.zero,
+          ),
+        ),
         syncProgressStreamProvider.overrideWith((ref) => const Stream.empty()),
         transactionStreamProvider.overrideWith((ref) => const Stream.empty()),
         torStatusProvider.overrideWith(_ReadyTor.new),
@@ -237,8 +252,16 @@ void main() {
     bool routed = false,
   }) async {
     container.read(appUnlockedProvider.notifier).unlocked = true;
-    await tester.binding.setSurfaceSize(size);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    if (routed) {
+      // The app shell selects its navigation layout from the view size.
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+    } else {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+    }
     final theme = light ? PTheme.light() : PTheme.dark();
     Widget builder(BuildContext context, Widget? child) {
       AppColors.syncWithTheme(Theme.of(context).brightness);
@@ -344,6 +367,24 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets(
+    'a recovered spend leads to Activity without repeating the send',
+    (tester) async {
+      api.restoredSpend = true;
+      await review(tester, routed: true);
+      await authorizeSend(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Balance updated'), findsOneWidget);
+      expect(find.text('Try Again'), findsNothing);
+      expect(find.text('Rescan blockchain'), findsNothing);
+      await tester.tap(find.widgetWithText(PButton, 'Activity'));
+      await tester.pumpAndSettle();
+      expect(container.read(appRouterProvider).state.uri.path, '/activity');
+      expect(api.rescans, isEmpty);
+      expect(api.broadcasts, 1);
+    },
+  );
+
   testWidgets('a spent input offers a rescan without repeating the payment', (
     tester,
   ) async {
@@ -363,7 +404,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rescan'));
     await tester.pumpAndSettle();
-    expect(api.rescans, [1]);
+    expect(api.rescans, [4200000]);
     expect(api.signatures, 1);
     expect(api.broadcasts, 1);
     expect(container.read(appRouterProvider).state.uri.path, '/home');

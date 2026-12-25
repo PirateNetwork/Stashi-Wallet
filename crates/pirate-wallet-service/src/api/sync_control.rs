@@ -2404,7 +2404,8 @@ async fn rescan_with_request(
                     );
                 }
             }
-            if let Ok(unspent_notes) = repo.get_unspent_notes(secret.account_id) {
+            {
+                let unspent_notes = repo.get_unspent_notes(secret.account_id)?;
                 let min_unspent_height = unspent_notes
                     .iter()
                     .filter_map(|note| u32::try_from(note.height).ok())

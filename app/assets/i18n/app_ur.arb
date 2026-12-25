@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "ٹرانزیکشن ID کاپی ہو گئی۔",
   "Transaction ID: {txid}": "ٹرانزیکشن ID: {txid}",
   "Transaction already sent": "لین دین پہلے ہی بھیج دیا گیا ہے۔",
+  "Balance updated. Check Activity before sending again.": "بیلنس اپ ڈیٹ ہو گیا۔ دوبارہ بھیجنے سے پہلے سرگرمی دیکھیں۔",
   "The node reports that some of these funds were already spent.": "نوڈ کے مطابق اس رقم کا کچھ حصہ پہلے ہی خرچ ہو چکا ہے۔",
   "Rescan the wallet and check Activity before sending again.": "دوبارہ بھیجنے سے پہلے والیٹ کو دوبارہ اسکین کریں اور سرگرمی دیکھیں۔",
   "Could not export the debug log.": "ڈیبگ لاگ برآمد نہیں ہو سکا۔",
