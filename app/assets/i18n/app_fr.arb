@@ -1126,6 +1126,8 @@
   "Transaction ID copied": "ID de transaction copié",
   "Transaction ID: {txid}": "ID de transaction : {txid}",
   "Transaction already sent": "Transaction déjà envoyée",
+  "The node reports that some of these funds were already spent.": "Le nœud indique qu’une partie de ces fonds a déjà été dépensée.",
+  "Rescan the wallet and check Activity before sending again.": "Analysez à nouveau le portefeuille et vérifiez l’activité avant tout nouvel envoi.",
   "Could not export the debug log.": "Impossible d’exporter le journal de débogage.",
   "Transaction conflicts with pending transaction": "La transaction est en conflit avec la transaction en attente",
   "Transaction expired": "Transaction expirée",

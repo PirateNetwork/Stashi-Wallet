@@ -1126,6 +1126,8 @@
   "Transaction ID copied": "Идентификатор транзакции скопирован",
   "Transaction ID: {txid}": "Идентификатор транзакции: {txid}",
   "Transaction already sent": "Транзакция уже отправлена",
+  "The node reports that some of these funds were already spent.": "По данным узла, часть этих средств уже потрачена.",
+  "Rescan the wallet and check Activity before sending again.": "Перед повторной отправкой пересканируйте кошелёк и проверьте историю операций.",
   "Could not export the debug log.": "Не удалось экспортировать журнал отладки.",
   "Transaction conflicts with pending transaction": "Транзакция конфликтует с ожидающей транзакцией",
   "Transaction expired": "Срок действия транзакции истек",

@@ -1126,6 +1126,8 @@
   "Transaction ID copied": "İşlem kimliği kopyalandı",
   "Transaction ID: {txid}": "İşlem Kimliği: {txid}",
   "Transaction already sent": "İşlem zaten gönderildi",
+  "The node reports that some of these funds were already spent.": "Düğüm, bu fonların bir kısmının zaten harcandığını bildiriyor.",
+  "Rescan the wallet and check Activity before sending again.": "Tekrar göndermeden önce cüzdanı yeniden tarayın ve işlem geçmişini kontrol edin.",
   "Could not export the debug log.": "Hata ayıklama günlüğü dışa aktarılamadı.",
   "Transaction conflicts with pending transaction": "İşlem, bekleyen işlemle çakışıyor",
   "Transaction expired": "İşlemin süresi doldu",

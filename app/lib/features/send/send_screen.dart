@@ -230,6 +230,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   ArrrPriceQuote? _lastKnownQuote;
   bool _isApplyingFiatFallback = false;
   String? _errorMessage;
+  WalletId? _conflictWallet;
   String? _txId;
   PendingTx? _pendingTx;
 
@@ -1912,6 +1913,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   Future<void> _sendTransaction() async {
     if (_pendingTx == null) {
       setState(() {
+        _conflictWallet = null;
         _errorMessage = 'Transaction not built. Please try again.'.tr;
         _currentStep = SendStep.error;
       });
@@ -1924,9 +1926,8 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       _sendingStage = 'Signing transaction...'.tr;
     });
 
+    final walletId = ref.read(activeWalletProvider);
     try {
-      // Get active wallet
-      final walletId = ref.read(activeWalletProvider);
       if (walletId == null) {
         throw StateError('No active wallet');
       }
@@ -1973,6 +1974,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       final txError = TransactionErrorMapper.mapError(e);
       setState(() {
         _currentStep = SendStep.error;
+        _conflictWallet = txError.type == TransactionErrorType.spentInput
+            ? walletId
+            : null;
         _errorMessage = txError.displayMessage;
         _isSending = false;
       });
@@ -2278,7 +2282,15 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       case SendStep.error:
         return _ErrorStep(
           error: _errorMessage ?? 'Unknown error'.tr,
-          onRetry: () => setState(() => _currentStep = SendStep.recipients),
+          action: _conflictWallet != null
+              ? _SpendConflictRecovery(walletId: _conflictWallet!)
+              : PButton(
+                  text: 'Try Again'.tr,
+                  onPressed: () =>
+                      setState(() => _currentStep = SendStep.recipients),
+                  variant: PButtonVariant.primary,
+                  size: PButtonSize.large,
+                ),
         );
     }
   }
@@ -3761,12 +3773,88 @@ class _SendingStep extends StatelessWidget {
   }
 }
 
+/// A remote rejection can suggest a rescan, but cannot authorize one or
+/// establish which note was spent. Leave that decision to the scanner.
+class _SpendConflictRecovery extends ConsumerStatefulWidget {
+  const _SpendConflictRecovery({required this.walletId});
+
+  final WalletId walletId;
+
+  @override
+  ConsumerState<_SpendConflictRecovery> createState() =>
+      _SpendConflictRecoveryState();
+}
+
+class _SpendConflictRecoveryState
+    extends ConsumerState<_SpendConflictRecovery> {
+  bool _busy = false;
+
+  Future<void> _confirm(int birthday) async {
+    setState(() => _busy = true);
+    try {
+      final approved = await PDialog.show<bool>(
+        context: context,
+        title: 'Rescan now?'.tr,
+        content: Text(
+          'Scan starts at block {height}'.trArgs({
+            'height': birthday.toString(),
+          }),
+        ),
+        actions: [
+          PDialogAction(
+            label: 'Cancel'.tr,
+            variant: PButtonVariant.ghost,
+            result: false,
+          ),
+          PDialogAction(label: 'Rescan'.tr, result: true),
+        ],
+      );
+      if (approved != true ||
+          !mounted ||
+          !ref.read(appUnlockedProvider) ||
+          ref.read(activeWalletProvider) != widget.walletId ||
+          ref.read(activeWalletMetaProvider)?.birthdayHeight != birthday) {
+        return;
+      }
+      await ref.read(rescanProvider)(birthday);
+      if (mounted && ref.read(activeWalletProvider) == widget.walletId) {
+        context.go('/home');
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Rescan failed to start.'.tr)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wallet = ref.watch(activeWalletMetaProvider);
+    if (wallet == null ||
+        wallet.id != widget.walletId ||
+        !ref.watch(appUnlockedProvider)) {
+      return Text(
+        'In Settings, go to Advanced and choose Rescan blockchain.'.tr,
+      );
+    }
+    return PButton(
+      text: 'Rescan blockchain'.tr,
+      onPressed: _busy ? null : () => _confirm(wallet.birthdayHeight),
+      size: PButtonSize.large,
+    );
+  }
+}
+
 /// Error step
 class _ErrorStep extends StatelessWidget {
   final String error;
-  final VoidCallback onRetry;
+  final Widget action;
 
-  const _ErrorStep({required this.error, required this.onRetry});
+  const _ErrorStep({required this.error, required this.action});
 
   @override
   Widget build(BuildContext context) {
@@ -3797,12 +3885,7 @@ class _ErrorStep extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.xxl),
-                PButton(
-                  text: 'Try Again'.tr,
-                  onPressed: onRetry,
-                  variant: PButtonVariant.primary,
-                  size: PButtonSize.large,
-                ),
+                action,
               ],
             ),
           ),

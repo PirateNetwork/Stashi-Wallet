@@ -1132,6 +1132,8 @@
   "Transaction ID copied": "交易 ID 已复制",
   "Transaction ID: {txid}": "交易ID：{txid}",
   "Transaction already sent": "交易已发送",
+  "The node reports that some of these funds were already spent.": "节点报告这些资金中有一部分已被花费。",
+  "Rescan the wallet and check Activity before sending again.": "请重新扫描钱包并查看活动记录，然后再决定是否重新发送。",
   "Could not export the debug log.": "无法导出调试日志。",
   "Transaction conflicts with pending transaction": "交易与待处理交易冲突",
   "Transaction expired": "交易已过期",

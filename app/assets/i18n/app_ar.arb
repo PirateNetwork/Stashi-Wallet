@@ -1126,6 +1126,8 @@
   "Transaction ID copied": "تم نسخ معرف المعاملة",
   "Transaction ID: {txid}": "معرف المعاملة: {txid}",
   "Transaction already sent": "تم إرسال المعاملة بالفعل",
+  "The node reports that some of these funds were already spent.": "تفيد العقدة بأن بعض هذه الأموال قد أُنفقت بالفعل.",
+  "Rescan the wallet and check Activity before sending again.": "أعد فحص المحفظة وراجع النشاط قبل الإرسال مجددًا.",
   "Could not export the debug log.": "تعذّر تصدير سجل تصحيح الأخطاء.",
   "Transaction conflicts with pending transaction": "تتعارض المعاملة مع المعاملة المعلقة",
   "Transaction expired": "انتهت صلاحية المعاملة",

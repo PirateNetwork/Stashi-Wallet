@@ -1132,6 +1132,8 @@
   "Transaction ID copied": "トランザクションIDがコピーされました",
   "Transaction ID: {txid}": "トランザクションID: {txid}",
   "Transaction already sent": "トランザクションは送信済みです",
+  "The node reports that some of these funds were already spent.": "ノードによると、この資金の一部はすでに使用されています。",
+  "Rescan the wallet and check Activity before sending again.": "再送信する前にウォレットを再スキャンし、アクティビティを確認してください。",
   "Could not export the debug log.": "デバッグログをエクスポートできませんでした。",
   "Transaction conflicts with pending transaction": "トランザクションが保留中のトランザクションと競合しています",
   "Transaction expired": "トランザクションの有効期限が切れました",

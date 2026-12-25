@@ -65,6 +65,8 @@ class _Api extends RestoredWalletApi {
   int builds = 0;
   int signatures = 0;
   int broadcasts = 0;
+  bool rejectSpentInput = false;
+  final rescans = <int>[];
   Completer<void>? allowSignature;
 
   @override
@@ -145,6 +147,11 @@ class _Api extends RestoredWalletApi {
   @override
   Future<String> crateApiBroadcastTx({required SignedTx signed}) async {
     broadcasts++;
+    if (rejectSpentInput) {
+      throw StateError(
+        'Broadcast failed: 18: bad-txns-sapling-duplicate-nullifier (code -26)',
+      );
+    }
     return signed.txid;
   }
 
@@ -184,6 +191,9 @@ void main() {
           ],
         ),
         activeWalletProvider.overrideWith(_Wallet.new),
+        rescanProvider.overrideWithValue((height) async {
+          api.rescans.add(height);
+        }),
         connectionStatusLevelProvider.overrideWithValue(
           ConnectionStatusLevel.secure,
         ),
@@ -333,6 +343,31 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('a spent input offers a rescan without repeating the payment', (
+    tester,
+  ) async {
+    api.rejectSpentInput = true;
+    await review(tester, routed: true);
+    await authorizeSend(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Try Again'), findsNothing);
+    expect(find.textContaining('already spent'), findsOneWidget);
+    expect(api.rescans, isEmpty);
+    await tester.tap(find.text('Rescan blockchain'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.rescans, isEmpty);
+    await tester.tap(find.text('Rescan blockchain'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rescan'));
+    await tester.pumpAndSettle();
+    expect(api.rescans, [1]);
+    expect(api.signatures, 1);
+    expect(api.broadcasts, 1);
+    expect(container.read(appRouterProvider).state.uri.path, '/home');
+  });
 
   testWidgets(
     'same-wallet unlock restores the form and requires a new review',

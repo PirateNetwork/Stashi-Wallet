@@ -2,11 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/errors/transaction_errors.dart';
 
 void main() {
+  test('a spent shielded input calls for reconciliation, not a retry', () {
+    for (final pool in ['sapling', 'ironwood']) {
+      final error = TransactionErrorMapper.mapError(
+        'Sync error: NON_RETRYABLE: Broadcast failed: 18: bad-txns-$pool-duplicate-nullifier (code -26)',
+      );
+      expect(error.type, TransactionErrorType.spentInput);
+      expect(error.displayMessage, contains('Rescan'));
+      expect(error.displayMessage, isNot(contains('pending')));
+    }
+  });
+
   test('shielded spend conflicts are not reported as successful sends', () {
     for (final reason in [
       'bad-txns-duplicate-nullifier-requirements-not-met',
-      'bad-txns-sapling-duplicate-nullifier',
-      'bad-txns-ironwood-duplicate-nullifier',
       'mempool conflict',
     ]) {
       final error = TransactionErrorMapper.mapError(

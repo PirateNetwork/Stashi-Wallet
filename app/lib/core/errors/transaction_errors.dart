@@ -38,6 +38,9 @@ enum TransactionErrorType {
   /// Transaction conflicts with unconfirmed tx
   txConflict,
 
+  /// A node reports a spent input. Local scan data may need reconciliation.
+  spentInput,
+
   /// Fee too low
   feeTooLow,
 
@@ -232,6 +235,17 @@ class TransactionErrorMapper {
     // Interpret node rejection reasons before generic transport words.
     // "Duplicate" alone does not mean this transaction was accepted: shielded
     // nullifier conflicts refer to funds already used by another transaction.
+    if (errorStr.contains('bad-txns-sapling-duplicate-nullifier') ||
+        errorStr.contains('bad-txns-ironwood-duplicate-nullifier')) {
+      return TransactionError(
+        type: TransactionErrorType.spentInput,
+        message:
+            'The node reports that some of these funds were already spent.'.tr,
+        technicalDetails: error.toString(),
+        suggestion:
+            'Rescan the wallet and check Activity before sending again.'.tr,
+      );
+    }
     if (errorStr.contains('conflict') ||
         errorStr.contains('double spend') ||
         (errorStr.contains('duplicate-nullifier') &&
