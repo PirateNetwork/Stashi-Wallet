@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -63,6 +64,26 @@ const _privateFields = {
 };
 const _correlatingFields = {
   'wallet_id',
+  'wallet',
+  'previous_wallet_id',
+  'next_wallet_id',
+  'pending_id',
+  'amount',
+  'total_amount',
+  'available_balance',
+  'unspent_sum',
+  'balance',
+  'pending',
+  'spendable',
+  'total',
+  'fee',
+  'value',
+  'received_external',
+  'received_internal',
+  'total_received',
+  'net_amount',
+  'outgoing_amount',
+  'sent',
   'account_id',
   'key_id',
   'address',
@@ -166,6 +187,9 @@ Object? _redactJsonValue(Object? value) {
       default:
         if (_privateFields.contains(normalizedKey)) {
           sanitized = '[REDACTED_SECRET]';
+        } else if (metadata is bool &&
+            const {'spendable', 'pending', 'sent'}.contains(normalizedKey)) {
+          sanitized = metadata;
         } else if (_isPublicServer(normalizedKey, metadata)) {
           sanitized = metadata;
         } else if (_correlatingFields.contains(normalizedKey)) {
@@ -287,14 +311,46 @@ class DebugLogController {
       return null;
     }
 
-    final redacted = redactDebugLogText(await source.readAsString());
     final tempDir = await getTemporaryDirectory();
-    final target = File(
+    final snapshot = await exportSnapshot(source, tempDir);
+    if (Platform.isLinux) return snapshot;
+    // The receiving app may still be reading after the share sheet closes.
+    // Replace the previous export instead of retaining a copy for every share.
+    final shared = await snapshot.rename(
       '${tempDir.path}${Platform.pathSeparator}pirate-debug-log-redacted.txt',
     );
-    await target.writeAsString(redacted, flush: true);
-    return target;
+    await snapshot.parent.delete();
+    return shared;
   }
+
+  /// Bound the read to the size at export time. Logging may continue while
+  /// the worker reads, and each JSON record must be redacted as a whole.
+  static Future<File> exportSnapshot(
+    File source,
+    Directory directory,
+  ) => Isolate.run(() async {
+    final length = await source.length();
+    final exportDir = await directory.createTemp('stashi-log-');
+    final target = File(
+      '${exportDir.path}${Platform.pathSeparator}pirate-debug-log-redacted.txt',
+    );
+    try {
+      await source
+          .openRead(0, length)
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          // Older versions repeated the entire payment history on every
+          // refresh. Omit those records even when exporting a rotated log.
+          .where((line) => !line.contains('"message":"tx_aggregate entry"'))
+          .map((line) => '${redactDebugLogText(line)}\n')
+          .transform(utf8.encoder)
+          .pipe(target.openWrite());
+      return target;
+    } catch (_) {
+      await exportDir.delete(recursive: true);
+      rethrow;
+    }
+  });
 
   static Future<bool> hasDebugLog() async {
     final path = await resolveDebugLogPath();

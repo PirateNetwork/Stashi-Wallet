@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "交易 ID 已复制",
   "Transaction ID: {txid}": "交易ID：{txid}",
   "Transaction already sent": "交易已发送",
+  "Could not export the debug log.": "无法导出调试日志。",
   "Transaction conflicts with pending transaction": "交易与待处理交易冲突",
   "Transaction expired": "交易已过期",
   "Transaction failed": "交易失败",

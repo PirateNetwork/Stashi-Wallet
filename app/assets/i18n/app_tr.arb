@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "İşlem kimliği kopyalandı",
   "Transaction ID: {txid}": "İşlem Kimliği: {txid}",
   "Transaction already sent": "İşlem zaten gönderildi",
+  "Could not export the debug log.": "Hata ayıklama günlüğü dışa aktarılamadı.",
   "Transaction conflicts with pending transaction": "İşlem, bekleyen işlemle çakışıyor",
   "Transaction expired": "İşlemin süresi doldu",
   "Transaction failed": "İşlem başarısız oldu",

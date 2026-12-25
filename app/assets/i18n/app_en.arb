@@ -1486,6 +1486,7 @@
   "Transaction ID copied": "Transaction ID copied",
   "Transaction ID: {txid}": "Transaction ID: {txid}",
   "Transaction already sent": "Transaction already sent",
+  "Could not export the debug log.": "Could not export the debug log.",
   "Transaction conflicts with pending transaction": "Transaction conflicts with pending transaction",
   "Transaction expired": "Transaction expired",
   "Transaction failed": "Transaction failed",

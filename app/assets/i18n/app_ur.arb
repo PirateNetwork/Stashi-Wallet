@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "ٹرانزیکشن ID کاپی ہو گئی۔",
   "Transaction ID: {txid}": "ٹرانزیکشن ID: {txid}",
   "Transaction already sent": "لین دین پہلے ہی بھیج دیا گیا ہے۔",
+  "Could not export the debug log.": "ڈیبگ لاگ برآمد نہیں ہو سکا۔",
   "Transaction conflicts with pending transaction": "لین دین زیر التواء لین دین سے متصادم ہے۔",
   "Transaction expired": "لین دین کی میعاد ختم ہوگئی",
   "Transaction failed": "لین دین ناکام ہو گیا۔",

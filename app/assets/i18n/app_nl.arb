@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "Transactie-ID gekopieerd",
   "Transaction ID: {txid}": "Transactie-ID: {txid}",
   "Transaction already sent": "Transactie al verzonden",
+  "Could not export the debug log.": "Het debuglogboek kon niet worden geëxporteerd.",
   "Transaction conflicts with pending transaction": "Transactie conflicteert met lopende transactie",
   "Transaction expired": "Transactie verlopen",
   "Transaction failed": "Transactie mislukt",

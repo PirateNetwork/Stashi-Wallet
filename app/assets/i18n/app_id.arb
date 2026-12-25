@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "ID Transaksi disalin",
   "Transaction ID: {txid}": "ID Transaksi: {txid}",
   "Transaction already sent": "Transaksi sudah terkirim",
+  "Could not export the debug log.": "Log debug tidak dapat diekspor.",
   "Transaction conflicts with pending transaction": "Transaksi konflik dengan transaksi tertunda",
   "Transaction expired": "Transaksi kedaluwarsa",
   "Transaction failed": "Transaksi gagal",

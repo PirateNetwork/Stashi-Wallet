@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "تم نسخ معرف المعاملة",
   "Transaction ID: {txid}": "معرف المعاملة: {txid}",
   "Transaction already sent": "تم إرسال المعاملة بالفعل",
+  "Could not export the debug log.": "تعذّر تصدير سجل تصحيح الأخطاء.",
   "Transaction conflicts with pending transaction": "تتعارض المعاملة مع المعاملة المعلقة",
   "Transaction expired": "انتهت صلاحية المعاملة",
   "Transaction failed": "فشلت المعاملة",

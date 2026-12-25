@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "ID de transaction copié",
   "Transaction ID: {txid}": "ID de transaction : {txid}",
   "Transaction already sent": "Transaction déjà envoyée",
+  "Could not export the debug log.": "Impossible d’exporter le journal de débogage.",
   "Transaction conflicts with pending transaction": "La transaction est en conflit avec la transaction en attente",
   "Transaction expired": "Transaction expirée",
   "Transaction failed": "La transaction a échoué",

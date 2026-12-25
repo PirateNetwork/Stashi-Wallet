@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "Идентификатор транзакции скопирован",
   "Transaction ID: {txid}": "Идентификатор транзакции: {txid}",
   "Transaction already sent": "Транзакция уже отправлена",
+  "Could not export the debug log.": "Не удалось экспортировать журнал отладки.",
   "Transaction conflicts with pending transaction": "Транзакция конфликтует с ожидающей транзакцией",
   "Transaction expired": "Срок действия транзакции истек",
   "Transaction failed": "Транзакция не удалась",

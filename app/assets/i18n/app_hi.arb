@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "लेन-देन आईडी की प्रतिलिपि बनाई गई",
   "Transaction ID: {txid}": "लेनदेन आईडी: {txid}",
   "Transaction already sent": "लेन-देन पहले ही भेजा जा चुका है",
+  "Could not export the debug log.": "डीबग लॉग निर्यात नहीं हो सका।",
   "Transaction conflicts with pending transaction": "लेन-देन लंबित लेन-देन के साथ संघर्ष करता है",
   "Transaction expired": "लेन-देन समाप्त हो गया",
   "Transaction failed": "लेन-देन विफल",

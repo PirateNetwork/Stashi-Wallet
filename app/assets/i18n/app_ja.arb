@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "トランザクションIDがコピーされました",
   "Transaction ID: {txid}": "トランザクションID: {txid}",
   "Transaction already sent": "トランザクションは送信済みです",
+  "Could not export the debug log.": "デバッグログをエクスポートできませんでした。",
   "Transaction conflicts with pending transaction": "トランザクションが保留中のトランザクションと競合しています",
   "Transaction expired": "トランザクションの有効期限が切れました",
   "Transaction failed": "トランザクションが失敗しました",

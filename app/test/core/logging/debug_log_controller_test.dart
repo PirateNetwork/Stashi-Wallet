@@ -1,10 +1,41 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/config/endpoints.dart';
 import 'package:pirate_wallet/core/logging/debug_log_controller.dart';
 
 void main() {
+  test('export redacts legacy payment data across read boundaries', () async {
+    final temp = await Directory.systemTemp.createTemp();
+    addTearDown(() => temp.delete(recursive: true));
+    final source = File('${temp.path}/debug.log');
+    final line = jsonEncode({
+      'wallet': 'private',
+      'previous_wallet_id': 'private',
+      'next_wallet_id': 'private',
+      'data': {'fee': 1234, 'total_amount': 5678, 'spendable': 9012},
+      'spendable': true,
+      'memo': 'private' * 12000,
+    });
+    await source.writeAsString(
+      '$line\r\n{"message":"tx_aggregate entry","sent":999}\n$line',
+    );
+    final file = await DebugLogController.exportSnapshot(source, temp);
+    final lines = await file.readAsLines();
+    expect(lines, hasLength(2));
+    for (final row in lines) {
+      expect(row, isNot(contains('private')));
+      final event = jsonDecode(row) as Map<String, dynamic>;
+      expect(event['spendable'], true);
+      expect(event['data'], {
+        'fee': '[REDACTED]',
+        'total_amount': '[REDACTED]',
+        'spendable': '[REDACTED]',
+      });
+    }
+  });
+
   test('export discards legacy malformed TLS records', () {
     for (final field in ['tls_server_name', 'server_name']) {
       final raw = '{"$field":"Some("private.example")"}';

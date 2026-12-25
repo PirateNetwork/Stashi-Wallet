@@ -3,6 +3,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart' show getSaveLocation;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -755,15 +758,7 @@ class SettingsScreen extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: Text('Clear'.tr),
               ),
-              ListTile(
-                onTap: () async {
-                  Navigator.of(dialogContext).pop();
-                  await _shareDebugLog(context);
-                },
-                leading: const PIcon(Icons.ios_share),
-                contentPadding: EdgeInsets.zero,
-                title: Text('Share'.tr),
-              ),
+              const _DebugLogExport(),
               ListTile(
                 onTap: () async {
                   Navigator.of(dialogContext).pop();
@@ -786,35 +781,83 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _shareDebugLog(BuildContext context) async {
-    final file = await DebugLogController.exportRedactedDebugLogFile();
-    if (!context.mounted) {
-      return;
-    }
-    if (file == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('No debug log found'.tr),
-          backgroundColor: AppColors.infoBackground,
-        ),
-      );
-      return;
-    }
-
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        text: 'Stashi Wallet debug log'.tr,
-      ),
-    );
-  }
-
   String _formatHeight(int height) {
     return height.toString().replaceAllMapped(
       RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'),
       (m) => '${m[1]},',
     );
   }
+}
+
+class _DebugLogExport extends ConsumerStatefulWidget {
+  const _DebugLogExport();
+
+  @override
+  ConsumerState<_DebugLogExport> createState() => _DebugLogExportState();
+}
+
+class _DebugLogExportState extends ConsumerState<_DebugLogExport> {
+  bool _busy = false;
+
+  Future<void> _export() async {
+    setState(() => _busy = true);
+    try {
+      final file = await DebugLogController.exportRedactedDebugLogFile();
+      if (file == null) {
+        if (mounted) _notify('No debug log found'.tr);
+        return;
+      }
+      try {
+        if (!mounted || !ref.read(appUnlockedProvider)) return;
+        // share_plus cannot share files on Linux.
+        if (Platform.isLinux) {
+          final location = await getSaveLocation(
+            suggestedName: 'pirate-debug-log-redacted.txt',
+          );
+          if (location == null || !mounted || !ref.read(appUnlockedProvider)) {
+            return;
+          }
+          await file.copy(location.path);
+        } else {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(file.path)],
+              text: 'Stashi Wallet debug log'.tr,
+            ),
+          );
+        }
+        if (mounted) Navigator.of(context).pop();
+      } finally {
+        if (Platform.isLinux) {
+          await file.delete();
+          await file.parent.delete();
+        }
+      }
+    } catch (_) {
+      if (mounted) _notify('Could not export the debug log.'.tr);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    onTap: _busy ? null : _export,
+    leading: _busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : PIcon(Platform.isLinux ? Icons.save_alt : Icons.ios_share),
+    contentPadding: EdgeInsets.zero,
+    title: Text(Platform.isLinux ? 'Export'.tr : 'Share'.tr),
+  );
 }
 
 /// Settings section widget
