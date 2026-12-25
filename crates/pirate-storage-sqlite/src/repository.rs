@@ -6630,105 +6630,119 @@ impl<'a> Repository<'a> {
             return Ok((0, 0));
         }
 
-        let encrypted_spent = self.encrypt_bool(true)?;
         let tx = self.db.unchecked_immediate_transaction()?;
+        let counts = self.apply_spend_updates_in_transaction(
+            &tx,
+            account_id,
+            spend_updates,
+            fallback_entries,
+            tx_meta,
+        )?;
+        tx.commit()?;
+        Ok(counts)
+    }
 
-        let counts = (|| -> Result<(u64, u64)> {
-            let mut updated_by_id = 0u64;
-            if !spend_updates.is_empty() {
-                let mut update_stmt =
-                    tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
-                for (id, spent_txid) in spend_updates {
-                    let encrypted_spent_txid = self.encrypt_blob(spent_txid)?;
-                    let rows =
-                        update_stmt.execute(params![&encrypted_spent, encrypted_spent_txid, id])?;
-                    updated_by_id += rows as u64;
-                }
+    fn apply_spend_updates_in_transaction(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        account_id: i64,
+        spend_updates: &[(i64, [u8; 32])],
+        fallback_entries: &[TypedUnlinkedSpend],
+        tx_meta: &[(String, i64, i64, i64)],
+    ) -> Result<(u64, u64)> {
+        let encrypted_spent = self.encrypt_bool(true)?;
+        let mut updated_by_id = 0u64;
+        if !spend_updates.is_empty() {
+            let mut update_stmt =
+                tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
+            for (id, spent_txid) in spend_updates {
+                let encrypted_spent_txid = self.encrypt_blob(spent_txid)?;
+                let rows =
+                    update_stmt.execute(params![&encrypted_spent, encrypted_spent_txid, id])?;
+                updated_by_id += rows as u64;
+            }
+        }
+
+        let mut updated_by_nullifier = 0u64;
+        if !fallback_entries.is_empty() {
+            let mut spend_map: TypedUnlinkedSpendMap =
+                HashMap::with_capacity(fallback_entries.len());
+            for (pool, nullifier, txid) in fallback_entries {
+                spend_map.insert((*pool, *nullifier), *txid);
             }
 
-            let mut updated_by_nullifier = 0u64;
-            if !fallback_entries.is_empty() {
-                let mut spend_map: TypedUnlinkedSpendMap =
-                    HashMap::with_capacity(fallback_entries.len());
-                for (pool, nullifier, txid) in fallback_entries {
-                    spend_map.insert((*pool, *nullifier), *txid);
+            let mut stmt =
+                tx.prepare("SELECT id, account_id, nullifier, spent, note_type FROM notes")?;
+            let notes = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,     // id
+                        row.get::<_, Vec<u8>>(1)?, // encrypted account_id
+                        row.get::<_, Vec<u8>>(2)?, // encrypted nullifier
+                        row.get::<_, Vec<u8>>(3)?, // encrypted spent
+                        row.get::<_, String>(4)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            drop(stmt);
+
+            let mut update_spent_txid_stmt =
+                tx.prepare("UPDATE notes SET spent_txid = ?1 WHERE id = ?2")?;
+            let mut update_spent_with_txid_stmt =
+                tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
+            for (id, enc_account_id, enc_nullifier, enc_spent, pool) in notes {
+                let decrypted_account_id = self.decrypt_int64(&enc_account_id)?;
+                if decrypted_account_id != account_id {
+                    continue;
                 }
 
-                let mut stmt =
-                    tx.prepare("SELECT id, account_id, nullifier, spent, note_type FROM notes")?;
-                let notes = stmt
-                    .query_map([], |row| {
-                        Ok((
-                            row.get::<_, i64>(0)?,     // id
-                            row.get::<_, Vec<u8>>(1)?, // encrypted account_id
-                            row.get::<_, Vec<u8>>(2)?, // encrypted nullifier
-                            row.get::<_, Vec<u8>>(3)?, // encrypted spent
-                            row.get::<_, String>(4)?,
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                drop(stmt);
-
-                let mut update_spent_txid_stmt =
-                    tx.prepare("UPDATE notes SET spent_txid = ?1 WHERE id = ?2")?;
-                let mut update_spent_with_txid_stmt =
-                    tx.prepare("UPDATE notes SET spent = ?1, spent_txid = ?2 WHERE id = ?3")?;
-                for (id, enc_account_id, enc_nullifier, enc_spent, pool) in notes {
-                    let decrypted_account_id = self.decrypt_int64(&enc_account_id)?;
-                    if decrypted_account_id != account_id {
-                        continue;
-                    }
-
-                    let decrypted_nullifier = self.decrypt_blob(&enc_nullifier)?;
-                    if decrypted_nullifier.len() != 32 {
-                        continue;
-                    }
-                    let mut nf = [0u8; 32];
-                    nf.copy_from_slice(&decrypted_nullifier[..32]);
-                    let pool = match pool.as_str() {
-                        "Sapling" => NoteType::Sapling,
-                        "Orchard" => NoteType::Ironwood,
-                        _ => continue,
-                    };
-                    let spent_txid = match spend_map.get(&(pool, nf)) {
-                        Some(txid) => txid,
-                        None => continue,
-                    };
-
-                    let spent = self.decrypt_bool(&enc_spent)?;
-                    let encrypted_spent_txid = self.encrypt_blob(spent_txid)?;
-                    let rows = if spent {
-                        update_spent_txid_stmt.execute(params![encrypted_spent_txid, id])?
-                    } else {
-                        update_spent_with_txid_stmt.execute(params![
-                            &encrypted_spent,
-                            encrypted_spent_txid,
-                            id
-                        ])?
-                    };
-                    updated_by_nullifier += rows as u64;
+                let decrypted_nullifier = self.decrypt_blob(&enc_nullifier)?;
+                if decrypted_nullifier.len() != 32 {
+                    continue;
                 }
+                let mut nf = [0u8; 32];
+                nf.copy_from_slice(&decrypted_nullifier[..32]);
+                let pool = match pool.as_str() {
+                    "Sapling" => NoteType::Sapling,
+                    "Orchard" => NoteType::Ironwood,
+                    _ => continue,
+                };
+                let spent_txid = match spend_map.get(&(pool, nf)) {
+                    Some(txid) => txid,
+                    None => continue,
+                };
+
+                let spent = self.decrypt_bool(&enc_spent)?;
+                let encrypted_spent_txid = self.encrypt_blob(spent_txid)?;
+                let rows = if spent {
+                    update_spent_txid_stmt.execute(params![encrypted_spent_txid, id])?
+                } else {
+                    update_spent_with_txid_stmt.execute(params![
+                        &encrypted_spent,
+                        encrypted_spent_txid,
+                        id
+                    ])?
+                };
+                updated_by_nullifier += rows as u64;
             }
+        }
 
-            if !tx_meta.is_empty() {
-                let mut tx_stmt = tx.prepare(
-                    "INSERT INTO transactions (txid, height, timestamp, fee)
+        if !tx_meta.is_empty() {
+            let mut tx_stmt = tx.prepare(
+                "INSERT INTO transactions (txid, height, timestamp, fee)
                      VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT(txid) DO UPDATE SET
                        height=excluded.height,
                        timestamp=excluded.timestamp,
                        fee=excluded.fee",
-                )?;
-                for (txid_hex, height, timestamp, fee) in tx_meta {
-                    tx_stmt.execute(params![txid_hex, height, timestamp, fee])?;
-                }
+            )?;
+            for (txid_hex, height, timestamp, fee) in tx_meta {
+                tx_stmt.execute(params![txid_hex, height, timestamp, fee])?;
             }
+        }
 
-            self.upsert_unlinked_spends(&tx, account_id, fallback_entries)?;
-            Ok((updated_by_id, updated_by_nullifier))
-        })()?;
-        tx.commit()?;
-        Ok(counts)
+        self.upsert_unlinked_spends(tx, account_id, fallback_entries)?;
+        Ok((updated_by_id, updated_by_nullifier))
     }
 
     fn get_account_notes_matching_outputs(
