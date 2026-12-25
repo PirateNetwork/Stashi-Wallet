@@ -201,12 +201,7 @@ async fn outgoing_spend_persistence_failure_reaches_the_scan_caller() {
     );
 }
 
-#[tokio::test]
-async fn replacement_chain_does_not_release_the_note_spent_by_a_different_payment() {
-    let pools = &[StorageNoteType::Sapling, StorageNoteType::Ironwood];
-    let (_file, db, mut sink) = shardtree_test_database("outgoing-replacement", 103);
-    sink.account_id = pending_payment(&db, pools);
-    let checkpoint_height = MINED_HEIGHT - 1;
+fn persist_payment_checkpoint(db: &Database, sink: &StorageSink, checkpoint_height: u64) {
     let mut checkpoint = persistence_test_batches().remove(0);
     checkpoint.height = checkpoint_height;
     let id = BlockHeight::from(u32::try_from(checkpoint_height).unwrap());
@@ -224,12 +219,21 @@ async fn replacement_chain_does_not_release_the_note_spent_by_a_different_paymen
         };
     }
     SyncEngine::persist_shardtree_batches_for_storage(
-        Some(&sink),
+        Some(sink),
         &[checkpoint],
         Some(checkpoint_height),
-        Some(&db),
+        Some(db),
     )
     .unwrap();
+}
+
+#[tokio::test]
+async fn replacement_chain_does_not_release_the_note_spent_by_a_different_payment() {
+    let pools = &[StorageNoteType::Sapling, StorageNoteType::Ironwood];
+    let (_file, db, mut sink) = shardtree_test_database("outgoing-replacement", 103);
+    sink.account_id = pending_payment(&db, pools);
+    let checkpoint_height = MINED_HEIGHT - 1;
+    persist_payment_checkpoint(&db, &sink, checkpoint_height);
     let mut engine = engine_with_storage(sink.clone());
     engine.ensure_nullifier_cache().unwrap();
     let mut original = payment_block(outgoing_txid(), pools);
@@ -382,7 +386,18 @@ async fn recover_a_lost_spend_link_only_from_the_scanned_chain() {
         cache.store_blocks(&[block]).unwrap();
         assert_eq!(recover(StorageNoteType::Ironwood), 0);
         assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 1);
-        assert_eq!(recover(StorageNoteType::Sapling), 1);
+        SpendabilityStateStorage::new(&db)
+            .mark_validated(MINED_HEIGHT, MINED_HEIGHT)
+            .unwrap();
+        SyncEngine::check_historical_spends(&db, sink.account_id, MINED_HEIGHT, || {
+            BlockCache::for_test(directory.path().join("blocks.sqlite"))
+        })
+        .unwrap();
+        assert!(!repo.spend_link_check_pending(sink.account_id).unwrap());
+        assert!(ScanQueueStorage::new(&db)
+            .next_found_note_range()
+            .unwrap()
+            .is_none());
         assert_eq!(recover(StorageNoteType::Sapling), 0);
     }
     let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key).unwrap();
@@ -401,4 +416,111 @@ async fn recover_a_lost_spend_link_only_from_the_scanned_chain() {
             .local_height,
         MINED_HEIGHT
     );
+}
+
+#[tokio::test]
+async fn missing_spend_older_than_retained_hashes_queues_one_durable_replay() {
+    let pools = &[StorageNoteType::Sapling, StorageNoteType::Ironwood];
+    let (_file, db, mut sink) = shardtree_test_database("historical-spend", 105);
+    sink.account_id = pending_payment(&db, pools);
+    persist_payment_checkpoint(&db, &sink, MINED_HEIGHT - 1);
+    let mut engine = engine_with_storage(sink.clone());
+    engine.ensure_nullifier_cache().unwrap();
+    let block = payment_block(outgoing_txid(), pools);
+    engine
+        .apply_spends(std::slice::from_ref(&block), Some(&db), None)
+        .await
+        .unwrap();
+    let tip = MINED_HEIGHT + MAX_REORG_SEARCH_DEPTH + 1;
+    let row = ChainBlockRow {
+        height: tip,
+        hash: vec![7; 32],
+        prev_hash: vec![6; 32],
+        time: 3,
+    };
+    SyncStateStorage::new(&db)
+        .save_sync_progress(&[row], tip, tip, tip, MAX_REORG_SEARCH_DEPTH)
+        .unwrap();
+    let repo = Repository::new(&db);
+    for mut note in repo
+        .get_notes_by_txid(sink.account_id, &INPUT_TXID)
+        .unwrap()
+    {
+        note.spent = false;
+        note.spent_txid = None;
+        repo.update_note_by_id(&note).unwrap();
+    }
+    SpendabilityStateStorage::new(&db)
+        .mark_validated(tip, tip)
+        .unwrap();
+    // Failure after queuing must not lose the obligation or leave a partial repair.
+    db.conn()
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_marker BEFORE INSERT ON migration_state
+        BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+        )
+        .unwrap();
+    assert!(repo
+        .check_spend_links(
+            sink.account_id,
+            tip,
+            SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED
+        )
+        .is_err());
+    assert!(ScanQueueStorage::new(&db)
+        .next_found_note_range()
+        .unwrap()
+        .is_none());
+    assert!(repo.spend_link_check_pending(sink.account_id).unwrap());
+    drop(repo);
+    drop(db);
+    let cache_dir = tempfile::tempdir().unwrap();
+    let reopened =
+        Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
+    SyncEngine::check_historical_spends(&reopened, sink.account_id, tip, || {
+        BlockCache::for_test(cache_dir.path().join("blocks.sqlite"))
+    })
+    .unwrap();
+    drop(engine);
+    drop(reopened);
+
+    let db = Database::open_existing(&sink.db_path, &sink.key, sink.master_key.clone()).unwrap();
+    let repo = Repository::new(&db);
+    assert!(!repo.spend_link_check_pending(sink.account_id).unwrap());
+    let mut engine = engine_with_storage(sink.clone());
+    SyncEngine::check_historical_spends(&db, sink.account_id, tip, || panic!("already checked"))
+        .unwrap();
+    let repair = SyncEngine::activate_queued_found_note_range_with_db(&db)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (repair.range_start, repair.range_end),
+        (MINED_HEIGHT, tip + 1)
+    );
+    assert!(
+        !SpendabilityStateStorage::new(&db)
+            .load_state()
+            .unwrap()
+            .spendable
+    );
+    assert_eq!(repo.get_unspent_notes(sink.account_id).unwrap().len(), 2);
+    assert_eq!(
+        engine
+            .prepare_found_note_replay(&repair, None)
+            .await
+            .unwrap(),
+        MINED_HEIGHT
+    );
+    engine
+        .apply_spends(&[block], Some(&db), None)
+        .await
+        .unwrap();
+    let notes = repo
+        .get_notes_by_txid(sink.account_id, &INPUT_TXID)
+        .unwrap();
+    assert_eq!(notes.len(), pools.len());
+    for note in notes {
+        assert!(note.spent);
+        assert_eq!(note.spent_txid.as_deref(), Some(outgoing_txid().as_slice()));
+    }
 }
