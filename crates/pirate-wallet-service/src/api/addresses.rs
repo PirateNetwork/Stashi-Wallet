@@ -427,7 +427,10 @@ pub(super) fn list_address_balances(
         {
             if note.address_id != Some(addr) || note_key_changed {
                 note.address_id = Some(addr);
-                repo.update_note_by_id(note)?;
+                let id = note
+                    .id
+                    .ok_or_else(|| anyhow!("Stored note has no row id"))?;
+                repo.update_note_ownership(id, addr, recovered.map(|(key_id, _, _)| key_id))?;
             }
         }
     }

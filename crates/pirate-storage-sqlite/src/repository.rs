@@ -953,6 +953,25 @@ impl<'a> Repository<'a> {
         self.insert_note_with_options(note, false)
     }
 
+    /// Associate a received note with its address without writing back a
+    /// snapshot of spend state that may predate a concurrent scan.
+    pub fn update_note_ownership(
+        &self,
+        id: i64,
+        address_id: i64,
+        key_id: Option<i64>,
+    ) -> Result<()> {
+        self.db.conn().execute(
+            "UPDATE notes SET address_id = ?1, key_id = COALESCE(?2, key_id) WHERE id = ?3",
+            params![
+                self.encrypt_int64(address_id)?,
+                self.encrypt_optional_int64(key_id)?,
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Update an existing note by row id (encrypts before storage)
     fn update_note_by_id_with_options(
         &self,
@@ -9549,6 +9568,54 @@ mod tests {
         assert_eq!(confirmed_send.height, 101);
         assert_eq!(confirmed_send.amount, -250_000_000);
         assert_eq!(confirmed_send.fee, 10_000);
+    }
+
+    #[test]
+    fn repairing_note_ownership_preserves_a_concurrent_spend() {
+        let db = test_db();
+        let repo = Repository::new(&db);
+        let account_id = repo
+            .insert_account(&Account {
+                id: None,
+                name: "Address repair".into(),
+                created_at: 1,
+            })
+            .unwrap();
+        for pool in [NoteType::Sapling, NoteType::Ironwood] {
+            insert_received_note(
+                &repo,
+                account_id,
+                vec![0x11; 32],
+                pool,
+                0,
+                500_000_000,
+                100,
+                None,
+                None,
+                false,
+                0x31,
+            );
+            let snapshot = repo.get_unspent_notes(account_id).unwrap().pop().unwrap();
+            let id = snapshot.id.unwrap();
+            let spend = [0x55; 32];
+            repo.apply_spend_updates_with_txmeta(
+                account_id,
+                &[(id, spend)],
+                &[],
+                &[(hex::encode(spend), 101, 2, 0)],
+            )
+            .unwrap();
+            repo.update_note_ownership(id, 7, Some(9)).unwrap();
+
+            let stored = repo
+                .get_note_by_txid_and_index_with_type(account_id, &snapshot.txid, 0, Some(pool))
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.address_id, Some(7));
+            assert_eq!(stored.key_id, Some(9));
+            assert_eq!(stored.spent_txid.as_deref(), Some(spend.as_slice()));
+            assert!(repo.get_unspent_notes(account_id).unwrap().is_empty());
+        }
     }
 
     #[test]
