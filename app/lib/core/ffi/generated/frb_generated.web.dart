@@ -78,6 +78,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CheckpointInfo dco_decode_box_autoadd_checkpoint_info(dynamic raw);
 
   @protected
+  DepositAddressScope dco_decode_box_autoadd_deposit_address_scope(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -114,6 +117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo dco_decode_checkpoint_info(dynamic raw);
+
+  @protected
+  DepositAddressScope dco_decode_deposit_address_scope(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -221,6 +227,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo? dco_decode_opt_box_autoadd_checkpoint_info(dynamic raw);
+
+  @protected
+  DepositAddressScope? dco_decode_opt_box_autoadd_deposit_address_scope(
+    dynamic raw,
+  );
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -388,6 +399,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DepositAddressScope sse_decode_box_autoadd_deposit_address_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -430,6 +446,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo sse_decode_checkpoint_info(SseDeserializer deserializer);
+
+  @protected
+  DepositAddressScope sse_decode_deposit_address_scope(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -553,6 +574,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo? sse_decode_opt_box_autoadd_checkpoint_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DepositAddressScope? sse_decode_opt_box_autoadd_deposit_address_scope(
     SseDeserializer deserializer,
   );
 
@@ -793,6 +819,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JSAny cst_encode_box_autoadd_checkpoint_info(CheckpointInfo raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_checkpoint_info(raw);
+  }
+
+  @protected
+  int cst_encode_box_autoadd_deposit_address_scope(DepositAddressScope raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_deposit_address_scope(raw);
   }
 
   @protected
@@ -1131,6 +1163,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  int? cst_encode_opt_box_autoadd_deposit_address_scope(
+    DepositAddressScope? raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null
+        ? null
+        : cst_encode_box_autoadd_deposit_address_scope(raw);
+  }
+
+  @protected
   JSAny? cst_encode_opt_box_autoadd_i_64(PlatformInt64? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw == null ? null : cst_encode_box_autoadd_i_64(raw);
@@ -1190,6 +1232,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JSAny cst_encode_payment_disclosure(PaymentDisclosure raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return [
+      cst_encode_opt_box_autoadd_deposit_address_scope(raw.walletScope),
       cst_encode_String(raw.disclosureType),
       cst_encode_String(raw.txid),
       cst_encode_u_32(raw.outputIndex),
@@ -1336,6 +1379,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JSAny cst_encode_tx_info(TxInfo raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return [
+      cst_encode_bool(raw.netDebit),
+      cst_encode_bool(raw.feeIsEstimate),
       cst_encode_String(raw.txid),
       cst_encode_opt_box_autoadd_u_32(raw.height),
       cst_encode_i_64(raw.timestamp),
@@ -1438,6 +1483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool cst_encode_bool(bool raw);
 
   @protected
+  int cst_encode_deposit_address_scope(DepositAddressScope raw);
+
+  @protected
   double cst_encode_f_64(double raw);
 
   @protected
@@ -1537,6 +1585,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_deposit_address_scope(
+    DepositAddressScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1596,6 +1650,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_checkpoint_info(
     CheckpointInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_deposit_address_scope(
+    DepositAddressScope self,
     SseSerializer serializer,
   );
 
@@ -1761,6 +1821,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_checkpoint_info(
     CheckpointInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_deposit_address_scope(
+    DepositAddressScope? self,
     SseSerializer serializer,
   );
 

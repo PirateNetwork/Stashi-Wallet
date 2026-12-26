@@ -377,6 +377,9 @@ class BuildInfo {
           targetTriple == other.targetTriple;
 }
 
+/// Address scope established by the wallet's viewing keys.
+enum DepositAddressScope { external_, internal, unknown }
+
 /// Address info scoped to a key group
 class KeyAddressInfo {
   /// Key group id
@@ -752,6 +755,9 @@ class Output {
 
 /// Payment disclosure generated for one outgoing shielded output/action.
 class PaymentDisclosure {
+  /// Local ownership evidence, independent of the encoded disclosure.
+  final DepositAddressScope? walletScope;
+
   /// Disclosure pool (`sapling` or `ironwood`).
   final String disclosureType;
 
@@ -774,6 +780,7 @@ class PaymentDisclosure {
   final String disclosure;
 
   const PaymentDisclosure({
+    this.walletScope,
     required this.disclosureType,
     required this.txid,
     required this.outputIndex,
@@ -785,6 +792,7 @@ class PaymentDisclosure {
 
   @override
   int get hashCode =>
+      walletScope.hashCode ^
       disclosureType.hashCode ^
       txid.hashCode ^
       outputIndex.hashCode ^
@@ -798,6 +806,7 @@ class PaymentDisclosure {
       identical(this, other) ||
       other is PaymentDisclosure &&
           runtimeType == other.runtimeType &&
+          walletScope == other.walletScope &&
           disclosureType == other.disclosureType &&
           txid == other.txid &&
           outputIndex == other.outputIndex &&
@@ -1234,6 +1243,12 @@ sealed class TunnelMode with _$TunnelMode {
 
 /// Transaction info
 class TxInfo {
+  /// The amount is a net decrease in the monitored balance, including any fee.
+  final bool netDebit;
+
+  /// The displayed fee is a conventional fallback for incomplete history.
+  final bool feeIsEstimate;
+
   /// Transaction ID
   final String txid;
 
@@ -1263,6 +1278,8 @@ class TxInfo {
   final int? expiryHeight;
 
   const TxInfo({
+    this.netDebit = false,
+    this.feeIsEstimate = false,
     required this.txid,
     this.height,
     required this.timestamp,
@@ -1276,6 +1293,8 @@ class TxInfo {
 
   @override
   int get hashCode =>
+      netDebit.hashCode ^
+      feeIsEstimate.hashCode ^
       txid.hashCode ^
       height.hashCode ^
       timestamp.hashCode ^
@@ -1291,6 +1310,8 @@ class TxInfo {
       identical(this, other) ||
       other is TxInfo &&
           runtimeType == other.runtimeType &&
+          netDebit == other.netDebit &&
+          feeIsEstimate == other.feeIsEstimate &&
           txid == other.txid &&
           height == other.height &&
           timestamp == other.timestamp &&

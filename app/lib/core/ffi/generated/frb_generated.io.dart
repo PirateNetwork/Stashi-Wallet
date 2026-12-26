@@ -76,6 +76,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CheckpointInfo dco_decode_box_autoadd_checkpoint_info(dynamic raw);
 
   @protected
+  DepositAddressScope dco_decode_box_autoadd_deposit_address_scope(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -112,6 +115,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo dco_decode_checkpoint_info(dynamic raw);
+
+  @protected
+  DepositAddressScope dco_decode_deposit_address_scope(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -219,6 +225,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo? dco_decode_opt_box_autoadd_checkpoint_info(dynamic raw);
+
+  @protected
+  DepositAddressScope? dco_decode_opt_box_autoadd_deposit_address_scope(
+    dynamic raw,
+  );
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -386,6 +397,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DepositAddressScope sse_decode_box_autoadd_deposit_address_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -428,6 +444,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo sse_decode_checkpoint_info(SseDeserializer deserializer);
+
+  @protected
+  DepositAddressScope sse_decode_deposit_address_scope(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -551,6 +572,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CheckpointInfo? sse_decode_opt_box_autoadd_checkpoint_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DepositAddressScope? sse_decode_opt_box_autoadd_deposit_address_scope(
     SseDeserializer deserializer,
   );
 
@@ -720,6 +746,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     final ptr = wire.cst_new_box_autoadd_checkpoint_info();
     cst_api_fill_to_wire_checkpoint_info(raw, ptr.ref);
     return ptr;
+  }
+
+  @protected
+  ffi.Pointer<ffi.Int32> cst_encode_box_autoadd_deposit_address_scope(
+    DepositAddressScope raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return wire.cst_new_box_autoadd_deposit_address_scope(
+      cst_encode_deposit_address_scope(raw),
+    );
   }
 
   @protected
@@ -1033,6 +1069,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     return raw == null
         ? ffi.nullptr
         : cst_encode_box_autoadd_checkpoint_info(raw);
+  }
+
+  @protected
+  ffi.Pointer<ffi.Int32> cst_encode_opt_box_autoadd_deposit_address_scope(
+    DepositAddressScope? raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null
+        ? ffi.nullptr
+        : cst_encode_box_autoadd_deposit_address_scope(raw);
   }
 
   @protected
@@ -1407,6 +1453,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PaymentDisclosure apiObj,
     wire_cst_payment_disclosure wireObj,
   ) {
+    wireObj.wallet_scope = cst_encode_opt_box_autoadd_deposit_address_scope(
+      apiObj.walletScope,
+    );
     wireObj.disclosure_type = cst_encode_String(apiObj.disclosureType);
     wireObj.txid = cst_encode_String(apiObj.txid);
     wireObj.output_index = cst_encode_u_32(apiObj.outputIndex);
@@ -1560,6 +1609,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void cst_api_fill_to_wire_tx_info(TxInfo apiObj, wire_cst_tx_info wireObj) {
+    wireObj.net_debit = cst_encode_bool(apiObj.netDebit);
+    wireObj.fee_is_estimate = cst_encode_bool(apiObj.feeIsEstimate);
     wireObj.txid = cst_encode_String(apiObj.txid);
     wireObj.height = cst_encode_opt_box_autoadd_u_32(apiObj.height);
     wireObj.timestamp = cst_encode_i_64(apiObj.timestamp);
@@ -1649,6 +1700,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool cst_encode_bool(bool raw);
+
+  @protected
+  int cst_encode_deposit_address_scope(DepositAddressScope raw);
 
   @protected
   double cst_encode_f_64(double raw);
@@ -1750,6 +1804,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_deposit_address_scope(
+    DepositAddressScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1809,6 +1869,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_checkpoint_info(
     CheckpointInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_deposit_address_scope(
+    DepositAddressScope self,
     SseSerializer serializer,
   );
 
@@ -1974,6 +2040,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_checkpoint_info(
     CheckpointInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_deposit_address_scope(
+    DepositAddressScope? self,
     SseSerializer serializer,
   );
 
@@ -2202,6 +2274,18 @@ class RustLibWire implements BaseWire {
   late final _cst_new_box_autoadd_checkpoint_info =
       _cst_new_box_autoadd_checkpoint_infoPtr
           .asFunction<ffi.Pointer<wire_cst_checkpoint_info> Function()>();
+
+  ffi.Pointer<ffi.Int32> cst_new_box_autoadd_deposit_address_scope(int value) {
+    return _cst_new_box_autoadd_deposit_address_scope(value);
+  }
+
+  late final _cst_new_box_autoadd_deposit_address_scopePtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Int32> Function(ffi.Int32)>>(
+        'frbgen_pirate_wallet_cst_new_box_autoadd_deposit_address_scope',
+      );
+  late final _cst_new_box_autoadd_deposit_address_scope =
+      _cst_new_box_autoadd_deposit_address_scopePtr
+          .asFunction<ffi.Pointer<ffi.Int32> Function(int)>();
 
   ffi.Pointer<ffi.Int64> cst_new_box_autoadd_i_64(int value) {
     return _cst_new_box_autoadd_i_64(value);
@@ -7422,6 +7506,8 @@ final class wire_cst_output extends ffi.Struct {
 }
 
 final class wire_cst_payment_disclosure extends ffi.Struct {
+  external ffi.Pointer<ffi.Int32> wallet_scope;
+
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> disclosure_type;
 
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> txid;
@@ -7440,6 +7526,7 @@ final class wire_cst_payment_disclosure extends ffi.Struct {
 
   static ffi.Pointer<wire_cst_payment_disclosure> $allocate(
     ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Int32> wallet_scope,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> disclosure_type,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> txid,
     required int output_index,
@@ -7448,6 +7535,7 @@ final class wire_cst_payment_disclosure extends ffi.Struct {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> memo,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> disclosure,
   }) => $allocator<wire_cst_payment_disclosure>()
+    ..ref.wallet_scope = wallet_scope
     ..ref.disclosure_type = disclosure_type
     ..ref.txid = txid
     ..ref.output_index = output_index
@@ -7736,6 +7824,12 @@ final class wire_cst_tunnel_mode extends ffi.Struct {
 }
 
 final class wire_cst_tx_info extends ffi.Struct {
+  @ffi.Bool()
+  external bool net_debit;
+
+  @ffi.Bool()
+  external bool fee_is_estimate;
+
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> txid;
 
   external ffi.Pointer<ffi.Uint32> height;
@@ -7761,6 +7855,8 @@ final class wire_cst_tx_info extends ffi.Struct {
 
   static ffi.Pointer<wire_cst_tx_info> $allocate(
     ffi.Allocator $allocator, {
+    required bool net_debit,
+    required bool fee_is_estimate,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> txid,
     required ffi.Pointer<ffi.Uint32> height,
     required int timestamp,
@@ -7771,6 +7867,8 @@ final class wire_cst_tx_info extends ffi.Struct {
     required bool expired,
     required ffi.Pointer<ffi.Uint32> expiry_height,
   }) => $allocator<wire_cst_tx_info>()
+    ..ref.net_debit = net_debit
+    ..ref.fee_is_estimate = fee_is_estimate
     ..ref.txid = txid
     ..ref.height = height
     ..ref.timestamp = timestamp

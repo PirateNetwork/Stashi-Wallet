@@ -12,6 +12,8 @@ use super::*;
 #[test]
 fn test_convert_from_service_accepts_stringified_activity_amounts() {
     let service_txs = vec![pirate_wallet_service::TxInfo {
+        net_debit: false,
+        fee_is_estimate: false,
         txid: "activity-tx".to_string(),
         height: Some(2_345_678),
         timestamp: 1_710_000_000,
@@ -36,6 +38,8 @@ fn test_convert_from_service_accepts_stringified_activity_amounts() {
 fn test_convert_from_service_accepts_stringified_transaction_page_cursor() {
     let service_page = pirate_wallet_service::TransactionPage {
         transactions: vec![pirate_wallet_service::TxInfo {
+            net_debit: false,
+            fee_is_estimate: false,
             txid: "activity-tx".to_string(),
             height: Some(2_345_678),
             timestamp: 1_710_000_000,

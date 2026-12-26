@@ -56,7 +56,7 @@ fn storage_scope(scope: DiversifierScope) -> pirate_storage_sqlite::AddressScope
     }
 }
 
-fn recover_address_index(
+pub(super) fn recover_address_index(
     address: &str,
     address_type: AddressType,
     network: NetworkType,

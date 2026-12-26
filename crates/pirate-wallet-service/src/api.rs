@@ -3272,6 +3272,8 @@ pub fn list_transactions(wallet_id: WalletId, limit: Option<u32>) -> Result<Vec<
             });
 
             TxInfo {
+                net_debit: tx.net_debit,
+                fee_is_estimate: tx.fee > 0 && tx.stored_fee.is_none(),
                 txid: tx.txid,
                 height: if tx.height > 0 {
                     Some(tx.height as u32)

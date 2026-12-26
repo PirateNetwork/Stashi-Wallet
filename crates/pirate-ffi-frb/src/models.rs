@@ -346,8 +346,17 @@ pub struct Balance {
 }
 
 /// Transaction info
+#[flutter_rust_bridge::frb]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TxInfo {
+    /// The amount is a net decrease in the monitored balance, including any fee.
+    #[serde(default)]
+    #[frb(default = false)]
+    pub net_debit: bool,
+    /// The displayed fee is a conventional fallback for incomplete history.
+    #[serde(default)]
+    #[frb(default = false)]
+    pub fee_is_estimate: bool,
     /// Transaction ID
     pub txid: TxId,
     /// Block height (None if unconfirmed)
@@ -391,9 +400,21 @@ pub struct TransactionPage {
     pub next_cursor: Option<TransactionCursor>,
 }
 
+/// Address scope established by the wallet's viewing keys.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DepositAddressScope {
+    External,
+    Internal,
+    Unknown,
+}
+
 /// Payment disclosure generated for one outgoing shielded output/action.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentDisclosure {
+    /// Local ownership evidence, independent of the encoded disclosure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet_scope: Option<DepositAddressScope>,
     /// Disclosure pool (`sapling` or `ironwood`).
     pub disclosure_type: String,
     /// Transaction id in display byte order.

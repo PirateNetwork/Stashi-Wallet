@@ -4169,6 +4169,17 @@ impl CstDecode<bool> for bool {
         self
     }
 }
+impl CstDecode<crate::models::DepositAddressScope> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> crate::models::DepositAddressScope {
+        match self {
+            0 => crate::models::DepositAddressScope::External,
+            1 => crate::models::DepositAddressScope::Internal,
+            2 => crate::models::DepositAddressScope::Unknown,
+            _ => unreachable!("Invalid variant for DepositAddressScope: {}", self),
+        }
+    }
+}
 impl CstDecode<f64> for f64 {
     // Codec=Cst (C-struct based), see doc to use other codecs
     fn cst_decode(self) -> f64 {
@@ -4467,6 +4478,19 @@ impl SseDecode for crate::api::diagnostics::CheckpointInfo {
         return crate::api::diagnostics::CheckpointInfo {
             height: var_height,
             timestamp: var_timestamp,
+        };
+    }
+}
+
+impl SseDecode for crate::models::DepositAddressScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::models::DepositAddressScope::External,
+            1 => crate::models::DepositAddressScope::Internal,
+            2 => crate::models::DepositAddressScope::Unknown,
+            _ => unreachable!("Invalid variant for DepositAddressScope: {}", inner),
         };
     }
 }
@@ -4954,6 +4978,19 @@ impl SseDecode for Option<crate::api::diagnostics::CheckpointInfo> {
     }
 }
 
+impl SseDecode for Option<crate::models::DepositAddressScope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::models::DepositAddressScope>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5048,6 +5085,8 @@ impl SseDecode for crate::models::Output {
 impl SseDecode for crate::models::PaymentDisclosure {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_walletScope =
+            <Option<crate::models::DepositAddressScope>>::sse_decode(deserializer);
         let mut var_disclosureType = <String>::sse_decode(deserializer);
         let mut var_txid = <String>::sse_decode(deserializer);
         let mut var_outputIndex = <u32>::sse_decode(deserializer);
@@ -5056,6 +5095,7 @@ impl SseDecode for crate::models::PaymentDisclosure {
         let mut var_memo = <Option<String>>::sse_decode(deserializer);
         let mut var_disclosure = <String>::sse_decode(deserializer);
         return crate::models::PaymentDisclosure {
+            wallet_scope: var_walletScope,
             disclosure_type: var_disclosureType,
             txid: var_txid,
             output_index: var_outputIndex,
@@ -5295,6 +5335,8 @@ impl SseDecode for crate::models::TunnelMode {
 impl SseDecode for crate::models::TxInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_netDebit = <bool>::sse_decode(deserializer);
+        let mut var_feeIsEstimate = <bool>::sse_decode(deserializer);
         let mut var_txid = <String>::sse_decode(deserializer);
         let mut var_height = <Option<u32>>::sse_decode(deserializer);
         let mut var_timestamp = <i64>::sse_decode(deserializer);
@@ -5305,6 +5347,8 @@ impl SseDecode for crate::models::TxInfo {
         let mut var_expired = <bool>::sse_decode(deserializer);
         let mut var_expiryHeight = <Option<u32>>::sse_decode(deserializer);
         return crate::models::TxInfo {
+            net_debit: var_netDebit,
+            fee_is_estimate: var_feeIsEstimate,
             txid: var_txid,
             height: var_height,
             timestamp: var_timestamp,
@@ -5706,6 +5750,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::diagnostics::CheckpointInfo>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::models::DepositAddressScope {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::External => 0.into_dart(),
+            Self::Internal => 1.into_dart(),
+            Self::Unknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::models::DepositAddressScope
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::models::DepositAddressScope>
+    for crate::models::DepositAddressScope
+{
+    fn into_into_dart(self) -> crate::models::DepositAddressScope {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::FeeInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -5953,6 +6019,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::Output> for crate::models:
 impl flutter_rust_bridge::IntoDart for crate::models::PaymentDisclosure {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.wallet_scope.into_into_dart().into_dart(),
             self.disclosure_type.into_into_dart().into_dart(),
             self.txid.into_into_dart().into_dart(),
             self.output_index.into_into_dart().into_dart(),
@@ -6244,6 +6311,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::TunnelMode> for crate::mod
 impl flutter_rust_bridge::IntoDart for crate::models::TxInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.net_debit.into_into_dart().into_dart(),
+            self.fee_is_estimate.into_into_dart().into_dart(),
             self.txid.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.timestamp.into_into_dart().into_dart(),
@@ -6524,6 +6593,23 @@ impl SseEncode for crate::api::diagnostics::CheckpointInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.height, serializer);
         <i64>::sse_encode(self.timestamp, serializer);
+    }
+}
+
+impl SseEncode for crate::models::DepositAddressScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::models::DepositAddressScope::External => 0,
+                crate::models::DepositAddressScope::Internal => 1,
+                crate::models::DepositAddressScope::Unknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -6898,6 +6984,16 @@ impl SseEncode for Option<crate::api::diagnostics::CheckpointInfo> {
     }
 }
 
+impl SseEncode for Option<crate::models::DepositAddressScope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::models::DepositAddressScope>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6980,6 +7076,7 @@ impl SseEncode for crate::models::Output {
 impl SseEncode for crate::models::PaymentDisclosure {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::models::DepositAddressScope>>::sse_encode(self.wallet_scope, serializer);
         <String>::sse_encode(self.disclosure_type, serializer);
         <String>::sse_encode(self.txid, serializer);
         <u32>::sse_encode(self.output_index, serializer);
@@ -7158,6 +7255,8 @@ impl SseEncode for crate::models::TunnelMode {
 impl SseEncode for crate::models::TxInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.net_debit, serializer);
+        <bool>::sse_encode(self.fee_is_estimate, serializer);
         <String>::sse_encode(self.txid, serializer);
         <Option<u32>>::sse_encode(self.height, serializer);
         <i64>::sse_encode(self.timestamp, serializer);
@@ -7421,6 +7520,13 @@ mod io {
         fn cst_decode(self) -> crate::api::diagnostics::CheckpointInfo {
             let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
             CstDecode::<crate::api::diagnostics::CheckpointInfo>::cst_decode(*wrap).into()
+        }
+    }
+    impl CstDecode<crate::models::DepositAddressScope> for *mut i32 {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::models::DepositAddressScope {
+            let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
+            CstDecode::<crate::models::DepositAddressScope>::cst_decode(*wrap).into()
         }
     }
     impl CstDecode<i64> for *mut i64 {
@@ -7795,6 +7901,7 @@ mod io {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::models::PaymentDisclosure {
             crate::models::PaymentDisclosure {
+                wallet_scope: self.wallet_scope.cst_decode(),
                 disclosure_type: self.disclosure_type.cst_decode(),
                 txid: self.txid.cst_decode(),
                 output_index: self.output_index.cst_decode(),
@@ -7939,6 +8046,8 @@ mod io {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::models::TxInfo {
             crate::models::TxInfo {
+                net_debit: self.net_debit.cst_decode(),
+                fee_is_estimate: self.fee_is_estimate.cst_decode(),
                 txid: self.txid.cst_decode(),
                 height: self.height.cst_decode(),
                 timestamp: self.timestamp.cst_decode(),
@@ -8315,6 +8424,7 @@ mod io {
     impl NewWithNullPtr for wire_cst_payment_disclosure {
         fn new_with_null_ptr() -> Self {
             Self {
+                wallet_scope: core::ptr::null_mut(),
                 disclosure_type: core::ptr::null_mut(),
                 txid: core::ptr::null_mut(),
                 output_index: Default::default(),
@@ -8493,6 +8603,8 @@ mod io {
     impl NewWithNullPtr for wire_cst_tx_info {
         fn new_with_null_ptr() -> Self {
             Self {
+                net_debit: Default::default(),
+                fee_is_estimate: Default::default(),
                 txid: core::ptr::null_mut(),
                 height: core::ptr::null_mut(),
                 timestamp: Default::default(),
@@ -10098,6 +10210,13 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_pirate_wallet_cst_new_box_autoadd_deposit_address_scope(
+        value: i32,
+    ) -> *mut i32 {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_pirate_wallet_cst_new_box_autoadd_i_64(value: i64) -> *mut i64 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
     }
@@ -10647,6 +10766,7 @@ mod io {
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct wire_cst_payment_disclosure {
+        wallet_scope: *mut i32,
         disclosure_type: *mut wire_cst_list_prim_u_8_strict,
         txid: *mut wire_cst_list_prim_u_8_strict,
         output_index: u32,
@@ -10759,6 +10879,8 @@ mod io {
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct wire_cst_tx_info {
+        net_debit: bool,
+        fee_is_estimate: bool,
         txid: *mut wire_cst_list_prim_u_8_strict,
         height: *mut u32,
         timestamp: i64,
@@ -11463,18 +11585,19 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                7,
-                "Expected 7 elements, got {}",
+                8,
+                "Expected 8 elements, got {}",
                 self_.length()
             );
             crate::models::PaymentDisclosure {
-                disclosure_type: self_.get(0).cst_decode(),
-                txid: self_.get(1).cst_decode(),
-                output_index: self_.get(2).cst_decode(),
-                address: self_.get(3).cst_decode(),
-                amount: self_.get(4).cst_decode(),
-                memo: self_.get(5).cst_decode(),
-                disclosure: self_.get(6).cst_decode(),
+                wallet_scope: self_.get(0).cst_decode(),
+                disclosure_type: self_.get(1).cst_decode(),
+                txid: self_.get(2).cst_decode(),
+                output_index: self_.get(3).cst_decode(),
+                address: self_.get(4).cst_decode(),
+                amount: self_.get(5).cst_decode(),
+                memo: self_.get(6).cst_decode(),
+                disclosure: self_.get(7).cst_decode(),
             }
         }
     }
@@ -11715,20 +11838,22 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                9,
-                "Expected 9 elements, got {}",
+                11,
+                "Expected 11 elements, got {}",
                 self_.length()
             );
             crate::models::TxInfo {
-                txid: self_.get(0).cst_decode(),
-                height: self_.get(1).cst_decode(),
-                timestamp: self_.get(2).cst_decode(),
-                amount: self_.get(3).cst_decode(),
-                fee: self_.get(4).cst_decode(),
-                memo: self_.get(5).cst_decode(),
-                confirmed: self_.get(6).cst_decode(),
-                expired: self_.get(7).cst_decode(),
-                expiry_height: self_.get(8).cst_decode(),
+                net_debit: self_.get(0).cst_decode(),
+                fee_is_estimate: self_.get(1).cst_decode(),
+                txid: self_.get(2).cst_decode(),
+                height: self_.get(3).cst_decode(),
+                timestamp: self_.get(4).cst_decode(),
+                amount: self_.get(5).cst_decode(),
+                fee: self_.get(6).cst_decode(),
+                memo: self_.get(7).cst_decode(),
+                confirmed: self_.get(8).cst_decode(),
+                expired: self_.get(9).cst_decode(),
+                expiry_height: self_.get(10).cst_decode(),
             }
         }
     }
@@ -11882,6 +12007,14 @@ mod web {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> bool {
             self.is_truthy()
+        }
+    }
+    impl CstDecode<crate::models::DepositAddressScope>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::models::DepositAddressScope {
+            (self.unchecked_into_f64() as i32).cst_decode()
         }
     }
     impl CstDecode<f64> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {

@@ -271,6 +271,7 @@ fn recover_payment_disclosures_from_tx(
                     };
                     let memo_vec = memo.to_vec();
                     disclosures.push(PaymentDisclosure {
+                        wallet_scope: None,
                         disclosure_type: DisclosureKind::Sapling.as_str().to_string(),
                         txid: txid.clone(),
                         output_index: idx as u32,
@@ -320,6 +321,7 @@ fn recover_payment_disclosures_from_tx(
                         Err(_) => continue,
                     };
                     disclosures.push(PaymentDisclosure {
+                        wallet_scope: None,
                         disclosure_type: DisclosureKind::Ironwood.as_str().to_string(),
                         txid: txid.clone(),
                         output_index: idx as u32,
@@ -414,6 +416,37 @@ async fn export_payment_disclosures_inner(
     export_payment_disclosures_with_fetch(wallet_id, txid, fetch_raw_transaction).await
 }
 
+// An outgoing viewing key can recover change as well as payments. Determine
+// ownership from the receiving keys currently in this wallet, even on cache hits.
+fn classify_disclosures(
+    repo: &Repository,
+    wallet_id: &str,
+    network: NetworkType,
+    outputs: &mut [PaymentDisclosure],
+) -> Result<()> {
+    let secret = repo
+        .get_wallet_secret(wallet_id)?
+        .ok_or_else(|| anyhow!("Wallet secret not found"))?;
+    let keys = repo
+        .get_account_keys(secret.account_id)?
+        .iter()
+        .map(addresses::viewing_keys_for_account_key)
+        .collect::<Result<Vec<_>>>()?;
+    for output in outputs {
+        let pool = match output.disclosure_type.as_str() {
+            "sapling" => AddressType::Sapling,
+            "ironwood" => AddressType::Ironwood,
+            _ => return Err(anyhow!("Unknown disclosure pool")),
+        };
+        let scope = keys.iter().find_map(|key| {
+            addresses::recover_address_index(&output.address, pool, network, key)
+                .map(|(_, scope)| scope)
+        });
+        output.wallet_scope = scope.map(|scope| deposit_address_scope(Some(scope)));
+    }
+    Ok(())
+}
+
 async fn export_payment_disclosures_with_fetch<F, Fut>(
     wallet_id: WalletId,
     txid: String,
@@ -439,10 +472,11 @@ where
         let (_db, repo) = open_wallet_db_for(&wallet_id)?;
         if let Some(payload) = repo.get_payment_disclosures(&wallet_id, network, &txid)? {
             let payload = Zeroizing::new(payload);
-            let stored: StoredDisclosures = serde_json::from_slice(&payload)
+            let mut stored: StoredDisclosures = serde_json::from_slice(&payload)
                 .map_err(|_| anyhow!("Invalid stored payment disclosures"))?;
             if stored.version == 1 && stored.recovery_keys == recovery_keys {
                 validate_disclosure_bundle(&stored.outputs, &txid, network_type)?;
+                classify_disclosures(&repo, &wallet_id, network_type, &mut stored.outputs)?;
                 return Ok(stored.outputs);
             }
             // Imported keys can recover additional outputs. Refresh rather
@@ -455,7 +489,7 @@ where
         .map_err(|_| anyhow!("Cannot decode transaction for payment disclosure"))?;
     let txid_bytes = *tx.txid().as_ref();
     ensure_disclosure_txid_matches(&txid_string(&txid_bytes), &txid)?;
-    let disclosures = recover_payment_disclosures_from_tx(
+    let mut disclosures = recover_payment_disclosures_from_tx(
         &tx,
         &txid_bytes,
         raw.height.or(tx_height_hint),
@@ -481,6 +515,7 @@ where
             outputs: disclosures.clone(),
         })?);
         repo.put_payment_disclosures(&wallet_id, network, &txid, &payload)?;
+        classify_disclosures(&repo, &wallet_id, network_type, &mut disclosures)?;
     }
     Ok(disclosures)
 }
@@ -821,6 +856,7 @@ pub(super) mod persistence_tests {
     fn fixture(kind: DisclosureKind, network: NetworkType, index: u32) -> PaymentDisclosure {
         let bytes = [0x31; 32];
         PaymentDisclosure {
+            wallet_scope: None,
             disclosure_type: kind.as_str().to_owned(),
             txid: txid_string(&bytes),
             output_index: index,
@@ -970,6 +1006,7 @@ pub(super) mod persistence_tests {
             .unwrap();
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].amount, 100);
+        assert_eq!(recovered[0].wallet_scope, None);
         encrypted_db::invalidate_all_wallet_db_caches();
         let persisted = runtime
             .block_on(export_payment_disclosures_with_fetch(
@@ -979,7 +1016,7 @@ pub(super) mod persistence_tests {
             ))
             .unwrap();
         assert_eq!(persisted[0].disclosure, recovered[0].disclosure);
-        let bundle = vec![
+        let mut bundle = vec![
             fixture(DisclosureKind::Sapling, NetworkType::Mainnet, 0),
             fixture(DisclosureKind::Ironwood, NetworkType::Mainnet, 0),
         ];
@@ -988,6 +1025,19 @@ pub(super) mod persistence_tests {
             let (_db, repo) = open_wallet_db_for(&wallet_id).unwrap();
             let (_, _, sapling, ironwood, _) =
                 collect_tx_recovery_context(&wallet_id, &txid).unwrap();
+            let secret = repo.get_wallet_secret(&wallet_id).unwrap().unwrap();
+            bundle[0].address = ExtendedSpendingKey::from_bytes(&secret.extsk)
+                .unwrap()
+                .to_extended_fvk()
+                .derive_address(0)
+                .encode_for_network(NetworkType::Mainnet);
+            bundle[1].address =
+                IronwoodExtendedSpendingKey::from_bytes(secret.orchard_extsk.as_deref().unwrap())
+                    .unwrap()
+                    .to_extended_fvk()
+                    .address_at_internal(4)
+                    .encode_for_network(NetworkType::Mainnet)
+                    .unwrap();
             repo.put_payment_disclosures(
                 &wallet_id,
                 "mainnet",
@@ -1013,7 +1063,10 @@ pub(super) mod persistence_tests {
                 .unwrap()
             })
         };
-        assert_eq!(load().len(), 2);
+        let cached = load();
+        assert_eq!(cached.len(), 2);
+        assert_eq!(cached[0].wallet_scope, Some(DepositAddressScope::External));
+        assert_eq!(cached[1].wallet_scope, Some(DepositAddressScope::Internal));
         passphrase_store::clear_passphrase();
         assert!(runtime
             .block_on(export_payment_disclosures_inner(

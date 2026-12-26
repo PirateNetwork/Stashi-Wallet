@@ -5500,6 +5500,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DepositAddressScope dco_decode_box_autoadd_deposit_address_scope(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_deposit_address_scope(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
@@ -5586,6 +5594,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       height: dco_decode_u_32(arr[0]),
       timestamp: dco_decode_i_64(arr[1]),
     );
+  }
+
+  @protected
+  DepositAddressScope dco_decode_deposit_address_scope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DepositAddressScope.values[raw as int];
   }
 
   @protected
@@ -5893,6 +5907,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DepositAddressScope? dco_decode_opt_box_autoadd_deposit_address_scope(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_deposit_address_scope(raw);
+  }
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
@@ -5957,16 +5981,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PaymentDisclosure dco_decode_payment_disclosure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return PaymentDisclosure(
-      disclosureType: dco_decode_String(arr[0]),
-      txid: dco_decode_String(arr[1]),
-      outputIndex: dco_decode_u_32(arr[2]),
-      address: dco_decode_String(arr[3]),
-      amount: dco_decode_u_64(arr[4]),
-      memo: dco_decode_opt_String(arr[5]),
-      disclosure: dco_decode_String(arr[6]),
+      walletScope: dco_decode_opt_box_autoadd_deposit_address_scope(arr[0]),
+      disclosureType: dco_decode_String(arr[1]),
+      txid: dco_decode_String(arr[2]),
+      outputIndex: dco_decode_u_32(arr[3]),
+      address: dco_decode_String(arr[4]),
+      amount: dco_decode_u_64(arr[5]),
+      memo: dco_decode_opt_String(arr[6]),
+      disclosure: dco_decode_String(arr[7]),
     );
   }
 
@@ -6143,18 +6168,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TxInfo dco_decode_tx_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return TxInfo(
-      txid: dco_decode_String(arr[0]),
-      height: dco_decode_opt_box_autoadd_u_32(arr[1]),
-      timestamp: dco_decode_i_64(arr[2]),
-      amount: dco_decode_i_64(arr[3]),
-      fee: dco_decode_u_64(arr[4]),
-      memo: dco_decode_opt_String(arr[5]),
-      confirmed: dco_decode_bool(arr[6]),
-      expired: dco_decode_bool(arr[7]),
-      expiryHeight: dco_decode_opt_box_autoadd_u_32(arr[8]),
+      netDebit: dco_decode_bool(arr[0]),
+      feeIsEstimate: dco_decode_bool(arr[1]),
+      txid: dco_decode_String(arr[2]),
+      height: dco_decode_opt_box_autoadd_u_32(arr[3]),
+      timestamp: dco_decode_i_64(arr[4]),
+      amount: dco_decode_i_64(arr[5]),
+      fee: dco_decode_u_64(arr[6]),
+      memo: dco_decode_opt_String(arr[7]),
+      confirmed: dco_decode_bool(arr[8]),
+      expired: dco_decode_bool(arr[9]),
+      expiryHeight: dco_decode_opt_box_autoadd_u_32(arr[10]),
     );
   }
 
@@ -6472,6 +6499,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DepositAddressScope sse_decode_box_autoadd_deposit_address_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_deposit_address_scope(deserializer));
+  }
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_64(deserializer));
@@ -6562,6 +6597,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_height = sse_decode_u_32(deserializer);
     var var_timestamp = sse_decode_i_64(deserializer);
     return CheckpointInfo(height: var_height, timestamp: var_timestamp);
+  }
+
+  @protected
+  DepositAddressScope sse_decode_deposit_address_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return DepositAddressScope.values[inner];
   }
 
   @protected
@@ -7020,6 +7064,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DepositAddressScope? sse_decode_opt_box_autoadd_deposit_address_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_deposit_address_scope(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -7118,6 +7175,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_walletScope = sse_decode_opt_box_autoadd_deposit_address_scope(
+      deserializer,
+    );
     var var_disclosureType = sse_decode_String(deserializer);
     var var_txid = sse_decode_String(deserializer);
     var var_outputIndex = sse_decode_u_32(deserializer);
@@ -7126,6 +7186,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_memo = sse_decode_opt_String(deserializer);
     var var_disclosure = sse_decode_String(deserializer);
     return PaymentDisclosure(
+      walletScope: var_walletScope,
       disclosureType: var_disclosureType,
       txid: var_txid,
       outputIndex: var_outputIndex,
@@ -7338,6 +7399,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   TxInfo sse_decode_tx_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_netDebit = sse_decode_bool(deserializer);
+    var var_feeIsEstimate = sse_decode_bool(deserializer);
     var var_txid = sse_decode_String(deserializer);
     var var_height = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_timestamp = sse_decode_i_64(deserializer);
@@ -7348,6 +7411,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_expired = sse_decode_bool(deserializer);
     var var_expiryHeight = sse_decode_opt_box_autoadd_u_32(deserializer);
     return TxInfo(
+      netDebit: var_netDebit,
+      feeIsEstimate: var_feeIsEstimate,
       txid: var_txid,
       height: var_height,
       timestamp: var_timestamp,
@@ -7516,6 +7581,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool cst_encode_bool(bool raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw;
+  }
+
+  @protected
+  int cst_encode_deposit_address_scope(DepositAddressScope raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
   }
 
   @protected
@@ -7724,6 +7795,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_deposit_address_scope(
+    DepositAddressScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_deposit_address_scope(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -7825,6 +7905,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.height, serializer);
     sse_encode_i_64(self.timestamp, serializer);
+  }
+
+  @protected
+  void sse_encode_deposit_address_scope(
+    DepositAddressScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -8208,6 +8297,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_deposit_address_scope(
+    DepositAddressScope? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_deposit_address_scope(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -8306,6 +8408,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_deposit_address_scope(
+      self.walletScope,
+      serializer,
+    );
     sse_encode_String(self.disclosureType, serializer);
     sse_encode_String(self.txid, serializer);
     sse_encode_u_32(self.outputIndex, serializer);
@@ -8457,6 +8563,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_tx_info(TxInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.netDebit, serializer);
+    sse_encode_bool(self.feeIsEstimate, serializer);
     sse_encode_String(self.txid, serializer);
     sse_encode_opt_box_autoadd_u_32(self.height, serializer);
     sse_encode_i_64(self.timestamp, serializer);

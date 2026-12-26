@@ -299,6 +299,8 @@ mod transaction_cache_tests {
 
     fn tx(txid: &str, height: u32, amount: i64) -> TxInfo {
         TxInfo {
+            net_debit: false,
+            fee_is_estimate: false,
             txid: txid.to_string(),
             height: Some(height),
             timestamp: height as i64,

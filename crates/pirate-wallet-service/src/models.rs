@@ -492,6 +492,12 @@ pub struct ShieldedPoolBalances {
 /// Transaction info
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TxInfo {
+    /// The amount is a net decrease in the monitored balance, including any fee.
+    #[serde(default)]
+    pub net_debit: bool,
+    /// The displayed fee is a conventional fallback for incomplete history.
+    #[serde(default)]
+    pub fee_is_estimate: bool,
     /// Transaction ID
     pub txid: TxId,
     /// Block height (None if unconfirmed)
@@ -802,6 +808,9 @@ pub struct TransactionDetails {
 /// Payment disclosure generated for one outgoing shielded output/action.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentDisclosure {
+    /// Local ownership evidence, independent of the encoded disclosure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallet_scope: Option<DepositAddressScope>,
     /// Disclosure pool (`sapling` or `ironwood`).
     pub disclosure_type: String,
     /// Transaction id in display byte order.

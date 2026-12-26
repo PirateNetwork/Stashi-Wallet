@@ -790,6 +790,8 @@ fn test_choose_multi_key_change_sink_uses_largest_contributor_without_seed() {
 
 fn history_tx(txid: &str, height: u32, amount: i64) -> TxInfo {
     TxInfo {
+        net_debit: false,
+        fee_is_estimate: false,
         txid: txid.to_string(),
         height: Some(height),
         timestamp: height as i64,
@@ -869,6 +871,8 @@ fn missing_transaction_cursor_resumes_at_the_next_ordered_entry() {
 fn missing_pending_cursor_resumes_at_confirmed_history() {
     let history = vec![
         TxInfo {
+            net_debit: false,
+            fee_is_estimate: false,
             txid: "pending-newer".to_string(),
             height: None,
             timestamp: 60,
