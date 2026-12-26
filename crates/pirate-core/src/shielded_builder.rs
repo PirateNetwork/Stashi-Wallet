@@ -126,10 +126,63 @@ pub struct BuildAndSignMultiInputs<'a> {
     pub change_diversifier_index: u32,
 }
 
-#[derive(Clone)]
-struct LegacySaplingChange {
-    ovk: sapling::keys::OutgoingViewingKey,
-    address: sapling::PaymentAddress,
+/// Resolve both spend authorization and outgoing recovery from the selected
+/// inputs. The default keys may belong to a different group chosen for change.
+pub(crate) struct FundingKeys<'a> {
+    pub default_sapling: &'a ExtendedSpendingKey,
+    pub default_ironwood: Option<&'a IronwoodExtendedSpendingKey>,
+    pub sapling: &'a HashMap<i64, ExtendedSpendingKey>,
+    pub ironwood: &'a HashMap<i64, IronwoodExtendedSpendingKey>,
+}
+
+impl FundingKeys<'_> {
+    // The single-key entry point supplies no maps. Once a caller supplies
+    // mappings, never substitute a change key for a missing named input.
+    fn mapped_id(&self, id: Option<i64>) -> Option<i64> {
+        id.filter(|_| !self.sapling.is_empty() || !self.ironwood.is_empty())
+    }
+
+    pub(crate) fn sapling(&self, id: Option<i64>) -> Result<&ExtendedSpendingKey> {
+        match self.mapped_id(id) {
+            Some(id) => self.sapling.get(&id).ok_or_else(|| {
+                Error::TransactionBuild("Missing Sapling spending key for selected input".into())
+            }),
+            None => Ok(self.default_sapling),
+        }
+    }
+
+    pub(crate) fn ironwood(&self, id: Option<i64>) -> Result<&IronwoodExtendedSpendingKey> {
+        match self.mapped_id(id) {
+            Some(id) => self.ironwood.get(&id),
+            None => self.default_ironwood,
+        }
+        .ok_or_else(|| {
+            Error::TransactionBuild("Missing Ironwood spending key for selected input".into())
+        })
+    }
+
+    // Pirate's AsyncRPCOperation_mergetoaddress visits Sapling inputs first,
+    // retaining the first funding OVK for every shielded output in either pool.
+    pub(crate) fn outgoing_viewing_key(&self, notes: &[SelectableNote]) -> Result<[u8; 32]> {
+        if let Some(note) = notes
+            .iter()
+            .find(|note| note.note_type == NoteType::Sapling)
+        {
+            return Ok(self
+                .sapling(note.key_id)?
+                .to_extended_fvk()
+                .outgoing_viewing_key()
+                .0);
+        }
+        let first = notes
+            .first()
+            .ok_or_else(|| Error::TransactionBuild("No shielded funding input".into()))?;
+        Ok(*self
+            .ironwood(first.key_id)?
+            .to_extended_fvk()
+            .to_ovk()
+            .as_ref())
+    }
 }
 
 impl ShieldedBuilder {
@@ -500,7 +553,14 @@ impl ShieldedBuilder {
             },
         );
 
-        let mut first_legacy_sapling_change: Option<LegacySaplingChange> = None;
+        let keys = FundingKeys {
+            default_sapling: default_sapling_spending_key,
+            default_ironwood: default_ironwood_spending_key,
+            sapling: &sapling_spending_keys_by_id,
+            ironwood: &ironwood_spending_keys_by_id,
+        };
+        let ovk = keys.outgoing_viewing_key(&selection.notes)?;
+        let mut first_legacy_sapling_change = None;
         let mut sapling_extsks = Vec::new();
         let mut orchard_saks = Vec::new();
 
@@ -523,16 +583,8 @@ impl ShieldedBuilder {
                         })?
                         .clone();
 
-                    let base_sapling_key = note
-                        .key_id
-                        .and_then(|key_id| sapling_spending_keys_by_id.get(&key_id))
-                        .unwrap_or(default_sapling_spending_key);
-                    if first_legacy_sapling_change.is_none() {
-                        first_legacy_sapling_change = Some(LegacySaplingChange {
-                            ovk: base_sapling_key.to_extended_fvk().outgoing_viewing_key(),
-                            address: sapling_note.recipient(),
-                        });
-                    }
+                    let base_sapling_key = keys.sapling(note.key_id)?;
+                    first_legacy_sapling_change.get_or_insert(sapling_note.recipient());
                     let mut sapling_key = base_sapling_key.clone();
 
                     // Match selected key scope (external/internal) to the actual note
@@ -575,15 +627,7 @@ impl ShieldedBuilder {
                     let ironwood_merkle_path = note.ironwood_merkle_path.ok_or_else(|| {
                         Error::TransactionBuild("Missing Ironwood merkle path".to_string())
                     })?;
-                    let orchard_sk = note
-                        .key_id
-                        .and_then(|key_id| ironwood_spending_keys_by_id.get(&key_id))
-                        .or(default_ironwood_spending_key)
-                        .ok_or_else(|| {
-                            Error::TransactionBuild(
-                                "Ironwood spending key required for Ironwood spends".to_string(),
-                            )
-                        })?;
+                    let orchard_sk = keys.ironwood(note.key_id)?;
 
                     tx_builder
                         .add_ironwood_spend::<()>(
@@ -603,10 +647,8 @@ impl ShieldedBuilder {
         }
 
         // Add outputs
-        let sapling_ovk = default_sapling_spending_key
-            .to_extended_fvk()
-            .outgoing_viewing_key();
-        let orchard_ovk = default_ironwood_spending_key.map(|sk| sk.to_extended_fvk().to_ovk());
+        let sapling_ovk = sapling::keys::OutgoingViewingKey(ovk);
+        let orchard_ovk = orchard::keys::OutgoingViewingKey::from(ovk);
         for output in &self.outputs {
             match output {
                 ShieldedOutput::Sapling {
@@ -650,7 +692,7 @@ impl ShieldedBuilder {
 
                     tx_builder
                         .add_ironwood_output::<()>(
-                            orchard_ovk.clone(),
+                            Some(orchard_ovk.clone()),
                             *address,
                             Amount::from_u64(*amount).map_err(|_| {
                                 Error::InvalidAmount("Amount out of range".to_string())
@@ -682,7 +724,7 @@ impl ShieldedBuilder {
 
                 tx_builder
                     .add_ironwood_output::<()>(
-                        orchard_ovk.clone(),
+                        Some(orchard_ovk.clone()),
                         change_addr.inner, // Extract inner orchard::Address
                         Amount::from_u64(change).map_err(|_| {
                             Error::InvalidAmount("Change amount out of range".to_string())
@@ -726,8 +768,8 @@ impl ShieldedBuilder {
 
                 tx_builder
                     .add_sapling_output::<()>(
-                        Some(legacy_change.ovk),
-                        legacy_change.address,
+                        Some(sapling_ovk),
+                        legacy_change,
                         Amount::from_u64(change).map_err(|_| {
                             Error::InvalidAmount("Change amount out of range".to_string())
                         })?,
@@ -785,6 +827,68 @@ impl ShieldedBuilder {
 impl Default for ShieldedBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod funding_key_tests {
+    use super::*;
+
+    fn sapling(id: Option<i64>) -> SelectableNote {
+        SelectableNote::new(1, vec![], 1, vec![], 0).with_key_id(id)
+    }
+
+    fn ironwood(id: Option<i64>) -> SelectableNote {
+        SelectableNote::new_ironwood(1, vec![], 1, vec![], 0).with_key_id(id)
+    }
+
+    #[test]
+    fn outgoing_recovery_follows_selected_spends_in_full_node_order() {
+        let default =
+            ExtendedSpendingKey::from_mnemonic(&ExtendedSpendingKey::generate_mnemonic(None))
+                .unwrap();
+        let imported =
+            ExtendedSpendingKey::from_mnemonic(&ExtendedSpendingKey::generate_mnemonic(None))
+                .unwrap();
+        let default_i = IronwoodExtendedSpendingKey::master(&[7; 32]).unwrap();
+        let imported_i = IronwoodExtendedSpendingKey::master(&[9; 32]).unwrap();
+        let s = default.to_extended_fvk().outgoing_viewing_key().0;
+        let i = *default_i.to_extended_fvk().to_ovk().as_ref();
+        let other_s = imported.to_extended_fvk().outgoing_viewing_key().0;
+        let other_i = *imported_i.to_extended_fvk().to_ovk().as_ref();
+        let keys = FundingKeys {
+            default_sapling: &default,
+            default_ironwood: Some(&default_i),
+            sapling: &HashMap::from([(1, default.clone()), (2, imported)]),
+            ironwood: &HashMap::from([(1, default_i.clone()), (3, imported_i)]),
+        };
+        for (notes, expected) in [
+            (vec![sapling(None)], s),
+            (vec![ironwood(None)], i),
+            (vec![sapling(Some(2)), sapling(Some(1))], other_s),
+            (vec![ironwood(Some(3)), ironwood(Some(1))], other_i),
+            (vec![ironwood(Some(1)), sapling(Some(2))], other_s),
+            (vec![sapling(Some(2)), ironwood(Some(1))], other_s),
+            (
+                vec![ironwood(Some(3)), sapling(Some(1)), sapling(Some(2))],
+                s,
+            ),
+        ] {
+            assert_eq!(keys.outgoing_viewing_key(&notes).unwrap(), expected);
+        }
+        assert!(keys.outgoing_viewing_key(&[]).is_err());
+        assert!(keys.outgoing_viewing_key(&[ironwood(Some(2))]).is_err());
+        assert!(keys
+            .outgoing_viewing_key(&[ironwood(Some(1)), sapling(Some(3))])
+            .is_err());
+        let single = FundingKeys {
+            default_sapling: &default,
+            default_ironwood: None,
+            sapling: &HashMap::new(),
+            ironwood: &HashMap::new(),
+        };
+        assert_eq!(single.outgoing_viewing_key(&[sapling(Some(9))]).unwrap(), s);
+        assert!(single.outgoing_viewing_key(&[ironwood(None)]).is_err());
     }
 }
 

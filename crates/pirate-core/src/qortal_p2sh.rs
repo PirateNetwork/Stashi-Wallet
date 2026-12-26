@@ -5,7 +5,7 @@ use crate::keys::{ExtendedSpendingKey, IronwoodExtendedSpendingKey, PaymentAddre
 use crate::memo::Memo;
 use crate::params::{ironwood_params, try_sapling_prover};
 use crate::selection::{NoteType, SelectableNote};
-use crate::shielded_builder::SelectedSpendNoteRef;
+use crate::shielded_builder::{FundingKeys, SelectedSpendNoteRef};
 use crate::transaction::PirateNetwork;
 use crate::{Error, Result};
 use orchard::builder::{Builder as IronwoodBuilder, BundleType as IronwoodBundleType};
@@ -388,13 +388,15 @@ pub fn build_qortal_p2sh_funding_transaction(
         plan.ironwood_activation_height,
     );
     let target_height = BlockHeight::from_u32(plan.target_height);
-    let sapling_ovk = plan
-        .default_sapling_spending_key
-        .to_extended_fvk()
-        .outgoing_viewing_key();
-    let orchard_ovk = plan
-        .default_ironwood_spending_key
-        .map(|sk| sk.to_extended_fvk().to_ovk());
+    let keys = FundingKeys {
+        default_sapling: plan.default_sapling_spending_key,
+        default_ironwood: plan.default_ironwood_spending_key,
+        sapling: &plan.sapling_spending_keys_by_id,
+        ironwood: &plan.ironwood_spending_keys_by_id,
+    };
+    let ovk = keys.outgoing_viewing_key(&selection.notes)?;
+    let sapling_ovk = sapling::keys::OutgoingViewingKey(ovk);
+    let orchard_ovk = Some(orchard::keys::OutgoingViewingKey::from(ovk));
 
     let has_orchard_spends = selection
         .notes
@@ -441,10 +443,7 @@ pub fn build_qortal_p2sh_funding_transaction(
     let mut orchard_spend_auth_keys = Vec::new();
     let mut sapling_extsks = Vec::new();
     let mut spent_notes = Vec::new();
-    let mut first_legacy_sapling_change: Option<(
-        sapling::keys::OutgoingViewingKey,
-        sapling::PaymentAddress,
-    )> = None;
+    let mut first_legacy_sapling_change = None;
     let mut rng = rand::rngs::OsRng;
 
     for note in selection.notes {
@@ -467,15 +466,9 @@ pub fn build_qortal_p2sh_funding_transaction(
                 let merkle_path = note.merkle_path.ok_or_else(|| {
                     Error::TransactionBuild("Missing Sapling merkle path".to_string())
                 })?;
-                let base_key = note
-                    .key_id
-                    .and_then(|key_id| plan.sapling_spending_keys_by_id.get(&key_id))
-                    .unwrap_or(plan.default_sapling_spending_key);
+                let base_key = keys.sapling(note.key_id)?;
                 let recipient = sapling_note.recipient();
-                if first_legacy_sapling_change.is_none() {
-                    first_legacy_sapling_change =
-                        Some((base_key.to_extended_fvk().outgoing_viewing_key(), recipient));
-                }
+                first_legacy_sapling_change.get_or_insert(recipient);
                 let mut spend_key = base_key.clone();
                 let external_matches = base_key
                     .to_extended_fvk()
@@ -507,13 +500,7 @@ pub fn build_qortal_p2sh_funding_transaction(
                 let merkle_path = note.ironwood_merkle_path.ok_or_else(|| {
                     Error::TransactionBuild("Missing Ironwood merkle path".to_string())
                 })?;
-                let orchard_key = note
-                    .key_id
-                    .and_then(|key_id| plan.ironwood_spending_keys_by_id.get(&key_id))
-                    .or(plan.default_ironwood_spending_key)
-                    .ok_or_else(|| {
-                        Error::TransactionBuild("Missing Ironwood spending key".to_string())
-                    })?;
+                let orchard_key = keys.ironwood(note.key_id)?;
                 let fvk: IronwoodFullViewingKey = orchard_key.full_viewing_key();
                 orchard_spend_auth_keys.push(orchard_key.spend_authorizing_key());
                 ironwood_builder
@@ -576,14 +563,14 @@ pub fn build_qortal_p2sh_funding_transaction(
                     Error::TransactionBuild(format!("Failed to add Sapling change: {:?}", e))
                 })?;
         } else {
-            let (legacy_ovk, legacy_address) = first_legacy_sapling_change.ok_or_else(|| {
+            let legacy_address = first_legacy_sapling_change.ok_or_else(|| {
                 Error::TransactionBuild(
                     "Sapling legacy change requires a selected Sapling spend".to_string(),
                 )
             })?;
             sapling_builder
                 .add_output(
-                    Some(legacy_ovk),
+                    Some(sapling_ovk),
                     legacy_address,
                     sapling::value::NoteValue::from_raw(change),
                     *MemoBytes::empty().as_array(),
