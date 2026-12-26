@@ -266,8 +266,7 @@ fn new_ironwood_builder(anchor: IronwoodAnchor) -> Result<IronwoodBuilder> {
 struct OutputBuildOptions<'a> {
     script_pubkey: Option<&'a Script>,
     script_each_recipient: bool,
-    sapling_ovk: sapling::keys::OutgoingViewingKey,
-    orchard_ovk: Option<orchard::keys::OutgoingViewingKey>,
+    funding_ovk: Option<[u8; 32]>,
 }
 
 fn add_outputs_and_script(
@@ -294,7 +293,7 @@ fn add_outputs_and_script(
                 };
                 sapling_builder
                     .add_output(
-                        Some(options.sapling_ovk),
+                        options.funding_ovk.map(sapling::keys::OutgoingViewingKey),
                         address.inner,
                         sapling::value::NoteValue::from_raw(*amount),
                         *memo_bytes.as_array(),
@@ -314,7 +313,9 @@ fn add_outputs_and_script(
                 })?;
                 builder
                     .add_output(
-                        options.orchard_ovk.clone(),
+                        options
+                            .funding_ovk
+                            .map(orchard::keys::OutgoingViewingKey::from),
                         *address,
                         IronwoodNoteValue::from_raw(*amount),
                         memo_bytes_array(memo)?,
@@ -523,8 +524,7 @@ pub fn build_qortal_p2sh_funding_transaction(
         OutputBuildOptions {
             script_pubkey: Some(&script_pubkey),
             script_each_recipient: plan.script_each_recipient,
-            sapling_ovk,
-            orchard_ovk: orchard_ovk.clone(),
+            funding_ovk: Some(ovk),
         },
     )?;
 
@@ -776,8 +776,9 @@ pub fn build_qortal_p2sh_redeem_transaction(
         OutputBuildOptions {
             script_pubkey: None,
             script_each_recipient: false,
-            sapling_ovk: sapling::keys::OutgoingViewingKey([0u8; 32]),
-            orchard_ovk: None,
+            // A transparent script spend has no shielded funding key.
+            // A constant OVK would make the outgoing plaintext public.
+            funding_ovk: None,
         },
     )?;
 
@@ -1059,6 +1060,42 @@ mod tests {
     }
 
     #[test]
+    fn transparent_redemption_preserves_sapling_recipient_privacy() {
+        use sapling::note_encryption::{try_sapling_note_decryption, try_sapling_output_recovery};
+
+        let recipient = sample_spending_key().to_extended_fvk();
+        let address = recipient.derive_address(0);
+        let mut plan = redeem_plan(0, vec![8, 9, 10]);
+        let enforcement = zip212_enforcement(
+            &PirateNetwork::new(plan.network_type),
+            BlockHeight::from_u32(plan.target_height),
+        );
+        plan.recipients = vec![QortalRecipient::Sapling {
+            address: address.clone(),
+            amount: 40_000,
+            memo: Some(Memo::from_text("redeem".into()).unwrap()),
+        }];
+        let signed = build_qortal_p2sh_redeem_transaction(plan).unwrap();
+        let tx = crate::read_pirate_transaction(&signed.raw_tx).unwrap();
+        let outputs = tx.sapling_bundle().unwrap().shielded_outputs();
+        let ivk = sapling::keys::PreparedIncomingViewingKey::new(&recipient.sapling_ivk());
+        let (note, to, memo) = outputs
+            .iter()
+            .find_map(|output| try_sapling_note_decryption(&ivk, output, enforcement))
+            .unwrap();
+        assert_eq!(to, address.inner);
+        assert_eq!(note.value().inner(), 40_000);
+        assert_eq!(&memo[..6], b"redeem");
+        let zero = sapling::keys::OutgoingViewingKey([0; 32]);
+        assert!(outputs.iter().all(|output| try_sapling_output_recovery(
+            &zero,
+            output,
+            enforcement
+        )
+        .is_none()));
+    }
+
+    #[test]
     fn qortal_redeem_serializes_v6_ironwood_bundle() {
         let key = IronwoodExtendedSpendingKey::master(&[8u8; 32]).unwrap();
         let recipient = key.to_extended_fvk().address_at(0);
@@ -1114,8 +1151,7 @@ mod tests {
             OutputBuildOptions {
                 script_pubkey: Some(&script_pubkey),
                 script_each_recipient: true,
-                sapling_ovk,
-                orchard_ovk: None,
+                funding_ovk: Some(sapling_ovk.0),
             },
         )
         .unwrap();
