@@ -413,7 +413,7 @@ pub(super) fn choose_multi_key_change_sink_key_id(
         .iter()
         .filter_map(|key_id| {
             let key = account_keys_by_id.get(key_id)?;
-            if !key.spendable || key.sapling_extsk.is_none() {
+            if !key.spendable || (key.sapling_extsk.is_none() && key.orchard_extsk.is_none()) {
                 return None;
             }
             Some((*key_id, *balances_by_key.get(key_id).unwrap_or(&0)))
@@ -1292,36 +1292,31 @@ fn sign_tx_internal(
             if !key.spendable {
                 return Err(anyhow!("Key group is not spendable"));
             }
-            let sapling_bytes = key
-                .sapling_extsk
-                .clone()
-                .ok_or_else(|| anyhow!("Sapling spending key missing for key group"))?;
-            (sapling_bytes, key.orchard_extsk.clone(), key_id)
+            (key.sapling_extsk, key.orchard_extsk, key_id)
         } else {
-            primary_signing_key_material(&repo, &wallet_id, &secret)?
+            let (sapling, ironwood, id) = primary_signing_key_material(&repo, &wallet_id, &secret)?;
+            (Some(sapling), ironwood, id)
         };
 
     let mut account_keys_by_id: HashMap<i64, AccountKey> = HashMap::new();
     let mut sapling_spend_keys_by_id: HashMap<i64, ExtendedSpendingKey> = HashMap::new();
     let mut orchard_spend_keys_by_id: HashMap<i64, IronwoodExtendedSpendingKey> = HashMap::new();
-    if let Ok(account_keys) = repo.get_account_keys(secret.account_id) {
-        for key in account_keys {
-            if !key.spendable {
-                continue;
+    for key in repo.get_account_keys(secret.account_id)? {
+        if !key.spendable {
+            continue;
+        }
+        let Some(key_id) = key.id else {
+            continue;
+        };
+        account_keys_by_id.insert(key_id, key.clone());
+        if let Some(bytes) = key.sapling_extsk.as_ref() {
+            if let Ok(parsed) = ExtendedSpendingKey::from_bytes(bytes) {
+                sapling_spend_keys_by_id.insert(key_id, parsed);
             }
-            let Some(key_id) = key.id else {
-                continue;
-            };
-            account_keys_by_id.insert(key_id, key.clone());
-            if let Some(bytes) = key.sapling_extsk.as_ref() {
-                if let Ok(parsed) = ExtendedSpendingKey::from_bytes(bytes) {
-                    sapling_spend_keys_by_id.insert(key_id, parsed);
-                }
-            }
-            if let Some(bytes) = key.orchard_extsk.as_ref() {
-                if let Ok(parsed) = IronwoodExtendedSpendingKey::from_bytes(bytes) {
-                    orchard_spend_keys_by_id.insert(key_id, parsed);
-                }
+        }
+        if let Some(bytes) = key.orchard_extsk.as_ref() {
+            if let Ok(parsed) = IronwoodExtendedSpendingKey::from_bytes(bytes) {
+                orchard_spend_keys_by_id.insert(key_id, parsed);
             }
         }
     }
@@ -1360,19 +1355,17 @@ fn sign_tx_internal(
                 &balances_by_key,
             ) {
                 if let Some(change_sink_key) = account_keys_by_id.get(&change_sink_key_id) {
-                    if let Some(sapling_bytes) = change_sink_key.sapling_extsk.clone() {
-                        sapling_extsk_bytes = sapling_bytes;
-                        orchard_extsk_bytes = change_sink_key.orchard_extsk.clone();
-                        change_key_id = change_sink_key_id;
-                        log_step(
-                            "multi_key_change_sink_selected",
-                            &format!(
-                                "change_key_id={},contributors={}",
-                                change_sink_key_id,
-                                contributing_key_ids.len()
-                            ),
-                        );
-                    }
+                    sapling_extsk_bytes = change_sink_key.sapling_extsk.clone();
+                    orchard_extsk_bytes = change_sink_key.orchard_extsk.clone();
+                    change_key_id = change_sink_key_id;
+                    log_step(
+                        "multi_key_change_sink_selected",
+                        &format!(
+                            "change_key_id={},contributors={}",
+                            change_sink_key_id,
+                            contributing_key_ids.len()
+                        ),
+                    );
                 }
             }
 
@@ -1415,15 +1408,14 @@ fn sign_tx_internal(
         }
     }
 
-    let extsk = ExtendedSpendingKey::from_bytes(&sapling_extsk_bytes).map_err(|e| {
-        log_step("extsk_parse_error", &format!("{:?}", e));
-        anyhow!("Invalid spending key bytes: {}", e)
-    })?;
-    log_step("extsk_parse_ok", "");
-
+    let extsk = sapling_extsk_bytes
+        .as_deref()
+        .map(ExtendedSpendingKey::from_bytes)
+        .transpose()?;
     let orchard_extsk_opt = orchard_extsk_bytes
-        .as_ref()
-        .and_then(|bytes| IronwoodExtendedSpendingKey::from_bytes(bytes).ok());
+        .as_deref()
+        .map(IronwoodExtendedSpendingKey::from_bytes)
+        .transpose()?;
 
     if signing_key_id.is_some()
         && orchard_extsk_opt.is_none()
@@ -1625,7 +1617,10 @@ fn sign_tx_internal(
             index[..4].copy_from_slice(&change_diversifier_index.to_le_bytes());
             (addr, AddressType::Ironwood, index)
         } else {
-            let internal_fvk = extsk.to_internal_fvk();
+            let internal_fvk = extsk
+                .as_ref()
+                .ok_or_else(|| anyhow!("Sapling spending key required for Sapling change"))?
+                .to_internal_fvk();
             let payment_address = internal_fvk.derive_address(change_diversifier_index);
             let index = internal_fvk
                 .diversifier_index(&payment_address)
@@ -1701,7 +1696,7 @@ fn sign_tx_internal(
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             futures::executor::block_on(builder.build_and_sign_multi(
                 pirate_core::shielded_builder::BuildAndSignMultiInputs {
-                    default_sapling_spending_key: &extsk,
+                    default_sapling_spending_key: extsk.as_ref(),
                     default_ironwood_spending_key: orchard_extsk_opt.as_ref(),
                     sapling_spending_keys_by_id: sapling_spend_keys_by_id,
                     ironwood_spending_keys_by_id: orchard_spend_keys_by_id,

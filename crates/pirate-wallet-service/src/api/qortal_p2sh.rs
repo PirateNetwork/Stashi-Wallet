@@ -341,22 +341,18 @@ pub async fn qortal_send_p2sh(
         .get_account_key_by_id(source_key_id)?
         .ok_or_else(|| anyhow!("Key group not found"))?;
 
-    let sapling_extsk_bytes = key
+    if key.account_id != secret.account_id || !key.spendable {
+        return Err(anyhow!("Invalid funding key group"));
+    }
+    let default_sapling_key = key
         .sapling_extsk
-        .clone()
-        .or_else(|| Some(secret.extsk.clone()))
-        .ok_or_else(|| anyhow!("Sapling spending key missing"))?;
-    let default_sapling_key = ExtendedSpendingKey::from_bytes(&sapling_extsk_bytes)
-        .map_err(|e| anyhow!("Invalid Sapling spending key bytes: {}", e))?;
-
+        .as_deref()
+        .map(ExtendedSpendingKey::from_bytes)
+        .transpose()?;
     let default_orchard_key = key
         .orchard_extsk
-        .as_ref()
-        .or(secret.orchard_extsk.as_ref())
-        .map(|bytes| {
-            IronwoodExtendedSpendingKey::from_bytes(bytes)
-                .map_err(|e| anyhow!("Invalid Ironwood spending key bytes: {}", e))
-        })
+        .as_deref()
+        .map(IronwoodExtendedSpendingKey::from_bytes)
         .transpose()?;
 
     let mut sapling_keys_by_id = HashMap::new();
@@ -422,7 +418,8 @@ pub async fn qortal_send_p2sh(
             || output.addr.starts_with("pirate-test1")
             || output.addr.starts_with("pirate-regtest1")
     });
-    let use_orchard_change = has_orchard_spends || has_orchard_outputs;
+    let use_orchard_change =
+        default_orchard_key.is_some() && (has_orchard_spends || has_orchard_outputs);
     let target_height = u32::try_from(spendability.target_height)
         .map_err(|_| anyhow!("Target height exceeds u32"))?;
     let sync_state = pirate_storage_sqlite::SyncStateStorage::new(&db).load_sync_state()?;
@@ -451,7 +448,10 @@ pub async fn qortal_send_p2sh(
             index[..4].copy_from_slice(&change_index.to_le_bytes());
             (address, pirate_storage_sqlite::AddressType::Ironwood, index)
         } else {
-            let internal_fvk = default_sapling_key.to_internal_fvk();
+            let internal_fvk = default_sapling_key
+                .as_ref()
+                .ok_or_else(|| anyhow!("Sapling spending key required for Sapling change"))?
+                .to_internal_fvk();
             let payment_address = internal_fvk.derive_address(change_index);
             let index = internal_fvk
                 .diversifier_index(&payment_address)
@@ -482,7 +482,7 @@ pub async fn qortal_send_p2sh(
 
     let signed = build_qortal_p2sh_funding_transaction(QortalP2shFundingPlan {
         network_type,
-        default_sapling_spending_key: &default_sapling_key,
+        default_sapling_spending_key: default_sapling_key.as_ref(),
         default_ironwood_spending_key: default_orchard_key.as_ref(),
         sapling_spending_keys_by_id: sapling_keys_by_id,
         ironwood_spending_keys_by_id: orchard_keys_by_id,

@@ -107,7 +107,7 @@ fn recipient_total(recipients: &[QortalRecipient]) -> Result<u64> {
 
 pub struct QortalP2shFundingPlan<'a> {
     pub network_type: pirate_params::NetworkType,
-    pub default_sapling_spending_key: &'a ExtendedSpendingKey,
+    pub default_sapling_spending_key: Option<&'a ExtendedSpendingKey>,
     pub default_ironwood_spending_key: Option<&'a IronwoodExtendedSpendingKey>,
     pub sapling_spending_keys_by_id: HashMap<i64, ExtendedSpendingKey>,
     pub ironwood_spending_keys_by_id: HashMap<i64, IronwoodExtendedSpendingKey>,
@@ -410,7 +410,8 @@ pub fn build_qortal_p2sh_funding_transaction(
         .recipients
         .iter()
         .any(|recipient| matches!(recipient, QortalRecipient::Ironwood { .. }));
-    let use_orchard_change = has_orchard_spends || has_orchard_outputs;
+    let use_orchard_change =
+        plan.default_ironwood_spending_key.is_some() && (has_orchard_spends || has_orchard_outputs);
     let use_sapling_internal_change = crate::sapling_internal_change_active_with_resolved_height(
         plan.network_type,
         u64::from(plan.target_height),
@@ -550,6 +551,9 @@ pub fn build_qortal_p2sh_funding_transaction(
         } else if use_sapling_internal_change {
             let address = plan
                 .default_sapling_spending_key
+                .ok_or_else(|| {
+                    Error::TransactionBuild("Missing Sapling spending key for change".into())
+                })?
                 .to_internal_fvk()
                 .derive_address(plan.change_diversifier_index);
             sapling_builder
@@ -1006,7 +1010,7 @@ mod tests {
         let sapling_key = sample_spending_key();
         let result = build_qortal_p2sh_funding_transaction(QortalP2shFundingPlan {
             network_type: pirate_params::NetworkType::Mainnet,
-            default_sapling_spending_key: &sapling_key,
+            default_sapling_spending_key: Some(&sapling_key),
             default_ironwood_spending_key: None,
             sapling_spending_keys_by_id: HashMap::new(),
             ironwood_spending_keys_by_id: HashMap::new(),

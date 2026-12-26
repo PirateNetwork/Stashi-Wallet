@@ -766,9 +766,9 @@ fn test_choose_multi_key_change_sink_uses_largest_contributor_without_seed() {
         account_id,
         KeyType::ImportSpend,
         true,
+        false,
         true,
-        true,
-        "import-high",
+        "ironwood-only",
     );
 
     let account_keys_by_id = repo

@@ -109,7 +109,7 @@ pub struct ShieldedBuilder {
 /// API clearer and avoids brittle long argument lists.
 pub struct BuildAndSignMultiInputs<'a> {
     /// Default Sapling spending key used when a note has no `key_id` mapping.
-    pub default_sapling_spending_key: &'a ExtendedSpendingKey,
+    pub default_sapling_spending_key: Option<&'a ExtendedSpendingKey>,
     /// Default Ironwood spending key used when a note has no `key_id` mapping.
     pub default_ironwood_spending_key: Option<&'a IronwoodExtendedSpendingKey>,
     /// Optional Sapling spending keys by key-group id.
@@ -129,7 +129,7 @@ pub struct BuildAndSignMultiInputs<'a> {
 /// Resolve both spend authorization and outgoing recovery from the selected
 /// inputs. The default keys may belong to a different group chosen for change.
 pub(crate) struct FundingKeys<'a> {
-    pub default_sapling: &'a ExtendedSpendingKey,
+    pub default_sapling: Option<&'a ExtendedSpendingKey>,
     pub default_ironwood: Option<&'a IronwoodExtendedSpendingKey>,
     pub sapling: &'a HashMap<i64, ExtendedSpendingKey>,
     pub ironwood: &'a HashMap<i64, IronwoodExtendedSpendingKey>,
@@ -144,11 +144,12 @@ impl FundingKeys<'_> {
 
     pub(crate) fn sapling(&self, id: Option<i64>) -> Result<&ExtendedSpendingKey> {
         match self.mapped_id(id) {
-            Some(id) => self.sapling.get(&id).ok_or_else(|| {
-                Error::TransactionBuild("Missing Sapling spending key for selected input".into())
-            }),
-            None => Ok(self.default_sapling),
+            Some(id) => self.sapling.get(&id),
+            None => self.default_sapling,
         }
+        .ok_or_else(|| {
+            Error::TransactionBuild("Missing Sapling spending key for selected input".into())
+        })
     }
 
     pub(crate) fn ironwood(&self, id: Option<i64>) -> Result<&IronwoodExtendedSpendingKey> {
@@ -317,7 +318,7 @@ impl ShieldedBuilder {
         change_diversifier_index: u32,
     ) -> Result<SignedShieldedTransaction> {
         self.build_and_sign_multi(BuildAndSignMultiInputs {
-            default_sapling_spending_key: sapling_spending_key,
+            default_sapling_spending_key: Some(sapling_spending_key),
             default_ironwood_spending_key: ironwood_spending_key,
             sapling_spending_keys_by_id: HashMap::new(),
             ironwood_spending_keys_by_id: HashMap::new(),
@@ -740,6 +741,9 @@ impl ShieldedBuilder {
             } else if use_sapling_internal_change {
                 // Use Sapling change address
                 let change_addr = default_sapling_spending_key
+                    .ok_or_else(|| {
+                        Error::TransactionBuild("Missing Sapling spending key for change".into())
+                    })?
                     .to_internal_fvk()
                     .derive_address(change_diversifier_index)
                     .inner;
@@ -857,7 +861,7 @@ mod funding_key_tests {
         let other_s = imported.to_extended_fvk().outgoing_viewing_key().0;
         let other_i = *imported_i.to_extended_fvk().to_ovk().as_ref();
         let keys = FundingKeys {
-            default_sapling: &default,
+            default_sapling: Some(&default),
             default_ironwood: Some(&default_i),
             sapling: &HashMap::from([(1, default.clone()), (2, imported)]),
             ironwood: &HashMap::from([(1, default_i.clone()), (3, imported_i)]),
@@ -882,7 +886,7 @@ mod funding_key_tests {
             .outgoing_viewing_key(&[ironwood(Some(1)), sapling(Some(3))])
             .is_err());
         let single = FundingKeys {
-            default_sapling: &default,
+            default_sapling: Some(&default),
             default_ironwood: None,
             sapling: &HashMap::new(),
             ironwood: &HashMap::new(),
