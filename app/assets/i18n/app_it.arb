@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "ID transazione copiato",
   "Transaction ID: {txid}": "ID transazione: {txid}",
   "Transaction already sent": "Transazione già inviata",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "Stashi verificherà il saldo durante la sincronizzazione. Controlla le attività prima di inviare di nuovo.",
   "Balance updated. Check Activity before sending again.": "Saldo aggiornato. Controlla le attività prima di inviare di nuovo.",
   "The node reports that some of these funds were already spent.": "Il nodo segnala che parte di questi fondi è già stata spesa.",
   "Rescan the wallet and check Activity before sending again.": "Scansiona di nuovo il portafoglio e controlla le attività prima di inviare di nuovo.",

@@ -231,7 +231,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   bool _isApplyingFiatFallback = false;
   String? _errorMessage;
   WalletId? _conflictWallet;
-  bool _reconciledSpend = false;
+  bool _showActivity = false;
   String? _txId;
   PendingTx? _pendingTx;
 
@@ -1915,7 +1915,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     if (_pendingTx == null) {
       setState(() {
         _conflictWallet = null;
-        _reconciledSpend = false;
+        _showActivity = false;
         _errorMessage = 'Transaction not built. Please try again.'.tr;
         _currentStep = SendStep.error;
       });
@@ -1974,8 +1974,10 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       if (!mounted || !ref.read(appUnlockedProvider)) return;
       // Map error to human-readable message
       final txError = TransactionErrorMapper.mapError(e);
-      final reconciled = txError.type == TransactionErrorType.reconciledSpend;
-      if (reconciled) {
+      final showActivity =
+          txError.type == TransactionErrorType.reconciledSpend ||
+          txError.type == TransactionErrorType.spendCheckQueued;
+      if (showActivity) {
         ref
           ..invalidate(balanceProvider)
           ..invalidate(transactionsProvider)
@@ -1983,7 +1985,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       }
       setState(() {
         _currentStep = SendStep.error;
-        _reconciledSpend = reconciled;
+        _showActivity = showActivity;
         _conflictWallet = txError.type == TransactionErrorType.spentInput
             ? walletId
             : null;
@@ -2292,7 +2294,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       case SendStep.error:
         return _ErrorStep(
           error: _errorMessage ?? 'Unknown error'.tr,
-          action: _reconciledSpend
+          action: _showActivity
               ? PButton(
                   text: 'Activity'.tr,
                   onPressed: () => context.go('/activity'),

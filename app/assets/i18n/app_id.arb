@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "ID Transaksi disalin",
   "Transaction ID: {txid}": "ID Transaksi: {txid}",
   "Transaction already sent": "Transaksi sudah terkirim",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "Stashi akan memeriksa saldo Anda saat sinkronisasi. Periksa Aktivitas sebelum mengirim lagi.",
   "Balance updated. Check Activity before sending again.": "Saldo diperbarui. Periksa Aktivitas sebelum mengirim lagi.",
   "The node reports that some of these funds were already spent.": "Menurut node, sebagian dana ini sudah dibelanjakan.",
   "Rescan the wallet and check Activity before sending again.": "Pindai ulang dompet dan periksa Aktivitas sebelum mengirim lagi.",

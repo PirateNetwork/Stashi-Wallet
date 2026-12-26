@@ -44,6 +44,9 @@ enum TransactionErrorType {
   /// The wallet restored a spend from a previously scanned transaction.
   reconciledSpend,
 
+  /// The wallet queued a historical spend check for its next sync.
+  spendCheckQueued,
+
   /// Fee too low
   feeTooLow,
 
@@ -238,6 +241,16 @@ class TransactionErrorMapper {
     // Interpret node rejection reasons before generic transport words.
     // "Duplicate" alone does not mean this transaction was accepted: shielded
     // nullifier conflicts refer to funds already used by another transaction.
+    if (errorStr == 'anyhowexception(err_spend_check_queued)' ||
+        errorStr == 'err_spend_check_queued') {
+      return TransactionError(
+        type: TransactionErrorType.spendCheckQueued,
+        message:
+            'The node reports that some of these funds were already spent.'.tr,
+        suggestion: 'Stashi will check your balance during sync. Check Activity before sending again.'
+            .tr,
+      );
+    }
     if (errorStr == 'anyhowexception(err_spend_reconciled)' ||
         errorStr == 'err_spend_reconciled') {
       return TransactionError(

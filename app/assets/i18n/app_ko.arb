@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "거래 ID 복사됨",
   "Transaction ID: {txid}": "거래 ID: {txid}",
   "Transaction already sent": "이미 전송된 거래",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "동기화 중에 Stashi가 잔액을 확인합니다. 다시 보내기 전에 활동 내역을 확인하세요.",
   "Balance updated. Check Activity before sending again.": "잔액이 업데이트되었습니다. 다시 보내기 전에 활동 내역을 확인하세요.",
   "The node reports that some of these funds were already spent.": "노드에 따르면 이 자금의 일부가 이미 사용되었습니다.",
   "Rescan the wallet and check Activity before sending again.": "다시 보내기 전에 지갑을 재검색하고 활동 내역을 확인하세요.",

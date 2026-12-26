@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "Идентификатор транзакции скопирован",
   "Transaction ID: {txid}": "Идентификатор транзакции: {txid}",
   "Transaction already sent": "Транзакция уже отправлена",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "Stashi проверит баланс при синхронизации. Перед повторной отправкой проверьте историю операций.",
   "Balance updated. Check Activity before sending again.": "Баланс обновлён. Проверьте историю операций перед повторной отправкой.",
   "The node reports that some of these funds were already spent.": "По данным узла, часть этих средств уже потрачена.",
   "Rescan the wallet and check Activity before sending again.": "Перед повторной отправкой пересканируйте кошелёк и проверьте историю операций.",

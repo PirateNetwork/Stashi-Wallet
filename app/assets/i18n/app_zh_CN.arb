@@ -1132,6 +1132,7 @@
   "Transaction ID copied": "交易 ID 已复制",
   "Transaction ID: {txid}": "交易ID：{txid}",
   "Transaction already sent": "交易已发送",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "Stashi 将在同步期间核对余额。再次发送前，请查看活动记录。",
   "Balance updated. Check Activity before sending again.": "余额已更新。再次发送前请查看活动记录。",
   "The node reports that some of these funds were already spent.": "节点报告这些资金中有一部分已被花费。",
   "Rescan the wallet and check Activity before sending again.": "请重新扫描钱包并查看活动记录，然后再决定是否重新发送。",

@@ -1126,6 +1126,7 @@
   "Transaction ID copied": "تم نسخ معرف المعاملة",
   "Transaction ID: {txid}": "معرف المعاملة: {txid}",
   "Transaction already sent": "تم إرسال المعاملة بالفعل",
+  "Stashi will check your balance during sync. Check Activity before sending again.": "سيتحقق Stashi من رصيدك أثناء المزامنة. راجع النشاط قبل الإرسال مرة أخرى.",
   "Balance updated. Check Activity before sending again.": "تم تحديث الرصيد. راجع النشاط قبل الإرسال مجددًا.",
   "The node reports that some of these funds were already spent.": "تفيد العقدة بأن بعض هذه الأموال قد أُنفقت بالفعل.",
   "Rescan the wallet and check Activity before sending again.": "أعد فحص المحفظة وراجع النشاط قبل الإرسال مجددًا.",

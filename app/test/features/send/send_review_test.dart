@@ -69,6 +69,7 @@ class _Api extends RestoredWalletApi {
   int broadcasts = 0;
   bool rejectSpentInput = false;
   bool restoredSpend = false;
+  bool queuedSpendCheck = false;
   final rescans = <int>[];
   Completer<void>? allowSignature;
 
@@ -150,6 +151,7 @@ class _Api extends RestoredWalletApi {
   @override
   Future<String> crateApiBroadcastTx({required SignedTx signed}) async {
     broadcasts++;
+    if (queuedSpendCheck) throw AnyhowException('ERR_SPEND_CHECK_QUEUED');
     if (restoredSpend) throw AnyhowException('ERR_SPEND_RECONCILED');
     if (rejectSpentInput) {
       throw StateError(
@@ -384,6 +386,27 @@ void main() {
       expect(api.broadcasts, 1);
     },
   );
+
+  testWidgets('queued recovery offers Activity without claiming a repair', (
+    tester,
+  ) async {
+    api.queuedSpendCheck = true;
+    await review(tester, routed: true);
+    await authorizeSend(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('check your balance during sync'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Balance updated'), findsNothing);
+    expect(find.text('Try Again'), findsNothing);
+    expect(find.text('Rescan blockchain'), findsNothing);
+    await tester.tap(find.widgetWithText(PButton, 'Activity'));
+    await tester.pumpAndSettle();
+    expect(container.read(appRouterProvider).state.uri.path, '/activity');
+    expect(api.rescans, isEmpty);
+    expect(api.broadcasts, 1);
+  });
 
   testWidgets('a spent input offers a rescan without repeating the payment', (
     tester,
