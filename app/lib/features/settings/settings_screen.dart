@@ -2,7 +2,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show getSaveLocation;
@@ -11,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ui/atoms/p_icon.dart';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,10 +20,12 @@ import '../../core/crypto/mnemonic_language.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/providers/app_version_provider.dart';
 import '../../core/platform/platform_utils.dart';
+import '../keys/key_capabilities.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_preferences.dart';
 import 'providers/transport_providers.dart';
 import 'widgets/screen_capture_tile.dart';
+import 'widgets/wallet_rescan_dialog.dart';
 import '../../ui/molecules/p_list_tile.dart';
 import '../../ui/molecules/connection_status_indicator.dart';
 import '../../ui/molecules/wallet_switcher.dart';
@@ -33,7 +33,6 @@ import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../core/logging/debug_log_controller.dart';
-import '../../core/logging/debug_log_writer.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
 export '../../core/providers/app_version_provider.dart' show appVersionProvider;
@@ -43,19 +42,6 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key, this.useScaffold = true});
 
   final bool useScaffold;
-
-  static Future<void> _appendRescanLog(String message) async {
-    try {
-      final payload = jsonEncode({
-        'id': 'log_dart_rescan',
-        'timestamp': DateTime.now().millisecondsSinceEpoch,
-        'message': message,
-      });
-      await appendDebugLogLine(payload);
-    } catch (_) {
-      // Ignore logging failures.
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -181,23 +167,48 @@ class SettingsScreen extends ConsumerWidget {
               Consumer(
                 builder: (context, ref, _) {
                   final wallet = ref.watch(activeWalletMetaProvider);
+                  final keys = wallet == null
+                      ? null
+                      : ref
+                            .watch(walletKeyGroupsProvider(wallet.id))
+                            .asData
+                            ?.value;
+                  final capabilities = wallet == null
+                      ? null
+                      : WalletKeyInventoryCapabilities.fromWalletAndKeys(
+                          wallet: wallet,
+                          keys: keys,
+                        );
+                  final canExportSeed =
+                      wallet != null && (capabilities?.hasSeed ?? false);
+                  final subtitle = wallet == null
+                      ? 'No active wallet'.tr
+                      : wallet.watchOnly
+                      ? 'Unavailable for view-only wallets'.tr
+                      : !(capabilities?.hasSeed ?? true)
+                      ? 'No recovery phrase. Export keys under Keys & addresses.'
+                            .tr
+                      : (capabilities?.hasImportedSpendingKeys ?? false)
+                      ? 'View your recovery phrase (imported keys need separate backup)'
+                            .tr
+                      : 'View your recovery phrase'.tr;
                   return PListTile(
                     leading: PIcon(
                       Icons.key_outlined,
                       color: AppColors.warning,
                     ),
                     title: 'Backup seed phrase'.tr,
-                    subtitle: wallet == null
-                        ? 'No active wallet'.tr
-                        : 'View your recovery phrase'.tr,
-                    onTap: wallet == null
+                    subtitle: subtitle,
+                    onTap: !canExportSeed
                         ? null
                         : () => context.push(
                             '/settings/export-seed'
                             '?walletId=${wallet.id}'
                             '&walletName=${Uri.encodeComponent(wallet.name)}',
                           ),
-                    trailing: const PIcon(Icons.chevron_right),
+                    trailing: canExportSeed
+                        ? const PIcon(Icons.chevron_right)
+                        : null,
                   );
                 },
               ),
@@ -272,6 +283,8 @@ class SettingsScreen extends ConsumerWidget {
               Consumer(
                 builder: (context, ref, _) {
                   final walletId = ref.watch(activeWalletProvider);
+                  final walletMeta = ref.watch(activeWalletMetaProvider);
+                  final isWatchOnly = walletMeta?.watchOnly ?? false;
                   final enabledAsync = ref.watch(
                     autoConsolidationEnabledProvider,
                   );
@@ -282,6 +295,8 @@ class SettingsScreen extends ConsumerWidget {
                     final status = enabled ? 'On'.tr : 'Off'.tr;
                     final subtitle = walletId == null
                         ? 'No active wallet'.tr
+                        : isWatchOnly
+                        ? 'Unavailable for view-only wallets'.tr
                         : loading
                         ? 'Loading...'.tr
                         : '{status} - Combine unlabeled notes during sends'
@@ -291,8 +306,8 @@ class SettingsScreen extends ConsumerWidget {
                       title: 'Auto consolidation'.tr,
                       subtitle: subtitle,
                       trailing: Switch(
-                        value: enabled,
-                        onChanged: walletId == null || loading
+                        value: !isWatchOnly && enabled,
+                        onChanged: walletId == null || isWatchOnly || loading
                             ? null
                             : (value) async {
                                 await FfiBridge.setAutoConsolidationEnabled(
@@ -345,7 +360,7 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Rescan blockchain'.tr,
                     subtitle: 'Rebuild wallet state'.tr,
                     onTap: () {
-                      _showRescanDialog(context, ref);
+                      unawaited(showWalletRescanDialog(context, ref));
                     },
                     trailing: const PIcon(Icons.chevron_right),
                   );
@@ -462,203 +477,6 @@ class SettingsScreen extends ConsumerWidget {
             ),
       body: content,
     );
-  }
-
-  Future<void> _showRescanDialog(BuildContext context, WidgetRef ref) async {
-    try {
-      debugPrint('_showRescanDialog called');
-      int? suggestedHeight;
-      bool appliedSuggested = false;
-      if (!context.mounted) {
-        debugPrint('Context not mounted before showing dialog');
-        return;
-      }
-      final controller = TextEditingController(text: '1');
-      final repairPaused =
-          ref.read(syncProgressStreamProvider).asData?.value?.isRepairPaused ??
-          false;
-      final suggestedFuture = repairPaused
-          ? Future<int?>.value(
-              ref.read(activeWalletMetaProvider)?.birthdayHeight,
-            )
-          : ref
-                .read(lastCheckpointProvider.future)
-                .then((checkpoint) => checkpoint?.height)
-                .timeout(
-                  const Duration(seconds: 2),
-                  onTimeout: () {
-                    debugPrint('Checkpoint loading timed out');
-                    return null;
-                  },
-                )
-                .catchError((Object e) {
-                  debugPrint('Error loading checkpoint: $e');
-                  return null;
-                });
-
-      debugPrint('Showing rescan dialog');
-      final confirmed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: true,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          title: Text('Rescan Blockchain'.tr),
-          content: FutureBuilder(
-            future: suggestedFuture,
-            builder: (context, snapshot) {
-              final isLoading =
-                  snapshot.connectionState == ConnectionState.waiting;
-              if (!isLoading && snapshot.hasData) {
-                suggestedHeight = snapshot.data;
-                if (!appliedSuggested &&
-                    suggestedHeight != null &&
-                    (controller.text.trim().isEmpty ||
-                        controller.text.trim() == '1')) {
-                  appliedSuggested = true;
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (!dialogContext.mounted) {
-                      return;
-                    }
-                    controller.text = suggestedHeight.toString();
-                  });
-                }
-              }
-              final helperText = suggestedHeight == null
-                  ? 'Enter a block height to rescan from.'.tr
-                  : 'Suggested: {height}'.trArgs({'height': suggestedHeight});
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'This will rebuild wallet state and may take a while.'.tr,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      labelText: 'Start height'.tr,
-                      hintText: 'e.g., 1'.tr,
-                      helperText: helperText,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                controller.dispose();
-                Navigator.of(dialogContext).pop(false);
-              },
-              child: Text('Cancel'.tr),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(true);
-              },
-              child: Text('Rescan'.tr),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed ?? false) {
-        final fromHeight = int.tryParse(controller.text.trim());
-        if (fromHeight == null || fromHeight <= 0) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Enter a valid block height to rescan from.'.tr),
-                backgroundColor: AppColors.errorBackground,
-              ),
-            );
-          }
-          controller.dispose();
-          return;
-        }
-        debugPrint('Rescan confirmed, starting from height: $fromHeight');
-        await _appendRescanLog('rescan requested from_height=$fromHeight');
-        try {
-          // Invalidate sync progress stream before rescan so home screen picks it up
-          ref.invalidate(syncProgressStreamProvider);
-          unawaited(
-            ref
-                .read(rescanProvider)(fromHeight)
-                .then(
-                  (_) => _appendRescanLog(
-                    'rescan call completed from_height=$fromHeight',
-                  ),
-                )
-                .catchError((Object e) async {
-                  await _appendRescanLog(
-                    'rescan call failed from_height=$fromHeight error=$e',
-                  );
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Failed to start rescan: {error}'.trArgs({
-                            'error': e,
-                          }),
-                        ),
-                        backgroundColor: AppColors.errorBackground,
-                      ),
-                    );
-                  }
-                }),
-          );
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Rescan started from block {height}'.trArgs({
-                    'height': fromHeight,
-                  }),
-                ),
-                backgroundColor: AppColors.successBackground,
-              ),
-            );
-          }
-        } catch (e, stackTrace) {
-          debugPrint('Error starting rescan: $e');
-          debugPrint('Stack trace: $stackTrace');
-          await _appendRescanLog(
-            'rescan call failed from_height=$fromHeight error=$e',
-          );
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Failed to start rescan: {error}'.trArgs({'error': e}),
-                ),
-                backgroundColor: AppColors.errorBackground,
-              ),
-            );
-          }
-        }
-      } else {
-        debugPrint('Rescan cancelled');
-      }
-
-      controller.dispose();
-    } catch (e, stackTrace) {
-      debugPrint('Error in _showRescanDialog: $e');
-      debugPrint('Stack trace: $stackTrace');
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Error showing rescan dialog: {error}'.trArgs({'error': e}),
-            ),
-            backgroundColor: AppColors.errorBackground,
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _setDebugLogging(

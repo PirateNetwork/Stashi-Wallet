@@ -337,6 +337,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 ? 'Share request'.tr
                                 : 'Share address'.tr,
                           ),
+                          SizedBox(height: PSpacing.sm),
+                          Text(
+                            state.currentAddress!.startsWith('pirate')
+                                ? 'Ironwood shielded address (pirate1…), default pool. If the sender only supports Sapling (zs1…), select a Sapling address below or under Manage keys & addresses.'
+                                      .tr
+                                : 'Sapling shielded address (zs1…), compatible with Sapling-only senders.'
+                                      .tr,
+                            style: PTypography.bodySmall(
+                              color: AppColors.textSecondary,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
 
                           SizedBox(height: PSpacing.lg),
 

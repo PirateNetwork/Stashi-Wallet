@@ -296,8 +296,7 @@ class _ViewingKeysImportScreenState
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'A viewing key can view incoming activity but cannot '
-                                'spend. Keep your full seed backed up separately.'
+                        'View-only wallets monitor incoming shielded payments and generate receive addresses, but cannot spend funds, swap, or export a seed phrase. Keep viewing keys private because they reveal incoming history.'
                             .tr,
                         style: AppTypography.caption.copyWith(
                           color: AppColors.textPrimary,

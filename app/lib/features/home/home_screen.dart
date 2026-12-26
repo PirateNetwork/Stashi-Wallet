@@ -16,6 +16,7 @@ import '../../ui/atoms/p_text_button.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_icon.dart';
 import '../../ui/state/balance_visibility_provider.dart';
+import '../../ui/molecules/inline_explain.dart';
 import '../../ui/molecules/p_bottom_sheet.dart';
 import '../pay/pay_screen.dart';
 import '../../ui/molecules/p_content_state.dart';
@@ -176,6 +177,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
+            if (ref.watch(activeWalletMetaProvider)?.watchOnly ?? false)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  contentInset,
+                  PSpacing.xs,
+                  contentInset,
+                  PSpacing.sm,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: InlineExplain(
+                        icon: Icons.visibility_outlined,
+                        text:
+                            'View-only wallet: monitors incoming payments and generates receive addresses. Cannot spend, swap, or export a seed phrase.'
+                                .tr,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 contentInset,

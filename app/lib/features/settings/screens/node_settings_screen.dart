@@ -803,16 +803,17 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
 
           const SizedBox(height: AppSpacing.sm),
 
-          if (config.automaticFailover) ...[
-            Text(
-              'Uses multiple verified servers and keeps results in chain order'
-                  .tr,
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.textSecondary,
-              ),
+          Text(
+            config.automaticFailover
+                ? 'Uses multiple verified servers, checks block progress, and switches automatically if a node stalls.'
+                      .tr
+                : 'Pinned to this manual server. Use Reset or select an automatic preset to restore automatic failover.'
+                      .tr,
+            style: AppTypography.bodySmall.copyWith(
+              color: AppColors.textSecondary,
             ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
 
           Wrap(
             spacing: AppSpacing.xs,

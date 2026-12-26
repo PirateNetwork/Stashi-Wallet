@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_text_button.dart';
+import '../../ui/molecules/inline_explain.dart';
 import '../../ui/molecules/seed_phrase_grid.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_scaffold.dart';
@@ -20,6 +21,7 @@ import '../../core/security/biometric_auth.dart';
 import '../../core/security/clipboard_manager.dart';
 import '../../core/security/decoy_data.dart';
 import '../../core/providers/wallet_providers.dart';
+import '../keys/key_capabilities.dart';
 import 'providers/preferences_providers.dart';
 
 import 'dart:async';
@@ -256,6 +258,13 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
   /// Step 1: Full-screen warning
   Widget _buildWarningStep() {
+    final hasImportedKeys =
+        ref
+            .watch(walletKeyGroupsProvider(widget.walletId))
+            .asData
+            ?.value
+            .hasImportedSpendingKeyGroups ??
+        false;
     return _centeredStep(
       Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -283,6 +292,15 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             style: PirateTypography.h2.copyWith(color: AppColors.textPrimary),
             textAlign: TextAlign.center,
           ),
+          SizedBox(height: PirateSpacing.xs),
+          Text(
+            'Wallet: {walletName}'.trArgs({'walletName': widget.walletName}),
+            style: PirateTypography.bodySmall.copyWith(
+              color: AppColors.accentPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
           SizedBox(height: PirateSpacing.md),
           Text(
             'Review these warnings carefully, then choose whether to continue or go back.'
@@ -292,6 +310,16 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             ),
             textAlign: TextAlign.center,
           ),
+          if (hasImportedKeys) ...[
+            SizedBox(height: PirateSpacing.lg),
+            InlineExplain(
+              tone: InlineExplainTone.warning,
+              icon: Icons.vpn_key_outlined,
+              text:
+                  'This wallet also holds separately imported spending keys. Your recovery phrase does not back them up. Export imported keys individually in Keys & addresses.'
+                      .tr,
+            ),
+          ],
           SizedBox(height: PirateSpacing.xl),
           _buildWarningCard(
             icon: Icons.security,

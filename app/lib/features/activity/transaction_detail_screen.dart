@@ -465,10 +465,22 @@ class _PaymentProofState extends ConsumerState<_PaymentProof> {
   @override
   Widget build(BuildContext context) {
     if (!_requested) {
-      return OutlinedButton.icon(
-        icon: const PIcon(Icons.receipt_long_outlined, size: 18),
-        label: Text('Payment proof'.tr),
-        onPressed: () => setState(() => _requested = true),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OutlinedButton.icon(
+            icon: const PIcon(Icons.receipt_long_outlined, size: 18),
+            label: Text('Payment proof'.tr),
+            onPressed: () => setState(() => _requested = true),
+          ),
+          const SizedBox(height: PSpacing.xs),
+          Text(
+            'Generate a shareable proof for one payment output. Reveals only the recipient, amount, and memo, never your keys or wallet balance.'
+                .tr,
+            style: PTypography.bodySmall(color: AppColors.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+        ],
       );
     }
     final provider = paymentDisclosuresProvider(widget.request);

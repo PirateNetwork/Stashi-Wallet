@@ -12,6 +12,7 @@ import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
+import '../../ui/molecules/inline_explain.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
@@ -24,7 +25,9 @@ final spendingKeyImporterProvider = Provider(
 final importedKeyRescanProvider = Provider((ref) => FfiBridge.rescan);
 
 class ImportSpendingKeyScreen extends ConsumerStatefulWidget {
-  const ImportSpendingKeyScreen({super.key});
+  const ImportSpendingKeyScreen({super.key, this.walletId});
+
+  final WalletId? walletId;
 
   @override
   ConsumerState<ImportSpendingKeyScreen> createState() =>
@@ -68,7 +71,10 @@ class _ImportSpendingKeyScreenState
 
   Future<void> _submit() async {
     if (_isSubmitting) return;
-    final walletId = _imported?.walletId ?? ref.read(activeWalletProvider);
+    final walletId =
+        _imported?.walletId ??
+        widget.walletId ??
+        ref.read(activeWalletProvider);
     if (walletId == null) {
       setState(() => _error = 'No active wallet'.tr);
       return;
@@ -139,9 +145,16 @@ class _ImportSpendingKeyScreenState
           ),
         ),
       );
-      if (ref.read(activeWalletProvider) == imported.walletId) {
+      if (widget.walletId != null ||
+          ref.read(activeWalletProvider) == imported.walletId) {
         context.pushReplacement(
-          '/settings/keys/detail?keyId=${imported.keyId}',
+          Uri(
+            path: '/settings/keys/detail',
+            queryParameters: {
+              'keyId': '${imported.keyId}',
+              'walletId': imported.walletId,
+            },
+          ).toString(),
         );
       } else {
         context.pop();
@@ -237,6 +250,14 @@ class _ImportSpendingKeyScreenState
                       style: PTypography.bodyMedium(
                         color: AppColors.textSecondary,
                       ),
+                    ),
+                    const SizedBox(height: PSpacing.md),
+                    InlineExplain(
+                      tone: InlineExplainTone.warning,
+                      icon: Icons.vpn_key_outlined,
+                      text:
+                          'Keep a separate offline backup of this spending key and its birthday height. Your 24-word recovery phrase will not restore separately imported keys.'
+                              .tr,
                     ),
                     const SizedBox(height: PSpacing.lg),
                     PCard(

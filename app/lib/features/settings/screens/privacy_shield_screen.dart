@@ -15,6 +15,7 @@ import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/atoms/p_text_button.dart';
 import '../../../ui/atoms/p_toggle.dart';
+import '../../../ui/molecules/inline_explain.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/molecules/p_help.dart';
 import '../../../ui/molecules/connection_status_indicator.dart';
@@ -133,6 +134,26 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
               ),
               const SizedBox(height: 8),
               _buildTransportModeSelector(context, ref, transportMode),
+              const SizedBox(height: 12),
+              InlineExplain(
+                tone: transportMode == 'direct' || transportMode == 'socks5'
+                    ? InlineExplainTone.warning
+                    : InlineExplainTone.info,
+                text: switch (transportMode) {
+                  'tor' =>
+                    'Routes lightwalletd sync and enabled GitHub or price requests through Tor. If Komodo Swaps is enabled, the local KDF swap engine connects directly.'
+                        .tr,
+                  'socks5' =>
+                    'Routes wallet traffic through your configured proxy. Your proxy operator can observe connection metadata. Use a proxy you control or trust.'
+                        .tr,
+                  'i2p' =>
+                    'Routes lightwalletd sync through I2P using a .i2p endpoint. Initial tunnel startup can take a few minutes.'
+                        .tr,
+                  _ =>
+                    'Connects directly to lightwalletd for fastest sync without an anonymity network.'
+                        .tr,
+                },
+              ),
 
               const SizedBox(height: 24),
 

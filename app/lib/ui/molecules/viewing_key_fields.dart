@@ -53,13 +53,24 @@ class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
     super.dispose();
   }
 
+  String _helperText() {
+    if (widget.ironwoodController.text.isNotEmpty) {
+      return 'Detected: Ironwood viewing key (pirate1… pool)'.tr;
+    }
+    if (widget.saplingController.text.isNotEmpty) {
+      return 'Detected: Sapling viewing key (zs1… pool)'.tr;
+    }
+    return 'Sapling starts with zxviews1… · Ironwood starts with pirate-extended-viewing-key1…'
+        .tr;
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       PHelpLabel(
         label: 'Viewing key'.tr,
-        help: 'Sapling: zxviews1…\nIronwood: pirate-extended-viewing-key1…',
+        help: 'Sapling: zxviews1…\nIronwood: pirate-extended-viewing-key1…'.tr,
       ),
       const SizedBox(height: PSpacing.xs),
       _field(
@@ -77,6 +88,7 @@ class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
   ) => PInput(
     controller: controller,
     hint: hint,
+    helperText: _helperText(),
     sensitive: true,
     maxLines: 3,
     suffixIcon: IconButton(

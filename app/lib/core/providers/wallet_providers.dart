@@ -15,6 +15,7 @@ import 'rust_init_provider.dart';
 import '../sync/sync_status_cache.dart';
 import '../services/birthday_update_service.dart';
 import '../security/app_authentication_session.dart';
+import '../security/decoy_data.dart';
 
 abstract class WalletProvisioningApi {
   const WalletProvisioningApi();
@@ -232,10 +233,27 @@ final activeWalletMetaProvider = Provider<WalletMeta?>((ref) {
   );
 });
 
+/// Key groups for a specific wallet, used to resolve seed vs. imported-key
+/// capabilities without mutating the active wallet selection.
+final walletKeyGroupsProvider =
+    FutureProvider.family<List<KeyGroupInfo>, WalletId>((ref, walletId) async {
+      if (ref.watch(decoyModeProvider)) {
+        return DecoyData.keyGroups();
+      }
+      try {
+        return await FfiBridge.listKeyGroups(walletId);
+      } catch (_) {
+        // Isolated widget tests that do not initialize FFI fall back safely.
+        return const <KeyGroupInfo>[];
+      }
+    });
+
 /// Refresh wallets list
 final refreshWalletsProvider = Provider<void Function()>((ref) {
   return () {
-    ref.invalidate(walletsProvider);
+    ref
+      ..invalidate(walletsProvider)
+      ..invalidate(walletKeyGroupsProvider);
   };
 });
 
@@ -244,6 +262,7 @@ final refreshWalletRuntimeProvider = Provider<void Function()>((ref) {
   return () {
     ref
       ..invalidate(walletsProvider)
+      ..invalidate(walletKeyGroupsProvider)
       ..invalidate(balanceProvider)
       ..invalidate(balanceStreamProvider)
       ..invalidate(transactionsProvider)
@@ -555,6 +574,29 @@ final startSyncProvider = Provider<Future<void> Function(SyncMode mode)>((ref) {
     ref.invalidate(syncStatusProvider);
   };
 });
+
+/// Rescan a specific wallet from [fromHeight], activating it first if needed so
+/// live sync progress streams follow the rescanning wallet.
+final rescanWalletProvider =
+    Provider<Future<void> Function(WalletId walletId, int fromHeight)>((ref) {
+      return (WalletId walletId, int fromHeight) async {
+        final activeId = ref.read(activeWalletProvider);
+        if (activeId == walletId) {
+          await ref.read(rescanProvider)(fromHeight);
+          return;
+        }
+
+        await ref.read(activeWalletProvider.notifier).setActiveWallet(walletId);
+        if (!ref.mounted) return;
+        ref.read(refreshWalletRuntimeProvider)();
+        await FfiBridge.rescan(walletId, fromHeight);
+        if (!ref.mounted) return;
+        ref.read(refreshWalletRuntimeProvider)();
+        if (ref.read(activeWalletProvider) == walletId) {
+          ref.read(walletRescanGenerationProvider.notifier).started();
+        }
+      };
+    });
 
 /// Rescan from height
 final rescanProvider = Provider<Future<void> Function(int fromHeight)>((ref) {

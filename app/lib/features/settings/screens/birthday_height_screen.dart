@@ -18,6 +18,7 @@ import '../../../design/input_decorations.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_input.dart';
 import '../../../ui/atoms/p_text_button.dart';
+import '../../../ui/molecules/inline_explain.dart';
 import '../../../ui/molecules/p_card.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_page_body.dart';
@@ -32,9 +33,16 @@ typedef BirthdayHeightNodeTester = Future<NodeTestResult> Function({
 });
 
 class BirthdayHeightScreen extends ConsumerStatefulWidget {
-  const BirthdayHeightScreen({super.key, this.nodeTester});
+  const BirthdayHeightScreen({
+    super.key,
+    this.nodeTester,
+    this.walletId,
+    this.walletName,
+  });
 
   final BirthdayHeightNodeTester? nodeTester;
+  final String? walletId;
+  final String? walletName;
 
   @override
   ConsumerState<BirthdayHeightScreen> createState() =>
@@ -133,10 +141,24 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
     }
   }
 
+  WalletMeta? _resolveTargetMeta(WidgetRef ref) {
+    final targetId = widget.walletId;
+    if (targetId == null) {
+      return ref.watch(activeWalletMetaProvider);
+    }
+    final wallets = ref.watch(walletsProvider).asData?.value;
+    if (wallets != null) {
+      for (final wallet in wallets) {
+        if (wallet.id == targetId) return wallet;
+      }
+    }
+    return null;
+  }
+
   Future<void> _saveBirthdayHeight() async {
     if (_isSaving) return;
 
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.read(activeWalletProvider);
     if (walletId == null) {
       setState(() => _error = 'No active wallet selected.'.tr);
       return;
@@ -179,7 +201,7 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
         setState(() => _isStartingRescan = true);
         // This awaits rescan setup only; block scanning continues in Rust.
         try {
-          await ref.read(rescanProvider)(selectedHeight);
+          await ref.read(rescanWalletProvider)(walletId, selectedHeight);
         } catch (_) {
           if (mounted) {
             setState(() => _error = 'Rescan failed to start.'.tr);
@@ -242,14 +264,8 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Listen for wallet changes and initialize height
-    ref.listen<WalletMeta?>(activeWalletMetaProvider, (previous, next) {
-      if (next != null && _exactHeightController.text.isEmpty) {
-        _exactHeightController.text = next.birthdayHeight.toString();
-      }
-    });
-
-    final meta = ref.watch(activeWalletMetaProvider);
+    final meta = _resolveTargetMeta(ref);
+    final resolvedWalletName = widget.walletName ?? meta?.name;
     // Initialize height if not set
     if (meta != null && _exactHeightController.text.isEmpty) {
       _exactHeightController.text = meta.birthdayHeight.toString();
@@ -265,7 +281,9 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
       title: 'Birthday Height'.tr,
       appBar: PAppBar(
         title: 'Birthday Height'.tr,
-        subtitle: 'Set the earliest block to scan'.tr,
+        subtitle: resolvedWalletName != null && resolvedWalletName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName})
+            : 'Set the earliest block to scan'.tr,
         showBackButton: true,
       ),
       body: PPageBody(
@@ -277,6 +295,25 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (resolvedWalletName != null &&
+                  resolvedWalletName.isNotEmpty) ...[
+                Text(
+                  'Wallet: {walletName}'.trArgs({
+                    'walletName': resolvedWalletName,
+                  }),
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.accentPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              InlineExplain(
+                text:
+                    "Set a block height or month from before this wallet's first transaction (not today's date). Earlier blocks are skipped during scans."
+                        .tr,
+              ),
+              const SizedBox(height: AppSpacing.md),
               PCard(
                 child: LayoutBuilder(
                   builder: (context, constraints) {

@@ -14,6 +14,7 @@ import '../../../design/deep_space_theme.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_text_button.dart';
+import '../../../ui/molecules/inline_explain.dart';
 import '../../../ui/organisms/p_app_bar.dart';
 import '../../../ui/organisms/p_scaffold.dart';
 import '../../../ui/organisms/p_page_body.dart';
@@ -595,6 +596,14 @@ class _SeedImportScreenState extends ConsumerState<SeedImportScreen> {
                               ],
 
                               const SizedBox(height: AppSpacing.lg),
+
+                              InlineExplain(
+                                text:
+                                    'A seed phrase restores its derived accounts (#0–#5 automatically). Separately imported private keys and higher accounts (#6+) can be added after setup in Keys & addresses.'
+                                        .tr,
+                              ),
+
+                              const SizedBox(height: AppSpacing.md),
 
                               // Security notice
                               Container(

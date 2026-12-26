@@ -470,7 +470,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const KeyManagementScreen(),
+          child: KeyManagementScreen(
+            walletId: state.uri.queryParameters['walletId'],
+            walletName: state.uri.queryParameters['walletName'],
+          ),
         ),
       ),
       GoRoute(
@@ -481,7 +484,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _buildPageWithTransition(
             context: context,
             state: state,
-            child: KeyDetailScreen(keyId: keyId ?? 0),
+            child: KeyDetailScreen(
+              keyId: keyId ?? 0,
+              walletId: state.uri.queryParameters['walletId'],
+              walletName: state.uri.queryParameters['walletName'],
+            ),
           );
         },
       ),
@@ -491,7 +498,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const ImportSpendingKeyScreen(),
+          child: ImportSpendingKeyScreen(
+            walletId: state.uri.queryParameters['walletId'],
+          ),
         ),
       ),
       GoRoute(
@@ -589,7 +598,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const BirthdayHeightScreen(),
+          child: BirthdayHeightScreen(
+            walletId: state.uri.queryParameters['walletId'],
+            walletName: state.uri.queryParameters['walletName'],
+          ),
         ),
       ),
       GoRoute(

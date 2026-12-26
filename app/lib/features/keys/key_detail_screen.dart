@@ -14,7 +14,6 @@ import '../../core/ffi/generated/models.dart'
 import '../../core/security/biometric_auth.dart';
 import '../../core/security/clipboard_manager.dart';
 import '../../core/security/decoy_data.dart';
-import '../../core/security/screenshot_protection.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
@@ -29,11 +28,19 @@ import '../../ui/organisms/p_scaffold.dart';
 import '../settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'key_capabilities.dart';
+import 'widgets/key_export_sheet.dart';
 
 class KeyDetailScreen extends ConsumerStatefulWidget {
-  const KeyDetailScreen({super.key, required this.keyId});
+  const KeyDetailScreen({
+    super.key,
+    required this.keyId,
+    this.walletId,
+    this.walletName,
+  });
 
   final int keyId;
+  final WalletId? walletId;
+  final String? walletName;
 
   @override
   ConsumerState<KeyDetailScreen> createState() => _KeyDetailScreenState();
@@ -52,7 +59,10 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _setWallet(ref.read(activeWalletProvider), ref.read(decoyModeProvider));
+    _setWallet(
+      widget.walletId ?? ref.read(activeWalletProvider),
+      ref.read(decoyModeProvider),
+    );
     // Address balances can change even when the total is unchanged (for
     // example, a transfer between this wallet's addresses).
     _balanceRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -69,6 +79,13 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
   @override
   void didUpdateWidget(covariant KeyDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.walletId != widget.walletId) {
+      _setWallet(
+        widget.walletId ?? ref.read(activeWalletProvider),
+        ref.read(decoyModeProvider),
+      );
+      return;
+    }
     if (oldWidget.keyId != widget.keyId) {
       _loadFuture = _walletId == null ? null : _fetchDetail(_walletId!);
     }
@@ -255,56 +272,23 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
             );
       if (!mounted) return;
 
-      final sections = <Widget?>[
-        _buildKeyExportSection(
-          'Sapling viewing key'.tr,
-          export.saplingViewingKey,
-          ClipboardDataType.viewingKey,
-        ),
-        _buildKeyExportSection(
-          'Ironwood viewing key'.tr,
-          export.ironwoodViewingKey,
-          ClipboardDataType.viewingKey,
-        ),
-        _buildKeyExportSection(
-          'Sapling spending key'.tr,
-          export.saplingSpendingKey,
-          ClipboardDataType.spendingKey,
-        ),
-        _buildKeyExportSection(
-          'Ironwood spending key'.tr,
-          export.ironwoodSpendingKey,
-          ClipboardDataType.spendingKey,
-        ),
-      ].whereType<Widget>().toList();
+      final hasAnyKey =
+          (export.saplingViewingKey?.isNotEmpty ?? false) ||
+          (export.ironwoodViewingKey?.isNotEmpty ?? false) ||
+          (export.saplingSpendingKey?.isNotEmpty ?? false) ||
+          (export.ironwoodSpendingKey?.isNotEmpty ?? false);
 
-      if (sections.isEmpty) {
+      if (!hasAnyKey) {
         setState(() => _error = 'No exportable keys for this key group.'.tr);
         return;
       }
 
-      final protection = ScreenshotProtection.protect();
-      try {
-        await PDialog.show<void>(
-          context: context,
-          title: 'Export keys'.tr,
-          content: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.6,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: sections,
-              ),
-            ),
-          ),
-          actions: [PDialogAction(label: 'Close'.tr)],
-        );
-      } finally {
-        protection.dispose();
-      }
+      await showCategorizedKeyGroupExportDialog(
+        context,
+        keyGroup: key,
+        export: export,
+        walletName: widget.walletName,
+      );
     } catch (e) {
       if (mounted) {
         setState(
@@ -386,13 +370,18 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         keyId: key.id,
       );
       if (!mounted || _walletId != walletId || widget.keyId != key.id) return;
+      ref.read(refreshWalletRuntimeProvider)();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Imported key removed from this wallet.'.tr),
           backgroundColor: AppColors.success,
         ),
       );
-      context.go('/settings/keys');
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/settings/keys');
+      }
     } catch (e) {
       if (mounted && _walletId == walletId && widget.keyId == key.id) {
         setState(() => _error = importedKeyRemovalErrorMessage(e));
@@ -437,55 +426,38 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     );
   }
 
-  Widget? _buildKeyExportSection(
-    String label,
-    String? value,
-    ClipboardDataType dataType,
-  ) {
-    if (value == null || value.isEmpty) return null;
-    final clearSeconds = dataType.clearDelay.inSeconds;
-    return Padding(
-      padding: EdgeInsets.only(bottom: PSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: PTypography.labelMedium()),
-          SizedBox(height: PSpacing.xs),
-          Row(
-            children: [
-              Expanded(
-                child: SelectableText(
-                  value,
-                  style: PTypography.codeSmall(color: AppColors.textSecondary),
-                ),
-              ),
-              IconButton(
-                icon: const PIcon(Icons.copy, size: 18),
-                onPressed: () => _copyManagedText(
-                  value,
-                  dataType: dataType,
-                  successMessage:
-                      '$label copied. Clears in $clearSeconds seconds.',
-                ),
-                tooltip: 'Copy'.tr,
-              ),
-            ],
+  Future<void> _openKeySpendFlow(String routePath) async {
+    final targetId = _walletId;
+    if (targetId != null && targetId != ref.read(activeWalletProvider)) {
+      try {
+        await ref.read(activeWalletProvider.notifier).setActiveWallet(targetId);
+      } catch (e) {
+        if (!mounted) return;
+        setState(
+          () => _error = walletOperationErrorMessage(
+            e,
+            fallback: 'Could not load your keys. Please retry.'.tr,
           ),
-        ],
-      ),
-    );
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    await context.push(routePath);
   }
 
   @override
   Widget build(BuildContext context) {
-    final walletId = ref.watch(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
       appBar: PAppBar(
         title: 'Key details'.tr,
-        subtitle: 'Manage addresses for this key'.tr,
+        subtitle: widget.walletName != null && widget.walletName!.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': widget.walletName})
+            : 'Manage addresses for this key'.tr,
         showBackButton: true,
       ),
       body: PPageBody(
@@ -617,13 +589,14 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
           label: 'Consolidate balances'.tr,
           variant: PButtonVariant.soft,
           onPressed: () =>
-              context.push('/settings/keys/consolidate?keyId=${key.id}'),
+              _openKeySpendFlow('/settings/keys/consolidate?keyId=${key.id}'),
         ),
       if (key.spendable)
         _ActionItem(
           label: 'Sweep balance'.tr,
           variant: PButtonVariant.outline,
-          onPressed: () => context.push('/settings/keys/sweep?keyId=${key.id}'),
+          onPressed: () =>
+              _openKeySpendFlow('/settings/keys/sweep?keyId=${key.id}'),
         ),
       _ActionItem(
         label: 'Export keys'.tr,
