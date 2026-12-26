@@ -5256,6 +5256,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: -outgoing_amount,
+                    net_debit: false,
                     has_outgoing,
                     outgoing_value,
                     outgoing_value_estimate,
@@ -5272,6 +5273,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: entry.received_external,
+                    net_debit: false,
                     has_outgoing: false,
                     outgoing_value: None,
                     outgoing_value_estimate: None,
@@ -5300,6 +5302,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: -transfer_amount,
+                    net_debit: false,
                     has_outgoing,
                     outgoing_value,
                     outgoing_value_estimate,
@@ -5316,6 +5319,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: transfer_amount,
+                    net_debit: false,
                     has_outgoing: false,
                     outgoing_value: None,
                     outgoing_value_estimate: None,
@@ -5333,6 +5337,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: -outgoing_amount,
+                    net_debit: false,
                     has_outgoing,
                     outgoing_value,
                     outgoing_value_estimate,
@@ -5350,6 +5355,7 @@ impl<'a> Repository<'a> {
                     height: entry.height,
                     timestamp,
                     amount: net_amount,
+                    net_debit: net_amount < 0,
                     has_outgoing,
                     outgoing_value,
                     outgoing_value_estimate,
@@ -9575,6 +9581,8 @@ mod tests {
             let net = get_rows(false);
             assert_eq!(net.len(), 1);
             assert_eq!(net[0].amount, -fee);
+            assert!(net[0].net_debit);
+            assert!(split.iter().all(|row| !row.net_debit));
         }
     }
 

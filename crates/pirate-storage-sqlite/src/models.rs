@@ -273,6 +273,8 @@ pub struct TransactionRecord {
     pub timestamp: i64,
     /// Net amount (positive for receive, negative for send)
     pub amount: i64,
+    /// The amount is the net wallet debit, including any fee.
+    pub net_debit: bool,
     /// Whether local spent notes or a stored send intent identify an outgoing leg.
     pub has_outgoing: bool,
     /// Locally established outgoing value excluding internal outputs and fee.
