@@ -750,6 +750,16 @@ pub(super) fn plan_transport_sync_restart() -> Vec<TransportSyncRestart> {
         .collect()
 }
 
+/// A running tip monitor has already passed its startup checks. Re-enter
+/// through the normal sync path, respecting pauses and in-flight rescans.
+pub(super) fn resume_for_spend_check(wallet_id: &WalletId) {
+    let mut plan = plan_transport_sync_restart();
+    plan.retain(|session| &session.wallet_id == wallet_id && !session.rescan);
+    if !plan.is_empty() {
+        crate::runtime::spawn_detached(restart_foreground_sync_channels(plan, "spend_check"));
+    }
+}
+
 pub(super) async fn restart_foreground_sync_channels(
     plan: Vec<TransportSyncRestart>,
     reason: &'static str,

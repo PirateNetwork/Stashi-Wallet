@@ -466,6 +466,12 @@ fn historical_payment(
 async fn historical_spends_resume_without_transaction_records_or_tree_replay() {
     let (_file, db, mut sink) = shardtree_test_database("historical-spend", 105);
     let blocks = historical_payment(&db, &mut sink, false);
+    assert!(Repository::new(&db)
+        .request_spend_check(
+            sink.account_id,
+            &[(StorageNoteType::Ironwood, TEST_NULLIFIER)]
+        )
+        .unwrap());
     let tip = blocks.last().unwrap().height;
     let directory = tempfile::tempdir().unwrap();
     let cache = || BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
@@ -543,6 +549,12 @@ async fn historical_spends_resume_without_transaction_records_or_tree_replay() {
 async fn historical_spends_check_each_input_even_when_the_payment_is_known() {
     let (_file, db, mut sink) = shardtree_test_database("partial-spend", 106);
     let blocks = historical_payment(&db, &mut sink, true);
+    assert!(Repository::new(&db)
+        .request_spend_check(
+            sink.account_id,
+            &[(StorageNoteType::Ironwood, TEST_NULLIFIER)]
+        )
+        .unwrap());
     let tip = blocks.last().unwrap().height;
     let directory = tempfile::tempdir().unwrap();
     let cache = BlockCache::for_test(directory.path().join("blocks.sqlite")).unwrap();
@@ -575,6 +587,12 @@ async fn historical_spends_check_each_input_even_when_the_payment_is_known() {
 async fn historical_spend_stream_must_reach_the_verified_chain_before_writing() {
     let (_file, db, mut sink) = shardtree_test_database("spend-stream", 107);
     let blocks = historical_payment(&db, &mut sink, false);
+    assert!(Repository::new(&db)
+        .request_spend_check(
+            sink.account_id,
+            &[(StorageNoteType::Ironwood, TEST_NULLIFIER)]
+        )
+        .unwrap());
     let tip = blocks.last().unwrap().height;
     let repo = Repository::new(&db);
     let account = sink.account_id;
@@ -654,17 +672,38 @@ async fn historical_spends_require_a_stable_tip_and_leave_unspent_notes_alone() 
     let tip = blocks.last().unwrap().height;
     let repo = Repository::new(&db);
     let account = sink.account_id;
-    assert!(repo.begin_spend_check(account, None).unwrap().is_none());
-    assert!(repo
-        .begin_spend_check(account, Some(tip - 1))
-        .unwrap()
-        .is_none());
+    // Even a wallet with missing history must not pay for an audit on
+    // upgrade. No cache or server is available in this test.
+    let mut healthy = engine_with_storage(sink.clone());
+    healthy
+        .reconcile_historical_spends(Some(tip), None)
+        .await
+        .unwrap();
+    let inputs = [(StorageNoteType::Sapling, TEST_NULLIFIER)];
+    assert!(!repo.request_spend_check(account + 1, &inputs).unwrap());
+    assert!(!repo.request_spend_check(account, &[]).unwrap());
+    assert!(!repo
+        .request_spend_check(account, &[(StorageNoteType::Sapling, [3; 32])])
+        .unwrap());
     assert!(
         SpendabilityStateStorage::new(&db)
             .load_state()
             .unwrap()
             .spendable
     );
+    assert!(repo.request_spend_check(account, &inputs).unwrap());
+    assert!(!repo.request_spend_check(account, &inputs).unwrap());
+    assert!(
+        !SpendabilityStateStorage::new(&db)
+            .load_state()
+            .unwrap()
+            .spendable
+    );
+    assert!(repo.begin_spend_check(account, None).unwrap().is_none());
+    assert!(repo
+        .begin_spend_check(account, Some(tip - 1))
+        .unwrap()
+        .is_none());
     for block in &mut blocks {
         block.transactions.clear();
     }
@@ -681,4 +720,5 @@ async fn historical_spends_require_a_stable_tip_and_leave_unspent_notes_alone() 
         .begin_spend_check(account, Some(tip))
         .unwrap()
         .is_none());
+    assert!(!repo.request_spend_check(account, &inputs).unwrap());
 }

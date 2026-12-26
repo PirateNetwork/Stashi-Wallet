@@ -2050,6 +2050,18 @@ async fn broadcast_tx_scoped(wallet_id: Option<WalletId>, signed: SignedTx) -> R
                         }
                         Err(error) => tracing::warn!("Could not reconcile cached spends: {error}"),
                     }
+                    match broadcast_repo.request_spend_check(ctx.account_id, &ctx.spent_nullifiers)
+                    {
+                        Ok(true) => {
+                            sync_control::clear_wallet_data_caches(&wallet_id);
+                            sync_control::resume_for_spend_check(&wallet_id);
+                            return Err(anyhow!("ERR_SPEND_CHECK_QUEUED"));
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::warn!("Could not queue historical spend check: {error}")
+                        }
+                    }
                 }
                 return Err(anyhow!("Broadcast failed: {}", e));
             }
