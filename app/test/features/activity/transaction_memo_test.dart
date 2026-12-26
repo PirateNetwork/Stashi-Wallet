@@ -37,8 +37,10 @@ void main() {
   late ProviderContainer container;
   late List<String> calls;
   late List<Completer<String?>> results;
+  late List<PaymentDisclosure> proofs;
   late int proofRequests;
   setUp(() {
+    proofs = [];
     proofRequests = 0;
     calls = [];
     results = [];
@@ -50,7 +52,7 @@ void main() {
         syncStatusProvider.overrideWith((ref) async => null),
         paymentDisclosuresProvider.overrideWith((ref, request) async {
           proofRequests++;
-          return [];
+          return proofs;
         }),
         memoLoaderProvider.overrideWithValue((wallet, id) {
           calls.add('$wallet/$id');
@@ -188,10 +190,21 @@ void main() {
     expect(calls, ['a/cold', 'a/cold']);
   });
 
-  testWidgets('payment proof recovery requires an explicit request', (
-    tester,
-  ) async {
-    final transaction = tx('sent', amount: -100, memo: 'fixture');
+  PaymentDisclosure output(
+    int index,
+    DepositAddressScope? scope, {
+    int value = 42,
+  }) => PaymentDisclosure(
+    disclosureType: index == 0 ? 'sapling' : 'ironwood',
+    txid: 'sent',
+    walletScope: scope,
+    outputIndex: index,
+    address: 'address-$index',
+    amount: BigInt.from(value),
+    disclosure: 'proof-$index',
+  );
+
+  Future<void> requestProof(WidgetTester tester, TxInfo transaction) async {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -216,6 +229,69 @@ void main() {
     await tester.tap(action);
     await tester.pumpAndSettle();
     expect(proofRequests, 1);
+  }
+
+  testWidgets('change alone cannot be copied as a recipient proof', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(450, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    proofs = [
+      output(4, DepositAddressScope.internal),
+      output(0, null, value: 0),
+    ];
+    final transaction = TxInfo(
+      txid: 'sent',
+      timestamp: 1710000000,
+      amount: -100,
+      fee: BigInt.from(100),
+      netDebit: true,
+      feeIsEstimate: true,
+      memo: 'fixture',
+      confirmed: true,
+      expired: false,
+    );
+    await requestProof(tester, transaction);
+    expect(find.text('Sent'), findsOneWidget);
+    expect(find.text('Estimated fee'), findsOneWidget);
+    expect(find.textContaining('Internal transfer'), findsNothing);
+    expect(find.text('Change (returned)'), findsOneWidget);
+    expect(find.textContaining('Only change was recovered'), findsOneWidget);
+    expect(find.byTooltip('Copy payment proof'), findsNothing);
+    expect(find.text('proof-4'), findsNothing);
+    expect(find.text('proof-0'), findsNothing);
+  });
+
+  testWidgets('owned Sapling payment and Ironwood change remain distinct', (
+    tester,
+  ) async {
+    proofs = [
+      output(0, DepositAddressScope.external_),
+      output(4, DepositAddressScope.internal),
+    ];
+    await requestProof(tester, tx('sent', amount: -100, memo: 'fixture'));
+    expect(find.text('Your receiving address'), findsOneWidget);
+    expect(find.text('address-0'), findsOneWidget);
+    expect(find.text('proof-0'), findsOneWidget);
+    expect(find.text('Change (returned)'), findsOneWidget);
+    expect(find.byTooltip('Copy payment proof'), findsOneWidget);
+    expect(find.text('proof-4'), findsNothing);
+  });
+
+  testWidgets('a single recipient is visible without inferring ownership', (
+    tester,
+  ) async {
+    proofs = [output(0, null)];
+    await requestProof(tester, tx('sent', amount: -100, memo: 'fixture'));
+    expect(find.text('Recipient'), findsOneWidget);
+    expect(find.text('address-0'), findsOneWidget);
+    expect(find.text('Your receiving address'), findsNothing);
+  });
+
+  testWidgets('payment proof recovery requires an explicit request', (
+    tester,
+  ) async {
+    await requestProof(tester, tx('sent', amount: -100, memo: 'fixture'));
     expect(find.text('Payment proof unavailable'), findsOneWidget);
     expect(calls, isEmpty);
   });

@@ -264,7 +264,12 @@ class _TransactionDetails extends ConsumerWidget {
                 _DetailRow(label: 'Time'.tr, value: timeText),
                 if (showNetworkFee) ...[
                   const SizedBox(height: PSpacing.md),
-                  _DetailRow(label: 'Network fee'.tr, value: feeArrr),
+                  _DetailRow(
+                    label: tx.feeIsEstimate
+                        ? 'Estimated fee'.tr
+                        : 'Network fee'.tr,
+                    value: feeArrr,
+                  ),
                 ],
               ],
             ),
@@ -316,7 +321,9 @@ class _TransactionDetails extends ConsumerWidget {
               ),
             ),
           ],
-          if (displayFeeArrrtoshis > 0 &&
+          if (tx.netDebit &&
+              !tx.feeIsEstimate &&
+              displayFeeArrrtoshis > 0 &&
               tx.amount.abs() == displayFeeArrrtoshis) ...[
             const SizedBox(height: PSpacing.lg),
             PCard(
@@ -473,9 +480,14 @@ class _PaymentProofState extends ConsumerState<_PaymentProof> {
         .when(
           loading: () => const _PaymentDisclosureLoadingCard(),
           error: (_, _) => unavailable,
-          data: (items) => items.isEmpty
-              ? unavailable
-              : _PaymentDisclosureCard(disclosures: items),
+          data: (items) {
+            final outputs = items
+                .where((item) => item.amount > BigInt.zero)
+                .toList();
+            return outputs.isEmpty
+                ? unavailable
+                : _PaymentDisclosureCard(disclosures: outputs);
+          },
         );
   }
 }
@@ -487,6 +499,9 @@ class _PaymentDisclosureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasPayment = disclosures.any(
+      (item) => item.walletScope != DepositAddressScope.internal,
+    );
     return PCard(
       child: Padding(
         padding: const EdgeInsets.all(PSpacing.md),
@@ -499,17 +514,25 @@ class _PaymentDisclosureCard extends StatelessWidget {
             ),
             const SizedBox(height: PSpacing.sm),
             Text(
-              'Share a payment proof only when you want someone to verify this payment. It reveals the recipient, amount and memo, not your full wallet history.'
-                  .tr,
+              hasPayment
+                  ? 'Only outputs recoverable with this wallet’s viewing keys are shown.'
+                        .tr
+                  : 'Only change was recovered. No recipient proof is available.'
+                        .tr,
               style: PTypography.bodySmall(color: AppColors.textSecondary),
             ),
+            if (hasPayment) ...[
+              const SizedBox(height: PSpacing.sm),
+              Text(
+                'Share a payment proof only when you want someone to verify this payment. It reveals the recipient, amount and memo, not your full wallet history.'
+                    .tr,
+                style: PTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ],
             const SizedBox(height: PSpacing.md),
             for (var i = 0; i < disclosures.length; i++) ...[
               if (i > 0) const SizedBox(height: PSpacing.md),
-              _PaymentDisclosureTile(
-                disclosure: disclosures[i],
-                showRecipient: disclosures.length > 1,
-              ),
+              _PaymentDisclosureTile(disclosure: disclosures[i]),
             ],
           ],
         ),
@@ -519,16 +542,13 @@ class _PaymentDisclosureCard extends StatelessWidget {
 }
 
 class _PaymentDisclosureTile extends StatelessWidget {
-  const _PaymentDisclosureTile({
-    required this.disclosure,
-    required this.showRecipient,
-  });
+  const _PaymentDisclosureTile({required this.disclosure});
 
   final PaymentDisclosure disclosure;
-  final bool showRecipient;
 
   @override
   Widget build(BuildContext context) {
+    final isChange = disclosure.walletScope == DepositAddressScope.internal;
     final pool = _titleCase(disclosure.disclosureType);
     final amount = _formatArrr(disclosure.amount.toInt());
     final label = '$pool #${disclosure.outputIndex}';
@@ -543,6 +563,11 @@ class _PaymentDisclosureTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(switch (disclosure.walletScope) {
+            DepositAddressScope.internal => 'Change (returned)'.tr,
+            DepositAddressScope.external_ => 'Your receiving address'.tr,
+            _ => 'Recipient'.tr,
+          }, style: PTypography.bodySmall(color: AppColors.textSecondary)),
           Row(
             children: [
               Expanded(
@@ -551,31 +576,34 @@ class _PaymentDisclosureTile extends StatelessWidget {
                   style: PTypography.labelMedium(color: AppColors.textPrimary),
                 ),
               ),
-              IconButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: disclosure.disclosure));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Payment proof copied'.tr)),
-                  );
-                },
-                icon: const PIcon(Icons.copy, size: 18),
-                tooltip: 'Copy payment proof'.tr,
-                color: AppColors.textSecondary,
-              ),
+              if (!isChange)
+                IconButton(
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(text: disclosure.disclosure),
+                    );
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Payment proof copied'.tr)),
+                    );
+                  },
+                  icon: const PIcon(Icons.copy, size: 18),
+                  tooltip: 'Copy payment proof'.tr,
+                  color: AppColors.textSecondary,
+                ),
             ],
           ),
-          if (showRecipient) ...[
+          if (!isChange) ...[
             const SizedBox(height: PSpacing.xxs),
-            Text(
-              _middleEllipsis(disclosure.address),
+            SelectableText(
+              disclosure.address,
               style: PTypography.bodySmall(color: AppColors.textTertiary),
             ),
+            const SizedBox(height: PSpacing.xs),
+            SelectableText(
+              disclosure.disclosure,
+              style: PTypography.codeMedium(color: AppColors.textSecondary),
+            ),
           ],
-          const SizedBox(height: PSpacing.xs),
-          SelectableText(
-            disclosure.disclosure,
-            style: PTypography.codeMedium(color: AppColors.textSecondary),
-          ),
         ],
       ),
     );
@@ -583,13 +611,6 @@ class _PaymentDisclosureTile extends StatelessWidget {
 
   String _formatArrr(int arrrtoshis) {
     return '${formatArrrAtomic(BigInt.from(arrrtoshis), minimumFractionDigits: 0, groupThousands: true)} ARRR';
-  }
-
-  String _middleEllipsis(String value) {
-    if (value.length <= 26) {
-      return value;
-    }
-    return '${value.substring(0, 12)}...${value.substring(value.length - 10)}';
   }
 
   String _titleCase(String value) {
