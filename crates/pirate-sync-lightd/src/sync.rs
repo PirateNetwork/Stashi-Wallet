@@ -1514,6 +1514,65 @@ fn select_sync_target(
     })
 }
 
+/// Recover the first nonempty outgoing memo. A funding key can protect
+/// outputs in either pool. Try same-pool keys first for historical sends.
+pub fn recover_outgoing_memo(
+    raw_tx_bytes: &[u8],
+    height: u32,
+    network: NetworkType,
+    sapling: &[SaplingOutgoingViewingKey],
+    ironwood: &[orchard::keys::OutgoingViewingKey],
+) -> Result<Option<Vec<u8>>> {
+    if sapling.is_empty() && ironwood.is_empty() {
+        return Ok(None);
+    }
+    let tx = read_pirate_transaction(raw_tx_bytes)
+        .map_err(|e| Error::Sync(format!("Failed to parse transaction: {}", e)))?;
+    // Empty change may precede a payment, including in a different pool.
+    let has_memo = |memo: &[u8; 512]| {
+        memo != zcash_protocol::memo::MemoBytes::empty().as_array() && memo.iter().any(|b| *b != 0)
+    };
+    if let Some(bundle) = tx.sapling_bundle() {
+        let zip212 =
+            zip212_enforcement(&PirateNetwork::new(network), BlockHeight::from_u32(height));
+        for ovk in sapling.iter().copied().chain(
+            ironwood
+                .iter()
+                .map(|key| SaplingOutgoingViewingKey(*key.as_ref())),
+        ) {
+            for output in bundle.shielded_outputs() {
+                if let Some((_, _, memo)) = try_sapling_output_recovery(&ovk, output, zip212) {
+                    if has_memo(&memo) {
+                        return Ok(Some(memo.to_vec()));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(bundle) = tx.ironwood_bundle() {
+        for ovk in ironwood.iter().cloned().chain(
+            sapling
+                .iter()
+                .map(|key| orchard::keys::OutgoingViewingKey::from(key.0)),
+        ) {
+            for action in bundle.actions() {
+                if let Some((_, _, memo)) = try_output_recovery_with_ovk(
+                    &IronwoodDomain::for_action(action),
+                    &ovk,
+                    action,
+                    action.cv_net(),
+                    &action.encrypted_note().out_ciphertext,
+                ) {
+                    if has_memo(&memo) {
+                        return Ok(Some(memo.to_vec()));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 impl SyncEngine {
     fn is_non_retryable_fetch_error(error: &Error) -> bool {
         match error {
@@ -7900,6 +7959,7 @@ impl SyncEngine {
         let keys = self.keys.clone();
         let wallet_id = self.wallet_id.clone();
         let max_parallel = self.config.max_parallel_decrypt.max(1);
+        let network = self.network_type;
         let semaphore = Arc::clone(&self.enrich_semaphore);
 
         tokio::spawn(async move {
@@ -7911,6 +7971,7 @@ impl SyncEngine {
             if let Err(e) = SyncEngine::fetch_and_enrich_notes_with_context(
                 client,
                 sink,
+                network,
                 wallet_id,
                 keys,
                 max_parallel,
@@ -7955,6 +8016,7 @@ impl SyncEngine {
         Self::fetch_and_enrich_notes_with_context(
             client,
             sink,
+            self.network_type,
             wallet_id,
             keys,
             max_parallel,
@@ -7970,6 +8032,7 @@ impl SyncEngine {
     async fn fetch_and_enrich_notes_with_context(
         client: LightClient,
         sink: StorageSink,
+        network: NetworkType,
         wallet_id: Option<String>,
         keys: Vec<WalletKeyGroup>,
         max_parallel: usize,
@@ -8237,22 +8300,19 @@ impl SyncEngine {
         let max_parallel = max_parallel.max(1);
         let semaphore = Arc::new(tokio::sync::Semaphore::new(max_parallel));
         let fetch_start = Instant::now();
-        let sapling_ovk = keys
+        let groups = if keys.is_empty() {
+            fallback_group.as_slice()
+        } else {
+            &keys
+        };
+        let sapling_ovks = groups
             .iter()
-            .find_map(|key| key.sapling_ovk.as_ref())
-            .or_else(|| {
-                fallback_group
-                    .as_ref()
-                    .and_then(|key| key.sapling_ovk.as_ref())
-            });
-        let orchard_ovk = keys
+            .filter_map(|key| key.sapling_ovk)
+            .collect::<Vec<_>>();
+        let ironwood_ovks = groups
             .iter()
-            .find_map(|key| key.orchard_ovk.as_ref())
-            .or_else(|| {
-                fallback_group
-                    .as_ref()
-                    .and_then(|key| key.orchard_ovk.as_ref())
-            });
+            .filter_map(|key| key.orchard_ovk.clone())
+            .collect::<Vec<_>>();
 
         pirate_core::debug_log::with_locked_file(|file| {
             let ts = std::time::SystemTime::now()
@@ -8546,11 +8606,13 @@ impl SyncEngine {
             let txid_hex = hex::encode(txid);
             let has_memo = sink.get_tx_memo(&txid_hex).ok().flatten().is_some();
             if !has_memo {
-                match Self::recover_outgoing_memo(
+                match recover_outgoing_memo(
                     &raw_tx_bytes,
-                    work.block.unwrap_or(0),
-                    sapling_ovk,
-                    orchard_ovk,
+                    u32::try_from(work.block.unwrap_or(0))
+                        .map_err(|_| Error::Sync("Invalid memo height".into()))?,
+                    network,
+                    &sapling_ovks,
+                    &ironwood_ovks,
                 ) {
                     Ok(Some(memo)) => {
                         if let Err(error) = Self::persist_outgoing_memo(
@@ -8741,65 +8803,6 @@ impl SyncEngine {
         } else {
             sink.upsert_tx_memo(&txid_hex, &memo)
         }
-    }
-
-    fn recover_outgoing_memo(
-        raw_tx_bytes: &[u8],
-        height: u64,
-        sapling_ovk: Option<&SaplingOutgoingViewingKey>,
-        orchard_ovk: Option<&orchard::keys::OutgoingViewingKey>,
-    ) -> Result<Option<Vec<u8>>> {
-        if sapling_ovk.is_none() && orchard_ovk.is_none() {
-            return Ok(None);
-        }
-
-        let tx = read_pirate_transaction(raw_tx_bytes)
-            .map_err(|e| Error::Sync(format!("Failed to parse transaction: {}", e)))?;
-
-        let mut memo_to_store: Option<Vec<u8>> = None;
-
-        if let Some(ovk) = sapling_ovk {
-            if let Some(bundle) = tx.sapling_bundle() {
-                let zip212 = zip212_enforcement(
-                    &PirateNetwork::default(),
-                    BlockHeight::from_u32(height as u32),
-                );
-                for output in bundle.shielded_outputs() {
-                    if let Some((_note, _address, memo)) =
-                        try_sapling_output_recovery(ovk, output, zip212)
-                    {
-                        if !memo.iter().all(|b| *b == 0) {
-                            memo_to_store = Some(memo.to_vec());
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if memo_to_store.is_none() {
-            if let Some(ovk) = orchard_ovk {
-                if let Some(bundle) = tx.ironwood_bundle() {
-                    for action in bundle.actions() {
-                        let domain = IronwoodDomain::for_action(action);
-                        if let Some((_note, _address, memo)) = try_output_recovery_with_ovk(
-                            &domain,
-                            ovk,
-                            action,
-                            action.cv_net(),
-                            &action.encrypted_note().out_ciphertext,
-                        ) {
-                            if !memo.iter().all(|b| *b == 0) {
-                                memo_to_store = Some(memo.to_vec());
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(memo_to_store)
     }
 
     /// Process block commitments into ShardTree batches and track positions.

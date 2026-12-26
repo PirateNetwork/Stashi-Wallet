@@ -48,7 +48,6 @@ use pirate_sync_lightd::client::{LightClient, RetryConfig};
 use pirate_sync_lightd::SyncEngine;
 use rusqlite::params;
 use sapling::keys::OutgoingViewingKey as SaplingOutgoingViewingKey;
-use sapling::note_encryption::try_sapling_output_recovery;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -63,9 +62,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::sync::{Arc, Once};
 use std::time::Duration;
-use zcash_note_encryption::try_output_recovery_with_ovk;
 use zcash_primitives::merkle_tree::{read_commitment_tree, read_frontier_v0, read_frontier_v1};
-use zcash_primitives::transaction::components::sapling::zip212_enforcement;
 use zcash_protocol::consensus::BlockHeight;
 use zeroize::Zeroizing;
 
@@ -183,56 +180,6 @@ const SPENDABILITY_REASON_ERR_RESCAN_REQUIRED: &str = "ERR_RESCAN_REQUIRED";
 const SPENDABILITY_REASON_ERR_SYNC_FINALIZING: &str = "ERR_SYNC_FINALIZING";
 const SPENDABILITY_REASON_ERR_WITNESS_REPAIR_QUEUED: &str = "ERR_WITNESS_REPAIR_QUEUED";
 const RUNTIME_MARKER_FILE: &str = "runtime_session.marker";
-
-fn recover_outgoing_memo_from_raw_tx(
-    raw_tx_bytes: &[u8],
-    tx_height: Option<u32>,
-    sapling_ovks: &[SaplingOutgoingViewingKey],
-    orchard_ovks: &[orchard::keys::OutgoingViewingKey],
-) -> Option<Vec<u8>> {
-    if sapling_ovks.is_empty() && orchard_ovks.is_empty() {
-        return None;
-    }
-
-    let tx = read_pirate_transaction(raw_tx_bytes).ok()?;
-    let block_height = BlockHeight::from_u32(tx_height.unwrap_or(0));
-    let sapling_zip212 = zip212_enforcement(&PirateNetwork::default(), block_height);
-
-    if let Some(bundle) = tx.sapling_bundle() {
-        for ovk in sapling_ovks {
-            for output in bundle.shielded_outputs() {
-                if let Some((_note, _address, memo)) =
-                    try_sapling_output_recovery(ovk, output, sapling_zip212)
-                {
-                    if !memo.iter().all(|b| *b == 0) {
-                        return Some(memo.to_vec());
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(bundle) = tx.ironwood_bundle() {
-        for ovk in orchard_ovks {
-            for action in bundle.actions() {
-                let domain = IronwoodDomain::for_action(action);
-                if let Some((_note, _address, memo)) = try_output_recovery_with_ovk(
-                    &domain,
-                    ovk,
-                    action,
-                    action.cv_net(),
-                    &action.encrypted_note().out_ciphertext,
-                ) {
-                    if !memo.iter().all(|b| *b == 0) {
-                        return Some(memo.to_vec());
-                    }
-                }
-            }
-        }
-    }
-
-    None
-}
 
 fn collect_tx_recovery_context(wallet_id: &WalletId, txid: &str) -> Result<TxRecoveryContext> {
     let (db, repo) = open_wallet_db_for(wallet_id)?;
@@ -4137,12 +4084,13 @@ async fn fetch_transaction_memo_inner(
     }
 
     if output_index.is_none() {
-        if let Some(memo_bytes) = recover_outgoing_memo_from_raw_tx(
+        if let Some(memo_bytes) = pirate_sync_lightd::sync::recover_outgoing_memo(
             &raw_tx_bytes,
-            tx_height_hint,
+            tx_height_hint.unwrap_or(0),
+            wallet_network_type(&wallet_id)?,
             &sapling_ovk_candidates,
             &orchard_ovk_candidates,
-        ) {
+        )? {
             let (_db3, repo3) = open_wallet_db_for(&wallet_id)?;
             let txid_hex = hex::encode(&txid_bytes);
             if let Err(e) = repo3.upsert_tx_memo(&txid_hex, &memo_bytes) {

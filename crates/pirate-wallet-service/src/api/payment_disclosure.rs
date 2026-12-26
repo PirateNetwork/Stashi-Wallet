@@ -736,6 +736,152 @@ async fn verify_payment_disclosure_inner(
 pub(super) mod persistence_tests {
     use super::*;
 
+    // Prove against single-leaf test trees, then recover from the serialized
+    // transactions using only the funding group's outgoing viewing key.
+    #[cfg(feature = "embedded-sapling-params")]
+    #[tokio::test]
+    async fn cross_pool_payments_are_recoverable_by_the_funding_key() {
+        use incrementalmerkletree::{Hashable, MerklePath, Position};
+        use orchard::note::{NoteVersion, RandomSeed, Rho};
+        use orchard::tree::{Anchor, MerkleHashOrchard};
+        use pirate_core::{BuildAndSignMultiInputs, Memo, SelectableNote, ShieldedBuilder};
+        use pirate_params::network::TESTNET_IRONWOOD_ACTIVATION_HEIGHT as HEIGHT;
+
+        let network = NetworkType::Testnet;
+        let sapling =
+            ExtendedSpendingKey::from_mnemonic(&ExtendedSpendingKey::generate_mnemonic(None))
+                .unwrap();
+        let ironwood = IronwoodExtendedSpendingKey::master(&[7; 32]).unwrap();
+        let s = sapling.to_extended_fvk();
+        let i = ironwood.to_extended_fvk();
+        let sapling_address = s.derive_address(0);
+        let ironwood_address = i.address_at(0);
+        let value = 100_000;
+        let sapling_input = || {
+            let note = sapling_address.inner.create_note(
+                sapling::value::NoteValue::from_raw(value),
+                sapling::util::generate_random_rseed(
+                    zip212_enforcement(&PirateNetwork::new(network), BlockHeight::from_u32(HEIGHT)),
+                    &mut rand::rngs::OsRng,
+                ),
+            );
+            let path = MerklePath::from_parts(
+                (0u8..32)
+                    .map(|level| sapling::Node::empty_root(level.into()))
+                    .collect(),
+                Position::from(0),
+            )
+            .unwrap();
+            SelectableNote::new(value, note.cmu().to_bytes().to_vec(), 1, vec![1; 32], 0)
+                .with_witness(path, *sapling_address.inner.diversifier(), note)
+                .with_sapling_position(0)
+                .with_key_id(Some(1))
+        };
+
+        let ironwood_input = || {
+            let rho = Rho::from_bytes(&[1; 32]).unwrap();
+            let note = orchard::Note::from_parts(
+                ironwood_address.inner,
+                orchard::value::NoteValue::from_raw(value),
+                rho,
+                RandomSeed::from_bytes([2; 32], &rho).unwrap(),
+                NoteVersion::V3,
+            )
+            .unwrap();
+            let path = orchard::tree::MerklePath::from_parts(
+                0,
+                std::array::from_fn(|level| MerkleHashOrchard::empty_root((level as u8).into())),
+            );
+            let cmx = orchard::note::ExtractedNoteCommitment::from(note.commitment());
+            let anchor = path.root(cmx);
+            let input =
+                SelectableNote::new_ironwood(value, cmx.to_bytes().to_vec(), 1, vec![2; 32], 0)
+                    .with_ironwood_witness(anchor, 0, path, note)
+                    .with_key_id(Some(2));
+
+            (input, anchor)
+        };
+        let (ironwood_only, anchor) = ironwood_input();
+        let (mixed, mixed_anchor) = ironwood_input();
+
+        for (available_notes, ironwood_anchor, from_sapling) in [
+            (vec![sapling_input()], Anchor::empty_tree(), true),
+            (vec![ironwood_only], anchor, false),
+            (vec![mixed, sapling_input()], mixed_anchor, true),
+        ] {
+            let mixed = available_notes.len() == 2;
+            let mut builder = ShieldedBuilder::with_network(network);
+            let memo = Some(Memo::from_text("cross-pool".into()).unwrap());
+            let recipient = if from_sapling {
+                builder
+                    .add_ironwood_output(ironwood_address.inner, 60_000, memo)
+                    .unwrap();
+                ironwood_address.encode_for_network(network).unwrap()
+            } else {
+                builder
+                    .add_sapling_output(sapling_address.clone(), 60_000, memo)
+                    .unwrap();
+                sapling_address.encode_for_network(network)
+            };
+            if mixed {
+                builder
+                    .add_sapling_output(sapling_address.clone(), 100_000, None)
+                    .unwrap();
+            }
+            builder.with_fee_per_action(10_000);
+            let signed = builder
+                .build_and_sign_multi(BuildAndSignMultiInputs {
+                    default_sapling_spending_key: (from_sapling && !mixed).then_some(&sapling),
+                    default_ironwood_spending_key: (!from_sapling || mixed).then_some(&ironwood),
+                    sapling_spending_keys_by_id: HashMap::from([(1, sapling.clone())]),
+                    ironwood_spending_keys_by_id: HashMap::from([(2, ironwood.clone())]),
+                    available_notes,
+                    target_height: HEIGHT,
+                    ironwood_anchor: Some(ironwood_anchor),
+                    change_diversifier_index: 1,
+                })
+                .await
+                .unwrap();
+            for use_sapling in [true, false] {
+                let sk = use_sapling.then(|| s.outgoing_viewing_key());
+                let ik = (!use_sapling).then(|| i.to_ovk());
+                let outputs = recover_payment_disclosures_from_raw_tx(
+                    &signed.raw_tx,
+                    Some(HEIGHT),
+                    sk.as_slice(),
+                    ik.as_slice(),
+                    network,
+                );
+                let memo = pirate_sync_lightd::sync::recover_outgoing_memo(
+                    &signed.raw_tx,
+                    HEIGHT,
+                    network,
+                    sk.as_slice(),
+                    ik.as_slice(),
+                )
+                .unwrap();
+                if use_sapling == from_sapling {
+                    assert!(outputs.iter().any(|out| out.address == recipient
+                        && out.amount == 60_000
+                        && out.memo.as_deref() == Some("cross-pool")));
+                    assert!(outputs.iter().any(|out| out.amount == 30_000));
+                    if mixed {
+                        assert!(outputs.iter().any(|out| out.address
+                            == sapling_address.encode_for_network(network)
+                            && out.amount == 100_000));
+                    }
+                    assert_eq!(
+                        memo.as_deref().and_then(memo_to_text).as_deref(),
+                        Some("cross-pool")
+                    );
+                } else {
+                    assert!(outputs.is_empty());
+                    assert!(memo.is_none());
+                }
+            }
+        }
+    }
+
     pub(in crate::api) fn encrypted_sapling_fixture(
         ovk: SaplingOutgoingViewingKey,
     ) -> (String, Vec<u8>) {
