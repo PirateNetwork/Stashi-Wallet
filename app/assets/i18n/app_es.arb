@@ -1900,5 +1900,15 @@
   "Viewing keys": "Claves de visualización",
   "Viewing keys (read-only, cannot spend)": "Claves de visualización (solo lectura, no permiten gastar)",
   "Wallet actions": "Acciones del monedero",
-  "Wallet: {walletName}": "Monedero: {walletName}"
+  "Wallet: {walletName}": "Monedero: {walletName}",
+  "Checking keys...": "Comprobando claves...",
+  "Checking wallet keys before removal...": "Comprobando las claves del monedero antes de eliminarlo...",
+  "Could not load key details": "No se pudieron cargar los detalles de las claves",
+  "Could not load key details. Tap to retry.": "No se pudieron cargar los detalles de las claves. Toca para reintentar.",
+  "Could not remove wallet. Please try again.": "No se pudo eliminar el monedero. Inténtalo de nuevo.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "No se pudieron verificar las claves de este monedero antes de eliminarlo. Vuelve a intentarlo antes de eliminarlo para no perder claves importadas por separado.",
+  "No keys found": "No se encontraron claves",
+  "Retry key check": "Reintentar comprobación de claves",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Esto elimina \"{walletName}\" de este dispositivo. Verifica tus copias de seguridad en Claves y direcciones antes de eliminarlo.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Las claves del monedero cambiaron antes de la eliminación. Revisa la advertencia de copia de seguridad actualizada e inténtalo de nuevo."
 }

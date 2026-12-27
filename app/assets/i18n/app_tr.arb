@@ -1900,5 +1900,15 @@
   "Viewing keys": "Görüntüleme anahtarları",
   "Viewing keys (read-only, cannot spend)": "Görüntüleme anahtarları (salt okunur, harcama yapamaz)",
   "Wallet actions": "Cüzdan işlemleri",
-  "Wallet: {walletName}": "Cüzdan: {walletName}"
+  "Wallet: {walletName}": "Cüzdan: {walletName}",
+  "Checking keys...": "Anahtarlar kontrol ediliyor...",
+  "Checking wallet keys before removal...": "Kaldırmadan önce cüzdan anahtarları kontrol ediliyor...",
+  "Could not load key details": "Anahtar ayrıntıları yüklenemedi",
+  "Could not load key details. Tap to retry.": "Anahtar ayrıntıları yüklenemedi. Yeniden denemek için dokunun.",
+  "Could not remove wallet. Please try again.": "Cüzdan kaldırılamadı. Lütfen tekrar deneyin.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Kaldırmadan önce bu cüzdanın anahtarları doğrulanamadı. Ayrı içe aktarılan anahtarları kaybetmemek için kaldırmadan önce tekrar deneyin.",
+  "No keys found": "Anahtar bulunamadı",
+  "Retry key check": "Anahtar kontrolünü yinele",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Bu işlem \"{walletName}\" cüzdanını bu cihazdan siler. Kaldırmadan önce Anahtarlar ve adresler bölümünden yedeklerinizi doğrulayın.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kaldırmadan önce cüzdan anahtarları değişti. Güncellenen yedekleme uyarısını inceleyip tekrar deneyin."
 }

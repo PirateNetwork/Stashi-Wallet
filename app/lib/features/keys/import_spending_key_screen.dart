@@ -110,8 +110,10 @@ class _ImportSpendingKeyScreenState
       _isSubmitting = true;
       _error = null;
     });
-    // Capture callbacks before awaiting; scan the wallet that received the key,
-    // even if the active wallet changes during the import.
+    // Capture callbacks and container before awaiting; scan the wallet that
+    // received the key and invalidate its key inventory even if this route is
+    // removed while the backend call is in flight.
+    final container = ProviderScope.containerOf(context, listen: false);
     final importer = ref.read(spendingKeyImporterProvider);
     final rescan = ref.read(importedKeyRescanProvider);
     try {
@@ -125,6 +127,7 @@ class _ImportSpendingKeyScreenState
           birthdayHeight: birthday!,
         );
         _imported = (walletId: walletId, keyId: keyId, birthday: birthday);
+        container.invalidate(walletKeyGroupsProvider(walletId));
         if (mounted) {
           _keyController.clear();
           _revealKey = false;

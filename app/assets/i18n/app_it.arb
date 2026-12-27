@@ -1900,5 +1900,15 @@
   "Viewing keys": "Chiavi di visualizzazione",
   "Viewing keys (read-only, cannot spend)": "Chiavi di visualizzazione (sola lettura, non possono spendere)",
   "Wallet actions": "Azioni portafoglio",
-  "Wallet: {walletName}": "Portafoglio: {walletName}"
+  "Wallet: {walletName}": "Portafoglio: {walletName}",
+  "Checking keys...": "Verifica delle chiavi in corso...",
+  "Checking wallet keys before removal...": "Verifica delle chiavi del portafoglio prima della rimozione...",
+  "Could not load key details": "Impossibile caricare i dettagli delle chiavi",
+  "Could not load key details. Tap to retry.": "Impossibile caricare i dettagli delle chiavi. Tocca per riprovare.",
+  "Could not remove wallet. Please try again.": "Impossibile rimuovere il portafoglio. Riprova.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Impossibile verificare le chiavi di questo portafoglio prima di rimuoverlo. Riprova prima di rimuoverlo per non perdere le chiavi importate separatamente.",
+  "No keys found": "Nessuna chiave trovata",
+  "Retry key check": "Riprova controllo chiavi",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Questa operazione elimina \"{walletName}\" da questo dispositivo. Verifica i tuoi backup in Chiavi e indirizzi prima di rimuoverlo.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Le chiavi del portafoglio sono cambiate prima della rimozione. Controlla l’avviso di backup aggiornato e riprova."
 }

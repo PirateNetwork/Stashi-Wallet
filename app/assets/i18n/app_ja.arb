@@ -1900,5 +1900,15 @@
   "Viewing keys": "閲覧キー",
   "Viewing keys (read-only, cannot spend)": "閲覧キー（読み取り専用、送金不可）",
   "Wallet actions": "ウォレット操作",
-  "Wallet: {walletName}": "ウォレット: {walletName}"
+  "Wallet: {walletName}": "ウォレット: {walletName}",
+  "Checking keys...": "キーを確認中...",
+  "Checking wallet keys before removal...": "削除前にウォレットのキーを確認中...",
+  "Could not load key details": "キーの詳細を読み込めませんでした",
+  "Could not load key details. Tap to retry.": "キーの詳細を読み込めませんでした。タップして再試行してください。",
+  "Could not remove wallet. Please try again.": "ウォレットを削除できませんでした。もう一度お試しください。",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "削除前にこのウォレットのキーを確認できませんでした。個別にインポートしたキーを失わないよう、削除前に再試行してください。",
+  "No keys found": "キーが見つかりません",
+  "Retry key check": "キー確認を再試行",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "これにより「{walletName}」がこのデバイスから削除されます。削除前に「キーとアドレス」でバックアップを確認してください。",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "削除前にウォレットのキーが変更されました。更新されたバックアップ警告を確認してもう一度お試しください。"
 }

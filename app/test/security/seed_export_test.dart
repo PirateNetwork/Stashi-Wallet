@@ -54,6 +54,23 @@ class _SeedExportApi extends Fake implements RustLibApi {
   }
 
   @override
+  Future<List<KeyGroupInfo>> crateApiListKeyGroups({
+    required String walletId,
+  }) async => const [
+    KeyGroupInfo(
+      id: 1,
+      label: 'Primary account',
+      keyType: KeyTypeInfo.seed,
+      spendable: true,
+      hasSapling: true,
+      hasIronwood: true,
+      seedAccountIndex: 0,
+      birthdayHeight: 1,
+      createdAt: 0,
+    ),
+  ];
+
+  @override
   Future<MnemonicInspection> crateApiInspectMnemonic({
     required String mnemonic,
   }) async => const MnemonicInspection(

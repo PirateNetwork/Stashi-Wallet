@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,6 +122,7 @@ void main() {
       'hybrid': [_seedKeyGroup, _importedSpendingKeyGroup],
       'watch': [],
     },
+    Future<List<KeyGroupInfo>> Function(String walletId)? keyGroupsLoader,
     List<(String, int)>? recordedRescans,
     Size size = const Size(430, 932),
   }) async {
@@ -460,4 +463,161 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'view-only wallets skip key inventory lookups on render and removal',
+    (tester) async {
+      final queriedWalletIds = <String>[];
+      await pumpWalletHarness(
+        tester,
+        activeWalletId: 'watch',
+        wallets: const [_viewOnlyWallet, _dailySeedWallet],
+        keyGroupsLoader: (walletId) async {
+          queriedWalletIds.add(walletId);
+          return const [_seedKeyGroup];
+        },
+      );
+
+      // Only the non-watch-only wallet triggers a key inventory lookup.
+      expect(queriedWalletIds, ['daily']);
+
+      await tester.ensureVisible(_overflowMenuForWallet('watch'));
+      await tester.tap(_overflowMenuForWallet('watch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'This removes "Watch Vault" from this device. You will need its viewing key to add it again.',
+        ),
+        findsOneWidget,
+      );
+      expect(queriedWalletIds, ['daily']);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'failed inventory blocks destructive removal until retry succeeds and reloads fresh keys after import',
+    (tester) async {
+      var failLookup = true;
+      var keys = <KeyGroupInfo>[_seedKeyGroup];
+
+      await pumpWalletHarness(
+        tester,
+        activeWalletId: 'daily',
+        wallets: const [_dailySeedWallet],
+        keyGroupsLoader: (walletId) async {
+          if (failLookup) {
+            throw StateError('inventory unavailable');
+          }
+          return List<KeyGroupInfo>.from(keys);
+        },
+      );
+
+      // Row reflects error state without guessing backup capabilities.
+      expect(find.textContaining('Could not load key details'), findsOneWidget);
+      await tester.tap(_overflowMenuForWallet('daily'));
+      await tester.pumpAndSettle();
+      expect(find.text('Backup & keys'), findsNothing);
+      expect(find.text('Backup seed phrase'), findsNothing);
+      expect(find.text('Export spending keys'), findsNothing);
+      expect(find.text('Retry key check'), findsOneWidget);
+
+      // Opening Remove while inventory fails blocks destructive Remove and offers Retry.
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove wallet?'), findsOneWidget);
+      expect(
+        find.text(
+          "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ElevatedButton, 'Remove'), findsNothing);
+      expect(find.text('Remove'), findsNothing);
+      expect(find.text('Retry'), findsOneWidget);
+
+      // Simulate backend recovery with seed-only inventory and tap Retry.
+      failLookup = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This deletes "Daily Seed" from this device. Make sure you have the seed saved if you want it back.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Remove'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Simulate an imported spending key added to the same wallet before Remove is reopened.
+      keys = <KeyGroupInfo>[_seedKeyGroup, _importedSpendingKeyGroup];
+      await tester.tap(_overflowMenuForWallet('daily'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      // Fresh lookup on Remove picks up the imported key and displays the mixed warning.
+      expect(
+        find.text(
+          'This deletes "Daily Seed" from this device. Save both your recovery phrase and any separately imported spending keys. Your seed phrase alone cannot restore imported keys.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'loading inventory hides backup actions and blocks destructive removal until resolved',
+    (tester) async {
+      final pending = Completer<List<KeyGroupInfo>>();
+      await pumpWalletHarness(
+        tester,
+        activeWalletId: 'daily',
+        wallets: const [_dailySeedWallet],
+        keyGroupsLoader: (_) => pending.future,
+      );
+
+      expect(find.textContaining('Checking keys...'), findsOneWidget);
+      await tester.tap(_overflowMenuForWallet('daily'));
+      await tester.pumpAndSettle();
+      expect(find.text('Backup & keys'), findsNothing);
+      expect(find.text('Backup seed phrase'), findsNothing);
+      expect(find.text('Export spending keys'), findsNothing);
+
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Remove wallet?'), findsOneWidget);
+      expect(
+        find.text('Checking wallet keys before removal...'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text('Remove'),
+        ),
+        findsNothing,
+      );
+
+      // Resolve with legitimately empty inventory: shows verify-backups warning without assuming seed.
+      pending.complete(const <KeyGroupInfo>[]);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This deletes "Daily Seed" from this device. Verify your backups under Keys & addresses before removing it.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    },
+  );
 }

@@ -235,25 +235,22 @@ final activeWalletMetaProvider = Provider<WalletMeta?>((ref) {
 
 /// Key groups for a specific wallet, used to resolve seed vs. imported-key
 /// capabilities without mutating the active wallet selection.
-final walletKeyGroupsProvider =
-    FutureProvider.family<List<KeyGroupInfo>, WalletId>((ref, walletId) async {
+///
+/// Errors propagate via Riverpod's [AsyncValue.error] so callers never act on
+/// guessed defaults when key inventory cannot be verified.
+final walletKeyGroupsProvider = FutureProvider.autoDispose
+    .family<List<KeyGroupInfo>, WalletId>((ref, walletId) async {
       if (ref.watch(decoyModeProvider)) {
         return DecoyData.keyGroups();
       }
-      try {
-        return await FfiBridge.listKeyGroups(walletId);
-      } catch (_) {
-        // Isolated widget tests that do not initialize FFI fall back safely.
-        return const <KeyGroupInfo>[];
-      }
+      await ref.watch(rustInitProvider.future);
+      return FfiBridge.listKeyGroups(walletId);
     });
 
 /// Refresh wallets list
 final refreshWalletsProvider = Provider<void Function()>((ref) {
   return () {
-    ref
-      ..invalidate(walletsProvider)
-      ..invalidate(walletKeyGroupsProvider);
+    ref.invalidate(walletsProvider);
   };
 });
 
@@ -262,7 +259,6 @@ final refreshWalletRuntimeProvider = Provider<void Function()>((ref) {
   return () {
     ref
       ..invalidate(walletsProvider)
-      ..invalidate(walletKeyGroupsProvider)
       ..invalidate(balanceProvider)
       ..invalidate(balanceStreamProvider)
       ..invalidate(transactionsProvider)
@@ -1329,6 +1325,7 @@ class AppUnlockedNotifier extends Notifier<bool> {
         ref.read(walletsExistProvider).value == true ||
         ref.read(hasAppPassphraseProvider).value == true;
     state = false;
+    ref.invalidate(walletKeyGroupsProvider);
     final lockBackend = ref.read(lockAppProvider);
     return _session.lock(lockBackend);
   }
@@ -1377,7 +1374,8 @@ final unlockAppProvider = Provider<AppUnlock>((ref) {
         ref
           ..invalidate(activeWalletProvider)
           ..invalidate(walletsProvider)
-          ..invalidate(walletsExistProvider);
+          ..invalidate(walletsExistProvider)
+          ..invalidate(walletKeyGroupsProvider);
         unawaited(
           BirthdayUpdateService.resumePendingUpdates(
             onWalletsUpdated: ref.read(refreshWalletsProvider),

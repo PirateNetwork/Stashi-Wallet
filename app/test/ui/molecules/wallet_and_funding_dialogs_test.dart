@@ -183,6 +183,21 @@ void main() {
                   ),
                 ],
               ),
+              walletKeyGroupsProvider.overrideWith(
+                (ref, walletId) async => const [
+                  KeyGroupInfo(
+                    id: 1,
+                    label: 'Primary account',
+                    keyType: KeyTypeInfo.seed,
+                    spendable: true,
+                    hasSapling: true,
+                    hasIronwood: true,
+                    seedAccountIndex: 0,
+                    birthdayHeight: 3500000,
+                    createdAt: 0,
+                  ),
+                ],
+              ),
             ],
             child: _app(
               Builder(

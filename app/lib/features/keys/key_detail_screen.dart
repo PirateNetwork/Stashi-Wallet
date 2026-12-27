@@ -370,6 +370,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         keyId: key.id,
       );
       if (!mounted || _walletId != walletId || widget.keyId != key.id) return;
+      ref.invalidate(walletKeyGroupsProvider(walletId));
       ref.read(refreshWalletRuntimeProvider)();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

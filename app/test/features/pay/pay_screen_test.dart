@@ -33,6 +33,18 @@ const _viewOnly = WalletMeta(
   networkType: 'mainnet',
 );
 
+const _dailySeedKey = KeyGroupInfo(
+  id: 1,
+  label: 'Primary account',
+  keyType: KeyTypeInfo.seed,
+  spendable: true,
+  hasSapling: true,
+  hasIronwood: true,
+  seedAccountIndex: 0,
+  birthdayHeight: 1,
+  createdAt: 0,
+);
+
 class _Active extends ActiveWalletNotifier {
   @override
   String? build() => 'daily';
@@ -79,6 +91,10 @@ void main() {
         overrides: [
           activeWalletProvider.overrideWith(_Active.new),
           walletsProvider.overrideWith((ref) async => wallets),
+          walletKeyGroupsProvider.overrideWith(
+            (ref, walletId) async =>
+                walletId == _daily.id ? const [_dailySeedKey] : const [],
+          ),
           balanceStreamProvider.overrideWith(
             balances ??
                 (ref) => Stream.value(
@@ -246,7 +262,7 @@ void main() {
         find.text(
           Uri(
             path: '/settings/export-seed',
-            queryParameters: {'walletId': _daily.id, 'walletName': _daily.name},
+            queryParameters: {'walletId': _daily.id},
           ).toString(),
         ),
         findsOneWidget,

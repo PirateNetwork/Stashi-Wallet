@@ -1900,5 +1900,15 @@
   "Viewing keys": "देखने की कुंजियाँ",
   "Viewing keys (read-only, cannot spend)": "देखने की कुंजियाँ (केवल पठन, खर्च नहीं कर सकतीं)",
   "Wallet actions": "वॉलेट क्रियाएँ",
-  "Wallet: {walletName}": "वॉलेट: {walletName}"
+  "Wallet: {walletName}": "वॉलेट: {walletName}",
+  "Checking keys...": "कुंजियों की जाँच हो रही है...",
+  "Checking wallet keys before removal...": "हटाने से पहले वॉलेट कुंजियों की जाँच हो रही है...",
+  "Could not load key details": "कुंजी विवरण लोड नहीं हो सका",
+  "Could not load key details. Tap to retry.": "कुंजी विवरण लोड नहीं हो सका। पुनः प्रयास के लिए टैप करें।",
+  "Could not remove wallet. Please try again.": "वॉलेट हटाया नहीं जा सका। कृपया पुनः प्रयास करें।",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "हटाने से पहले इस वॉलेट की कुंजियों की पुष्टि नहीं हो सकी। हटाने से पहले पुनः प्रयास करें ताकि अलग से आयात की गई कुंजियाँ न खो जाएँ।",
+  "No keys found": "कोई कुंजी नहीं मिली",
+  "Retry key check": "कुंजी जाँच पुनः करें",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "यह इस डिवाइस से \"{walletName}\" को हटा देगा। हटाने से पहले कुंजियाँ और पते में अपने बैकअप की जाँच कर लें।",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "हटाने से पहले वॉलेट की कुंजियाँ बदल गईं। अद्यतन बैकअप चेतावनी देखें और पुनः प्रयास करें।"
 }

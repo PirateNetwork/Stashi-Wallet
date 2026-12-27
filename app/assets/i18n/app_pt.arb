@@ -1900,5 +1900,15 @@
   "Viewing keys": "Chaves de visualização",
   "Viewing keys (read-only, cannot spend)": "Chaves de visualização (só de leitura, não permitem gastar)",
   "Wallet actions": "Ações da carteira",
-  "Wallet: {walletName}": "Carteira: {walletName}"
+  "Wallet: {walletName}": "Carteira: {walletName}",
+  "Checking keys...": "Verificando chaves...",
+  "Checking wallet keys before removal...": "Verificando as chaves da carteira antes da remoção...",
+  "Could not load key details": "Não foi possível carregar os detalhes das chaves",
+  "Could not load key details. Tap to retry.": "Não foi possível carregar os detalhes das chaves. Toque para tentar novamente.",
+  "Could not remove wallet. Please try again.": "Não foi possível remover a carteira. Tente novamente.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Não foi possível verificar as chaves desta carteira antes de removê-la. Tente novamente antes de remover para não perder chaves importadas separadamente.",
+  "No keys found": "Nenhuma chave encontrada",
+  "Retry key check": "Repetir verificação de chaves",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Isso exclui \"{walletName}\" deste dispositivo. Verifique seus backups em Chaves e endereços antes de removê-la.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "As chaves da carteira mudaram antes da remoção. Revise o aviso de backup atualizado e tente novamente."
 }

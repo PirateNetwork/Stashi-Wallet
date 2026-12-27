@@ -148,6 +148,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
         archived: archived,
       );
       if (!mounted || _walletId != wallet || _isDecoy) return;
+      ref.invalidate(walletKeyGroupsProvider(wallet));
       _refresh();
     } catch (error) {
       if (!mounted || _walletId != wallet || _isDecoy) return;
@@ -442,6 +443,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
         walletId: walletId,
         count: count,
       );
+      ref.invalidate(walletKeyGroupsProvider(walletId));
       ref.read(refreshWalletRuntimeProvider)();
       _refresh();
       await ref.read(rescanWalletProvider)(walletId, birthdayHeight);

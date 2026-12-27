@@ -1900,5 +1900,15 @@
   "Viewing keys": "查看密钥",
   "Viewing keys (read-only, cannot spend)": "查看密钥（只读，无法动用资金）",
   "Wallet actions": "钱包操作",
-  "Wallet: {walletName}": "钱包：{walletName}"
+  "Wallet: {walletName}": "钱包：{walletName}",
+  "Checking keys...": "正在检查密钥...",
+  "Checking wallet keys before removal...": "正在移除前检查钱包密钥...",
+  "Could not load key details": "无法加载密钥详情",
+  "Could not load key details. Tap to retry.": "无法加载密钥详情。点击重试。",
+  "Could not remove wallet. Please try again.": "无法移除钱包，请重试。",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "无法在移除前验证此钱包的密钥。请在移除前重试，以免丢失单独导入的密钥。",
+  "No keys found": "未找到密钥",
+  "Retry key check": "重试密钥检查",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "这将从此设备删除“{walletName}”。请在移除前前往“密钥和地址”核对您的备份。",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "钱包密钥在移除前已发生变化。请查看更新后的备份提示后再试。"
 }

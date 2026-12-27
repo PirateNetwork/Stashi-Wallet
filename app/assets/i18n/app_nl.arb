@@ -1900,5 +1900,15 @@
   "Viewing keys": "Inzagesleutels",
   "Viewing keys (read-only, cannot spend)": "Inzagesleutels (alleen-lezen, kan niet uitgeven)",
   "Wallet actions": "Walletacties",
-  "Wallet: {walletName}": "Wallet: {walletName}"
+  "Wallet: {walletName}": "Wallet: {walletName}",
+  "Checking keys...": "Sleutels controleren...",
+  "Checking wallet keys before removal...": "Walletsleutels controleren vóór verwijdering...",
+  "Could not load key details": "Kan sleutelgegevens niet laden",
+  "Could not load key details. Tap to retry.": "Kan sleutelgegevens niet laden. Tik om opnieuw te proberen.",
+  "Could not remove wallet. Please try again.": "Kan wallet niet verwijderen. Probeer het opnieuw.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Kan de sleutels van deze wallet niet controleren vóór verwijdering. Probeer opnieuw voordat u verwijdert, zodat u geen afzonderlijk geïmporteerde sleutels verliest.",
+  "No keys found": "Geen sleutels gevonden",
+  "Retry key check": "Sleutelcontrole opnieuw proberen",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Hiermee wordt \"{walletName}\" van dit apparaat verwijderd. Controleer uw back-ups onder Sleutels en adressen voordat u deze verwijdert.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "De walletsleutels zijn gewijzigd vóór verwijdering. Bekijk de bijgewerkte back-upwaarschuwing en probeer het opnieuw."
 }

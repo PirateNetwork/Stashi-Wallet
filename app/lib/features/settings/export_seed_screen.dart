@@ -258,13 +258,11 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
   /// Step 1: Full-screen warning
   Widget _buildWarningStep() {
-    final hasImportedKeys =
-        ref
-            .watch(walletKeyGroupsProvider(widget.walletId))
-            .asData
-            ?.value
-            .hasImportedSpendingKeyGroups ??
-        false;
+    final inventoryAsync = ref.watch(walletKeyGroupsProvider(widget.walletId));
+    final hasImportedKeys = switch (inventoryAsync) {
+      AsyncData(:final value) => value.hasImportedSpendingKeyGroups,
+      _ => false,
+    };
     return _centeredStep(
       Column(
         mainAxisAlignment: MainAxisAlignment.center,

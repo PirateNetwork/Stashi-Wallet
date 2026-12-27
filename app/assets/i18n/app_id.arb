@@ -1900,5 +1900,15 @@
   "Viewing keys": "Viewing key",
   "Viewing keys (read-only, cannot spend)": "Viewing key (baca-saja, tidak dapat membelanjakan)",
   "Wallet actions": "Tindakan dompet",
-  "Wallet: {walletName}": "Dompet: {walletName}"
+  "Wallet: {walletName}": "Dompet: {walletName}",
+  "Checking keys...": "Memeriksa kunci...",
+  "Checking wallet keys before removal...": "Memeriksa kunci dompet sebelum menghapus...",
+  "Could not load key details": "Tidak dapat memuat detail kunci",
+  "Could not load key details. Tap to retry.": "Tidak dapat memuat detail kunci. Ketuk untuk mencoba lagi.",
+  "Could not remove wallet. Please try again.": "Tidak dapat menghapus dompet. Silakan coba lagi.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Tidak dapat memverifikasi kunci dompet ini sebelum menghapusnya. Coba lagi sebelum menghapus agar Anda tidak kehilangan kunci yang diimpor secara terpisah.",
+  "No keys found": "Tidak ada kunci ditemukan",
+  "Retry key check": "Ulangi pemeriksaan kunci",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Ini akan menghapus \"{walletName}\" dari perangkat ini. Periksa cadangan Anda di Kunci & alamat sebelum menghapusnya.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kunci dompet berubah sebelum penghapusan. Tinjau peringatan cadangan terbaru lalu coba lagi."
 }

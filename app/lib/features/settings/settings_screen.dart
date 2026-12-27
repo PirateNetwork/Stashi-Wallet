@@ -167,31 +167,56 @@ class SettingsScreen extends ConsumerWidget {
               Consumer(
                 builder: (context, ref, _) {
                   final wallet = ref.watch(activeWalletMetaProvider);
-                  final keys = wallet == null
+                  final inventoryAsync = wallet == null || wallet.watchOnly
                       ? null
-                      : ref
-                            .watch(walletKeyGroupsProvider(wallet.id))
-                            .asData
-                            ?.value;
-                  final capabilities = wallet == null
+                      : ref.watch(walletKeyGroupsProvider(wallet.id));
+                  final inventoryState = wallet == null
                       ? null
-                      : WalletKeyInventoryCapabilities.fromWalletAndKeys(
+                      : WalletKeyInventoryState.resolve(
                           wallet: wallet,
-                          keys: keys,
+                          inventory: inventoryAsync,
                         );
-                  final canExportSeed =
-                      wallet != null && (capabilities?.hasSeed ?? false);
-                  final subtitle = wallet == null
-                      ? 'No active wallet'.tr
-                      : wallet.watchOnly
-                      ? 'Unavailable for view-only wallets'.tr
-                      : !(capabilities?.hasSeed ?? true)
-                      ? 'No recovery phrase. Export keys under Keys & addresses.'
-                            .tr
-                      : (capabilities?.hasImportedSpendingKeys ?? false)
-                      ? 'View your recovery phrase (imported keys need separate backup)'
-                            .tr
-                      : 'View your recovery phrase'.tr;
+                  final (
+                    String subtitle,
+                    VoidCallback? onTap,
+                    Widget? trailing,
+                  ) = switch (inventoryState) {
+                    null => ('No active wallet'.tr, null, null),
+                    WalletKeyInventoryLoading() => (
+                      'Checking keys...'.tr,
+                      null,
+                      null,
+                    ),
+                    WalletKeyInventoryError() => (
+                      'Could not load key details. Tap to retry.'.tr,
+                      () => ref.invalidate(walletKeyGroupsProvider(wallet!.id)),
+                      const PIcon(Icons.refresh_outlined),
+                    ),
+                    WalletKeyInventoryReady(:final capabilities)
+                        when capabilities.isWatchOnly =>
+                      ('Unavailable for view-only wallets'.tr, null, null),
+                    WalletKeyInventoryReady(:final capabilities)
+                        when !capabilities.hasSeed =>
+                      (
+                        'No recovery phrase. Export keys under Keys & addresses.'
+                            .tr,
+                        null,
+                        null,
+                      ),
+                    WalletKeyInventoryReady(:final capabilities) => (
+                      capabilities.hasImportedSpendingKeys
+                          ? 'View your recovery phrase (imported keys need separate backup)'
+                                .tr
+                          : 'View your recovery phrase'.tr,
+                      () => context.push(
+                        Uri(
+                          path: '/settings/export-seed',
+                          queryParameters: {'walletId': wallet!.id},
+                        ).toString(),
+                      ),
+                      const PIcon(Icons.chevron_right),
+                    ),
+                  };
                   return PListTile(
                     leading: PIcon(
                       Icons.key_outlined,
@@ -199,16 +224,8 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     title: 'Backup seed phrase'.tr,
                     subtitle: subtitle,
-                    onTap: !canExportSeed
-                        ? null
-                        : () => context.push(
-                            '/settings/export-seed'
-                            '?walletId=${wallet.id}'
-                            '&walletName=${Uri.encodeComponent(wallet.name)}',
-                          ),
-                    trailing: canExportSeed
-                        ? const PIcon(Icons.chevron_right)
-                        : null,
+                    onTap: onTap,
+                    trailing: trailing,
                   );
                 },
               ),

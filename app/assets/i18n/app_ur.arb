@@ -1900,5 +1900,15 @@
   "Viewing keys": "دیکھنے کی کلیدیں",
   "Viewing keys (read-only, cannot spend)": "دیکھنے کی کلیدیں (صرف مطالعہ، خرچ نہیں کر سکتیں)",
   "Wallet actions": "والیٹ اقدامات",
-  "Wallet: {walletName}": "والیٹ: {walletName}"
+  "Wallet: {walletName}": "والیٹ: {walletName}",
+  "Checking keys...": "کلیدیں چیک ہو رہی ہیں...",
+  "Checking wallet keys before removal...": "ہٹانے سے پہلے والیٹ کی کلیدیں چیک کی جا رہی ہیں...",
+  "Could not load key details": "کلید کی تفصیلات لوڈ نہیں ہو سکیں",
+  "Could not load key details. Tap to retry.": "کلید کی تفصیلات لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کے لیے ٹیپ کریں۔",
+  "Could not remove wallet. Please try again.": "والیٹ ہٹایا نہیں جا سکا۔ براہ کرم دوبارہ کوشش کریں۔",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "ہٹانے سے پہلے اس والیٹ کی کلیدوں کی تصدیق نہیں ہو سکی۔ ہٹانے سے پہلے دوبارہ کوشش کریں تاکہ الگ سے درآمد شدہ کلیدیں ضائع نہ ہوں۔",
+  "No keys found": "کوئی کلید نہیں ملی",
+  "Retry key check": "کلید کی جانچ دوبارہ کریں",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "یہ اس آلے سے \"{walletName}\" کو حذف کر دے گا۔ ہٹانے سے پہلے چابیاں اور پتے میں اپنے بیک اپ کی تصدیق کریں۔",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "ہٹانے سے پہلے والیٹ کی کلیدیں تبدیل ہو گئیں۔ تازہ بیک اپ انتباہ دیکھیں اور دوبارہ کوشش کریں۔"
 }

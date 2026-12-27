@@ -1900,5 +1900,15 @@
   "Viewing keys": "Viewing keys",
   "Viewing keys (read-only, cannot spend)": "Viewing keys (read-only, cannot spend)",
   "Wallet actions": "Wallet actions",
-  "Wallet: {walletName}": "Wallet: {walletName}"
+  "Wallet: {walletName}": "Wallet: {walletName}",
+  "Checking keys...": "Checking keys...",
+  "Checking wallet keys before removal...": "Checking wallet keys before removal...",
+  "Could not load key details": "Could not load key details",
+  "Could not load key details. Tap to retry.": "Could not load key details. Tap to retry.",
+  "Could not remove wallet. Please try again.": "Could not remove wallet. Please try again.",
+  "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.": "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys.",
+  "No keys found": "No keys found",
+  "Retry key check": "Retry key check",
+  "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.",
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Wallet keys changed before removal. Review the updated backup warning and try again."
 }
