@@ -434,7 +434,8 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
 
   @override
   Widget build(BuildContext context) {
-    if (kAtomicSwapsEnabled) {
+    // The read-only preview must not start the trading engine.
+    if (!kKdfReloadedPreviewEnabled) {
       ref.watch(kdfSwapWarmupProvider);
     }
     final router = ref.watch(appRouterProvider);

@@ -112,6 +112,7 @@ Widget _testApp({
     retry: (_, _) => null,
     key: key,
     overrides: [
+      allowKomodoSwapApisProvider.overrideWithValue(true),
       activeWalletMetaProvider.overrideWithValue(
         WalletMeta(
           id: 'wallet-1',
@@ -804,6 +805,7 @@ void main() {
         for (final path in [
           '/send',
           '/receive',
+          '/swap',
           '/payment-disclosure',
           '/activity',
         ])
@@ -848,7 +850,13 @@ void main() {
     await tester.tap(find.text('More tools'));
     await tester.pumpAndSettle();
     expect(find.text('Verify payment'), findsOneWidget);
-    expect(find.text('Unavailable in this release'), findsOneWidget);
+    await tester.tap(find.text('Swap'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opened /swap'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More tools'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verify payment'));
     await tester.pumpAndSettle();
     expect(find.text('Opened /payment-disclosure'), findsOneWidget);

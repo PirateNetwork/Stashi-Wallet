@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
-import 'package:pirate_wallet/core/swaps/swap_availability.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/routes/app_router.dart';
 
@@ -111,7 +110,6 @@ void main() {
           expectedPath == '/swap',
         );
       },
-      skip: !kAtomicSwapsEnabled,
     );
   }
 }

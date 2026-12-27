@@ -1537,7 +1537,6 @@
   "Unable to verify passphrase.": "Unable to verify passphrase.",
   "Unavailable": "Unavailable",
   "Unavailable (Connection Failed)": "Unavailable (Connection Failed)",
-  "Unavailable in this release": "Unavailable in this release",
   "Unencrypted connection (not recommended)": "Unencrypted connection (not recommended)",
   "Unfilled order cancelled. Remaining swap funds can be withdrawn.": "Unfilled order cancelled. Remaining swap funds can be withdrawn.",
   "Unfilled remainder cancelled. Started swaps are still being settled and delivered.": "Unfilled remainder cancelled. Started swaps are still being settled and delivered.",

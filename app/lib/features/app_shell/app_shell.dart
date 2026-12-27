@@ -8,12 +8,10 @@ import '../../ui/molecules/wallet_switcher.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_nav.dart';
 import '../../ui/organisms/p_scaffold.dart';
-import '../../core/swaps/swap_providers.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../core/services/address_rotation_service.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import '../../core/platform/platform_utils.dart';
-import '../../core/swaps/swap_availability.dart';
 import '../settings/providers/preferences_providers.dart';
 import 'desktop_status_bar.dart';
 
@@ -106,9 +104,6 @@ class AppShell extends ConsumerWidget {
       ..watch(syncCompletionRotationWatcherProvider)
       ..watch(walletInitRotationWatcherProvider)
       ..watch(localePreferenceProvider);
-    if (kAtomicSwapsEnabled) {
-      ref.watch(kdfSwapWarmupProvider);
-    }
     final desktopLayout =
         isDesktopPlatform && !PSpacing.isHandset(MediaQuery.sizeOf(context));
     final currentIndex = _locationToIndex(location);

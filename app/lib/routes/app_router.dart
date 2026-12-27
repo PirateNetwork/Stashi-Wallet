@@ -377,9 +377,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/swap',
         name: 'swap',
         redirect: (_, _) async {
-          if (!(kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled)) {
-            return '/pay';
-          }
           await Future.wait([
             ref.read(externalApiMasterProvider.notifier).initialLoad,
             ref.read(externalKomodoSwapApiProvider.notifier).initialLoad,
@@ -697,13 +694,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
-  if (kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled) {
-    ref.listen(allowKomodoSwapApisProvider, (_, _) => router.refresh());
-  }
-  ref.onDispose(() {
-    router.dispose();
-    authenticationChanges.dispose();
-  });
+  ref
+    ..listen(allowKomodoSwapApisProvider, (_, _) => router.refresh())
+    ..onDispose(() {
+      router.dispose();
+      authenticationChanges.dispose();
+    });
   return router;
 });
 

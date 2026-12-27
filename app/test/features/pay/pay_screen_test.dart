@@ -136,20 +136,18 @@ void main() {
       final swap = find
           .ancestor(of: find.text('Swap'), matching: find.byType(InkWell))
           .first;
-      final availableInBuild =
-          kAtomicSwapsEnabled || kKdfReloadedPreviewEnabled;
-      final enabled = availableInBuild && swapsAllowed;
-      expect(tester.widget<InkWell>(swap).onTap != null, enabled);
-      if (enabled) await tester.tap(find.text('Swap'));
-      expect(activated, ['send', 'receive', 'verify', if (enabled) 'swap']);
-      expect(
-        find.text('Unavailable in this release'),
-        availableInBuild ? findsNothing : findsOneWidget,
-      );
-      expect(
-        find.text('Disabled'),
-        availableInBuild && !swapsAllowed ? findsOneWidget : findsNothing,
-      );
+      expect(tester.widget<InkWell>(swap).onTap != null, swapsAllowed);
+      final label = kKdfReloadedPreviewEnabled
+          ? 'Browse swap markets'
+          : 'Swap ARRR';
+      expect(find.text(swapsAllowed ? label : 'Disabled'), findsOneWidget);
+      if (swapsAllowed) await tester.tap(find.text('Swap'));
+      expect(activated, [
+        'send',
+        'receive',
+        'verify',
+        if (swapsAllowed) 'swap',
+      ]);
     });
   }
 

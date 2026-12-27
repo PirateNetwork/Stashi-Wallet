@@ -128,7 +128,7 @@ bash "$SCRIPT_DIR/prepare-flutter-build.sh" android
 # and target ABIs on every attempt.
 build_flutter_release() {
     bash "$SCRIPT_DIR/gradle-with-rate-limit-retry.sh" flutter build "$@" \
-        --release --dart-define=STASHI_ENABLE_SWAPS=true \
+        --release \
         --dart-define="PIRATE_RELEASE_TAG=${GITHUB_REF_NAME:-}"
 }
 

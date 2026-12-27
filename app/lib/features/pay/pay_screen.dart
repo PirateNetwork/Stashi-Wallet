@@ -184,13 +184,10 @@ class _SwapToolRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preview = kKdfReloadedPreviewEnabled;
-    final availableInBuild = kAtomicSwapsEnabled || preview;
-    final enabled = availableInBuild && ref.watch(allowKomodoSwapApisProvider);
+    final enabled = ref.watch(allowKomodoSwapApisProvider);
     return PaymentToolRow(
       title: 'Swap'.tr,
-      detail: !availableInBuild
-          ? 'Unavailable in this release'.tr
-          : !enabled
+      detail: !enabled
           ? 'Disabled'.tr
           : preview
           ? 'Browse swap markets'.tr
