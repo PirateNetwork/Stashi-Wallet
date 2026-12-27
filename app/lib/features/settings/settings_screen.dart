@@ -854,7 +854,9 @@ class _DebugLogExportState extends ConsumerState<_DebugLogExport> {
             dimension: 20,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
-        : PIcon(Platform.isLinux ? Icons.save_alt : Icons.ios_share),
+        : PIcon(
+            Platform.isLinux ? Icons.file_download_outlined : Icons.ios_share,
+          ),
     contentPadding: EdgeInsets.zero,
     title: Text(Platform.isLinux ? 'Export'.tr : 'Share'.tr),
   );
