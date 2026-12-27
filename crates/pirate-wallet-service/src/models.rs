@@ -956,6 +956,20 @@ pub struct KeyAddressInfo {
     pub color_tag: AddressBookColorTag,
 }
 
+/// Exported read-only viewing keys for a key group.
+///
+/// Intentionally omits spending-key fields so viewing-only exports never
+/// serialize or return spending-key material across service or FFI boundaries.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KeyViewingExportInfo {
+    /// Key group id
+    pub key_id: i64,
+    /// Sapling viewing key (xFVK) if available
+    pub sapling_viewing_key: Option<String>,
+    /// Ironwood viewing key if available
+    pub ironwood_viewing_key: Option<String>,
+}
+
 /// Exported key material for a key group
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyExportInfo {

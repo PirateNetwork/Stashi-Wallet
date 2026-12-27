@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1900797667;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1492377762;
 
 // Section: executor
 
@@ -901,6 +901,32 @@ fn wire__crate__api__export_key_group_keys_impl(
                     (move || {
                         let output_ok =
                             crate::api::export_key_group_keys(api_wallet_id, api_key_id)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__export_key_group_viewing_keys_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    wallet_id: impl CstDecode<String>,
+    key_id: impl CstDecode<i64>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "export_key_group_viewing_keys",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_wallet_id = wallet_id.cst_decode();
+            let api_key_id = key_id.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::export_key_group_viewing_keys(api_wallet_id, api_key_id)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -4613,6 +4639,20 @@ impl SseDecode for crate::models::KeyTypeInfo {
     }
 }
 
+impl SseDecode for crate::models::KeyViewingExportInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_keyId = <i64>::sse_decode(deserializer);
+        let mut var_saplingViewingKey = <Option<String>>::sse_decode(deserializer);
+        let mut var_ironwoodViewingKey = <Option<String>>::sse_decode(deserializer);
+        return crate::models::KeyViewingExportInfo {
+            key_id: var_keyId,
+            sapling_viewing_key: var_saplingViewingKey,
+            ironwood_viewing_key: var_ironwoodViewingKey,
+        };
+    }
+}
+
 impl SseDecode for crate::api::endpoint::LightdEndpoint {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5877,6 +5917,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::KeyTypeInfo> for crate::mo
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::models::KeyViewingExportInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key_id.into_into_dart().into_dart(),
+            self.sapling_viewing_key.into_into_dart().into_dart(),
+            self.ironwood_viewing_key.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::models::KeyViewingExportInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::models::KeyViewingExportInfo>
+    for crate::models::KeyViewingExportInfo
+{
+    fn into_into_dart(self) -> crate::models::KeyViewingExportInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::endpoint::LightdEndpoint {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6698,6 +6760,15 @@ impl SseEncode for crate::models::KeyTypeInfo {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::models::KeyViewingExportInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.key_id, serializer);
+        <Option<String>>::sse_encode(self.sapling_viewing_key, serializer);
+        <Option<String>>::sse_encode(self.ironwood_viewing_key, serializer);
     }
 }
 
@@ -7671,6 +7742,16 @@ mod io {
             }
         }
     }
+    impl CstDecode<crate::models::KeyViewingExportInfo> for wire_cst_key_viewing_export_info {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::models::KeyViewingExportInfo {
+            crate::models::KeyViewingExportInfo {
+                key_id: self.key_id.cst_decode(),
+                sapling_viewing_key: self.sapling_viewing_key.cst_decode(),
+                ironwood_viewing_key: self.ironwood_viewing_key.cst_decode(),
+            }
+        }
+    }
     impl CstDecode<crate::api::endpoint::LightdEndpoint> for wire_cst_lightd_endpoint {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::api::endpoint::LightdEndpoint {
@@ -8332,6 +8413,20 @@ mod io {
         }
     }
     impl Default for wire_cst_key_group_info {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+    impl NewWithNullPtr for wire_cst_key_viewing_export_info {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                key_id: Default::default(),
+                sapling_viewing_key: core::ptr::null_mut(),
+                ironwood_viewing_key: core::ptr::null_mut(),
+            }
+        }
+    }
+    impl Default for wire_cst_key_viewing_export_info {
         fn default() -> Self {
             Self::new_with_null_ptr()
         }
@@ -9031,6 +9126,15 @@ mod io {
         key_id: i64,
     ) {
         wire__crate__api__export_key_group_keys_impl(port_, wallet_id, key_id)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_pirate_wallet_wire__crate__api__export_key_group_viewing_keys(
+        port_: i64,
+        wallet_id: *mut wire_cst_list_prim_u_8_strict,
+        key_id: i64,
+    ) {
+        wire__crate__api__export_key_group_viewing_keys_impl(port_, wallet_id, key_id)
     }
 
     #[unsafe(no_mangle)]
@@ -10619,6 +10723,13 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_key_viewing_export_info {
+        key_id: i64,
+        sapling_viewing_key: *mut wire_cst_list_prim_u_8_strict,
+        ironwood_viewing_key: *mut wire_cst_list_prim_u_8_strict,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_lightd_endpoint {
         host: *mut wire_cst_list_prim_u_8_strict,
         port: u16,
@@ -11268,6 +11379,27 @@ mod web {
                 has_ironwood: self_.get(7).cst_decode(),
                 birthday_height: self_.get(8).cst_decode(),
                 created_at: self_.get(9).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::models::KeyViewingExportInfo>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::models::KeyViewingExportInfo {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                3,
+                "Expected 3 elements, got {}",
+                self_.length()
+            );
+            crate::models::KeyViewingExportInfo {
+                key_id: self_.get(0).cst_decode(),
+                sapling_viewing_key: self_.get(1).cst_decode(),
+                ironwood_viewing_key: self_.get(2).cst_decode(),
             }
         }
     }
@@ -12453,6 +12585,15 @@ mod web {
         key_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
         wire__crate__api__export_key_group_keys_impl(port_, wallet_id, key_id)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__export_key_group_viewing_keys(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        wallet_id: String,
+        key_id: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__export_key_group_viewing_keys_impl(port_, wallet_id, key_id)
     }
 
     #[wasm_bindgen]

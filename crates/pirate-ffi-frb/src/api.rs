@@ -729,6 +729,14 @@ pub fn add_next_seed_accounts(wallet_id: WalletId, count: u32) -> Result<Vec<u32
     service::add_next_seed_accounts(wallet_id, count)
 }
 
+/// Export only read-only viewing keys for a specific key group.
+pub fn export_key_group_viewing_keys(
+    wallet_id: WalletId,
+    key_id: i64,
+) -> Result<KeyViewingExportInfo> {
+    convert_from_service(service::export_key_group_viewing_keys(wallet_id, key_id)?)
+}
+
 /// Export viewing/spending keys for a specific key group.
 pub fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<KeyExportInfo> {
     convert_from_service(service::export_key_group_keys(wallet_id, key_id)?)

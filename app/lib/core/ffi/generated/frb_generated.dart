@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1900797667;
+  int get rustContentHash => -1492377762;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -216,6 +216,11 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiExportIronwoodViewingKey({required String walletId});
 
   Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+    required String walletId,
+    required PlatformInt64 keyId,
+  });
+
+  Future<KeyViewingExportInfo> crateApiExportKeyGroupViewingKeys({
     required String walletId,
     required PlatformInt64 keyId,
   });
@@ -1689,6 +1694,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "export_key_group_keys",
     argNames: ["walletId", "keyId"],
   );
+
+  @override
+  Future<KeyViewingExportInfo> crateApiExportKeyGroupViewingKeys({
+    required String walletId,
+    required PlatformInt64 keyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(walletId);
+          var arg1 = cst_encode_i_64(keyId);
+          return wire.wire__crate__api__export_key_group_viewing_keys(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_key_viewing_export_info,
+          decodeErrorData: dco_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiExportKeyGroupViewingKeysConstMeta,
+        argValues: [walletId, keyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiExportKeyGroupViewingKeysConstMeta =>
+      const TaskConstMeta(
+        debugName: "export_key_group_viewing_keys",
+        argNames: ["walletId", "keyId"],
+      );
 
   @override
   Future<List<PaymentDisclosure>> crateApiExportPaymentDisclosures({
@@ -5693,6 +5731,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  KeyViewingExportInfo dco_decode_key_viewing_export_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return KeyViewingExportInfo(
+      keyId: dco_decode_i_64(arr[0]),
+      saplingViewingKey: dco_decode_opt_String(arr[1]),
+      ironwoodViewingKey: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
   LightdEndpoint dco_decode_lightd_endpoint(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6711,6 +6762,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return KeyTypeInfo.values[inner];
+  }
+
+  @protected
+  KeyViewingExportInfo sse_decode_key_viewing_export_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_keyId = sse_decode_i_64(deserializer);
+    var var_saplingViewingKey = sse_decode_opt_String(deserializer);
+    var var_ironwoodViewingKey = sse_decode_opt_String(deserializer);
+    return KeyViewingExportInfo(
+      keyId: var_keyId,
+      saplingViewingKey: var_saplingViewingKey,
+      ironwoodViewingKey: var_ironwoodViewingKey,
+    );
   }
 
   @protected
@@ -7990,6 +8056,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_key_type_info(KeyTypeInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_key_viewing_export_info(
+    KeyViewingExportInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.keyId, serializer);
+    sse_encode_opt_String(self.saplingViewingKey, serializer);
+    sse_encode_opt_String(self.ironwoodViewingKey, serializer);
   }
 
   @protected

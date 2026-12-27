@@ -424,6 +424,15 @@ Future<Uint32List> addNextSeedAccounts({
   count: count,
 );
 
+/// Export only read-only viewing keys for a specific key group.
+Future<KeyViewingExportInfo> exportKeyGroupViewingKeys({
+  required String walletId,
+  required PlatformInt64 keyId,
+}) => RustLib.instance.api.crateApiExportKeyGroupViewingKeys(
+  walletId: walletId,
+  keyId: keyId,
+);
+
 /// Export viewing/spending keys for a specific key group.
 Future<KeyExportInfo> exportKeyGroupKeys({
   required String walletId,

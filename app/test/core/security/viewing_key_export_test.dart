@@ -16,18 +16,26 @@ class _ExportApi extends RestoredWalletApi {
   }) async => current;
 
   @override
-  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+  Future<KeyViewingExportInfo> crateApiExportKeyGroupViewingKeys({
     required String walletId,
     required int keyId,
   }) async {
     exportedId = keyId;
-    return KeyExportInfo(
+    return KeyViewingExportInfo(
       keyId: keyId,
       saplingViewingKey: missingKey ? null : 'zxviews1account$keyId',
       ironwoodViewingKey: missingKey
           ? null
           : 'pirate-extended-viewing-key1account$keyId',
     );
+  }
+
+  @override
+  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+    required String walletId,
+    required int keyId,
+  }) async {
+    fail('Viewing-key export must not call exportKeyGroupKeys');
   }
 }
 

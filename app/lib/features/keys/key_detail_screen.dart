@@ -11,21 +11,19 @@ import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart'
     show AddressBalanceInfo, KeyAddressInfo, KeyGroupInfo, KeyTypeInfo;
-import '../../core/security/biometric_auth.dart';
 import '../../core/security/clipboard_manager.dart';
 import '../../core/security/decoy_data.dart';
+import '../../core/security/sensitive_action_authorization.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
-import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
-import '../settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'key_capabilities.dart';
 import 'widgets/key_export_sheet.dart';
@@ -215,60 +213,35 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     }
   }
 
-  Future<bool> _authorizeSensitiveKeyAction(String reason) async {
-    if (ref.read(decoyModeProvider)) {
-      return true;
-    }
-    final biometricsEnabled = ref.read(biometricsEnabledProvider);
-    bool biometricAvailable = false;
-    try {
-      biometricAvailable = await ref.read(biometricAvailabilityProvider.future);
-    } catch (_) {
-      biometricAvailable = false;
-    }
-
-    if (biometricsEnabled && biometricAvailable) {
-      try {
-        final authenticated = await BiometricAuth.authenticate(
-          reason: reason,
-          biometricOnly: true,
-        );
-        if (authenticated) return true;
-      } catch (_) {
-        // Fall back to passphrase.
-      }
-    }
-
-    return _verifyPassphraseDialog();
-  }
-
-  Future<bool> _verifyPassphraseDialog() async {
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: AppColors.backgroundOverlay,
-      builder: (_) => const _PassphraseVerificationDialog(),
-    );
-    return result ?? false;
-  }
-
   Future<void> _exportKeys(KeyGroupInfo key) async {
     final walletId = _walletId;
     if (walletId == null) return;
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _error = null);
-    final authorized = await _authorizeSensitiveKeyAction(
-      'Verify identity to export keys'.tr,
+    final authorization = await authorizeSensitiveAction(
+      context,
+      reason: 'Verify identity to export keys'.tr,
     );
-    if (!authorized) return;
+    if (authorization == null ||
+        !mounted ||
+        !authorization.isStillValidForWallet(container, walletId) ||
+        _walletId != walletId ||
+        widget.keyId != key.id) {
+      return;
+    }
     try {
-      final isDecoy = ref.read(decoyModeProvider);
-      final export = isDecoy
+      final export = authorization.isDecoy
           ? DecoyData.exportKeyGroup(key.id)
           : await FfiBridge.exportKeyGroupKeys(
               walletId: walletId,
               keyId: key.id,
             );
-      if (!mounted) return;
+      if (!mounted ||
+          !authorization.isStillValidForWallet(container, walletId) ||
+          _walletId != walletId ||
+          widget.keyId != key.id) {
+        return;
+      }
 
       final hasAnyKey =
           (export.saplingViewingKey?.isNotEmpty ?? false) ||
@@ -281,23 +254,28 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         return;
       }
 
-      final resolvedWalletName = ref.read(walletMetaByIdProvider(walletId))?.name;
+      final resolvedWalletName =
+          ref.read(walletMetaByIdProvider(walletId))?.name;
       await showCategorizedKeyGroupExportDialog(
         context,
         keyGroup: key,
         export: export,
         walletName: resolvedWalletName,
+        walletId: walletId,
+        authorization: authorization,
       );
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => _error = walletOperationErrorMessage(
-            e,
-            fallback:
-                'Could not export the keys. Reopen this page and try again.'.tr,
-          ),
-        );
+      if (!mounted ||
+          !authorization.isStillValidForWallet(container, walletId)) {
+        return;
       }
+      setState(
+        () => _error = walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not export the keys. Reopen this page and try again.'.tr,
+        ),
+      );
     }
   }
 
@@ -348,14 +326,17 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     );
     if (!mounted || confirmed != true) return;
 
-    final authorized = await _authorizeSensitiveKeyAction(
-      'Verify identity to remove an imported key'.tr,
+    final container = ProviderScope.containerOf(context, listen: false);
+    final authorization = await authorizeSensitiveAction(
+      context,
+      reason: 'Verify identity to remove an imported key'.tr,
     );
     if (!mounted ||
-        !authorized ||
+        authorization == null ||
+        authorization.isDecoy ||
+        !authorization.isStillValidForWallet(container, walletId) ||
         _walletId != walletId ||
-        widget.keyId != key.id ||
-        _isDecoy) {
+        widget.keyId != key.id) {
       return;
     }
 
@@ -729,129 +710,6 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       address.address,
       dataType: ClipboardDataType.address,
       successMessage: 'Address copied. Clears in 60 seconds.'.tr,
-    );
-  }
-}
-
-class _PassphraseVerificationDialog extends StatefulWidget {
-  const _PassphraseVerificationDialog();
-
-  @override
-  State<_PassphraseVerificationDialog> createState() =>
-      _PassphraseVerificationDialogState();
-}
-
-class _PassphraseVerificationDialogState
-    extends State<_PassphraseVerificationDialog> {
-  final _controller = TextEditingController();
-  bool _isVerifying = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _verify() async {
-    final passphrase = _controller.text.trim();
-    if (passphrase.isEmpty) {
-      setState(() => _error = 'Enter your passphrase'.tr);
-      return;
-    }
-    setState(() {
-      _isVerifying = true;
-      _error = null;
-    });
-    try {
-      final ok = await FfiBridge.verifyAppPassphrase(passphrase);
-      if (!mounted) return;
-      if (ok) {
-        _controller.clear();
-        Navigator.of(context).pop(true);
-      } else {
-        setState(() {
-          _error = 'Passphrase is incorrect'.tr;
-          _isVerifying = false;
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unable to verify passphrase'.tr;
-        _isVerifying = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: AppColors.backgroundElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PSpacing.radiusXL),
-      ),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: 500,
-          maxHeight: MediaQuery.of(context).size.height * 0.84,
-        ),
-        padding: EdgeInsets.all(PSpacing.dialogPadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Verify passphrase'.tr,
-              style: PTypography.heading4(color: AppColors.textPrimary),
-            ),
-            SizedBox(height: PSpacing.md),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    PInput(
-                      controller: _controller,
-                      label: 'Passphrase'.tr,
-                      hint: 'Enter your wallet passphrase'.tr,
-                      obscureText: true,
-                      sensitive: true,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                    ),
-                    if (_error != null) ...[
-                      SizedBox(height: PSpacing.sm),
-                      Text(
-                        _error!,
-                        style: PTypography.bodySmall(color: AppColors.error),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: PSpacing.lg),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: PSpacing.sm,
-              runSpacing: PSpacing.sm,
-              children: [
-                PButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  variant: PButtonVariant.soft,
-                  child: Text('Cancel'.tr),
-                ),
-                PButton(
-                  onPressed: _isVerifying ? null : _verify,
-                  variant: PButtonVariant.primary,
-                  child: Text(_isVerifying ? 'Verifying...'.tr : 'Verify'.tr),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

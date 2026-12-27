@@ -109,7 +109,8 @@ class _UnlockedSession extends AppUnlockedNotifier {
 
 class _ExportDialogApi extends Fake implements RustLibApi {
   final verifiedPassphrases = <String>[];
-  final exportedCalls = <(String, int)>[];
+  final viewingExportCalls = <(String, int)>[];
+  final fullExportCalls = <(String, int)>[];
 
   @override
   Future<bool> crateApiVerifyAppPassphrase({required String passphrase}) async {
@@ -123,11 +124,24 @@ class _ExportDialogApi extends Fake implements RustLibApi {
   }) async => const [_seedKeyGroup];
 
   @override
+  Future<KeyViewingExportInfo> crateApiExportKeyGroupViewingKeys({
+    required String walletId,
+    required int keyId,
+  }) async {
+    viewingExportCalls.add((walletId, keyId));
+    return KeyViewingExportInfo(
+      keyId: keyId,
+      saplingViewingKey: 'zxviews1vaultsampleviewingkey',
+      ironwoodViewingKey: 'pirate-extended-viewing-key1vaultsample',
+    );
+  }
+
+  @override
   Future<KeyExportInfo> crateApiExportKeyGroupKeys({
     required String walletId,
     required int keyId,
   }) async {
-    exportedCalls.add((walletId, keyId));
+    fullExportCalls.add((walletId, keyId));
     return KeyExportInfo(
       keyId: keyId,
       saplingViewingKey: 'zxviews1vaultsampleviewingkey',
@@ -561,7 +575,8 @@ void main() {
         expect(find.text('Verify passphrase'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect(api.exportedCalls, isEmpty);
+        expect(api.viewingExportCalls, isEmpty);
+        expect(api.fullExportCalls, isEmpty);
 
         await tester.tap(find.byType(WalletSwitcherButton));
         await tester.pumpAndSettle();
@@ -574,7 +589,12 @@ void main() {
         await tester.tap(find.text('Verify'));
         await tester.pumpAndSettle();
         expect(find.text('zxviews1vaultsampleviewingkey'), findsOneWidget);
-        expect(api.exportedCalls, [('vault', 1)]);
+        expect(
+          find.text('secret-extended-key-main1vaultsamplespend'),
+          findsNothing,
+        );
+        expect(api.viewingExportCalls, [('vault', 1)]);
+        expect(api.fullExportCalls, isEmpty);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
 
@@ -589,7 +609,7 @@ void main() {
         expect(find.text('Reveal spending keys?'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect(api.exportedCalls, hasLength(1));
+        expect(api.fullExportCalls, isEmpty);
 
         await tester.tap(find.byType(WalletSwitcherButton));
         await tester.pumpAndSettle();
@@ -608,7 +628,8 @@ void main() {
           find.text('secret-extended-key-main1vaultsamplespend'),
           findsOneWidget,
         );
-        expect(api.exportedCalls, [('vault', 1), ('vault', 1)]);
+        expect(api.viewingExportCalls, [('vault', 1)]);
+        expect(api.fullExportCalls, [('vault', 1)]);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

@@ -35,6 +35,11 @@ class _BiometricsDisabled extends BiometricsPreferenceNotifier {
   bool build() => false;
 }
 
+class _UnlockedSession extends AppUnlockedNotifier {
+  @override
+  bool build() => true;
+}
+
 class _RemovalApi extends RestoredWalletApi {
   _RemovalApi({KeyTypeInfo keyType = KeyTypeInfo.importedSpending}) {
     keys
@@ -124,6 +129,7 @@ class _Harness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appUnlockedProvider.overrideWith(_UnlockedSession.new),
           activeWalletProvider.overrideWith(_Wallet.new),
           decoyModeProvider.overrideWith(_Mode.new),
           biometricsEnabledProvider.overrideWith(_BiometricsDisabled.new),

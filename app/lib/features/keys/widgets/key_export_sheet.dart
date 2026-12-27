@@ -6,19 +6,17 @@ import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/ffi/generated/models.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
 import '../../../core/providers/wallet_providers.dart';
-import '../../../core/security/biometric_auth.dart';
 import '../../../core/security/clipboard_manager.dart';
 import '../../../core/security/decoy_data.dart';
 import '../../../core/security/screenshot_protection.dart';
+import '../../../core/security/sensitive_action_authorization.dart';
 import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/atoms/p_icon.dart';
-import '../../../ui/atoms/p_input.dart';
 import '../../../ui/molecules/inline_explain.dart';
 import '../../../ui/molecules/p_dialog.dart';
-import '../../settings/providers/preferences_providers.dart';
 
 /// Modes for exporting key material from a wallet or key group.
 enum KeyExportScope {
@@ -32,63 +30,48 @@ enum KeyExportScope {
   allAvailable,
 }
 
-/// Authorizes a sensitive key operation using biometrics (if enabled) or the
-/// local app passphrase.
+/// Display entry for key export dialogs.
 ///
-/// Purpose: Reuses the standard biometric + passphrase gate before revealing
-/// viewing keys, spending keys, or removing imported keys.
-/// Inputs: [context], [ref], and localized biometric prompt [reason].
-/// Outputs: `true` if the user authenticated successfully; `false` otherwise.
-/// Side effects: Prompts OS biometric dialog or modal passphrase dialog.
-Future<bool> authorizeSensitiveKeyOperation(
-  BuildContext context, {
-  required String reason,
-}) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  if (container.read(decoyModeProvider)) {
-    return true;
-  }
+/// Viewing-only exports construct [KeyExportDisplayEntry.viewingOnly] directly
+/// from [KeyViewingExportInfo] so spending keys never cross FFI or enter Dart.
+class KeyExportDisplayEntry {
+  KeyExportDisplayEntry.viewingOnly({
+    required this.keyGroup,
+    required KeyViewingExportInfo viewingExport,
+  }) : saplingViewingKey = viewingExport.saplingViewingKey,
+       ironwoodViewingKey = viewingExport.ironwoodViewingKey,
+       saplingSpendingKey = null,
+       ironwoodSpendingKey = null;
 
-  final biometricsEnabled = container.read(biometricsEnabledProvider);
-  var biometricAvailable = false;
-  try {
-    biometricAvailable = await container.read(
-      biometricAvailabilityProvider.future,
-    );
-  } catch (_) {
-    biometricAvailable = false;
-  }
+  KeyExportDisplayEntry.full({
+    required this.keyGroup,
+    required KeyExportInfo export,
+  }) : saplingViewingKey = export.saplingViewingKey,
+       ironwoodViewingKey = export.ironwoodViewingKey,
+       saplingSpendingKey = export.saplingSpendingKey,
+       ironwoodSpendingKey = export.ironwoodSpendingKey;
 
-  if (biometricsEnabled && biometricAvailable) {
-    try {
-      final authenticated = await BiometricAuth.authenticate(
-        reason: reason,
-        biometricOnly: true,
-      );
-      if (authenticated) return true;
-    } catch (_) {
-      // Fall back to passphrase verification dialog.
-    }
-  }
+  final KeyGroupInfo keyGroup;
+  final String? saplingViewingKey;
+  final String? ironwoodViewingKey;
+  final String? saplingSpendingKey;
+  final String? ironwoodSpendingKey;
 
-  if (!context.mounted) return false;
-  final verified = await showDialog<bool>(
-    context: context,
-    barrierDismissible: true,
-    barrierColor: AppColors.of(context).backgroundOverlay,
-    builder: (_) => const _KeyExportPassphraseDialog(),
-  );
-  // Allow dialog exit animation before disposing or opening protected content.
-  await Future<void>.delayed(const Duration(milliseconds: 120));
-  return verified ?? false;
+  bool get hasViewingKey =>
+      (saplingViewingKey?.isNotEmpty ?? false) ||
+      (ironwoodViewingKey?.isNotEmpty ?? false);
+
+  bool get hasSpendingKey =>
+      (saplingSpendingKey?.isNotEmpty ?? false) ||
+      (ironwoodSpendingKey?.isNotEmpty ?? false);
 }
 
 /// Opens a wallet-scoped modal displaying all viewing keys for [wallet].
 ///
 /// Purpose: Allows inspecting both Sapling (`zxviews1…`) and Ironwood
 /// (`pirate-extended-viewing-key1…`) viewing keys for [wallet] without mutating
-/// the active wallet selection.
-/// Inputs: [context], [ref], and target [wallet].
+/// the active wallet selection or retrieving spending key material over FFI.
+/// Inputs: Surviving [context] and target [wallet].
 /// Outputs: Completes when the dialog is dismissed.
 /// Side effects: Requires biometric/passphrase auth and enables screenshot
 /// protection while keys are visible.
@@ -96,16 +79,17 @@ Future<void> showWalletViewingKeysDialog(
   BuildContext context, {
   required WalletMeta wallet,
 }) async {
-  final authorized = await authorizeSensitiveKeyOperation(
+  final authorization = await authorizeSensitiveAction(
     context,
     reason: 'Verify identity to export keys'.tr,
   );
-  if (!authorized || !context.mounted) return;
+  if (authorization == null || !context.mounted) return;
 
   await _showWalletKeyExportDialog(
     context,
     wallet: wallet,
     scope: KeyExportScope.viewingOnly,
+    authorization: authorization,
   );
 }
 
@@ -115,7 +99,7 @@ Future<void> showWalletViewingKeysDialog(
 /// Purpose: Gives users a direct, clearly warned path from `...` to back up
 /// spending keys, especially separately imported spending keys not covered by a
 /// recovery phrase.
-/// Inputs: [context], [ref], and target [wallet].
+/// Inputs: Surviving [context] and target [wallet].
 /// Outputs: Completes when cancelled or closed.
 /// Side effects: Shows high-risk warning, requires biometric/passphrase auth,
 /// and enables screenshot protection while keys are visible.
@@ -167,16 +151,17 @@ Future<void> showWalletSpendingKeysDialog(
   );
   if (proceed != true || !context.mounted) return;
 
-  final authorized = await authorizeSensitiveKeyOperation(
+  final authorization = await authorizeSensitiveAction(
     context,
     reason: 'Verify identity to export keys'.tr,
   );
-  if (!authorized || !context.mounted) return;
+  if (authorization == null || !context.mounted) return;
 
   await _showWalletKeyExportDialog(
     context,
     wallet: wallet,
     scope: KeyExportScope.spendingOnly,
+    authorization: authorization,
   );
 }
 
@@ -187,25 +172,30 @@ Future<void> showCategorizedKeyGroupExportDialog(
   required KeyGroupInfo keyGroup,
   required KeyExportInfo export,
   String? walletName,
+  WalletId? walletId,
+  SensitiveActionAuthorization? authorization,
 }) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (authorization != null &&
+      walletId != null &&
+      !authorization.isStillValidForWallet(container, walletId)) {
+    return;
+  }
+
   final protection = ScreenshotProtection.protect();
   try {
-    await PDialog.show<void>(
+    await showDialog<void>(
       context: context,
-      title: 'Export keys'.tr,
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.68,
-        ),
-        child: SingleChildScrollView(
-          child: CategorizedKeyExportContent(
-            entries: [(keyGroup: keyGroup, export: export)],
-            scope: KeyExportScope.allAvailable,
-            walletName: walletName,
-          ),
-        ),
+      barrierDismissible: true,
+      barrierColor: AppColors.of(context).backgroundOverlay,
+      builder: (_) => _SessionGuardedKeyExportDialog(
+        title: 'Export keys'.tr,
+        entries: [KeyExportDisplayEntry.full(keyGroup: keyGroup, export: export)],
+        scope: KeyExportScope.allAvailable,
+        walletName: walletName,
+        walletId: walletId,
+        authorization: authorization,
       ),
-      actions: [PDialogAction(label: 'Close'.tr)],
     );
   } finally {
     protection.dispose();
@@ -216,13 +206,22 @@ Future<void> _showWalletKeyExportDialog(
   BuildContext context, {
   required WalletMeta wallet,
   required KeyExportScope scope,
+  required SensitiveActionAuthorization authorization,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final isDecoy = container.read(decoyModeProvider);
+
+  bool stillAuthorized() =>
+      context.mounted &&
+      authorization.isStillValidForWallet(container, wallet.id);
+
+  if (!stillAuthorized()) return;
+
   try {
-    final groups = isDecoy
+    final groups = authorization.isDecoy
         ? DecoyData.keyGroups()
         : await FfiBridge.listKeyGroups(wallet.id);
+    if (!stillAuthorized()) return;
+
     final activeGroups = groups.where((g) => g.archivedAtHeight == null).where((
       g,
     ) {
@@ -232,33 +231,46 @@ Future<void> _showWalletKeyExportDialog(
       return true;
     }).toList();
 
-    final entries = <({KeyGroupInfo keyGroup, KeyExportInfo export})>[];
+    final entries = <KeyExportDisplayEntry>[];
     for (final group in activeGroups) {
-      final exported = isDecoy
-          ? DecoyData.exportKeyGroup(group.id)
-          : await FfiBridge.exportKeyGroupKeys(
-              walletId: wallet.id,
-              keyId: group.id,
-            );
+      if (!stillAuthorized()) return;
+
+      final KeyExportDisplayEntry entry;
+      if (scope == KeyExportScope.viewingOnly) {
+        final exported = authorization.isDecoy
+            ? DecoyData.exportKeyGroupViewingKeys(group.id)
+            : await FfiBridge.exportKeyGroupViewingKeys(
+                walletId: wallet.id,
+                keyId: group.id,
+              );
+        if (!stillAuthorized()) return;
+        entry = KeyExportDisplayEntry.viewingOnly(
+          keyGroup: group,
+          viewingExport: exported,
+        );
+      } else {
+        final exported = authorization.isDecoy
+            ? DecoyData.exportKeyGroup(group.id)
+            : await FfiBridge.exportKeyGroupKeys(
+                walletId: wallet.id,
+                keyId: group.id,
+              );
+        if (!stillAuthorized()) return;
+        entry = KeyExportDisplayEntry.full(keyGroup: group, export: exported);
+      }
+
       final hasMatching = switch (scope) {
-        KeyExportScope.viewingOnly =>
-          (exported.saplingViewingKey?.isNotEmpty ?? false) ||
-              (exported.ironwoodViewingKey?.isNotEmpty ?? false),
-        KeyExportScope.spendingOnly =>
-          (exported.saplingSpendingKey?.isNotEmpty ?? false) ||
-              (exported.ironwoodSpendingKey?.isNotEmpty ?? false),
+        KeyExportScope.viewingOnly => entry.hasViewingKey,
+        KeyExportScope.spendingOnly => entry.hasSpendingKey,
         KeyExportScope.allAvailable =>
-          (exported.saplingViewingKey?.isNotEmpty ?? false) ||
-              (exported.ironwoodViewingKey?.isNotEmpty ?? false) ||
-              (exported.saplingSpendingKey?.isNotEmpty ?? false) ||
-              (exported.ironwoodSpendingKey?.isNotEmpty ?? false),
+          entry.hasViewingKey || entry.hasSpendingKey,
       };
       if (hasMatching) {
-        entries.add((keyGroup: group, export: exported));
+        entries.add(entry);
       }
     }
 
-    if (!context.mounted) return;
+    if (!context.mounted || !stillAuthorized()) return;
     if (entries.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -275,30 +287,30 @@ Future<void> _showWalletKeyExportDialog(
       KeyExportScope.allAvailable => 'Export keys'.tr,
     };
 
+    final resolvedWalletName =
+        container.read(walletMetaByIdProvider(wallet.id))?.name ?? wallet.name;
+
     final protection = ScreenshotProtection.protect();
     try {
-      await PDialog.show<void>(
+      if (!context.mounted || !stillAuthorized()) return;
+      await showDialog<void>(
         context: context,
-        title: title,
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.68,
-          ),
-          child: SingleChildScrollView(
-            child: CategorizedKeyExportContent(
-              entries: entries,
-              scope: scope,
-              walletName: wallet.name,
-            ),
-          ),
+        barrierDismissible: true,
+        barrierColor: AppColors.of(context).backgroundOverlay,
+        builder: (_) => _SessionGuardedKeyExportDialog(
+          title: title,
+          entries: entries,
+          scope: scope,
+          walletName: resolvedWalletName,
+          walletId: wallet.id,
+          authorization: authorization,
         ),
-        actions: [PDialogAction(label: 'Close'.tr)],
       );
     } finally {
       protection.dispose();
     }
   } catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted || !stillAuthorized()) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -314,6 +326,90 @@ Future<void> _showWalletKeyExportDialog(
   }
 }
 
+class _SessionGuardedKeyExportDialog extends ConsumerStatefulWidget {
+  const _SessionGuardedKeyExportDialog({
+    required this.title,
+    required this.entries,
+    required this.scope,
+    this.walletName,
+    this.walletId,
+    this.authorization,
+  });
+
+  final String title;
+  final List<KeyExportDisplayEntry> entries;
+  final KeyExportScope scope;
+  final String? walletName;
+  final WalletId? walletId;
+  final SensitiveActionAuthorization? authorization;
+
+  @override
+  ConsumerState<_SessionGuardedKeyExportDialog> createState() =>
+      _SessionGuardedKeyExportDialogState();
+}
+
+class _SessionGuardedKeyExportDialogState
+    extends ConsumerState<_SessionGuardedKeyExportDialog> {
+  bool _dismissing = false;
+
+  bool _isSessionValid() {
+    final authorization = widget.authorization;
+    if (authorization == null) return true;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final walletId = widget.walletId;
+    return walletId == null
+        ? authorization.isStillValid(container)
+        : authorization.isStillValidForWallet(container, walletId);
+  }
+
+  void _dismissIfInvalid() {
+    if (_dismissing || !mounted) return;
+    if (_isSessionValid()) return;
+    _dismissing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        Navigator.of(context).maybePop();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.authorization != null) {
+      ref.listen<bool>(appUnlockedProvider, (_, _) => _dismissIfInvalid());
+      ref.listen<bool>(decoyModeProvider, (_, _) => _dismissIfInvalid());
+      if (widget.walletId != null && !widget.authorization!.isDecoy) {
+        ref.listen<AsyncValue<List<WalletMeta>>>(
+          walletsProvider,
+          (_, _) => _dismissIfInvalid(),
+        );
+      }
+    }
+
+    if (!_isSessionValid()) {
+      _dismissIfInvalid();
+      return const SizedBox.shrink();
+    }
+
+    return PDialog(
+      title: widget.title,
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+        ),
+        child: SingleChildScrollView(
+          child: CategorizedKeyExportContent(
+            entries: widget.entries,
+            scope: widget.scope,
+            walletName: widget.walletName,
+          ),
+        ),
+      ),
+      actions: [PDialogAction(label: 'Close'.tr)],
+    );
+  }
+}
+
 /// Renders clearly separated Viewing Key (read-only) and Spending Key
 /// (full spend authority) cards with Sapling vs. Ironwood guidance.
 class CategorizedKeyExportContent extends StatelessWidget {
@@ -324,7 +420,7 @@ class CategorizedKeyExportContent extends StatelessWidget {
     super.key,
   });
 
-  final List<({KeyGroupInfo keyGroup, KeyExportInfo export})> entries;
+  final List<KeyExportDisplayEntry> entries;
   final KeyExportScope scope;
   final String? walletName;
 
@@ -360,19 +456,9 @@ class CategorizedKeyExportContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final hasAnyViewing =
-        _includeViewing &&
-        entries.any(
-          (e) =>
-              (e.export.saplingViewingKey?.isNotEmpty ?? false) ||
-              (e.export.ironwoodViewingKey?.isNotEmpty ?? false),
-        );
+        _includeViewing && entries.any((e) => e.hasViewingKey);
     final hasAnySpending =
-        _includeSpending &&
-        entries.any(
-          (e) =>
-              (e.export.saplingSpendingKey?.isNotEmpty ?? false) ||
-              (e.export.ironwoodSpendingKey?.isNotEmpty ?? false),
-        );
+        _includeSpending && entries.any((e) => e.hasSpendingKey);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -422,9 +508,7 @@ class CategorizedKeyExportContent extends StatelessWidget {
                 ),
                 const SizedBox(height: PSpacing.md),
                 for (final entry in entries) ...[
-                  if ((entry.export.saplingViewingKey?.isNotEmpty ?? false) ||
-                      (entry.export.ironwoodViewingKey?.isNotEmpty ??
-                          false)) ...[
+                  if (entry.hasViewingKey) ...[
                     if (entries.length > 1) ...[
                       Text(
                         _groupLabel(entry.keyGroup),
@@ -434,16 +518,16 @@ class CategorizedKeyExportContent extends StatelessWidget {
                       ),
                       const SizedBox(height: PSpacing.xs),
                     ],
-                    if (entry.export.saplingViewingKey?.isNotEmpty ?? false)
+                    if (entry.saplingViewingKey?.isNotEmpty ?? false)
                       _KeyCopyField(
                         label: 'Sapling viewing key'.tr,
-                        value: entry.export.saplingViewingKey!,
+                        value: entry.saplingViewingKey!,
                         dataType: ClipboardDataType.viewingKey,
                       ),
-                    if (entry.export.ironwoodViewingKey?.isNotEmpty ?? false)
+                    if (entry.ironwoodViewingKey?.isNotEmpty ?? false)
                       _KeyCopyField(
                         label: 'Ironwood viewing key'.tr,
-                        value: entry.export.ironwoodViewingKey!,
+                        value: entry.ironwoodViewingKey!,
                         dataType: ClipboardDataType.viewingKey,
                       ),
                   ],
@@ -489,9 +573,7 @@ class CategorizedKeyExportContent extends StatelessWidget {
                 ),
                 const SizedBox(height: PSpacing.md),
                 for (final entry in entries) ...[
-                  if ((entry.export.saplingSpendingKey?.isNotEmpty ?? false) ||
-                      (entry.export.ironwoodSpendingKey?.isNotEmpty ??
-                          false)) ...[
+                  if (entry.hasSpendingKey) ...[
                     if (entries.length > 1 ||
                         entry.keyGroup.keyType ==
                             KeyTypeInfo.importedSpending) ...[
@@ -503,16 +585,16 @@ class CategorizedKeyExportContent extends StatelessWidget {
                       ),
                       const SizedBox(height: PSpacing.xs),
                     ],
-                    if (entry.export.saplingSpendingKey?.isNotEmpty ?? false)
+                    if (entry.saplingSpendingKey?.isNotEmpty ?? false)
                       _KeyCopyField(
                         label: 'Sapling spending key'.tr,
-                        value: entry.export.saplingSpendingKey!,
+                        value: entry.saplingSpendingKey!,
                         dataType: ClipboardDataType.spendingKey,
                       ),
-                    if (entry.export.ironwoodSpendingKey?.isNotEmpty ?? false)
+                    if (entry.ironwoodSpendingKey?.isNotEmpty ?? false)
                       _KeyCopyField(
                         label: 'Ironwood spending key'.tr,
-                        value: entry.export.ironwoodSpendingKey!,
+                        value: entry.ironwoodSpendingKey!,
                         dataType: ClipboardDataType.spendingKey,
                       ),
                   ],
@@ -584,121 +666,6 @@ class _KeyCopyField extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _KeyExportPassphraseDialog extends StatefulWidget {
-  const _KeyExportPassphraseDialog();
-
-  @override
-  State<_KeyExportPassphraseDialog> createState() =>
-      _KeyExportPassphraseDialogState();
-}
-
-class _KeyExportPassphraseDialogState
-    extends State<_KeyExportPassphraseDialog> {
-  final _controller = TextEditingController();
-  bool _isVerifying = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _verify() async {
-    final passphrase = _controller.text.trim();
-    if (passphrase.isEmpty) {
-      setState(() => _error = 'Enter your passphrase'.tr);
-      return;
-    }
-    setState(() {
-      _isVerifying = true;
-      _error = null;
-    });
-    try {
-      final ok = await FfiBridge.verifyAppPassphrase(passphrase);
-      if (!mounted) return;
-      if (ok) {
-        _controller.clear();
-        Navigator.of(context).pop(true);
-        return;
-      }
-      setState(() {
-        _error = 'Passphrase is incorrect'.tr;
-        _isVerifying = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unable to verify passphrase'.tr;
-        _isVerifying = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    return Dialog(
-      backgroundColor: colors.backgroundElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PSpacing.radiusXL),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Padding(
-          padding: const EdgeInsets.all(PSpacing.dialogPadding),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Verify passphrase'.tr,
-                style: PTypography.heading4(color: colors.textPrimary),
-              ),
-              const SizedBox(height: PSpacing.sm),
-              Text(
-                'Enter your app passphrase to continue.'.tr,
-                style: PTypography.bodySmall(color: colors.textSecondary),
-              ),
-              const SizedBox(height: PSpacing.md),
-              PInput(
-                controller: _controller,
-                label: 'Passphrase'.tr,
-                obscureText: true,
-                sensitive: true,
-                autofocus: true,
-                enabled: !_isVerifying,
-                errorText: _error,
-                onSubmitted: (_) => _verify(),
-              ),
-              const SizedBox(height: PSpacing.lg),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: PSpacing.sm,
-                runSpacing: PSpacing.sm,
-                children: [
-                  PButton(
-                    onPressed: _isVerifying
-                        ? null
-                        : () => Navigator.of(context).pop(false),
-                    variant: PButtonVariant.outline,
-                    text: 'Cancel'.tr,
-                  ),
-                  PButton(
-                    onPressed: _isVerifying ? null : _verify,
-                    loading: _isVerifying,
-                    text: 'Verify'.tr,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
