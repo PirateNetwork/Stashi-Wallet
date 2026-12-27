@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "समापन बिंदु सहेजने में विफल: {error}",
   "Failed to skip biometrics: {error}": "बायोमेट्रिक्स छोड़ने में विफल: {error}",
   "Failed to start export: {error}": "निर्यात प्रारंभ करने में विफल: {error}",
-  "Failed to start rescan: {error}": "पुनः स्कैन प्रारंभ करने में विफल: {error}",
   "Failed to switch exit node: {error}": "निकास नोड स्विच करने में विफल: {error}",
   "Failed to update birthday height.": "शुरुआती ब्लॉक ऊंचाई अपडेट नहीं की जा सकी।",
   "Failed to verify passphrase: {error}": "पासफ़्रेज़ सत्यापित करने में विफल: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "कोई कुंजी नहीं मिली",
   "Retry key check": "कुंजी जाँच पुनः करें",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "यह इस डिवाइस से \"{walletName}\" को हटा देगा। हटाने से पहले कुंजियाँ और पते में अपने बैकअप की जाँच कर लें।",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "हटाने से पहले वॉलेट की कुंजियाँ बदल गईं। अद्यतन बैकअप चेतावनी देखें और पुनः प्रयास करें।"
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "हटाने से पहले वॉलेट की कुंजियाँ बदल गईं। अद्यतन बैकअप चेतावनी देखें और पुनः प्रयास करें।",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "इस वॉलेट के लिए सिंक या रीस्कैन पहले से चल रहा है। इसके पूरा होने की प्रतीक्षा करें और पुनः प्रयास करें।",
+  "Could not reach the server to start rescan. Check your connection and try again.": "रीस्कैन शुरू करने के लिए सर्वर तक नहीं पहुँचा जा सका। अपना कनेक्शन जाँचें और पुनः प्रयास करें।",
+  "Could not start rescan. Please try again.": "रीस्कैन शुरू नहीं हो सका। कृपया पुनः प्रयास करें।",
+  "Use suggested height ({height})": "सुझाई गई ऊँचाई उपयोग करें ({height})"
 }

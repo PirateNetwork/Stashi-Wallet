@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "无法保存端点：{error}",
   "Failed to skip biometrics: {error}": "无法跳过生物识别：{error}",
   "Failed to start export: {error}": "无法开始导出：{error}",
-  "Failed to start rescan: {error}": "无法开始重新扫描：{error}",
   "Failed to switch exit node: {error}": "切换退出节点失败：{error}",
   "Failed to update birthday height.": "无法更新起始区块高度。",
   "Failed to verify passphrase: {error}": "无法验证密码：{error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "未找到密钥",
   "Retry key check": "重试密钥检查",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "这将从此设备删除“{walletName}”。请在移除前前往“密钥和地址”核对您的备份。",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "钱包密钥在移除前已发生变化。请查看更新后的备份提示后再试。"
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "钱包密钥在移除前已发生变化。请查看更新后的备份提示后再试。",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "此钱包正在同步或重新扫描中。请等待完成后重试。",
+  "Could not reach the server to start rescan. Check your connection and try again.": "无法连接到服务器以启动重新扫描。请检查网络连接后重试。",
+  "Could not start rescan. Please try again.": "无法启动重新扫描，请重试。",
+  "Use suggested height ({height})": "使用建议高度 ({height})"
 }

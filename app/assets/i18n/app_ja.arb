@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "エンドポイントの保存に失敗しました: {error}",
   "Failed to skip biometrics: {error}": "生体認証をスキップできませんでした: {error}",
   "Failed to start export: {error}": "エクスポートの開始に失敗しました: {error}",
-  "Failed to start rescan: {error}": "再スキャンの開始に失敗しました: {error}",
   "Failed to switch exit node: {error}": "出口ノードの切り替えに失敗しました: {error}",
   "Failed to update birthday height.": "開始ブロック高を更新できませんでした。",
   "Failed to verify passphrase: {error}": "パスフレーズの検証に失敗しました: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "キーが見つかりません",
   "Retry key check": "キー確認を再試行",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "これにより「{walletName}」がこのデバイスから削除されます。削除前に「キーとアドレス」でバックアップを確認してください。",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "削除前にウォレットのキーが変更されました。更新されたバックアップ警告を確認してもう一度お試しください。"
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "削除前にウォレットのキーが変更されました。更新されたバックアップ警告を確認してもう一度お試しください。",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "このウォレットではすでに同期または再スキャンが実行中です。完了するまで待ってからもう一度お試しください。",
+  "Could not reach the server to start rescan. Check your connection and try again.": "再スキャンを開始するためのサーバーに接続できませんでした。接続を確認してもう一度お試しください。",
+  "Could not start rescan. Please try again.": "再スキャンを開始できませんでした。もう一度お試しください。",
+  "Use suggested height ({height})": "推奨ブロック高を使用 ({height})"
 }

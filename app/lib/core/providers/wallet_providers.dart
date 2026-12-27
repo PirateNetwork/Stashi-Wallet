@@ -214,16 +214,16 @@ final walletsProvider = FutureProvider<List<WalletMeta>>((ref) async {
   return FfiBridge.listWallets();
 });
 
-/// Metadata for the currently active wallet (if available)
-final activeWalletMetaProvider = Provider<WalletMeta?>((ref) {
-  final activeWalletId = ref.watch(activeWalletProvider);
+/// Metadata for a specific wallet resolved from [walletsProvider] by [walletId].
+final walletMetaByIdProvider = Provider.family<WalletMeta?, WalletId>((
+  ref,
+  walletId,
+) {
   final walletsAsync = ref.watch(walletsProvider);
-
   return walletsAsync.maybeWhen(
     data: (wallets) {
-      if (activeWalletId == null) return null;
       for (final wallet in wallets) {
-        if (wallet.id == activeWalletId) {
+        if (wallet.id == walletId) {
           return wallet;
         }
       }
@@ -231,6 +231,13 @@ final activeWalletMetaProvider = Provider<WalletMeta?>((ref) {
     },
     orElse: () => null,
   );
+});
+
+/// Metadata for the currently active wallet (if available)
+final activeWalletMetaProvider = Provider<WalletMeta?>((ref) {
+  final activeWalletId = ref.watch(activeWalletProvider);
+  if (activeWalletId == null) return null;
+  return ref.watch(walletMetaByIdProvider(activeWalletId));
 });
 
 /// Key groups for a specific wallet, used to resolve seed vs. imported-key
@@ -571,48 +578,51 @@ final startSyncProvider = Provider<Future<void> Function(SyncMode mode)>((ref) {
   };
 });
 
-/// Rescan a specific wallet from [fromHeight], activating it first if needed so
-/// live sync progress streams follow the rescanning wallet.
+/// Underlying native rescan invocation, exposed as a provider so tests can
+/// exercise the real activation/invalidation logic with substituted backend ops.
+final walletRescanBackendProvider =
+    Provider<Future<void> Function(WalletId walletId, int fromHeight)>((ref) {
+      return FfiBridge.rescan;
+    });
+
+/// Single unified rescan implementation for an explicit [walletId].
+///
+/// Activates an inactive target wallet as a separate step, preserves [walletId]
+/// across async boundaries, and owns runtime invalidation and rescan generation
+/// updates.
 final rescanWalletProvider =
     Provider<Future<void> Function(WalletId walletId, int fromHeight)>((ref) {
       return (WalletId walletId, int fromHeight) async {
-        final activeId = ref.read(activeWalletProvider);
-        if (activeId == walletId) {
-          await ref.read(rescanProvider)(fromHeight);
-          return;
+        final isInitiallyActive = ref.read(activeWalletProvider) == walletId;
+        if (!isInitiallyActive) {
+          await ref.read(activeWalletProvider.notifier).setActiveWallet(walletId);
+          if (!ref.mounted) return;
         }
 
-        await ref.read(activeWalletProvider.notifier).setActiveWallet(walletId);
-        if (!ref.mounted) return;
-        ref.read(refreshWalletRuntimeProvider)();
-        await FfiBridge.rescan(walletId, fromHeight);
-        if (!ref.mounted) return;
-        ref.read(refreshWalletRuntimeProvider)();
+        // Kick sync status/progress listeners immediately when the target
+        // wallet is currently active so UI reflects rescan start.
         if (ref.read(activeWalletProvider) == walletId) {
+          ref.read(refreshWalletRuntimeProvider)();
+        }
+
+        await ref.read(walletRescanBackendProvider)(walletId, fromHeight);
+        if (!ref.mounted) return;
+
+        // End the old observation lifetime before resetting Home only when this
+        // wallet is still the active wallet being observed.
+        if (ref.read(activeWalletProvider) == walletId) {
+          ref.read(refreshWalletRuntimeProvider)();
           ref.read(walletRescanGenerationProvider.notifier).started();
         }
       };
     });
 
-/// Rescan from height
+/// Active-wallet rescan convenience wrapper delegating to [rescanWalletProvider].
 final rescanProvider = Provider<Future<void> Function(int fromHeight)>((ref) {
   return (int fromHeight) async {
     final walletId = ref.read(activeWalletProvider);
     if (walletId == null) throw Exception('No active wallet');
-
-    // Kick sync status/progress listeners immediately so UI reflects rescan start.
-    ref.read(refreshWalletRuntimeProvider)();
-
-    await FfiBridge.rescan(walletId, fromHeight);
-
-    // End the old observation lifetime before resetting Home. A short rescan
-    // may already be complete by the time its next status is observed.
-    ref.read(refreshWalletRuntimeProvider)();
-
-    if (ref.mounted && ref.read(activeWalletProvider) == walletId) {
-      // The backend has accepted and started its asynchronous rescan task.
-      ref.read(walletRescanGenerationProvider.notifier).started();
-    }
+    await ref.read(rescanWalletProvider)(walletId, fromHeight);
   };
 });
 
@@ -645,13 +655,35 @@ final cancelSyncProvider = Provider<Future<void> Function()>((ref) {
   };
 });
 
-/// Check if sync is running
+/// Check if sync is running for the active wallet
 final isSyncRunningProvider = FutureProvider<bool>((ref) async {
   final walletId = ref.watch(activeWalletProvider);
   if (walletId == null) return false;
 
   return FfiBridge.isSyncRunning(walletId);
 });
+
+/// Whether a specific [walletId] currently has a sync or rescan in progress.
+///
+/// Tracks [syncProgressStreamProvider] when [walletId] is active (falling back
+/// to [FfiBridge.isSyncRunning]) and queries [FfiBridge.isSyncRunning] directly
+/// when [walletId] is inactive so active-wallet sync state never leaks across
+/// wallets.
+final walletIsSyncingProvider = FutureProvider.autoDispose
+    .family<bool, WalletId>((ref, walletId) async {
+      if (ref.watch(decoyModeProvider)) {
+        return false;
+      }
+      final activeWalletId = ref.watch(activeWalletProvider);
+      if (activeWalletId == walletId) {
+        final live = ref.watch(syncProgressStreamProvider).asData?.value;
+        if (live != null) {
+          return live.isSyncing;
+        }
+      }
+      await ref.watch(rustInitProvider.future);
+      return FfiBridge.isSyncRunning(walletId);
+    });
 
 /// Get last checkpoint info for diagnostics
 final lastCheckpointProvider = FutureProvider<diagnostics.CheckpointInfo?>((
@@ -1407,7 +1439,8 @@ final unlockAppProvider = Provider<AppUnlock>((ref) {
             ref
               ..invalidate(activeWalletProvider)
               ..invalidate(walletsProvider)
-              ..invalidate(walletsExistProvider);
+              ..invalidate(walletsExistProvider)
+              ..invalidate(walletKeyGroupsProvider);
             return;
           }
         }

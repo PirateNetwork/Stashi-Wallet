@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Uç nokta kaydedilemedi: {error}",
   "Failed to skip biometrics: {error}": "Biyometri atlanamadı: {error}",
   "Failed to start export: {error}": "Dışa aktarma başlatılamadı: {error}",
-  "Failed to start rescan: {error}": "Yeniden tarama başlatılamadı: {error}",
   "Failed to switch exit node: {error}": "Çıkış düğümü değiştirilemedi: {error}",
   "Failed to update birthday height.": "Başlangıç blok yüksekliği güncellenemedi.",
   "Failed to verify passphrase: {error}": "Parola doğrulanamadı: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Anahtar bulunamadı",
   "Retry key check": "Anahtar kontrolünü yinele",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Bu işlem \"{walletName}\" cüzdanını bu cihazdan siler. Kaldırmadan önce Anahtarlar ve adresler bölümünden yedeklerinizi doğrulayın.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kaldırmadan önce cüzdan anahtarları değişti. Güncellenen yedekleme uyarısını inceleyip tekrar deneyin."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kaldırmadan önce cüzdan anahtarları değişti. Güncellenen yedekleme uyarısını inceleyip tekrar deneyin.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Bu cüzdan için zaten bir eşitleme veya yeniden tarama çalışıyor. Bitmesini bekleyip tekrar deneyin.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Yeniden taramayı başlatmak için sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+  "Could not start rescan. Please try again.": "Yeniden tarama başlatılamadı. Lütfen tekrar deneyin.",
+  "Use suggested height ({height})": "Önerilen yüksekliği kullan ({height})"
 }

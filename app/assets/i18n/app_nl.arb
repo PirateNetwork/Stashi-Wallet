@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Kan eindpunt niet opslaan: {error}",
   "Failed to skip biometrics: {error}": "Kan biometrische gegevens niet overslaan: {error}",
   "Failed to start export: {error}": "Kan de export niet starten: {error}",
-  "Failed to start rescan: {error}": "Kan opnieuw scannen niet starten: {error}",
   "Failed to switch exit node: {error}": "Kan het uitgangsknooppunt niet wijzigen: {error}",
   "Failed to update birthday height.": "De startblokhoogte kon niet worden bijgewerkt.",
   "Failed to verify passphrase: {error}": "Kan wachtwoordzin niet verifiëren: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Geen sleutels gevonden",
   "Retry key check": "Sleutelcontrole opnieuw proberen",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Hiermee wordt \"{walletName}\" van dit apparaat verwijderd. Controleer uw back-ups onder Sleutels en adressen voordat u deze verwijdert.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "De walletsleutels zijn gewijzigd vóór verwijdering. Bekijk de bijgewerkte back-upwaarschuwing en probeer het opnieuw."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "De walletsleutels zijn gewijzigd vóór verwijdering. Bekijk de bijgewerkte back-upwaarschuwing en probeer het opnieuw.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Er loopt al een synchronisatie of nieuwe scan voor deze wallet. Wacht tot deze klaar is en probeer het opnieuw.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Kan de server niet bereiken om de nieuwe scan te starten. Controleer uw verbinding en probeer het opnieuw.",
+  "Could not start rescan. Please try again.": "Kan de nieuwe scan niet starten. Probeer het opnieuw.",
+  "Use suggested height ({height})": "Voorgestelde hoogte gebruiken ({height})"
 }

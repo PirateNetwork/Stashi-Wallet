@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Falha ao salvar o endpoint: {error}",
   "Failed to skip biometrics: {error}": "Falha ao pular a biometria: {error}",
   "Failed to start export: {error}": "Falha ao iniciar a exportação: {error}",
-  "Failed to start rescan: {error}": "Falha ao iniciar a nova verificação: {error}",
   "Failed to switch exit node: {error}": "Falha ao alternar o nó de saída: {error}",
   "Failed to update birthday height.": "Não foi possível atualizar a altura inicial do bloco.",
   "Failed to verify passphrase: {error}": "Falha ao verificar a senha: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Nenhuma chave encontrada",
   "Retry key check": "Repetir verificação de chaves",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Isso exclui \"{walletName}\" deste dispositivo. Verifique seus backups em Chaves e endereços antes de removê-la.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "As chaves da carteira mudaram antes da remoção. Revise o aviso de backup atualizado e tente novamente."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "As chaves da carteira mudaram antes da remoção. Revise o aviso de backup atualizado e tente novamente.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Já existe uma sincronização ou nova varredura em andamento para esta carteira. Aguarde terminar e tente novamente.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Não foi possível conectar ao servidor para iniciar a nova varredura. Verifique sua conexão e tente novamente.",
+  "Could not start rescan. Please try again.": "Não foi possível iniciar a nova varredura. Tente novamente.",
+  "Use suggested height ({height})": "Usar altura sugerida ({height})"
 }

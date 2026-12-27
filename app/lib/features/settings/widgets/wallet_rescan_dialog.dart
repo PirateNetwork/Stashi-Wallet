@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/errors/wallet_error_messages.dart';
 import '../../../core/ffi/ffi_bridge.dart';
 import '../../../core/ffi/generated/models.dart' show WalletMeta;
 import '../../../core/i18n/arb_text_localizer.dart';
@@ -14,15 +15,21 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
+import '../../../ui/atoms/p_text_button.dart';
 import '../../../ui/molecules/inline_explain.dart';
-import '../../../ui/molecules/p_dialog.dart';
 
-Future<void> _appendRescanLog(String message) async {
+Future<void> _appendRescanLog({
+  required String event,
+  required int fromHeight,
+  String? failureCategory,
+}) async {
   try {
     final payload = jsonEncode({
       'id': 'log_dart_rescan',
       'timestamp': DateTime.now().millisecondsSinceEpoch,
-      'message': message,
+      'event': event,
+      'from_height': fromHeight,
+      'failure_category': ?failureCategory,
     });
     await appendDebugLogLine(payload);
   } catch (_) {
@@ -30,22 +37,37 @@ Future<void> _appendRescanLog(String message) async {
   }
 }
 
+/// Optional checkpoint lookup override for widget tests exercising delayed
+/// checkpoint suggestions without live FFI.
+final walletRescanCheckpointLookupProvider =
+    Provider<Future<int?> Function(WalletId walletId)>((ref) {
+      return (WalletId walletId) async {
+        final activeId = ref.read(activeWalletProvider);
+        final checkpoint = activeId == walletId
+            ? await ref.read(lastCheckpointProvider.future)
+            : await FfiBridge.getLastCheckpoint(walletId);
+        return checkpoint?.height;
+      };
+    });
+
 /// Shows a wallet-scoped blockchain rescan confirmation dialog.
 ///
-/// Purpose: Prompts the user for a starting block height and starts a rescan
-/// on [wallet] (or the currently active wallet when [wallet] is omitted).
-/// Inputs: [context], [ref], and optional target [wallet] metadata.
-/// Outputs: Completes when the dialog closes and any requested rescan starts.
-/// Side effects: May switch active wallet and trigger `rescanWalletProvider`.
+/// Purpose: Prompts the user for a starting block height, awaits backend
+/// acceptance of the rescan on [wallet] (or the currently active wallet when
+/// omitted), and shows a single success or sanitized failure notification.
+/// Inputs: Surviving [context] and optional target [wallet] metadata.
+/// Outputs: Completes after the dialog closes and any confirmed rescan request
+/// has been accepted or rejected by the backend.
+/// Side effects: May activate [wallet] and invoke `rescanWalletProvider`.
 Future<void> showWalletRescanDialog(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   WalletMeta? wallet,
 }) async {
   if (!context.mounted) return;
 
-  final activeMeta = ref.read(activeWalletMetaProvider);
-  final activeId = ref.read(activeWalletProvider);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final activeMeta = container.read(activeWalletMetaProvider);
+  final activeId = container.read(activeWalletProvider);
   final targetWallet = wallet ?? activeMeta;
   final targetWalletId = targetWallet?.id ?? activeId;
   if (targetWalletId == null) {
@@ -58,152 +80,306 @@ Future<void> showWalletRescanDialog(
     return;
   }
 
-  final isTargetActive = targetWalletId == activeId;
-  final repairPaused =
-      isTargetActive &&
-      (ref.read(syncProgressStreamProvider).asData?.value?.isRepairPaused ??
-          false);
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierColor: AppColors.of(context).backgroundOverlay,
+    builder: (_) => _WalletRescanDialog(
+      targetWalletId: targetWalletId,
+      initialWallet: targetWallet,
+    ),
+  );
+}
 
-  final suggestedFuture = repairPaused
-      ? Future<int?>.value(targetWallet?.birthdayHeight)
-      : (isTargetActive
-                ? ref.read(lastCheckpointProvider.future)
-                : FfiBridge.getLastCheckpoint(targetWalletId))
-            .then((checkpoint) => checkpoint?.height)
-            .timeout(const Duration(seconds: 2), onTimeout: () => null)
-            .catchError((Object _) => null);
+class _WalletRescanDialog extends ConsumerStatefulWidget {
+  const _WalletRescanDialog({
+    required this.targetWalletId,
+    required this.initialWallet,
+  });
 
-  final initialHeight = (targetWallet?.birthdayHeight ?? 1) > 0
-      ? (targetWallet?.birthdayHeight ?? 1)
-      : 1;
-  final controller = TextEditingController(text: initialHeight.toString());
-  int? suggestedHeight;
-  var appliedSuggested = false;
+  final WalletId targetWalletId;
+  final WalletMeta? initialWallet;
 
-  try {
-    final confirmed = await PDialog.show<bool>(
-      context: context,
-      title: 'Rescan Blockchain'.tr,
-      content: FutureBuilder<int?>(
-        future: suggestedFuture,
-        builder: (dialogContext, snapshot) {
-          final colors = AppColors.of(dialogContext);
-          final isLoading = snapshot.connectionState == ConnectionState.waiting;
-          if (!isLoading && snapshot.hasData) {
-            suggestedHeight = snapshot.data;
-            if (!appliedSuggested && suggestedHeight != null) {
-              appliedSuggested = true;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!dialogContext.mounted) return;
-                controller.text = suggestedHeight.toString();
-              });
-            }
-          }
-          final helperText = suggestedHeight == null
-              ? 'Enter a block height from before the earliest missing transaction.'
-                    .tr
-              : 'Suggested: {height}'.trArgs({'height': suggestedHeight});
+  @override
+  ConsumerState<_WalletRescanDialog> createState() =>
+      _WalletRescanDialogState();
+}
 
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (targetWallet != null) ...[
-                Text(
-                  'Wallet: {walletName}'.trArgs({
-                    'walletName': targetWallet.name,
-                  }),
-                  style: PTypography.labelMedium(color: colors.textPrimary),
-                ),
-                const SizedBox(height: PSpacing.xs),
-              ],
-              Text(
-                'This will rebuild wallet state and may take a while.'.tr,
-                style: PTypography.bodyMedium(color: colors.textSecondary),
-              ),
-              const SizedBox(height: PSpacing.md),
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  labelText: 'Start height'.tr,
-                  hintText: 'e.g., 1'.tr,
-                  helperText: helperText,
-                  helperMaxLines: 2,
-                ),
-              ),
-              const SizedBox(height: PSpacing.md),
-              InlineExplain(
-                text:
-                    'Rescanning rechecks blocks against keys already in this wallet. Missing funds from another key or higher seed account (#6+) must be added in Keys & addresses.'
-                        .tr,
-              ),
-            ],
-          );
-        },
-      ),
-      actions: [
-        PDialogAction(label: 'Cancel'.tr, variant: PButtonVariant.outline),
-        PDialogAction<bool>(label: 'Rescan'.tr, result: true),
-      ],
-    );
+class _WalletRescanDialogState extends ConsumerState<_WalletRescanDialog> {
+  late final TextEditingController _controller;
+  int? _suggestedHeight;
+  bool _userEdited = false;
+  bool _applyingSuggested = false;
+  bool _isSubmitting = false;
+  String? _validationError;
 
-    if (!(confirmed ?? false)) {
-      return;
+  @override
+  void initState() {
+    super.initState();
+    final initialHeight = (widget.initialWallet?.birthdayHeight ?? 1) > 0
+        ? (widget.initialWallet?.birthdayHeight ?? 1)
+        : 1;
+    _controller = TextEditingController(text: initialHeight.toString());
+    _controller.addListener(_onHeightChanged);
+    unawaited(_loadSuggestedHeight());
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onHeightChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onHeightChanged() {
+    if (_applyingSuggested) return;
+    _userEdited = true;
+    if (_validationError != null && mounted) {
+      setState(() => _validationError = null);
+    }
+  }
+
+  Future<void> _loadSuggestedHeight() async {
+    final activeId = ref.read(activeWalletProvider);
+    final isTargetActive = widget.targetWalletId == activeId;
+    final repairPaused =
+        isTargetActive &&
+        (ref.read(syncProgressStreamProvider).asData?.value?.isRepairPaused ??
+            false);
+
+    final int? suggested;
+    if (repairPaused) {
+      suggested = widget.initialWallet?.birthdayHeight;
+    } else {
+      suggested = await ref
+          .read(walletRescanCheckpointLookupProvider)(widget.targetWalletId)
+          .timeout(const Duration(seconds: 2), onTimeout: () => null)
+          .catchError((Object _) => null);
     }
 
-    final fromHeight = int.tryParse(controller.text.trim());
-    if (fromHeight == null || fromHeight <= 0) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Enter a valid block height to rescan from.'.tr),
-            backgroundColor: AppColors.of(context).error,
-          ),
-        );
+    if (!mounted || suggested == null || suggested <= 0) return;
+
+    setState(() {
+      _suggestedHeight = suggested;
+      if (!_userEdited) {
+        _applyHeightText(suggested.toString());
       }
+    });
+  }
+
+  void _applyHeightText(String text) {
+    _applyingSuggested = true;
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _applyingSuggested = false;
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    final fromHeight = int.tryParse(_controller.text.trim());
+    if (fromHeight == null || fromHeight <= 0) {
+      setState(
+        () => _validationError = 'Enter a valid block height to rescan from.'
+            .tr,
+      );
       return;
     }
 
-    await _appendRescanLog('rescan requested from_height=$fromHeight');
-    ref.invalidate(syncProgressStreamProvider);
-    unawaited(
-      ref
-          .read(rescanWalletProvider)(targetWalletId, fromHeight)
-          .then(
-            (_) => _appendRescanLog(
-              'rescan call completed from_height=$fromHeight',
-            ),
-          )
-          .catchError((Object e) async {
-            await _appendRescanLog(
-              'rescan call failed from_height=$fromHeight error=$e',
-            );
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Failed to start rescan: {error}'.trArgs({'error': e}),
-                  ),
-                  backgroundColor: AppColors.of(context).error,
-                ),
-              );
-            }
-          }),
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final colors = AppColors.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final navigator = Navigator.of(context);
+
+    setState(() {
+      _isSubmitting = true;
+      _validationError = null;
+    });
+
+    await _appendRescanLog(
+      event: 'rescan_requested',
+      fromHeight: fromHeight,
     );
 
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    try {
+      await container.read(rescanWalletProvider)(
+        widget.targetWalletId,
+        fromHeight,
+      );
+      await _appendRescanLog(
+        event: 'rescan_accepted',
+        fromHeight: fromHeight,
+      );
+      if (mounted) {
+        navigator.pop();
+      }
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
             'Rescan started from block {height}'.trArgs({'height': fromHeight}),
           ),
-          backgroundColor: AppColors.of(context).success,
+          backgroundColor: colors.success,
+        ),
+      );
+    } catch (e) {
+      final category = rescanFailureCategory(e);
+      await _appendRescanLog(
+        event: 'rescan_failed',
+        fromHeight: fromHeight,
+        failureCategory: category,
+      );
+      if (mounted) {
+        navigator.pop();
+      }
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(rescanErrorMessage(e)),
+          backgroundColor: colors.error,
         ),
       );
     }
-  } finally {
-    controller.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final resolvedWallet =
+        ref.watch(walletMetaByIdProvider(widget.targetWalletId)) ??
+        widget.initialWallet;
+    final helperText = _suggestedHeight == null
+        ? 'Enter a block height from before the earliest missing transaction.'
+              .tr
+        : 'Suggested: {height}'.trArgs({'height': _suggestedHeight});
+    final showApplySuggestion =
+        _suggestedHeight != null &&
+        _userEdited &&
+        _controller.text.trim() != _suggestedHeight.toString();
+
+    final maxHeight = MediaQuery.of(context).size.height * 0.84;
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Dialog(
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: MediaQuery.sizeOf(context).width < 400 ? 16 : 40,
+          vertical: 24,
+        ),
+        backgroundColor: colors.backgroundElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PSpacing.radiusXL),
+        ),
+        child: Container(
+          constraints: BoxConstraints(maxWidth: 500, maxHeight: maxHeight),
+          padding: EdgeInsets.all(PSpacing.dialogPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Rescan Blockchain'.tr,
+                        style: PTypography.heading4(color: colors.textPrimary),
+                      ),
+                      SizedBox(height: PSpacing.md),
+                      if (resolvedWallet != null) ...[
+                        Text(
+                          'Wallet: {walletName}'.trArgs({
+                            'walletName': resolvedWallet.name,
+                          }),
+                          style: PTypography.labelMedium(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: PSpacing.xs),
+                      ],
+                      Text(
+                        'This will rebuild wallet state and may take a while.'
+                            .tr,
+                        style: PTypography.bodyMedium(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: PSpacing.md),
+                      TextField(
+                        controller: _controller,
+                        enabled: !_isSubmitting,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: InputDecoration(
+                          labelText: 'Start height'.tr,
+                          hintText: 'e.g., 1'.tr,
+                          helperText: helperText,
+                          helperMaxLines: 2,
+                          errorText: _validationError,
+                        ),
+                      ),
+                      if (showApplySuggestion) ...[
+                        const SizedBox(height: PSpacing.xs),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: PTextButton(
+                            label: 'Use suggested height ({height})'.trArgs({
+                              'height': _suggestedHeight,
+                            }),
+                            variant: PTextButtonVariant.subtle,
+                            compact: true,
+                            onPressed: _isSubmitting
+                                ? null
+                                : () {
+                                    setState(() {
+                                      _applyHeightText(
+                                        _suggestedHeight.toString(),
+                                      );
+                                      _validationError = null;
+                                    });
+                                  },
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: PSpacing.md),
+                      InlineExplain(
+                        text:
+                            'Rescanning rechecks blocks against keys already in this wallet. Missing funds from another key or higher seed account (#6+) must be added in Keys & addresses.'
+                                .tr,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: PSpacing.lg),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: PSpacing.sm,
+                  runSpacing: PSpacing.sm,
+                  children: [
+                    PButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      variant: PButtonVariant.outline,
+                      child: Text('Cancel'.tr),
+                    ),
+                    PButton(
+                      onPressed: _isSubmitting ? null : _submit,
+                      loading: _isSubmitting,
+                      child: Text('Rescan'.tr),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

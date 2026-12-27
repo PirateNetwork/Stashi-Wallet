@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Impossibile salvare l'endpoint: {error}",
   "Failed to skip biometrics: {error}": "Impossibile ignorare i dati biometrici: {error}",
   "Failed to start export: {error}": "Impossibile avviare l'esportazione: {error}",
-  "Failed to start rescan: {error}": "Impossibile avviare la nuova scansione: {error}",
   "Failed to switch exit node: {error}": "Impossibile cambiare nodo di uscita: {error}",
   "Failed to update birthday height.": "Impossibile aggiornare l’altezza del blocco iniziale.",
   "Failed to verify passphrase: {error}": "Impossibile verificare la passphrase: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Nessuna chiave trovata",
   "Retry key check": "Riprova controllo chiavi",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Questa operazione elimina \"{walletName}\" da questo dispositivo. Verifica i tuoi backup in Chiavi e indirizzi prima di rimuoverlo.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Le chiavi del portafoglio sono cambiate prima della rimozione. Controlla l’avviso di backup aggiornato e riprova."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Le chiavi del portafoglio sono cambiate prima della rimozione. Controlla l’avviso di backup aggiornato e riprova.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Una sincronizzazione o una nuova scansione è già in corso per questo portafoglio. Attendi il completamento e riprova.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Impossibile raggiungere il server per avviare la nuova scansione. Controlla la connessione e riprova.",
+  "Could not start rescan. Please try again.": "Impossibile avviare la nuova scansione. Riprova.",
+  "Use suggested height ({height})": "Usa altezza suggerita ({height})"
 }

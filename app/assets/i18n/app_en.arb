@@ -606,7 +606,6 @@
   "Failed to save endpoint: {error}": "Failed to save endpoint: {error}",
   "Failed to skip biometrics: {error}": "Failed to skip biometrics: {error}",
   "Failed to start export: {error}": "Failed to start export: {error}",
-  "Failed to start rescan: {error}": "Failed to start rescan: {error}",
   "Failed to switch exit node: {error}": "Failed to switch exit node: {error}",
   "Failed to update birthday height.": "Failed to update birthday height.",
   "Failed to verify passphrase: {error}": "Failed to verify passphrase: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "No keys found",
   "Retry key check": "Retry key check",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Wallet keys changed before removal. Review the updated backup warning and try again."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Wallet keys changed before removal. Review the updated backup warning and try again.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Could not reach the server to start rescan. Check your connection and try again.",
+  "Could not start rescan. Please try again.": "Could not start rescan. Please try again.",
+  "Use suggested height ({height})": "Use suggested height ({height})"
 }

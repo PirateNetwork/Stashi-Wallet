@@ -262,7 +262,7 @@ class WalletManagementList extends ConsumerWidget {
       case WalletOverflowAction.viewingKeys:
         final hostContext = _dismissSwitcherIfModal(context);
         if (!hostContext.mounted) return;
-        await showWalletViewingKeysDialog(hostContext, ref, wallet: wallet);
+        await showWalletViewingKeysDialog(hostContext, wallet: wallet);
         return;
       case WalletOverflowAction.birthdayHeight:
         _pushFromWalletList(
@@ -276,7 +276,7 @@ class WalletManagementList extends ConsumerWidget {
       case WalletOverflowAction.rescan:
         final hostContext = _dismissSwitcherIfModal(context);
         if (!hostContext.mounted) return;
-        await showWalletRescanDialog(hostContext, ref, wallet: wallet);
+        await showWalletRescanDialog(hostContext, wallet: wallet);
         return;
       case WalletOverflowAction.retryInventory:
         if (!wallet.watchOnly) {
@@ -300,7 +300,7 @@ class WalletManagementList extends ConsumerWidget {
         }
         final hostContext = _dismissSwitcherIfModal(context);
         if (!hostContext.mounted) return;
-        await showWalletSpendingKeysDialog(hostContext, ref, wallet: wallet);
+        await showWalletSpendingKeysDialog(hostContext, wallet: wallet);
         return;
       case WalletOverflowAction.rename:
         await _renameWallet(context, ref, wallet);
@@ -892,7 +892,7 @@ class _WalletRow extends StatelessWidget {
                       onPressed: () => context.push(
                         Uri(
                           path: '/settings/keys',
-                          queryParameters: {'walletId': wallet.id, 'walletName': wallet.name},
+                          queryParameters: {'walletId': wallet.id},
                         ).toString(),
                       ),
                       fullWidth: true,
@@ -912,7 +912,7 @@ class _WalletRow extends StatelessWidget {
                         onPressed: () => context.push(
                           Uri(
                             path: '/settings/export-seed',
-                            queryParameters: {'walletId': wallet.id, 'walletName': wallet.name},
+                            queryParameters: {'walletId': wallet.id},
                           ).toString(),
                         ),
                         fullWidth: true,

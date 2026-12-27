@@ -377,7 +377,7 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Rescan blockchain'.tr,
                     subtitle: 'Rebuild wallet state'.tr,
                     onTap: () {
-                      unawaited(showWalletRescanDialog(context, ref));
+                      unawaited(showWalletRescanDialog(context));
                     },
                     trailing: const PIcon(Icons.chevron_right),
                   );

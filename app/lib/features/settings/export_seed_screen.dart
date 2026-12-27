@@ -49,12 +49,12 @@ final _clipboardCountdownProvider =
 /// Export Seed Screen with security gating
 class ExportSeedScreen extends ConsumerStatefulWidget {
   final String walletId;
-  final String walletName;
+  final String? walletName;
 
   const ExportSeedScreen({
     super.key,
     required this.walletId,
-    required this.walletName,
+    this.walletName,
   });
 
   @override
@@ -258,11 +258,14 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
 
   /// Step 1: Full-screen warning
   Widget _buildWarningStep() {
+    final resolvedWalletName =
+        ref.watch(walletMetaByIdProvider(widget.walletId))?.name ??
+        widget.walletName;
     final inventoryAsync = ref.watch(walletKeyGroupsProvider(widget.walletId));
-    final hasImportedKeys = switch (inventoryAsync) {
-      AsyncData(:final value) => value.hasImportedSpendingKeyGroups,
-      _ => false,
-    };
+    final hasImportedKeys = inventoryAsync.maybeWhen(
+      data: (keys) => keys.hasImportedSpendingKeyGroups,
+      orElse: () => false,
+    );
     return _centeredStep(
       Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -290,15 +293,17 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             style: PirateTypography.h2.copyWith(color: AppColors.textPrimary),
             textAlign: TextAlign.center,
           ),
-          SizedBox(height: PirateSpacing.xs),
-          Text(
-            'Wallet: {walletName}'.trArgs({'walletName': widget.walletName}),
-            style: PirateTypography.bodySmall.copyWith(
-              color: AppColors.accentPrimary,
-              fontWeight: FontWeight.w600,
+          if (resolvedWalletName != null && resolvedWalletName.isNotEmpty) ...[
+            SizedBox(height: PirateSpacing.xs),
+            Text(
+              'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName}),
+              style: PirateTypography.bodySmall.copyWith(
+                color: AppColors.accentPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
-          ),
+          ],
           SizedBox(height: PirateSpacing.md),
           Text(
             'Review these warnings carefully, then choose whether to continue or go back.'

@@ -37,12 +37,10 @@ class BirthdayHeightScreen extends ConsumerStatefulWidget {
     super.key,
     this.nodeTester,
     this.walletId,
-    this.walletName,
   });
 
   final BirthdayHeightNodeTester? nodeTester;
   final String? walletId;
-  final String? walletName;
 
   @override
   ConsumerState<BirthdayHeightScreen> createState() =>
@@ -265,7 +263,7 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
   @override
   Widget build(BuildContext context) {
     final meta = _resolveTargetMeta(ref);
-    final resolvedWalletName = widget.walletName ?? meta?.name;
+    final resolvedWalletName = meta?.name;
     // Initialize height if not set
     if (meta != null && _exactHeightController.text.isEmpty) {
       _exactHeightController.text = meta.birthdayHeight.toString();

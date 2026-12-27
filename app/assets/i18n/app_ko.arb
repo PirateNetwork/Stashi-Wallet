@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "엔드포인트 저장 실패: {error}",
   "Failed to skip biometrics: {error}": "생체 인식 건너뛰기 실패: {error}",
   "Failed to start export: {error}": "내보내기 시작 실패: {error}",
-  "Failed to start rescan: {error}": "재검색 시작 실패: {error}",
   "Failed to switch exit node: {error}": "종료 노드 전환 실패: {error}",
   "Failed to update birthday height.": "시작 블록 높이를 업데이트하지 못했습니다.",
   "Failed to verify passphrase: {error}": "암호 확인 실패: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "키를 찾을 수 없습니다",
   "Retry key check": "키 확인 다시 시도",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "이 작업은 이 기기에서 \"{walletName}\" 지갑을 삭제합니다. 제거하기 전에 키 및 주소에서 백업을 확인하세요.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "제거 전에 지갑 키가 변경되었습니다. 업데이트된 백업 경고를 확인하고 다시 시도하세요."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "제거 전에 지갑 키가 변경되었습니다. 업데이트된 백업 경고를 확인하고 다시 시도하세요.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "이 지갑에서 이미 동기화 또는 재스캔이 진행 중입니다. 완료될 때까지 기다린 후 다시 시도하세요.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "재스캔을 시작할 서버에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
+  "Could not start rescan. Please try again.": "재스캔을 시작할 수 없습니다. 다시 시도해 주세요.",
+  "Use suggested height ({height})": "추천 블록 높이 사용 ({height})"
 }

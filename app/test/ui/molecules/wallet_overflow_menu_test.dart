@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/design/theme.dart';
 import 'package:pirate_wallet/design/tokens/colors.dart';
 import 'package:pirate_wallet/features/pay/pay_screen.dart';
+import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
+import 'package:pirate_wallet/features/settings/widgets/wallet_rescan_dialog.dart';
 import 'package:pirate_wallet/ui/molecules/wallet_switcher.dart';
 
 import '../../support/test_font_loader.dart';
@@ -94,6 +97,47 @@ class _FixedActiveWallet extends ActiveWalletNotifier {
   Future<void> setActiveWallet(String id) async => state = id;
 }
 
+class _BiometricsOff extends BiometricsPreferenceNotifier {
+  @override
+  bool build() => false;
+}
+
+class _UnlockedSession extends AppUnlockedNotifier {
+  @override
+  bool build() => true;
+}
+
+class _ExportDialogApi extends Fake implements RustLibApi {
+  final verifiedPassphrases = <String>[];
+  final exportedCalls = <(String, int)>[];
+
+  @override
+  Future<bool> crateApiVerifyAppPassphrase({required String passphrase}) async {
+    verifiedPassphrases.add(passphrase);
+    return passphrase == 'valid-pass';
+  }
+
+  @override
+  Future<List<KeyGroupInfo>> crateApiListKeyGroups({
+    required String walletId,
+  }) async => const [_seedKeyGroup];
+
+  @override
+  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+    required String walletId,
+    required int keyId,
+  }) async {
+    exportedCalls.add((walletId, keyId));
+    return KeyExportInfo(
+      keyId: keyId,
+      saplingViewingKey: 'zxviews1vaultsampleviewingkey',
+      ironwoodViewingKey: 'pirate-extended-viewing-key1vaultsample',
+      saplingSpendingKey: 'secret-extended-key-main1vaultsamplespend',
+      ironwoodSpendingKey: null,
+    );
+  }
+}
+
 Finder _overflowMenuForWallet(String walletId) {
   final row = find.byKey(ValueKey('wallet-inventory-$walletId'));
   return find.descendant(
@@ -175,17 +219,24 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appUnlockedProvider.overrideWith(_UnlockedSession.new),
           activeWalletProvider.overrideWith(
             () => _FixedActiveWallet(activeWalletId),
           ),
           walletsProvider.overrideWith((ref) async => wallets),
           walletKeyGroupsProvider.overrideWith(
-            (ref, walletId) async =>
-                keyGroups[walletId] ?? const <KeyGroupInfo>[],
+            (ref, walletId) => keyGroupsLoader != null
+                ? keyGroupsLoader(walletId)
+                : Future.value(keyGroups[walletId] ?? const <KeyGroupInfo>[]),
           ),
           rescanWalletProvider.overrideWithValue((walletId, fromHeight) async {
             recordedRescans?.add((walletId, fromHeight));
           }),
+          walletRescanCheckpointLookupProvider.overrideWithValue(
+            (_) async => null,
+          ),
+          biometricsEnabledProvider.overrideWith(_BiometricsOff.new),
+          biometricAvailabilityProvider.overrideWith((ref) async => false),
           balanceStreamProvider.overrideWith(
             (ref) => Stream.value(
               Balance(
@@ -355,7 +406,7 @@ void main() {
 
       expect(
         find.text(
-          'DEST:${Uri(path: '/settings/keys', queryParameters: {'walletId': 'vault', 'walletName': 'Cold Vault'})}',
+          'DEST:${Uri(path: '/settings/keys', queryParameters: {'walletId': 'vault'})}',
         ),
         findsOneWidget,
       );
@@ -374,7 +425,7 @@ void main() {
 
       expect(
         find.text(
-          'DEST:${Uri(path: '/settings/birthday-height', queryParameters: {'walletId': 'vault', 'walletName': 'Cold Vault'})}',
+          'DEST:${Uri(path: '/settings/birthday-height', queryParameters: {'walletId': 'vault'})}',
         ),
         findsOneWidget,
       );
@@ -392,7 +443,7 @@ void main() {
 
       expect(
         find.text(
-          'DEST:${Uri(path: '/settings/export-seed', queryParameters: {'walletId': 'vault', 'walletName': 'Cold Vault'})}',
+          'DEST:${Uri(path: '/settings/export-seed', queryParameters: {'walletId': 'vault'})}',
         ),
         findsOneWidget,
       );
@@ -447,7 +498,7 @@ void main() {
 
         expect(
           find.text(
-            'DEST:${Uri(path: '/settings/keys', queryParameters: {'walletId': 'vault', 'walletName': 'Cold Vault'})}',
+            'DEST:${Uri(path: '/settings/keys', queryParameters: {'walletId': 'vault'})}',
           ),
           findsOneWidget,
         );
@@ -458,6 +509,108 @@ void main() {
 
         expect(find.text('Home route'), findsOneWidget);
         expect(find.byKey(const ValueKey('wallet-inventory-vault')), findsNothing);
+        expect(tester.takeException(), isNull);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      'transient WalletSwitcherButton on $platform completes rescan, viewing keys, and spending keys without unmounted ref crash',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final api = _ExportDialogApi();
+        RustLib.initMock(api: api);
+        addTearDown(RustLib.dispose);
+
+        final recordedRescans = <(String, int)>[];
+        await pumpWalletHarness(
+          tester,
+          initialLocation: '/home',
+          activeWalletId: 'daily',
+          wallets: const [_dailySeedWallet, _coldVaultSeedWallet],
+          recordedRescans: recordedRescans,
+          size: platform == TargetPlatform.macOS
+              ? const Size(1280, 900)
+              : const Size(430, 932),
+        );
+
+        // 1. Rescan blockchain for inactive Cold Vault from transient switcher.
+        await tester.tap(find.byType(WalletSwitcherButton));
+        await tester.pumpAndSettle();
+        await tester.tap(_overflowMenuForWallet('vault'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rescan blockchain'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Rescan Blockchain'), findsOneWidget);
+        expect(find.text('Wallet: Cold Vault'), findsOneWidget);
+        await tester.tap(find.text('Rescan'));
+        await tester.pumpAndSettle();
+        expect(recordedRescans, [('vault', 2400000)]);
+        expect(tester.takeException(), isNull);
+
+        // 2. Viewing keys: cancel at passphrase gate, then complete authorization.
+        await tester.tap(find.byType(WalletSwitcherButton));
+        await tester.pumpAndSettle();
+        await tester.tap(_overflowMenuForWallet('vault'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Viewing keys'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Verify passphrase'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(api.exportedCalls, isEmpty);
+
+        await tester.tap(find.byType(WalletSwitcherButton));
+        await tester.pumpAndSettle();
+        await tester.tap(_overflowMenuForWallet('vault'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Viewing keys'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).last, 'valid-pass');
+        await tester.tap(find.text('Verify'));
+        await tester.pumpAndSettle();
+        expect(find.text('zxviews1vaultsampleviewingkey'), findsOneWidget);
+        expect(api.exportedCalls, [('vault', 1)]);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        // 3. Export spending keys: cancel warning, then complete authorization.
+        await tester.tap(find.byType(WalletSwitcherButton));
+        await tester.pumpAndSettle();
+        await tester.tap(_overflowMenuForWallet('vault'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Export spending keys'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Reveal spending keys?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(api.exportedCalls, hasLength(1));
+
+        await tester.tap(find.byType(WalletSwitcherButton));
+        await tester.pumpAndSettle();
+        await tester.tap(_overflowMenuForWallet('vault'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Export spending keys'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'valid-pass');
+        await tester.tap(find.text('Verify'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('secret-extended-key-main1vaultsamplespend'),
+          findsOneWidget,
+        );
+        expect(api.exportedCalls, [('vault', 1), ('vault', 1)]);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         debugDefaultTargetPlatformOverride = null;
       },

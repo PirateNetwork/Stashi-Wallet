@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Не удалось сохранить конечную точку: {error}.",
   "Failed to skip biometrics: {error}": "Не удалось пропустить биометрические данные: {error}",
   "Failed to start export: {error}": "Не удалось начать экспорт: {error}",
-  "Failed to start rescan: {error}": "Не удалось запустить повторное сканирование: {error}",
   "Failed to switch exit node: {error}": "Не удалось переключить выходной узел: {error}.",
   "Failed to update birthday height.": "Не удалось обновить начальную высоту блока.",
   "Failed to verify passphrase: {error}": "Не удалось проверить парольную фразу: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Ключи не найдены",
   "Retry key check": "Повторить проверку ключей",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Это удалит «{walletName}» с этого устройства. Перед удалением проверьте резервные копии в разделе «Ключи и адреса».",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Ключи кошелька изменились перед удалением. Просмотрите обновлённое предупреждение о резервном копировании и повторите попытку."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Ключи кошелька изменились перед удалением. Просмотрите обновлённое предупреждение о резервном копировании и повторите попытку.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Для этого кошелька уже выполняется синхронизация или повторное сканирование. Дождитесь завершения и повторите попытку.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Не удалось подключиться к серверу для запуска повторного сканирования. Проверьте подключение и повторите попытку.",
+  "Could not start rescan. Please try again.": "Не удалось запустить повторное сканирование. Повторите попытку.",
+  "Use suggested height ({height})": "Использовать предложенную высоту ({height})"
 }

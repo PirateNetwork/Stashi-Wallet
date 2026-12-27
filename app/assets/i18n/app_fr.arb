@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Échec de l'enregistrement du point de terminaison : {error}",
   "Failed to skip biometrics: {error}": "Échec de l'ignorance des données biométriques : {error}",
   "Failed to start export: {error}": "Échec du démarrage de l'exportation : {error}",
-  "Failed to start rescan: {error}": "Échec du lancement de la nouvelle analyse : {error}",
   "Failed to switch exit node: {error}": "Échec du changement de nœud de sortie : {error}",
   "Failed to update birthday height.": "Impossible de mettre à jour la hauteur de bloc initiale.",
   "Failed to verify passphrase: {error}": "Échec de la vérification de la phrase secrète : {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Aucune clé trouvée",
   "Retry key check": "Relancer la vérification des clés",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Cela supprime « {walletName} » de cet appareil. Vérifiez vos sauvegardes dans Clés et adresses avant de le supprimer.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Les clés du portefeuille ont changé avant la suppression. Vérifiez l’avertissement de sauvegarde mis à jour et réessayez."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Les clés du portefeuille ont changé avant la suppression. Vérifiez l’avertissement de sauvegarde mis à jour et réessayez.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Une synchronisation ou une réanalyse est déjà en cours pour ce portefeuille. Attendez la fin puis réessayez.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Impossible de joindre le serveur pour lancer la réanalyse. Vérifiez votre connexion puis réessayez.",
+  "Could not start rescan. Please try again.": "Impossible de lancer la réanalyse. Veuillez réessayer.",
+  "Use suggested height ({height})": "Utiliser la hauteur suggérée ({height})"
 }

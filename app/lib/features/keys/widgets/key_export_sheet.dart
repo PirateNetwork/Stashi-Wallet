@@ -41,18 +41,20 @@ enum KeyExportScope {
 /// Outputs: `true` if the user authenticated successfully; `false` otherwise.
 /// Side effects: Prompts OS biometric dialog or modal passphrase dialog.
 Future<bool> authorizeSensitiveKeyOperation(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required String reason,
 }) async {
-  if (ref.read(decoyModeProvider)) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (container.read(decoyModeProvider)) {
     return true;
   }
 
-  final biometricsEnabled = ref.read(biometricsEnabledProvider);
+  final biometricsEnabled = container.read(biometricsEnabledProvider);
   var biometricAvailable = false;
   try {
-    biometricAvailable = await ref.read(biometricAvailabilityProvider.future);
+    biometricAvailable = await container.read(
+      biometricAvailabilityProvider.future,
+    );
   } catch (_) {
     biometricAvailable = false;
   }
@@ -91,20 +93,17 @@ Future<bool> authorizeSensitiveKeyOperation(
 /// Side effects: Requires biometric/passphrase auth and enables screenshot
 /// protection while keys are visible.
 Future<void> showWalletViewingKeysDialog(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required WalletMeta wallet,
 }) async {
   final authorized = await authorizeSensitiveKeyOperation(
     context,
-    ref,
     reason: 'Verify identity to export keys'.tr,
   );
   if (!authorized || !context.mounted) return;
 
   await _showWalletKeyExportDialog(
     context,
-    ref,
     wallet: wallet,
     scope: KeyExportScope.viewingOnly,
   );
@@ -121,8 +120,7 @@ Future<void> showWalletViewingKeysDialog(
 /// Side effects: Shows high-risk warning, requires biometric/passphrase auth,
 /// and enables screenshot protection while keys are visible.
 Future<void> showWalletSpendingKeysDialog(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required WalletMeta wallet,
 }) async {
   if (wallet.watchOnly) return;
@@ -171,14 +169,12 @@ Future<void> showWalletSpendingKeysDialog(
 
   final authorized = await authorizeSensitiveKeyOperation(
     context,
-    ref,
     reason: 'Verify identity to export keys'.tr,
   );
   if (!authorized || !context.mounted) return;
 
   await _showWalletKeyExportDialog(
     context,
-    ref,
     wallet: wallet,
     scope: KeyExportScope.spendingOnly,
   );
@@ -217,12 +213,12 @@ Future<void> showCategorizedKeyGroupExportDialog(
 }
 
 Future<void> _showWalletKeyExportDialog(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required WalletMeta wallet,
   required KeyExportScope scope,
 }) async {
-  final isDecoy = ref.read(decoyModeProvider);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final isDecoy = container.read(decoyModeProvider);
   try {
     final groups = isDecoy
         ? DecoyData.keyGroups()

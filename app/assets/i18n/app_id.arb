@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "Gagal menyimpan endpoint: {error}",
   "Failed to skip biometrics: {error}": "Gagal melewati biometrik: {error}",
   "Failed to start export: {error}": "Gagal memulai ekspor: {error}",
-  "Failed to start rescan: {error}": "Gagal memulai pemindaian ulang: {error}",
   "Failed to switch exit node: {error}": "Gagal mengalihkan node keluar: {error}",
   "Failed to update birthday height.": "Gagal memperbarui tinggi blok pembuatan.",
   "Failed to verify passphrase: {error}": "Gagal memverifikasi frasa sandi: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "Tidak ada kunci ditemukan",
   "Retry key check": "Ulangi pemeriksaan kunci",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "Ini akan menghapus \"{walletName}\" dari perangkat ini. Periksa cadangan Anda di Kunci & alamat sebelum menghapusnya.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kunci dompet berubah sebelum penghapusan. Tinjau peringatan cadangan terbaru lalu coba lagi."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "Kunci dompet berubah sebelum penghapusan. Tinjau peringatan cadangan terbaru lalu coba lagi.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "Sinkronisasi atau pemindaian ulang sudah berjalan untuk dompet ini. Tunggu hingga selesai lalu coba lagi.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "Tidak dapat menghubungi server untuk memulai pemindaian ulang. Periksa koneksi Anda lalu coba lagi.",
+  "Could not start rescan. Please try again.": "Tidak dapat memulai pemindaian ulang. Silakan coba lagi.",
+  "Use suggested height ({height})": "Gunakan ketinggian yang disarankan ({height})"
 }

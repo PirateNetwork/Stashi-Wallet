@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "اختتامی نقطہ کو محفوظ کرنے میں ناکام: {error}",
   "Failed to skip biometrics: {error}": "بائیو میٹرکس کو چھوڑنے میں ناکام: {error}",
   "Failed to start export: {error}": "برآمد شروع کرنے میں ناکام: {error}",
-  "Failed to start rescan: {error}": "دوبارہ اسکین شروع کرنے میں ناکام: {error}",
   "Failed to switch exit node: {error}": "ایگزٹ نوڈ کو تبدیل کرنے میں ناکام: {error}",
   "Failed to update birthday height.": "ابتدائی بلاک کی اونچائی اپ ڈیٹ نہیں ہو سکی۔",
   "Failed to verify passphrase: {error}": "پاسفریز کی توثیق کرنے میں ناکام: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "کوئی کلید نہیں ملی",
   "Retry key check": "کلید کی جانچ دوبارہ کریں",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "یہ اس آلے سے \"{walletName}\" کو حذف کر دے گا۔ ہٹانے سے پہلے چابیاں اور پتے میں اپنے بیک اپ کی تصدیق کریں۔",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "ہٹانے سے پہلے والیٹ کی کلیدیں تبدیل ہو گئیں۔ تازہ بیک اپ انتباہ دیکھیں اور دوبارہ کوشش کریں۔"
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "ہٹانے سے پہلے والیٹ کی کلیدیں تبدیل ہو گئیں۔ تازہ بیک اپ انتباہ دیکھیں اور دوبارہ کوشش کریں۔",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "اس والیٹ کے لیے سنک یا دوبارہ اسکین پہلے سے جاری ہے۔ اس کے مکمل ہونے کا انتظار کریں اور دوبارہ کوشش کریں۔",
+  "Could not reach the server to start rescan. Check your connection and try again.": "دوبارہ اسکین شروع کرنے کے لیے سرور تک رسائی نہیں ہو سکی۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+  "Could not start rescan. Please try again.": "دوبارہ اسکین شروع نہیں ہو سکا۔ براہ کرم دوبارہ کوشش کریں۔",
+  "Use suggested height ({height})": "تجویز کردہ اونچائی استعمال کریں ({height})"
 }

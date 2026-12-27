@@ -35,12 +35,10 @@ class KeyDetailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.keyId,
     this.walletId,
-    this.walletName,
   });
 
   final int keyId;
   final WalletId? walletId;
-  final String? walletName;
 
   @override
   ConsumerState<KeyDetailScreen> createState() => _KeyDetailScreenState();
@@ -283,11 +281,12 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         return;
       }
 
+      final resolvedWalletName = ref.read(walletMetaByIdProvider(walletId))?.name;
       await showCategorizedKeyGroupExportDialog(
         context,
         keyGroup: key,
         export: export,
-        walletName: widget.walletName,
+        walletName: resolvedWalletName,
       );
     } catch (e) {
       if (mounted) {
@@ -427,37 +426,32 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     );
   }
 
-  Future<void> _openKeySpendFlow(String routePath) async {
+  Future<void> _openKeySpendFlow(String path, int keyId) async {
     final targetId = _walletId;
-    if (targetId != null && targetId != ref.read(activeWalletProvider)) {
-      try {
-        await ref.read(activeWalletProvider.notifier).setActiveWallet(targetId);
-      } catch (e) {
-        if (!mounted) return;
-        setState(
-          () => _error = walletOperationErrorMessage(
-            e,
-            fallback: 'Could not load your keys. Please retry.'.tr,
-          ),
-        );
-        return;
-      }
-    }
-    if (!mounted) return;
-    await context.push(routePath);
+    final uri = Uri(
+      path: path,
+      queryParameters: {
+        'keyId': '$keyId',
+        'walletId': ?targetId,
+      },
+    ).toString();
+    await context.push(uri);
   }
 
   @override
   Widget build(BuildContext context) {
     final walletId = widget.walletId ?? ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
+    final resolvedWalletName = walletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(walletId))?.name;
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
       appBar: PAppBar(
         title: 'Key details'.tr,
-        subtitle: widget.walletName != null && widget.walletName!.isNotEmpty
-            ? 'Wallet: {walletName}'.trArgs({'walletName': widget.walletName})
+        subtitle: resolvedWalletName != null && resolvedWalletName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName})
             : 'Manage addresses for this key'.tr,
         showBackButton: true,
       ),
@@ -590,14 +584,13 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
           label: 'Consolidate balances'.tr,
           variant: PButtonVariant.soft,
           onPressed: () =>
-              _openKeySpendFlow('/settings/keys/consolidate?keyId=${key.id}'),
+              _openKeySpendFlow('/settings/keys/consolidate', key.id),
         ),
       if (key.spendable)
         _ActionItem(
           label: 'Sweep balance'.tr,
           variant: PButtonVariant.outline,
-          onPressed: () =>
-              _openKeySpendFlow('/settings/keys/sweep?keyId=${key.id}'),
+          onPressed: () => _openKeySpendFlow('/settings/keys/sweep', key.id),
         ),
       _ActionItem(
         label: 'Export keys'.tr,

@@ -35,12 +35,10 @@ class KeyManagementScreen extends ConsumerStatefulWidget {
     super.key,
     this.keyLoader,
     this.walletId,
-    this.walletName,
   });
 
   final Future<List<KeyGroupInfo>> Function(WalletId walletId)? keyLoader;
   final WalletId? walletId;
-  final String? walletName;
 
   static const Key seedAccountsCardKey = Key('seed-accounts-card');
   static const Key importKeysCardKey = Key('import-keys-card');
@@ -483,6 +481,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
   }
 
   Widget _buildSeedAccountsCard({
+    required WalletId walletId,
     required List<KeyGroupInfo> keys,
     required bool isDecoy,
   }) {
@@ -490,8 +489,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     final busy = _isAddingSeedAccounts;
     final scanning =
         !isDecoy &&
-        (ref.watch(syncProgressStreamProvider).asData?.value?.isSyncing ??
-            false);
+        (ref.watch(walletIsSyncingProvider(walletId)).asData?.value ?? false);
 
     Widget action({
       required String label,
@@ -768,25 +766,14 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     );
   }
 
-  WalletMeta? _resolveWalletMeta(WidgetRef ref, WalletId? walletId) {
-    if (walletId == null) return null;
-    final wallets = ref.watch(walletsProvider).asData?.value;
-    if (wallets != null) {
-      for (final wallet in wallets) {
-        if (wallet.id == walletId) return wallet;
-      }
-    }
-    final active = ref.watch(activeWalletMetaProvider);
-    if (active?.id == walletId) return active;
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final walletId = widget.walletId ?? ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
-    final targetMeta = _resolveWalletMeta(ref, walletId);
-    final resolvedName = widget.walletName ?? targetMeta?.name;
+    final targetMeta = walletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(walletId));
+    final resolvedName = targetMeta?.name;
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
@@ -850,6 +837,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                   final useColumns =
                                       hasSeed && content.maxWidth >= 900;
                                   final seedAccounts = _buildSeedAccountsCard(
+                                    walletId: walletId,
                                     keys: keys,
                                     isDecoy: isDecoy,
                                   );
@@ -904,7 +892,6 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                         _buildWalletKeysSection(
                                           activeKeys,
                                           walletId: walletId,
-                                          walletName: resolvedName,
                                         ),
                                       if (archivedKeys.isNotEmpty) ...[
                                         SizedBox(height: PSpacing.md),
@@ -934,7 +921,6 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
   Widget _buildWalletKeysSection(
     List<KeyGroupInfo> keys, {
     required WalletId walletId,
-    String? walletName,
   }) {
     return Semantics(
       key: KeyManagementScreen.walletKeysSectionKey,
@@ -974,9 +960,6 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                 queryParameters: {
                                   'keyId': '${key.id}',
                                   'walletId': walletId,
-                                  if (walletName != null &&
-                                      walletName.isNotEmpty)
-                                    'walletName': walletName,
                                 },
                               ).toString(),
                             ),

@@ -466,7 +466,6 @@
   "Failed to save endpoint: {error}": "فشل في حفظ نقطة النهاية: {error}",
   "Failed to skip biometrics: {error}": "فشل في تخطي القياسات الحيوية: {error}",
   "Failed to start export: {error}": "فشل بدء التصدير: {error}",
-  "Failed to start rescan: {error}": "فشل بدء إعادة الفحص: {error}",
   "Failed to switch exit node: {error}": "فشل في تبديل عقدة الخروج: {error}",
   "Failed to update birthday height.": "فشل تحديث ارتفاع كتلة البداية.",
   "Failed to verify passphrase: {error}": "فشل التحقق من عبارة المرور: {error}",
@@ -1910,5 +1909,9 @@
   "No keys found": "لم يتم العثور على مفاتيح",
   "Retry key check": "إعادة التحقق من المفاتيح",
   "This deletes \"{walletName}\" from this device. Verify your backups under Keys & addresses before removing it.": "سيؤدي هذا إلى حذف \"{walletName}\" من هذا الجهاز. تحقق من نسخك الاحتياطية في المفاتيح والعناوين قبل إزالتها.",
-  "Wallet keys changed before removal. Review the updated backup warning and try again.": "تغيرت مفاتيح المحفظة قبل الإزالة. راجع تحذير النسخ الاحتياطي المحدّث وحاول مرة أخرى."
+  "Wallet keys changed before removal. Review the updated backup warning and try again.": "تغيرت مفاتيح المحفظة قبل الإزالة. راجع تحذير النسخ الاحتياطي المحدّث وحاول مرة أخرى.",
+  "A sync or rescan is already running for this wallet. Wait for it to finish, then try again.": "هناك مزامنة أو إعادة مسح قيد التشغيل بالفعل لهذه المحفظة. انتظر حتى تنتهي ثم حاول مرة أخرى.",
+  "Could not reach the server to start rescan. Check your connection and try again.": "تعذر الوصول إلى الخادم لبدء إعادة المسح. تحقق من اتصالك وحاول مرة أخرى.",
+  "Could not start rescan. Please try again.": "تعذر بدء إعادة المسح. يرجى المحاولة مرة أخرى.",
+  "Use suggested height ({height})": "استخدام الارتفاع المقترح ({height})"
 }
