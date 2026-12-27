@@ -144,10 +144,10 @@ class _PrivacyShieldScreenState extends ConsumerState<PrivacyShieldScreen> {
                     'Routes lightwalletd sync and enabled GitHub or price requests through Tor. If Komodo Swaps is enabled, the local KDF swap engine connects directly.'
                         .tr,
                   'socks5' =>
-                    'Routes wallet traffic through your configured proxy. Your proxy operator can observe connection metadata. Use a proxy you control or trust.'
+                    'Routes wallet traffic through your configured proxy. Your proxy operator can observe connection metadata. Use a proxy you control or trust. If Komodo Swaps is enabled, the local KDF swap engine connects directly.'
                         .tr,
                   'i2p' =>
-                    'Routes lightwalletd sync through I2P using a .i2p endpoint. Initial tunnel startup can take a few minutes.'
+                    'Routes lightwalletd sync through I2P using a .i2p endpoint. Initial tunnel startup can take a few minutes. If Komodo Swaps is enabled, the local KDF swap engine connects directly.'
                         .tr,
                   _ =>
                     'Connects directly to lightwalletd for fastest sync without an anonymity network.'

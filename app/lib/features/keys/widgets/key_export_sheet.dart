@@ -502,7 +502,7 @@ class CategorizedKeyExportContent extends StatelessWidget {
                 ),
                 const SizedBox(height: PSpacing.xs),
                 Text(
-                  'Sapling (zxviews1…) monitors zs1… addresses. Ironwood (pirate-extended-viewing-key1…) monitors pirate1… addresses. Viewing keys cannot spend funds, but reveal incoming history and memos. Share only with your own view-only devices or trusted auditors.'
+                  'Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.'
                       .tr,
                   style: PTypography.bodySmall(color: colors.textSecondary),
                 ),

@@ -557,7 +557,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
             ),
             SizedBox(height: PSpacing.sm),
             Text(
-              'Restore checks Account #0 (and legacy accounts #1–#5) automatically. Only add higher accounts (#6+) if a previous wallet used multiple seed accounts. Separately imported private keys must be added under Import keys instead.'
+              'Add another account if your previous wallet used additional accounts derived from this recovery phrase. Imported private keys must be restored separately.'
                   .tr,
               style: PTypography.bodyMedium(color: AppColors.textSecondary),
             ),

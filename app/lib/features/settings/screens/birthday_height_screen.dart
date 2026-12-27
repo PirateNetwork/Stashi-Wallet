@@ -293,19 +293,6 @@ class _BirthdayHeightScreenState extends ConsumerState<BirthdayHeightScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (resolvedWalletName != null &&
-                  resolvedWalletName.isNotEmpty) ...[
-                Text(
-                  'Wallet: {walletName}'.trArgs({
-                    'walletName': resolvedWalletName,
-                  }),
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.accentPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
               InlineExplain(
                 text:
                     "Set a block height or month from before this wallet's first transaction (not today's date). Earlier blocks are skipped during scans."

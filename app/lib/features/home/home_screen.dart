@@ -192,7 +192,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: InlineExplain(
                         icon: Icons.visibility_outlined,
                         text:
-                            'View-only wallet: monitors incoming payments and generates receive addresses. Cannot spend, swap, or export a seed phrase.'
+                            'View-only wallet · You can receive and monitor funds, but cannot spend them.'
                                 .tr,
                       ),
                     ),

@@ -475,7 +475,7 @@ class _PaymentProofState extends ConsumerState<_PaymentProof> {
           ),
           const SizedBox(height: PSpacing.xs),
           Text(
-            'Generate a shareable proof for one payment output. Reveals only the recipient, amount, and memo, never your keys or wallet balance.'
+            'A payment proof reveals the selected payment’s recipient, amount and memo. It does not give anyone access to your funds.'
                 .tr,
             style: PTypography.bodySmall(color: AppColors.textSecondary),
             textAlign: TextAlign.center,

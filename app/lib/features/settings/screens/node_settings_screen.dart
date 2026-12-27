@@ -805,7 +805,7 @@ class _NodeSettingsScreenState extends ConsumerState<NodeSettingsScreen> {
 
           Text(
             config.automaticFailover
-                ? 'Uses multiple verified servers, checks block progress, and switches automatically if a node stalls.'
+                ? 'Checks available servers and switches automatically if synchronization stalls.'
                       .tr
                 : 'Pinned to this manual server. Use Reset or select an automatic preset to restore automatic failover.'
                       .tr,
