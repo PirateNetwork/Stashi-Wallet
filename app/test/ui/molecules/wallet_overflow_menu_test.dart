@@ -197,10 +197,7 @@ void main() {
             body: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Home route'),
-                  WalletSwitcherButton(),
-                ],
+                children: [Text('Home route'), WalletSwitcherButton()],
               ),
             ),
           ),
@@ -522,7 +519,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Home route'), findsOneWidget);
-        expect(find.byKey(const ValueKey('wallet-inventory-vault')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('wallet-inventory-vault')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
         debugDefaultTargetPlatformOverride = null;
       },
@@ -774,10 +774,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.text('Remove'),
-        ),
+        find.descendant(of: find.byType(Dialog), matching: find.text('Remove')),
         findsNothing,
       );
 
@@ -792,6 +789,42 @@ void main() {
       );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'removal waits for refreshed inventory before advising which keys to save',
+    (tester) async {
+      final refresh = Completer<List<KeyGroupInfo>>();
+      var calls = 0;
+      await pumpWalletHarness(
+        tester,
+        activeWalletId: 'daily',
+        wallets: const [_dailySeedWallet],
+        keyGroupsLoader: (_) async {
+          if (++calls == 1) return [_seedKeyGroup];
+          return refresh.future;
+        },
+      );
+
+      await tester.tap(_overflowMenuForWallet('daily'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(calls, 2);
+      expect(find.text('Remove'), findsNothing);
+      expect(find.textContaining('seed saved'), findsNothing);
+      expect(
+        find.text('Checking wallet keys before removal...'),
+        findsOneWidget,
+      );
+
+      refresh.complete([_seedKeyGroup, _importedSpendingKeyGroup]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Save both'), findsOneWidget);
+      expect(find.text('Remove'), findsOneWidget);
     },
   );
 }

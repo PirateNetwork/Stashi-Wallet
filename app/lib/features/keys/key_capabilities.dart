@@ -153,7 +153,9 @@ sealed class WalletKeyInventoryState {
         WalletKeyInventoryCapabilities.watchOnly(walletId: wallet.id),
       );
     }
-    if (inventory == null) {
+    // A refresh can retain the previous inventory, which may omit keys
+    // imported since the last successful read.
+    if (inventory == null || inventory.isLoading) {
       return WalletKeyInventoryLoading(walletId: wallet.id);
     }
     return inventory.when(
