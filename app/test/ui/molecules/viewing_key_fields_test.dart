@@ -1,48 +1,55 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/ui/molecules/viewing_key_fields.dart';
 
 void main() {
   group('detectViewingKeyPrefix', () {
-    test('distinguishes empty, unrecognized, Sapling, and Ironwood prefixes', () {
-      expect(detectViewingKeyPrefix(''), ViewingKeyInputMatch.empty);
-      expect(detectViewingKeyPrefix('   '), ViewingKeyInputMatch.empty);
+    test(
+      'distinguishes empty, unrecognized, Sapling, and Ironwood prefixes',
+      () {
+        expect(detectViewingKeyPrefix(''), ViewingKeyInputMatch.empty);
+        expect(detectViewingKeyPrefix('   '), ViewingKeyInputMatch.empty);
 
-      expect(detectViewingKeyPrefix('abc'), ViewingKeyInputMatch.unrecognized);
-      expect(detectViewingKeyPrefix('zxview'), ViewingKeyInputMatch.unrecognized);
-      expect(
-        detectViewingKeyPrefix('pirate-extended-viewing-key'),
-        ViewingKeyInputMatch.unrecognized,
-      );
+        expect(
+          detectViewingKeyPrefix('abc'),
+          ViewingKeyInputMatch.unrecognized,
+        );
+        expect(
+          detectViewingKeyPrefix('zxview'),
+          ViewingKeyInputMatch.unrecognized,
+        );
+        expect(
+          detectViewingKeyPrefix('pirate-extended-viewing-key'),
+          ViewingKeyInputMatch.unrecognized,
+        );
 
-      expect(
-        detectViewingKeyPrefix('zxviews1sample'),
-        ViewingKeyInputMatch.saplingPrefix,
-      );
-      expect(
-        detectViewingKeyPrefix('zxviewtestsapling1sample'),
-        ViewingKeyInputMatch.saplingPrefix,
-      );
-      expect(
-        detectViewingKeyPrefix('zxviewregtestsapling1sample'),
-        ViewingKeyInputMatch.saplingPrefix,
-      );
+        expect(
+          detectViewingKeyPrefix('zxviews1sample'),
+          ViewingKeyInputMatch.saplingPrefix,
+        );
+        expect(
+          detectViewingKeyPrefix('zxviewtestsapling1sample'),
+          ViewingKeyInputMatch.saplingPrefix,
+        );
+        expect(
+          detectViewingKeyPrefix('zxviewregtestsapling1sample'),
+          ViewingKeyInputMatch.saplingPrefix,
+        );
 
-      expect(
-        detectViewingKeyPrefix('pirate-extended-viewing-key1sample'),
-        ViewingKeyInputMatch.ironwoodPrefix,
-      );
-      expect(
-        detectViewingKeyPrefix('pirate-test-extended-viewing-key1sample'),
-        ViewingKeyInputMatch.ironwoodPrefix,
-      );
-      expect(
-        detectViewingKeyPrefix('pirate-regtest-extended-viewing-key1sample'),
-        ViewingKeyInputMatch.ironwoodPrefix,
-      );
-    });
+        expect(
+          detectViewingKeyPrefix('pirate-extended-viewing-key1sample'),
+          ViewingKeyInputMatch.ironwoodPrefix,
+        );
+        expect(
+          detectViewingKeyPrefix('pirate-test-extended-viewing-key1sample'),
+          ViewingKeyInputMatch.ironwoodPrefix,
+        );
+        expect(
+          detectViewingKeyPrefix('pirate-regtest-extended-viewing-key1sample'),
+          ViewingKeyInputMatch.ironwoodPrefix,
+        );
+      },
+    );
   });
 
   testWidgets('one field detects the pool and clears the previous pool', (
@@ -135,60 +142,6 @@ void main() {
           findsOneWidget,
         );
       }
-    },
-  );
-
-  testWidgets(
-    'upgrades from prefix recognition to validated state only when native parser confirms current input',
-    (tester) async {
-      final sapling = TextEditingController();
-      final ironwood = TextEditingController();
-      addTearDown(sapling.dispose);
-      addTearDown(ironwood.dispose);
-
-      final firstValidation = Completer<ViewingKeyInputMatch?>();
-      var callCount = 0;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ViewingKeyFields(
-              saplingController: sapling,
-              ironwoodController: ironwood,
-              nativeValidator: (input) {
-                callCount++;
-                if (callCount == 1) return firstValidation.future;
-                if (input == 'pirate-extended-viewing-key1valid') {
-                  return Future.value(ViewingKeyInputMatch.validatedIronwood);
-                }
-                return Future.value(null);
-              },
-            ),
-          ),
-        ),
-      );
-
-      final field = find.byType(TextField);
-      await tester.enterText(field, 'zxviews1first');
-      await tester.pump();
-      expect(
-        find.text(
-          'Sapling viewing key prefix recognized. Full validation runs on import.',
-        ),
-        findsOneWidget,
-      );
-
-      // User replaces input before first native validation finishes.
-      await tester.enterText(field, 'pirate-extended-viewing-key1valid');
-      await tester.pumpAndSettle();
-      expect(find.text('Validated Ironwood viewing key.'), findsOneWidget);
-
-      // Stale first validation must not overwrite the newer Ironwood state.
-      firstValidation.complete(ViewingKeyInputMatch.validatedSapling);
-      await tester.pumpAndSettle();
-      expect(find.text('Validated Ironwood viewing key.'), findsOneWidget);
-      expect(ironwood.text, 'pirate-extended-viewing-key1valid');
-      expect(sapling.text, isEmpty);
     },
   );
 }

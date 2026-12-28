@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,32 +8,9 @@ import '../atoms/p_icon.dart';
 import '../atoms/p_input.dart';
 import 'p_help.dart';
 
-/// Recognition and validation state for a pasted or typed viewing key.
-enum ViewingKeyInputMatch {
-  /// No input entered yet.
-  empty,
+/// Prefix recognition only. The native importer validates the full key.
+enum ViewingKeyInputMatch { empty, unrecognized, saplingPrefix, ironwoodPrefix }
 
-  /// Non-empty input that does not match a recognized Sapling or Ironwood prefix.
-  unrecognized,
-
-  /// Input begins with a recognized Sapling viewing key prefix (not yet validated natively).
-  saplingPrefix,
-
-  /// Input begins with a recognized Ironwood viewing key prefix (not yet validated natively).
-  ironwoodPrefix,
-
-  /// Input was validated by the native parser as a Sapling viewing key.
-  validatedSapling,
-
-  /// Input was validated by the native parser as an Ironwood viewing key.
-  validatedIronwood,
-}
-
-/// Classifies the prefix of [rawInput] without claiming full native validation.
-///
-/// Purpose: Distinguishes empty, unrecognized/incomplete, and recognized Sapling
-/// or Ironwood viewing key prefixes while leaving authoritative parsing to the
-/// native validator on import.
 ViewingKeyInputMatch detectViewingKeyPrefix(String rawInput) {
   final trimmed = rawInput.trim();
   if (trimmed.isEmpty) return ViewingKeyInputMatch.empty;
@@ -58,19 +33,11 @@ class ViewingKeyFields extends StatefulWidget {
   const ViewingKeyFields({
     required this.saplingController,
     required this.ironwoodController,
-    this.nativeValidator,
     super.key,
   });
 
   final TextEditingController saplingController;
   final TextEditingController ironwoodController;
-
-  /// Optional authoritative native parser hook. When it returns
-  /// [ViewingKeyInputMatch.validatedSapling] or
-  /// [ViewingKeyInputMatch.validatedIronwood], the helper upgrades from a prefix
-  /// hint to a validated indicator; otherwise the native parser remains
-  /// authoritative on submit.
-  final Future<ViewingKeyInputMatch?> Function(String input)? nativeValidator;
 
   @override
   State<ViewingKeyFields> createState() => _ViewingKeyFieldsState();
@@ -79,7 +46,6 @@ class ViewingKeyFields extends StatefulWidget {
 class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
   late final TextEditingController _controller;
   ViewingKeyInputMatch _match = ViewingKeyInputMatch.empty;
-  int _validationSeq = 0;
 
   @override
   void initState() {
@@ -103,37 +69,10 @@ class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
     // Unknown formats still reach the native validator; never discard input.
     widget.saplingController.text = isIronwood ? '' : text;
     widget.ironwoodController.text = isIronwood ? text : '';
-    _match = prefixMatch;
-    final seq = ++_validationSeq;
-    if (notify && mounted) {
-      setState(() {});
-    }
-
-    final validator = widget.nativeValidator;
-    if (validator != null && text.isNotEmpty) {
-      unawaited(_runNativeValidation(validator, text, seq));
-    }
-  }
-
-  Future<void> _runNativeValidation(
-    Future<ViewingKeyInputMatch?> Function(String input) validator,
-    String text,
-    int seq,
-  ) async {
-    try {
-      final result = await validator(text);
-      if (!mounted || seq != _validationSeq) return;
-      if (result == ViewingKeyInputMatch.validatedIronwood) {
-        widget.saplingController.text = '';
-        widget.ironwoodController.text = text;
-        setState(() => _match = result!);
-      } else if (result == ViewingKeyInputMatch.validatedSapling) {
-        widget.saplingController.text = text;
-        widget.ironwoodController.text = '';
-        setState(() => _match = result!);
-      }
-    } catch (_) {
-      // Keep neutral/prefix helper text; native import parser stays authoritative.
+    if (notify && _match != prefixMatch) {
+      setState(() => _match = prefixMatch);
+    } else {
+      _match = prefixMatch;
     }
   }
 
@@ -156,9 +95,6 @@ class _ViewingKeyFieldsState extends State<ViewingKeyFields> {
     ViewingKeyInputMatch.ironwoodPrefix =>
       'Ironwood viewing key prefix recognized. Full validation runs on import.'
           .tr,
-    ViewingKeyInputMatch.validatedSapling => 'Validated Sapling viewing key.'.tr,
-    ViewingKeyInputMatch.validatedIronwood =>
-      'Validated Ironwood viewing key.'.tr,
   };
 
   @override

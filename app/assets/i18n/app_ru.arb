@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Распознан префикс ключа просмотра Sapling. Полная проверка выполняется при импорте.",
   "Shielded Ironwood address": "Экранированный адрес Ironwood",
   "Shielded Sapling address": "Экранированный адрес Sapling",
-  "Validated Ironwood viewing key.": "Проверенный ключ просмотра Ironwood.",
-  "Validated Sapling viewing key.": "Проверенный ключ просмотра Sapling.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "Кошелёк только для просмотра · Вы можете получать и отслеживать средства, но не можете их тратить.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "Ключи просмотра не позволяют тратить средства. Любой, у кого есть эти ключи, сможет видеть балансы, историю транзакций, детали платежей и примечания этого аккаунта. Делитесь ими только с теми, кому доверяете."
 }

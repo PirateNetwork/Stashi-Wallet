@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Prefijo de clave de visualización Sapling reconocido. La validación completa se realiza al importar.",
   "Shielded Ironwood address": "Dirección blindada Ironwood",
   "Shielded Sapling address": "Dirección blindada Sapling",
-  "Validated Ironwood viewing key.": "Clave de visualización Ironwood validada.",
-  "Validated Sapling viewing key.": "Clave de visualización Sapling validada.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "Billetera de solo lectura · Puedes recibir y supervisar fondos, pero no gastarlos.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "Las claves de visualización no pueden gastar fondos. Cualquiera que tenga estas claves podrá ver los saldos, el historial de transacciones, los detalles de pago y los memos de esta cuenta. Compártelas solo con alguien de confianza."
 }

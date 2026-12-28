@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Sapling ویونگ کی کا پریفکس پہچان لیا گیا۔ مکمل توثیق درآمد پر چلے گی۔",
   "Shielded Ironwood address": "شیلڈڈ Ironwood ایڈریس",
   "Shielded Sapling address": "شیلڈڈ Sapling ایڈریس",
-  "Validated Ironwood viewing key.": "توثیق شدہ Ironwood ویونگ کی۔",
-  "Validated Sapling viewing key.": "توثیق شدہ Sapling ویونگ کی۔",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "صرف دیکھنے کا والٹ · آپ فنڈز وصول اور مانیٹر کر سکتے ہیں، لیکن خرچ نہیں کر سکتے۔",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "ویونگ کیز سے فنڈز خرچ نہیں کیے جا سکتے۔ جس کے پاس یہ کیز ہوں وہ اس اکاؤنٹ کا بیلنس، لین دین کی تاریخ، ادائیگی کی تفصیلات اور میمو دیکھ سکتا ہے۔ انہیں صرف قابلِ اعتماد شخص کے ساتھ شیئر کریں۔"
 }

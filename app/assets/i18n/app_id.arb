@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Awalan kunci tampilan Sapling dikenali. Validasi penuh berjalan saat impor.",
   "Shielded Ironwood address": "Alamat terlindung Ironwood",
   "Shielded Sapling address": "Alamat terlindung Sapling",
-  "Validated Ironwood viewing key.": "Kunci tampilan Ironwood tervalidasi.",
-  "Validated Sapling viewing key.": "Kunci tampilan Sapling tervalidasi.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "Dompet hanya-lihat · Anda dapat menerima dan memantau dana, tetapi tidak dapat membelanjakannya.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "Kunci tampilan tidak dapat membelanjakan dana. Siapa pun yang memiliki kunci ini dapat melihat saldo, riwayat transaksi, detail pembayaran, dan memo akun ini. Bagikan hanya kepada orang yang Anda percaya."
 }

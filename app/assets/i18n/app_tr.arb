@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Sapling görüntüleme anahtarı ön eki tanındı. Tam doğrulama içe aktarırken çalışır.",
   "Shielded Ironwood address": "Korumalı Ironwood adresi",
   "Shielded Sapling address": "Korumalı Sapling adresi",
-  "Validated Ironwood viewing key.": "Doğrulanmış Ironwood görüntüleme anahtarı.",
-  "Validated Sapling viewing key.": "Doğrulanmış Sapling görüntüleme anahtarı.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "Yalnızca görüntüleme cüzdanı · Fon alabilir ve izleyebilirsiniz ancak harcayamazsınız.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "Görüntüleme anahtarları fon harcayamaz. Bu anahtarlara sahip herkes bu hesabın bakiyelerini, işlem geçmişini, ödeme ayrıntılarını ve notlarını görebilir. Yalnızca güvendiğiniz kişilerle paylaşın."
 }

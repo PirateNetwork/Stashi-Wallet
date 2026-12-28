@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Sapling 閲覧キーのプレフィックスを認識しました。完全な検証はインポート時に実行されます。",
   "Shielded Ironwood address": "シールド Ironwood アドレス",
   "Shielded Sapling address": "シールド Sapling アドレス",
-  "Validated Ironwood viewing key.": "検証済みの Ironwood 閲覧キーです。",
-  "Validated Sapling viewing key.": "検証済みの Sapling 閲覧キーです。",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "閲覧専用ウォレット · 資金の受け取りと確認はできますが、送金はできません。",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "閲覧キーでは資金を使用できません。これらのキーを持つ人は、このアカウントの残高、取引履歴、支払い詳細、メモを閲覧できます。信頼できる相手にのみ共有してください。"
 }

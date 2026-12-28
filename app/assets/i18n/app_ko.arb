@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Sapling 보기 키 접두사가 인식되었습니다. 전체 검증은 가져오기 시 실행됩니다.",
   "Shielded Ironwood address": "차폐된 Ironwood 주소",
   "Shielded Sapling address": "차폐된 Sapling 주소",
-  "Validated Ironwood viewing key.": "검증된 Ironwood 보기 키입니다.",
-  "Validated Sapling viewing key.": "검증된 Sapling 보기 키입니다.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "보기 전용 지갑 · 자금을 받고 확인할 수 있지만 지출할 수는 없습니다.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "보기 키로는 자금을 지출할 수 없습니다. 이 키를 가진 사람은 이 계정의 잔액, 거래 내역, 결제 세부 정보 및 메모를 볼 수 있습니다. 신뢰할 수 있는 사람에게만 공유하세요."
 }

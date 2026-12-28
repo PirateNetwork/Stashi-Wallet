@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "已识别 Sapling 查看密钥前缀。完整验证将在导入时运行。",
   "Shielded Ironwood address": "Ironwood 隐私地址",
   "Shielded Sapling address": "Sapling 隐私地址",
-  "Validated Ironwood viewing key.": "已验证的 Ironwood 查看密钥。",
-  "Validated Sapling viewing key.": "已验证的 Sapling 查看密钥。",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "仅查看钱包 · 您可以接收和监控资金，但无法花费。",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "查看密钥无法花费资金。任何拥有这些密钥的人都可以查看此账户的余额、交易记录、付款详情和备注。请仅与您信任的人分享。"
 }

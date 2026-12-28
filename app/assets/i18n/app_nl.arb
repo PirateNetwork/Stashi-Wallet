@@ -1915,8 +1915,6 @@
   "Sapling viewing key prefix recognized. Full validation runs on import.": "Voorvoegsel van Sapling-weergavesleutel herkend. Volledige validatie wordt uitgevoerd bij het importeren.",
   "Shielded Ironwood address": "Afgeschermd Ironwood-adres",
   "Shielded Sapling address": "Afgeschermd Sapling-adres",
-  "Validated Ironwood viewing key.": "Gevalideerde Ironwood-weergavesleutel.",
-  "Validated Sapling viewing key.": "Gevalideerde Sapling-weergavesleutel.",
   "View-only wallet · You can receive and monitor funds, but cannot spend them.": "Alleen-lezen wallet · Je kunt tegoed ontvangen en volgen, maar niet uitgeven.",
   "Viewing keys cannot spend funds. Anyone with these keys may see this account’s balances, transaction history, payment details and memos. Only share them with someone you trust.": "Weergavesleutels kunnen geen tegoed uitgeven. Iedereen met deze sleutels kan de saldi, transactiegeschiedenis, betalingsgegevens en memo's van dit account zien. Deel ze alleen met iemand die je vertrouwt."
 }
