@@ -132,7 +132,7 @@ Future<void> showWalletSpendingKeysDialog(
         ),
         const SizedBox(height: PSpacing.sm),
         Text(
-          'Separately imported spending keys are not backed up by a 24-word recovery phrase. Record each imported key offline with its birthday height.'
+          'Separately imported spending keys are not backed up by a recovery phrase. Record each imported key offline with its birthday height.'
               .tr,
           style: PTypography.bodySmall(
             color: AppColors.of(context).textSecondary,

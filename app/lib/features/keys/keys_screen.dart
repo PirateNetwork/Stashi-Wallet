@@ -878,7 +878,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                           tone: InlineExplainTone.warning,
                                           icon: Icons.vpn_key_outlined,
                                           text:
-                                              'Separately imported spending keys are not covered by a 24-word recovery phrase. Open each imported key and export a separate offline backup.'
+                                              'Separately imported spending keys are not covered by a recovery phrase. Open each imported key and export a separate offline backup.'
                                                   .tr,
                                         ),
                                         SizedBox(height: PSpacing.md),

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/frb_generated.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
+import 'package:pirate_wallet/core/providers/wallet_providers.dart';
 import 'package:pirate_wallet/features/settings/export_seed_screen.dart';
 import 'package:pirate_wallet/ui/molecules/seed_phrase_grid.dart';
 
@@ -88,7 +89,10 @@ Future<void> _tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _open(WidgetTester tester) async {
+Future<void> _open(
+  WidgetTester tester, {
+  Future<List<KeyGroupInfo>> Function()? inventory,
+}) async {
   const biometrics = MethodChannel('plugins.flutter.io/local_auth');
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(biometrics, (_) async => false);
@@ -96,6 +100,10 @@ Future<void> _open(WidgetTester tester) async {
 
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        if (inventory != null)
+          walletKeyGroupsProvider.overrideWith((ref, id) => inventory()),
+      ],
       child: MaterialApp(
         home: Scaffold(
           body: Builder(
@@ -126,6 +134,44 @@ void main() {
     RustLib.initMock(api: api);
   });
   tearDown(RustLib.dispose);
+
+  testWidgets('a failed key lookup still explains the limits of seed backup', (
+    tester,
+  ) async {
+    await _open(tester, inventory: () async => throw StateError('unavailable'));
+    expect(
+      find.textContaining(
+        'Separately imported spending keys are not backed up',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('This wallet also holds'), findsNothing);
+    expect(api.calls, isEmpty);
+    await _tap(tester, 'Cancel and go back');
+  });
+
+  testWidgets('seed backup identifies known imported spending keys', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      inventory: () async => [
+        ...await api.crateApiListKeyGroups(walletId: _walletId),
+        const KeyGroupInfo(
+          id: 2,
+          label: 'Imported',
+          keyType: KeyTypeInfo.importedSpending,
+          spendable: true,
+          hasSapling: true,
+          hasIronwood: false,
+          birthdayHeight: 1,
+          createdAt: 0,
+        ),
+      ],
+    );
+    expect(find.textContaining('This wallet also holds'), findsOneWidget);
+    await _tap(tester, 'Cancel and go back');
+  });
 
   testWidgets('the warning can be cancelled without opening a seed export', (
     tester,

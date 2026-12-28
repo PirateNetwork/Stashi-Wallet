@@ -259,7 +259,7 @@ class _ImportSpendingKeyScreenState
                       tone: InlineExplainTone.warning,
                       icon: Icons.vpn_key_outlined,
                       text:
-                          'Keep a separate offline backup of this spending key and its birthday height. Your 24-word recovery phrase will not restore separately imported keys.'
+                          'Keep a separate offline backup of this spending key and its birthday height. Your recovery phrase will not restore separately imported keys.'
                               .tr,
                     ),
                     const SizedBox(height: PSpacing.lg),

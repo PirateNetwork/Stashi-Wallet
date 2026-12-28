@@ -51,11 +51,7 @@ class ExportSeedScreen extends ConsumerStatefulWidget {
   final String walletId;
   final String? walletName;
 
-  const ExportSeedScreen({
-    super.key,
-    required this.walletId,
-    this.walletName,
-  });
+  const ExportSeedScreen({super.key, required this.walletId, this.walletName});
 
   @override
   ConsumerState<ExportSeedScreen> createState() => _ExportSeedScreenState();
@@ -262,9 +258,10 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
         ref.watch(walletMetaByIdProvider(widget.walletId))?.name ??
         widget.walletName;
     final inventoryAsync = ref.watch(walletKeyGroupsProvider(widget.walletId));
-    final hasImportedKeys = inventoryAsync.maybeWhen(
+    // An unavailable inventory cannot establish that the phrase is sufficient.
+    final hasImportedKeys = inventoryAsync.whenOrNull(
+      skipLoadingOnRefresh: false,
       data: (keys) => keys.hasImportedSpendingKeyGroups,
-      orElse: () => false,
     );
     return _centeredStep(
       Column(
@@ -313,14 +310,16 @@ class _ExportSeedScreenState extends ConsumerState<ExportSeedScreen> {
             ),
             textAlign: TextAlign.center,
           ),
-          if (hasImportedKeys) ...[
+          if (hasImportedKeys != false) ...[
             SizedBox(height: PirateSpacing.lg),
             InlineExplain(
               tone: InlineExplainTone.warning,
               icon: Icons.vpn_key_outlined,
-              text:
-                  'This wallet also holds separately imported spending keys. Your recovery phrase does not back them up. Export imported keys individually in Keys & addresses.'
-                      .tr,
+              text: hasImportedKeys == true
+                  ? 'This wallet also holds separately imported spending keys. Your recovery phrase does not back them up. Export imported keys individually in Keys & addresses.'
+                        .tr
+                  : 'Separately imported spending keys are not backed up by a recovery phrase. Record each imported key offline with its birthday height.'
+                        .tr,
             ),
           ],
           SizedBox(height: PirateSpacing.xl),
