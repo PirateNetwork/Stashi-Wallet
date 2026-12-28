@@ -81,6 +81,7 @@ Future<void> showWalletViewingKeysDialog(
 }) async {
   final authorization = await authorizeSensitiveAction(
     context,
+    walletId: wallet.id,
     reason: 'Verify identity to export keys'.tr,
   );
   if (authorization == null || !context.mounted) return;
@@ -126,9 +127,8 @@ Future<void> showWalletSpendingKeysDialog(
         InlineExplain(
           tone: InlineExplainTone.warning,
           icon: Icons.warning_amber_rounded,
-          text:
-              'Anyone with a spending key can spend all funds in that pool. Never share spending keys or store them in unencrypted screenshots or chats.'
-                  .tr,
+          text: 'Anyone with a spending key can spend all funds in that pool. Never share spending keys or store them in unencrypted screenshots or chats.'
+              .tr,
         ),
         const SizedBox(height: PSpacing.sm),
         Text(
@@ -153,6 +153,7 @@ Future<void> showWalletSpendingKeysDialog(
 
   final authorization = await authorizeSensitiveAction(
     context,
+    walletId: wallet.id,
     reason: 'Verify identity to export keys'.tr,
   );
   if (authorization == null || !context.mounted) return;
@@ -172,13 +173,11 @@ Future<void> showCategorizedKeyGroupExportDialog(
   required KeyGroupInfo keyGroup,
   required KeyExportInfo export,
   String? walletName,
-  WalletId? walletId,
-  SensitiveActionAuthorization? authorization,
+  required WalletId walletId,
+  required SensitiveActionAuthorization authorization,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  if (authorization != null &&
-      walletId != null &&
-      !authorization.isStillValidForWallet(container, walletId)) {
+  if (!authorization.isStillValidForWallet(container, walletId)) {
     return;
   }
 
@@ -190,7 +189,9 @@ Future<void> showCategorizedKeyGroupExportDialog(
       barrierColor: AppColors.of(context).backgroundOverlay,
       builder: (_) => _SessionGuardedKeyExportDialog(
         title: 'Export keys'.tr,
-        entries: [KeyExportDisplayEntry.full(keyGroup: keyGroup, export: export)],
+        entries: [
+          KeyExportDisplayEntry.full(keyGroup: keyGroup, export: export),
+        ],
         scope: KeyExportScope.allAvailable,
         walletName: walletName,
         walletId: walletId,
@@ -332,16 +333,16 @@ class _SessionGuardedKeyExportDialog extends ConsumerStatefulWidget {
     required this.entries,
     required this.scope,
     this.walletName,
-    this.walletId,
-    this.authorization,
+    required this.walletId,
+    required this.authorization,
   });
 
   final String title;
   final List<KeyExportDisplayEntry> entries;
   final KeyExportScope scope;
   final String? walletName;
-  final WalletId? walletId;
-  final SensitiveActionAuthorization? authorization;
+  final WalletId walletId;
+  final SensitiveActionAuthorization authorization;
 
   @override
   ConsumerState<_SessionGuardedKeyExportDialog> createState() =>
@@ -352,42 +353,32 @@ class _SessionGuardedKeyExportDialogState
     extends ConsumerState<_SessionGuardedKeyExportDialog> {
   bool _dismissing = false;
 
-  bool _isSessionValid() {
-    final authorization = widget.authorization;
-    if (authorization == null) return true;
-    final container = ProviderScope.containerOf(context, listen: false);
-    final walletId = widget.walletId;
-    return walletId == null
-        ? authorization.isStillValid(container)
-        : authorization.isStillValidForWallet(container, walletId);
-  }
+  bool _isSessionValid() => widget.authorization.isStillValidForWallet(
+    ProviderScope.containerOf(context, listen: false),
+    widget.walletId,
+  );
 
   void _dismissIfInvalid() {
-    if (_dismissing || !mounted) return;
-    if (_isSessionValid()) return;
-    _dismissing = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        Navigator.of(context).maybePop();
-      }
-    });
+    if (_dismissing || _isSessionValid()) return;
+    setState(() => _dismissing = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.authorization != null) {
-      ref.listen<bool>(appUnlockedProvider, (_, _) => _dismissIfInvalid());
-      ref.listen<bool>(decoyModeProvider, (_, _) => _dismissIfInvalid());
-      if (widget.walletId != null && !widget.authorization!.isDecoy) {
-        ref.listen<AsyncValue<List<WalletMeta>>>(
-          walletsProvider,
-          (_, _) => _dismissIfInvalid(),
-        );
-      }
+    ref.listen(appUnlockedProvider, (_, _) => _dismissIfInvalid());
+    ref.listen(decoyModeProvider, (_, _) => _dismissIfInvalid());
+    if (!widget.authorization.isDecoy) {
+      ref.listen(walletsProvider, (_, _) => _dismissIfInvalid());
     }
 
-    if (!_isSessionValid()) {
-      _dismissIfInvalid();
+    // Hide the keys immediately, including during the route transition.
+    if (_dismissing || !_isSessionValid()) {
+      final route = ModalRoute.of(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && route != null && route.isActive) {
+          Navigator.of(context).removeRoute(route);
+        }
+      });
       return const SizedBox.shrink();
     }
 

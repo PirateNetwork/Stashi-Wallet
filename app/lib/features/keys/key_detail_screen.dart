@@ -29,11 +29,7 @@ import 'key_capabilities.dart';
 import 'widgets/key_export_sheet.dart';
 
 class KeyDetailScreen extends ConsumerStatefulWidget {
-  const KeyDetailScreen({
-    super.key,
-    required this.keyId,
-    this.walletId,
-  });
+  const KeyDetailScreen({super.key, required this.keyId, this.walletId});
 
   final int keyId;
   final WalletId? walletId;
@@ -220,6 +216,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     setState(() => _error = null);
     final authorization = await authorizeSensitiveAction(
       context,
+      walletId: walletId,
       reason: 'Verify identity to export keys'.tr,
     );
     if (authorization == null ||
@@ -254,8 +251,9 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         return;
       }
 
-      final resolvedWalletName =
-          ref.read(walletMetaByIdProvider(walletId))?.name;
+      final resolvedWalletName = ref
+          .read(walletMetaByIdProvider(walletId))
+          ?.name;
       await showCategorizedKeyGroupExportDialog(
         context,
         keyGroup: key,
@@ -329,6 +327,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     final container = ProviderScope.containerOf(context, listen: false);
     final authorization = await authorizeSensitiveAction(
       context,
+      walletId: walletId,
       reason: 'Verify identity to remove an imported key'.tr,
     );
     if (!mounted ||
@@ -411,10 +410,7 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     final targetId = _walletId;
     final uri = Uri(
       path: path,
-      queryParameters: {
-        'keyId': '$keyId',
-        'walletId': ?targetId,
-      },
+      queryParameters: {'keyId': '$keyId', 'walletId': ?targetId},
     ).toString();
     await context.push(uri);
   }

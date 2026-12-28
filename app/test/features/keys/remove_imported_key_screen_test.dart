@@ -131,6 +131,17 @@ class _Harness {
         overrides: [
           appUnlockedProvider.overrideWith(_UnlockedSession.new),
           activeWalletProvider.overrideWith(_Wallet.new),
+          walletsProvider.overrideWith(
+            (ref) async => const [
+              WalletMeta(
+                id: 'removal-test-wallet',
+                name: 'Removal test wallet',
+                createdAt: 1788220800,
+                watchOnly: false,
+                birthdayHeight: 100,
+              ),
+            ],
+          ),
           decoyModeProvider.overrideWith(_Mode.new),
           biometricsEnabledProvider.overrideWith(_BiometricsDisabled.new),
           biometricAvailabilityProvider.overrideWith((ref) async => false),

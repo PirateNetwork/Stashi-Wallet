@@ -163,25 +163,28 @@ class _ScopedExportFakeApi extends Fake implements RustLibApi {
   }) async => const [];
 }
 
+enum _WalletLookup { removed, failed, loading }
+
+enum _Dismissal { lock, decoy, refresh }
+
 void main() {
   Future<ProviderContainer> pumpHost(
     WidgetTester tester, {
     required _ScopedExportFakeApi api,
     bool unlocked = true,
     bool decoy = false,
-    List<WalletMeta> wallets = const [_wallet],
+    Future<List<WalletMeta>> Function()? loadWallets,
     required Widget child,
   }) async {
     RustLib.initMock(api: api);
     addTearDown(RustLib.dispose);
 
-    final walletsNotifier = ValueNotifier<List<WalletMeta>>(wallets);
-    addTearDown(walletsNotifier.dispose);
-
     final container = ProviderContainer.test(
       overrides: [
         activeWalletProvider.overrideWith(() => _FixedActiveWallet(_wallet.id)),
-        walletsProvider.overrideWith((ref) async => walletsNotifier.value),
+        walletsProvider.overrideWith(
+          (ref) async => loadWallets == null ? [_wallet] : loadWallets(),
+        ),
         biometricsEnabledProvider.overrideWith(_BiometricsOff.new),
         biometricAvailabilityProvider.overrideWith((ref) async => false),
         lockAppProvider.overrideWithValue(() async {}),
@@ -362,91 +365,109 @@ void main() {
     },
   );
 
-  testWidgets(
-    'removing target wallet mid-export aborts before displaying key material',
-    (tester) async {
-      final exportGate = Completer<KeyViewingExportInfo>();
-      final api = _ScopedExportFakeApi(
-        groups: const [_saplingOnlyGroup, _ironwoodOnlyGroup],
-        onViewingExport: (walletId, keyId) async {
-          if (keyId == 1) {
-            return const KeyViewingExportInfo(
-              keyId: 1,
-              saplingViewingKey: 'zxviews1deletedwalletkey1',
-            );
-          }
-          return exportGate.future;
-        },
-      );
-      RustLib.initMock(api: api);
-      addTearDown(RustLib.dispose);
-
-      var activeWallets = <WalletMeta>[_wallet];
-      final container = ProviderContainer.test(
-        overrides: [
-          activeWalletProvider.overrideWith(
-            () => _FixedActiveWallet(_wallet.id),
+  testWidgets('failed initial lookup stops export before authentication', (
+    tester,
+  ) async {
+    final api = _ScopedExportFakeApi();
+    await pumpHost(
+      tester,
+      api: api,
+      loadWallets: () async => throw StateError('Wallet lookup failed'),
+      child: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () =>
+                showWalletViewingKeysDialog(context, wallet: _wallet),
+            child: const Text('Export viewing'),
           ),
-          walletsProvider.overrideWith((ref) async => activeWallets),
-          biometricsEnabledProvider.overrideWith(_BiometricsOff.new),
-          biometricAvailabilityProvider.overrideWith((ref) async => false),
-          lockAppProvider.overrideWithValue(() async {}),
-        ],
-      );
-      container.read(appUnlockedProvider.notifier).unlocked = true;
+        ),
+      ),
+    );
+    await tester.tap(find.text('Export viewing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load wallets.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(api.viewingExportCalls, isEmpty);
+  });
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: PTheme.dark(),
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: TextButton(
-                  onPressed: () =>
-                      showWalletViewingKeysDialog(context, wallet: _wallet),
-                  child: const Text('Export viewing'),
-                ),
+  for (final state in _WalletLookup.values) {
+    testWidgets(
+      'export withholds key material when wallet lookup is ${state.name} mid-export',
+      (tester) async {
+        final exportGate = Completer<KeyViewingExportInfo>();
+        final api = _ScopedExportFakeApi(
+          groups: const [_saplingOnlyGroup, _ironwoodOnlyGroup],
+          onViewingExport: (walletId, keyId) async {
+            if (keyId == 1) {
+              return const KeyViewingExportInfo(
+                keyId: 1,
+                saplingViewingKey: 'zxviews1deletedwalletkey1',
+              );
+            }
+            return exportGate.future;
+          },
+        );
+        final refresh = Completer<List<WalletMeta>>();
+        var refreshing = false;
+        final container = await pumpHost(
+          tester,
+          api: api,
+          loadWallets: () async => refreshing ? refresh.future : [_wallet],
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showWalletViewingKeysDialog(context, wallet: _wallet),
+                child: const Text('Export viewing'),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
 
-      await tester.tap(find.text('Export viewing'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).last, 'valid-pass');
-      await tester.tap(find.text('Verify'));
-      await tester.pump();
-      await tester.pump();
+        await tester.tap(find.text('Export viewing'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'valid-pass');
+        await tester.tap(find.text('Verify'));
+        await tester.pump();
+        await tester.pump();
 
-      expect(api.viewingExportCalls, [(_wallet.id, 1), (_wallet.id, 2)]);
+        expect(api.viewingExportCalls, [(_wallet.id, 1), (_wallet.id, 2)]);
 
-      // Remove the target wallet from the registry while export is in flight.
-      activeWallets = const <WalletMeta>[];
-      container.invalidate(walletsProvider);
-      await container.read(walletsProvider.future);
-      exportGate.complete(
-        const KeyViewingExportInfo(
-          keyId: 2,
-          ironwoodViewingKey: 'pirate-extended-viewing-key1deletedwalletkey2',
-        ),
-      );
-      await tester.pumpAndSettle();
+        refreshing = true;
+        container.invalidate(walletsProvider);
+        final lookup = container.read(walletsProvider.future);
+        switch (state) {
+          case _WalletLookup.removed:
+            refresh.complete([]);
+            await lookup;
+          case _WalletLookup.failed:
+            refresh.completeError(StateError('Wallet lookup failed'));
+            await expectLater(lookup, throwsStateError);
+          case _WalletLookup.loading:
+            addTearDown(() => refresh.complete([_wallet]));
+        }
+        exportGate.complete(
+          const KeyViewingExportInfo(
+            keyId: 2,
+            ironwoodViewingKey: 'pirate-extended-viewing-key1deletedwalletkey2',
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('zxviews1deletedwalletkey1'), findsNothing);
-      expect(
-        find.text('pirate-extended-viewing-key1deletedwalletkey2'),
-        findsNothing,
-      );
-      expect(find.text('Viewing keys'), findsNothing);
-    },
-  );
+        expect(find.text('zxviews1deletedwalletkey1'), findsNothing);
+        expect(
+          find.text('pirate-extended-viewing-key1deletedwalletkey2'),
+          findsNothing,
+        );
+        expect(find.text('Viewing keys'), findsNothing);
+      },
+    );
+  }
 
-  testWidgets(
-    'open key export dialog auto-dismisses when app locks or switches into decoy mode',
-    (tester) async {
+  for (final event in _Dismissal.values) {
+    testWidgets('open key export dialog closes on ${event.name}', (
+      tester,
+    ) async {
       final api = _ScopedExportFakeApi(groups: const [_saplingOnlyGroup]);
       final container = await pumpHost(
         tester,
@@ -469,12 +490,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('zxviews1saplingonlykey'), findsOneWidget);
 
-      await container.read(appUnlockedProvider.notifier).lock();
+      switch (event) {
+        case _Dismissal.lock:
+          await container.read(appUnlockedProvider.notifier).lock();
+        case _Dismissal.decoy:
+          container.read(decoyModeProvider.notifier).enabled = true;
+        case _Dismissal.refresh:
+          container.invalidate(walletsProvider);
+      }
       await tester.pumpAndSettle();
       expect(find.text('zxviews1saplingonlykey'), findsNothing);
       expect(find.text('Viewing keys'), findsNothing);
-    },
-  );
+    });
+  }
 
   testWidgets(
     'shared authorizeSensitiveAction rejects locked session and preserves byte-exact passphrases',
@@ -487,12 +515,23 @@ void main() {
         tester,
         api: api,
         unlocked: false,
+        loadWallets: () async => const [
+          _wallet,
+          WalletMeta(
+            id: 'another-wallet',
+            name: 'Other wallet',
+            createdAt: 1700000000,
+            watchOnly: false,
+            birthdayHeight: 2400000,
+          ),
+        ],
         child: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
               onPressed: () async {
                 result = await authorizeSensitiveAction(
                   context,
+                  walletId: _wallet.id,
                   reason: 'Verify identity to export keys',
                 );
               },
@@ -521,6 +560,10 @@ void main() {
       expect(result, isNotNull);
       expect(result!.isDecoy, isFalse);
       expect(result!.isStillValidForWallet(container, _wallet.id), isTrue);
+      expect(
+        result!.isStillValidForWallet(container, 'another-wallet'),
+        isFalse,
+      );
 
       // Locking invalidates the returned authorization handle.
       await container.read(appUnlockedProvider.notifier).lock();

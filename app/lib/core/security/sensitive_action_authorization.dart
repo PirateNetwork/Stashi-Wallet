@@ -13,60 +13,42 @@ import '../providers/wallet_providers.dart';
 import 'app_authentication_session.dart';
 import 'biometric_auth.dart';
 
-/// Authorization token bound to the unlocked app session generation and decoy
-/// mode that were active when the user approved a sensitive operation.
+/// Approval for one wallet in the current authentication session.
 ///
-/// Callers must revalidate this token across asynchronous boundaries and
-/// immediately before presenting sensitive material or mutating keys.
-class SensitiveActionAuthorization {
+/// Revalidate after asynchronous work and before displaying or mutating keys.
+final class SensitiveActionAuthorization {
   const SensitiveActionAuthorization._({
+    required this.walletId,
     required this.isDecoy,
     required this.sessionGeneration,
   });
 
-  /// Whether the app was in decoy mode when authorization succeeded.
+  final WalletId walletId;
   final bool isDecoy;
-
-  /// Authentication session generation active when authorization succeeded.
   final int sessionGeneration;
 
-  /// Returns `true` only if the app remains unlocked, foregrounded, on the
-  /// same authentication generation, and in the same real/decoy mode.
-  bool isStillValid(ProviderContainer container) {
+  bool isStillValidForWallet(ProviderContainer container, WalletId target) {
+    if (target != walletId) return false;
     final session = container.read(appUnlockedProvider.notifier);
-    if (!session.unlocked) return false;
-    if (!session.isCurrentAuthentication(sessionGeneration)) return false;
-    if (container.read(decoyModeProvider) != isDecoy) return false;
-    return true;
-  }
-
-  /// Returns `true` when [isStillValid] holds and, for non-decoy sessions,
-  /// [walletId] has not been removed from the loaded wallet registry snapshot.
-  bool isStillValidForWallet(ProviderContainer container, WalletId walletId) {
-    if (!isStillValid(container)) return false;
-    if (isDecoy) return true;
-    final wallets = container.read(walletsProvider);
-    if (wallets case AsyncData(:final value)) {
-      if (!value.any((wallet) => wallet.id == walletId)) {
-        return false;
-      }
+    if (!session.unlocked ||
+        !session.isCurrentAuthentication(sessionGeneration)) {
+      return false;
     }
-    return true;
+    if (container.read(decoyModeProvider) != isDecoy) return false;
+    if (isDecoy) return true;
+
+    // Refreshing and failed lookups can retain an earlier list of wallets.
+    final wallets = container.read(walletsProvider);
+    return !wallets.isLoading &&
+        !wallets.hasError &&
+        wallets.value?.any((wallet) => wallet.id == target) == true;
   }
 }
 
-/// Authorizes a sensitive wallet or key operation using biometrics (if enabled
-/// and available) or the local app passphrase.
-///
-/// Purpose: Single shared gate for sensitive key export and key removal flows,
-/// owning biometric fallback, passphrase verification, decoy behavior, and
-/// session-generation binding.
-/// Inputs: Surviving [context] and localized biometric prompt [reason].
-/// Outputs: A session-bound [SensitiveActionAuthorization] on success, or
-/// `null` if cancelled, denied, or interrupted by lock/mode change.
-/// Side effects: Prompts OS biometric dialog or modal passphrase dialog.
+/// Authorizes a key export or removal for [walletId] in the current session.
 Future<SensitiveActionAuthorization?> authorizeSensitiveAction(
   BuildContext context, {
+  required WalletId walletId,
   required String reason,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -81,20 +63,30 @@ Future<SensitiveActionAuthorization?> authorizeSensitiveAction(
     return null;
   }
 
+  final authorization = SensitiveActionAuthorization._(
+    walletId: walletId,
+    isDecoy: initialDecoy,
+    sessionGeneration: generation,
+  );
   bool stillAuthorized() =>
       context.mounted &&
-      session.unlocked &&
-      session.isCurrentAuthentication(generation) &&
-      container.read(decoyModeProvider) == initialDecoy;
+      authorization.isStillValidForWallet(container, walletId);
 
-  if (initialDecoy) {
-    return stillAuthorized()
-        ? SensitiveActionAuthorization._(
-            isDecoy: true,
-            sessionGeneration: generation,
-          )
-        : null;
+  if (initialDecoy) return stillAuthorized() ? authorization : null;
+
+  // A cold registry must resolve before we can establish wallet membership.
+  try {
+    await container.read(walletsProvider.future);
+  } catch (_) {
+    if (context.mounted &&
+        session.isCurrentAuthentication(generation) &&
+        !container.read(decoyModeProvider)) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text('Could not load wallets.'.tr)));
+    }
+    return null;
   }
+  if (!stillAuthorized()) return null;
 
   var biometricsEnabled = container.read(biometricsEnabledProvider);
   if (!biometricsEnabled) {
@@ -127,12 +119,7 @@ Future<SensitiveActionAuthorization?> authorizeSensitiveAction(
         biometricOnly: true,
       );
       if (!stillAuthorized()) return null;
-      if (authenticated) {
-        return SensitiveActionAuthorization._(
-          isDecoy: false,
-          sessionGeneration: generation,
-        );
-      }
+      if (authenticated) return authorization;
     } catch (_) {
       // Fall back to passphrase verification dialog.
     }
@@ -148,11 +135,7 @@ Future<SensitiveActionAuthorization?> authorizeSensitiveAction(
       initialDecoy: initialDecoy,
     ),
   );
-  if (verified != true || !context.mounted || !stillAuthorized()) return null;
-  return SensitiveActionAuthorization._(
-    isDecoy: false,
-    sessionGeneration: generation,
-  );
+  return verified == true && stillAuthorized() ? authorization : null;
 }
 
 class _SensitiveActionPassphraseDialog extends ConsumerStatefulWidget {
