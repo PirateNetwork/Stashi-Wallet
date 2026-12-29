@@ -743,6 +743,105 @@ void main() {
     },
   );
 
+  test('an unmatched LTC bid leaves existing ARRR available', () async {
+    final bid = await started(maker: true);
+    engine.children = [];
+    final claim = bid.plan.feeAssessment!.additionalBalanceRequired(
+      SwapAsset.arrr,
+    );
+    final restarted = AtomicSwapService(engine: engine, intentStore: store);
+    expect(
+      await restarted.currentArrrBalance('wallet'),
+      engine.balance - claim,
+    );
+    expect(
+      await restarted.currentLtcDepositBalance('wallet'),
+      engine.balance - bid.requestedPayAmount,
+    );
+    engine.balance += Decimal.one;
+    expect(
+      await restarted.currentArrrBalance('wallet'),
+      engine.balance - claim,
+    );
+    await restarted.withdrawFundingAsset(
+      walletId: 'wallet',
+      asset: SwapAsset.arrr,
+      address: 'recipient',
+      amount: Decimal.one,
+    );
+    expect(engine.broadcasts.single.amount, Decimal.one);
+  });
+
+  test(
+    'an open bid permits an independent sell and reserves its cost',
+    () async {
+      await started(maker: true);
+      engine.children = [];
+      final quote = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('2'),
+        price: d('0.02'),
+        keepRelInSwapBalance: true,
+      );
+      final sell = await service.prepareAcceptedQuote(
+        quote: quote,
+        source: 'swapBalance',
+        destination: 'funding-LTC',
+      );
+      await orchestrator.executeSellFlow(
+        intent: sell,
+        arrrAmount: d('2'),
+        signPending: (_) async => fail('Unexpected native signature'),
+      );
+      expect(engine.dispatches, 1);
+      expect(
+        await service.currentArrrBalance('wallet'),
+        engine.balance - sell.requestedPayAmount,
+      );
+    },
+  );
+
+  test('Max cannot sweep a credit arriving after the bid check', () async {
+    await started(maker: true);
+    engine.children = [];
+    engine.creditBeforeSigning = Decimal.one;
+    await expectLater(
+      service.withdrawAllArrrToWallet(walletId: 'wallet', address: 'recipient'),
+      throwsA(isA<SwapFundsReserved>()),
+    );
+    expect(engine.preparations, 1);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test('unverified bids cannot release potential delivery funds', () async {
+    final bid = await started(maker: true);
+    engine.children = [];
+    for (final change in [
+      {'uuid': 'other'},
+      {'base': 'ARRR'},
+      {'rel': 'LTC'},
+      {'matches': null},
+      {
+        'matches': {'pending': <String, dynamic>{}},
+      },
+      {'started_swaps': null},
+      {'available_amount': '0.4'},
+      {'cancellable': false},
+    ]) {
+      engine.orderFields = change;
+      expect(
+        await service.currentArrrBalance('wallet'),
+        Decimal.zero,
+        reason: change.keys.single,
+      );
+    }
+    engine.orderFields = {};
+    await store.upsert(bid.copyWith(childSwapUuids: ['fill']));
+    expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+  });
+
   test(
     'unbounded proceeds cannot fund an opposing order or a withdrawal',
     () async {
@@ -1847,6 +1946,7 @@ class _Engine extends KdfSwapEngine {
   ({Decimal payment, Decimal protocol})? takerDebits;
   List<String> children = ['fill'];
   Map<String, KdfSwapExecution> fills = {};
+  Decimal creditBeforeSigning = Decimal.zero;
   int preparations = 0;
   int dispatches = 0;
   final List<PreparedKdfWithdrawal> broadcasts = [];
@@ -1996,6 +2096,34 @@ class _Engine extends KdfSwapEngine {
   Future<String> getDepositAddress(SwapAsset asset) async =>
       'funding-${asset.ticker}';
   @override
+  Future<String> placeSellLimit({
+    required Decimal arrrAmount,
+    required Decimal priceLtcPerArrr,
+    SwapPair pair = SwapPair.arrrLtc,
+  }) async => 'sell-${++dispatches}';
+
+  Map<String, dynamic> orderFields = {};
+
+  @override
+  Future<Map<String, dynamic>> myOrders() async => {
+    'result': {
+      'maker_orders': {
+        'maker': {
+          'uuid': 'maker',
+          'base': 'LTC',
+          'rel': 'ARRR',
+          'max_base_vol': '1',
+          'available_amount': '1',
+          'matches': <String, dynamic>{},
+          'started_swaps': children,
+          'cancellable': true,
+          ...orderFields,
+        },
+      },
+    },
+  };
+
+  @override
   Future<KdfOrderSnapshot> inspectOrder(String uuid) async => KdfOrderSnapshot(
     uuid: orderUuid ?? uuid,
     role: maker ? 'maker' : 'taker',
@@ -2052,10 +2180,11 @@ class _Engine extends KdfSwapEngine {
     bool max = false,
   }) async {
     preparations++;
+    balance += creditBeforeSigning;
     return PreparedKdfWithdrawal(
       coin: asset.ticker,
       address: address,
-      amount: amount!,
+      amount: max ? balance - d('0.0001') : amount!,
       txHex: preparations.toRadixString(16).padLeft(2, '0'),
       txHash: preparations.toRadixString(16).padLeft(64, '0'),
       networkFee:

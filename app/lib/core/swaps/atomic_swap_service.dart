@@ -63,6 +63,18 @@ class SwapSettlementError extends StateError {
   final SettlementIssue issue;
 }
 
+class _Reservation {
+  const _Reservation(this.amount, this.pendingReceipts);
+
+  final Decimal amount;
+
+  /// Maker order UUIDs and their payment assets. An unmatched order has
+  /// no proceeds to deliver from the existing balance.
+  final Map<String, SwapAsset> pendingReceipts;
+
+  bool get isEmpty => amount == Decimal.zero && pendingReceipts.isEmpty;
+}
+
 class AtomicSwapService {
   AtomicSwapService({
     required this._engine,
@@ -1283,32 +1295,37 @@ class AtomicSwapService {
       );
     }
     final history = await _store.load(intent.walletId);
-    final reservedPay = _reservedAmount(history, pay, excluding: intent.id);
+    final reservedPay = _reservation(history, pay, excluding: intent.id);
     final receive = intent.side == SwapSide.buyArrr
         ? SwapAsset.arrr
         : intent.pair.relAsset;
     final additionalReceiveBalance = fresh.additionalBalanceRequired(receive);
     final reservedReceive = additionalReceiveBalance > Decimal.zero
-        ? _reservedAmount(history, receive, excluding: intent.id)
-        : Decimal.zero;
+        ? _reservation(history, receive, excluding: intent.id)
+        : _Reservation(Decimal.zero, const {});
     if (reservedPay == null || reservedReceive == null) return null;
     if (overlapsSettlement ||
-        reservedPay > Decimal.zero ||
-        reservedReceive > Decimal.zero) {
+        !reservedPay.isEmpty ||
+        !reservedReceive.isEmpty) {
       final reviewed = intent.plan.feeAssessment!;
       final feeReserve =
           reviewed.appFee.amount +
           reviewed.networkFees
               .where((fee) => fee.source == 'app_fee_transfer')
               .fold(Decimal.zero, (sum, fee) => sum + fee.amount);
-      if (await _engine.spendableTradingBalance(pay) <
-              reservedPay +
-                  fresh.requiredPayAmount -
-                  fresh.appFee.amount +
-                  feeReserve ||
+      Future<Decimal> available(
+        SwapAsset asset,
+        _Reservation reservation,
+      ) async => _available(
+        await _engine.spendableTradingBalance(asset),
+        asset,
+        reservation,
+      );
+      if (await available(pay, reservedPay) <
+              fresh.requiredPayAmount - fresh.appFee.amount + feeReserve ||
           (additionalReceiveBalance > Decimal.zero &&
-              await _engine.spendableTradingBalance(receive) <
-                  reservedReceive + additionalReceiveBalance)) {
+              await available(receive, reservedReceive) <
+                  additionalReceiveBalance)) {
         return null;
       }
     }
@@ -2309,11 +2326,12 @@ class AtomicSwapService {
   /// without also subtracting KDF's aggregate lock for the same fills.
   ///
   /// A null result means the outstanding debit cannot be bounded.
-  Decimal? _reservedAmount(
+  _Reservation? _reservation(
     Iterable<SwapIntent> history,
     SwapAsset asset, {
     String? excluding,
   }) {
+    final pendingReceipts = <String, SwapAsset>{};
     var total = Decimal.zero;
     for (final order in history) {
       if (order.status.isTerminal || order.id == excluding) continue;
@@ -2381,21 +2399,48 @@ class AtomicSwapService {
         // Includes the unfilled remainder and all pay-side costs. Never
         // release principal on the strength of a match notification.
         total += fees.requiredPayAmount;
-      } else if (plan.keepRelInSwapBalance) {
-        total += fees.additionalBalanceRequired(asset);
       } else {
-        // Price improvement can increase delivery beyond the quote. Until
-        // the proceeds are known there is no safe upper bound on that debit.
-        return null;
+        if (!plan.keepRelInSwapBalance) {
+          final uuid = order.limitOrderUuid;
+          if (!fees.isMaker ||
+              uuid == null ||
+              order.status != SwapIntentStatus.limitOrderPlaced ||
+              order.marketSwapUuid != null ||
+              order.childSwapUuids.isNotEmpty ||
+              order.journal['cancellationPending'] == true ||
+              order.journal['executionCancelled'] == true ||
+              pendingReceipts.containsKey(uuid)) {
+            return null;
+          }
+          pendingReceipts[uuid] = fees.payAsset;
+        }
+        total += fees.additionalBalanceRequired(asset);
       }
     }
-    return total;
+    return _Reservation(total, pendingReceipts);
   }
 
-  Decimal _available(Decimal balance, Decimal? reserved) =>
-      reserved == null || balance <= reserved
-      ? Decimal.zero
-      : balance - reserved;
+  Future<Decimal> _available(
+    Decimal balance,
+    SwapAsset asset,
+    _Reservation? reserved,
+  ) async {
+    if (reserved == null || balance <= reserved.amount) return Decimal.zero;
+    // Check after reading the balance. A match may precede the next journal
+    // update, and price improvement can increase delivery beyond the quote.
+    if (reserved.pendingReceipts.isNotEmpty) {
+      final unmatched = await _engine.unmatchedMakerOrders();
+      for (final entry in reserved.pendingReceipts.entries) {
+        final maker = unmatched[entry.key];
+        if (maker == null ||
+            maker.base != entry.value.ticker ||
+            maker.rel != asset.ticker) {
+          return Decimal.zero;
+        }
+      }
+    }
+    return balance - reserved.amount;
+  }
 
   Future<Decimal> currentFundingBalance(
     String walletId, {
@@ -2404,13 +2449,14 @@ class AtomicSwapService {
     final balance = await _engine.coinBalance(asset);
     return _available(
       balance,
-      _reservedAmount(await _store.load(walletId), asset),
+      asset,
+      _reservation(await _store.load(walletId), asset),
     );
   });
 
   Future<bool> hasArrrReservation(String walletId) async =>
-      _reservedAmount(await _store.load(walletId), SwapAsset.arrr) !=
-      Decimal.zero;
+      _reservation(await _store.load(walletId), SwapAsset.arrr)?.isEmpty !=
+      true;
   Future<Decimal> currentRelDepositBalance(
     String walletId, {
     SwapPair pair = SwapPair.arrrLtc,
@@ -2458,10 +2504,10 @@ class AtomicSwapService {
     required SwapAsset asset,
     required String address,
     required Decimal? amount,
-    required Decimal reserved,
+    required _Reservation reserved,
     required Decimal? maxBudget,
   }) async {
-    if (reserved == Decimal.zero && maxBudget == null) {
+    if (reserved.isEmpty && maxBudget == null) {
       return _engine.prepareWithdrawal(
         asset: asset,
         address: address,
@@ -2471,7 +2517,7 @@ class AtomicSwapService {
     }
 
     final balance = await _engine.coinBalance(asset);
-    final available = _available(balance, reserved);
+    final available = await _available(balance, asset, reserved);
     final budget = maxBudget != null && maxBudget < available
         ? maxBudget
         : available;
@@ -2503,7 +2549,8 @@ class AtomicSwapService {
         fee != fee.truncate(scale: asset.decimals) ||
         recipientAmount != null && prepared.amount != recipientAmount ||
         prepared.amount + fee > budget ||
-        prepared.amount + fee + reserved > await _engine.coinBalance(asset)) {
+        prepared.amount + fee + reserved.amount >
+            await _engine.coinBalance(asset)) {
       throw const SwapFundsReserved();
     }
     return prepared;
@@ -2561,7 +2608,7 @@ class AtomicSwapService {
         }
         var intent = pending;
         if (intent == null) {
-          final reserved = _reservedAmount(history, asset);
+          final reserved = _reservation(history, asset);
           if (reserved == null) throw const SwapFundsReserved();
           final prepared = await _prepareWithdrawal(
             asset: asset,

@@ -1567,29 +1567,40 @@ class KdfSwapEngine {
     return KdfOrderSnapshot.fromResponse(response, uuid: uuid);
   }
 
-  Future<List<KdfOrderSnapshot>> inspectOrders() async {
+  /// Only an explicit absence of both matches and started swaps establishes
+  /// that none of the current balance could be proceeds from this order.
+  Future<Map<String, KdfOrderSnapshot>> unmatchedMakerOrders() async {
     final response = await myOrders();
-    final result = Map<String, dynamic>.from(
-      response['result'] as Map? ?? const {},
-    );
-    final orders = <KdfOrderSnapshot>[];
-    for (final entry in {
-      'maker_orders': 'Maker',
-      'taker_orders': 'Taker',
-    }.entries) {
-      final group = result[entry.key];
-      if (group is! Map) continue;
-      for (final order in group.entries) {
-        if (order.value is! Map) continue;
-        orders.add(
-          KdfOrderSnapshot.fromResponse({
-            'type': entry.value,
-            'order': order.value,
-          }, uuid: order.key.toString()),
-        );
+    final result = response['result'];
+    final makers = result is Map ? result['maker_orders'] : null;
+    final unmatched = <String, KdfOrderSnapshot>{};
+    if (makers is! Map) return unmatched;
+    for (final entry in makers.entries) {
+      final uuid = entry.key;
+      final order = entry.value;
+      if (uuid is! String ||
+          uuid.isEmpty ||
+          order is! Map ||
+          order['uuid'] != uuid ||
+          order['cancellable'] != true ||
+          order['matches'] is! Map ||
+          (order['matches'] as Map).isNotEmpty ||
+          order['started_swaps'] is! List ||
+          (order['started_swaps'] as List).isNotEmpty) {
+        continue;
+      }
+      final snapshot = KdfOrderSnapshot.fromResponse({
+        'type': 'Maker',
+        'order': order,
+      }, uuid: uuid);
+      final volume = snapshot.originalVolume;
+      if (volume != null &&
+          volume > Decimal.zero &&
+          snapshot.remainingVolume == volume) {
+        unmatched[uuid] = snapshot;
       }
     }
-    return orders;
+    return unmatched;
   }
 
   /// Creates signed bytes only. Persist this record before broadcasting; a
