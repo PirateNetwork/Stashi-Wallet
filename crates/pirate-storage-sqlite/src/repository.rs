@@ -265,6 +265,14 @@ fn merge_duplicate_note_records(mut notes: Vec<NoteRecord>) -> (NoteRecord, Vec<
     (merged, duplicate_ids)
 }
 
+/// Reservations and scanned notes can use opposite transaction ID byte orders.
+fn reservation_id(bytes: &[u8]) -> Option<[u8; 32]> {
+    let direct: [u8; 32] = bytes.try_into().ok()?;
+    let mut reversed = direct;
+    reversed.reverse();
+    Some(direct.min(reversed))
+}
+
 /// Convert raw txid bytes (internal/little-endian) into canonical display hex.
 fn txid_hex_from_bytes(txid_bytes: &[u8]) -> String {
     let mut display = txid_bytes.to_vec();
@@ -1245,6 +1253,45 @@ impl<'a> Repository<'a> {
         broadcast_at: i64,
         expiry_height: u32,
     ) -> Result<()> {
+        let tx = self.db.conn().unchecked_transaction()?;
+        self.write_outgoing_intent(&OutgoingTransactionIntent {
+            account_id,
+            txid: txid_hex.to_owned(),
+            amount,
+            fee,
+            broadcast_at,
+            expiry_height,
+        })?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A balance reader must see the input reservations and their payment
+    /// terms together, including after an interrupted broadcast acknowledgement.
+    pub fn record_accepted_broadcast(
+        &self,
+        intent: &OutgoingTransactionIntent,
+        inputs: &[TypedNullifier],
+    ) -> Result<()> {
+        let mut txid = [0; 32];
+        hex::decode_to_slice(&intent.txid, &mut txid)
+            .map_err(|_| Error::Validation("Invalid broadcast transaction ID".into()))?;
+        let tx = self.db.unchecked_immediate_transaction()?;
+        self.mark_unspent_inputs(inputs, intent.account_id, &txid)?;
+        self.write_outgoing_intent(intent)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn write_outgoing_intent(&self, intent: &OutgoingTransactionIntent) -> Result<()> {
+        let &OutgoingTransactionIntent {
+            account_id,
+            txid: ref txid_hex,
+            amount,
+            fee,
+            broadcast_at,
+            expiry_height,
+        } = intent;
         let txid = txid_hex.trim().to_ascii_lowercase();
         if txid.len() != 64 || !txid.chars().all(|character| character.is_ascii_hexdigit()) {
             return Err(Error::Validation(
@@ -1259,7 +1306,7 @@ impl<'a> Repository<'a> {
         let encrypted_amount = self.encrypt_int64(amount)?;
         let encrypted_fee = self.encrypt_int64(fee)?;
 
-        let tx = self.db.conn().unchecked_transaction()?;
+        let tx = self.db.conn();
         tx.execute(
             "INSERT INTO outgoing_transaction_intents
                 (txid, account_id, amount, fee, broadcast_at, expiry_height)
@@ -1290,7 +1337,6 @@ impl<'a> Repository<'a> {
                 fee = excluded.fee",
             params![txid, broadcast_at, fee],
         )?;
-        tx.commit()?;
         Ok(())
     }
 
@@ -1299,22 +1345,35 @@ impl<'a> Repository<'a> {
         &self,
         account_id: i64,
     ) -> Result<Vec<OutgoingTransactionIntent>> {
+        self.outgoing_intents_since(account_id, 0)
+    }
+
+    fn outgoing_intents_since(
+        &self,
+        account_id: i64,
+        height: u64,
+    ) -> Result<Vec<OutgoingTransactionIntent>> {
         let mut stmt = self.db.conn().prepare(
             "SELECT txid, account_id, amount, fee, broadcast_at, expiry_height
              FROM outgoing_transaction_intents
+             WHERE expiry_height >= ?1
              ORDER BY broadcast_at DESC, txid DESC",
         )?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Vec<u8>>(1)?,
-                    row.get::<_, Vec<u8>>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, u32>(5)?,
-                ))
-            })?
+            .query_map(
+                [i64::try_from(height)
+                    .map_err(|_| Error::Storage("Balance height out of range".into()))?],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                        row.get::<_, Vec<u8>>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, u32>(5)?,
+                    ))
+                },
+            )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         let mut intents = Vec::new();
@@ -1636,6 +1695,14 @@ impl<'a> Repository<'a> {
     /// Get unspent notes for account with decrypted sensitive fields
     /// Note: Since account_id is encrypted, we decrypt all notes and filter in memory for privacy
     pub fn get_unspent_notes(&self, account_id: i64) -> Result<Vec<NoteRecord>> {
+        self.unspent_notes_with_reservations(account_id, &mut HashMap::new())
+    }
+
+    fn unspent_notes_with_reservations(
+        &self,
+        account_id: i64,
+        pending: &mut HashMap<[u8; 32], i128>,
+    ) -> Result<Vec<NoteRecord>> {
         // Since account_id is encrypted, we need to decrypt all notes and filter
         // This is less efficient but necessary for maximum privacy
         let mut stmt = self.db.conn().prepare(
@@ -1726,9 +1793,29 @@ impl<'a> Repository<'a> {
             let decrypted_output_index = self.decrypt_int64(&enc_output_index)?;
             let key = (decrypted_txid.clone(), decrypted_output_index, note_type);
 
+            // A scanned output supersedes the estimate even if it has
+            // already been spent or transaction metadata has yet to arrive.
+            if !pending.is_empty() {
+                if let Some(id) = reservation_id(&decrypted_txid) {
+                    pending.remove(&id);
+                }
+            }
             let decrypted_spent = self.decrypt_bool(&enc_spent)?;
             if decrypted_spent {
-                spent_outputs.insert(key.clone());
+                if spent_outputs.insert(key.clone()) && !pending.is_empty() {
+                    if let Some(id) = self
+                        .decrypt_optional_blob(enc_spent_txid)?
+                        .as_deref()
+                        .and_then(reservation_id)
+                    {
+                        if let Some(change) = pending.get_mut(&id) {
+                            let value = self.decrypt_int64(&enc_value)?;
+                            if note_value_is_valid(value) {
+                                *change += i128::from(value);
+                            }
+                        }
+                    }
+                }
                 unspent_by_output.remove(&key);
                 continue;
             }
@@ -4558,7 +4645,7 @@ impl<'a> Repository<'a> {
     ///
     /// Returns (spendable, pending, total) where:
     /// - spendable: Confirmed unspent notes (with minDepth confirmations)
-    /// - pending: Unconfirmed unspent notes
+    /// - pending: Unconfirmed notes and expected change from reserved inputs
     /// - total: spendable + pending
     ///
     /// Includes both Sapling and Orchard notes in the balance calculation.
@@ -4568,11 +4655,32 @@ impl<'a> Repository<'a> {
         current_height: u64,
         min_depth: u64,
     ) -> Result<(u64, u64, u64)> {
-        // Get all unspent notes for this account (both Sapling and Orchard)
-        let notes = self.get_unspent_notes(account_id)?;
+        let tx = self.db.conn().unchecked_transaction()?;
+        // Reconstruct change from wallet-authored payments only. The intent
+        // survives a rescan, but contributes nothing without reserved inputs.
+        let mut reservations = HashMap::new();
+        for intent in self.outgoing_intents_since(account_id, current_height.max(1))? {
+            if !self.outgoing_transaction_is_confirmed(&intent.txid)? {
+                let id = hex::decode(&intent.txid)
+                    .ok()
+                    .as_deref()
+                    .and_then(reservation_id)
+                    .ok_or_else(|| Error::Storage("Invalid outgoing transaction ID".into()))?;
+                reservations.insert(id, -i128::from(intent.amount) - i128::from(intent.fee));
+            }
+        }
+        let notes = self.unspent_notes_with_reservations(account_id, &mut reservations)?;
+        tx.commit()?;
 
         let mut spendable = 0u64;
-        let mut pending = 0u64;
+        let mut pending = u64::try_from(
+            reservations
+                .values()
+                .copied()
+                .filter(|v| *v > 0)
+                .sum::<i128>(),
+        )
+        .map_err(|_| Error::Storage("Pending balance overflow".into()))?;
 
         // Note confirmation depth is defined as the number of blocks since and including
         // the block a note was produced in. This matches the UI confirmation display and
@@ -9791,6 +9899,99 @@ mod tests {
     }
 
     #[test]
+    fn pending_change_follows_reserved_inputs_across_reopen_and_scan() {
+        let file = NamedTempFile::new().unwrap();
+        let key =
+            EncryptionKey::from_passphrase("change", &crate::security::generate_salt()).unwrap();
+        let master = MasterKey::generate(EncryptionAlgorithm::ChaCha20Poly1305);
+        let mut txid = [0x35; 32];
+        txid[0] = 1;
+        let account_id = {
+            let db = Database::open(file.path(), &key, master.clone()).unwrap();
+            let repo = Repository::new(&db);
+            let account_id = repo
+                .insert_account(&Account {
+                    id: None,
+                    name: "Change".into(),
+                    created_at: 1,
+                })
+                .unwrap();
+            let inputs = [(NoteType::Sapling, [1; 32]), (NoteType::Ironwood, [2; 32])];
+            for (pool, nf) in inputs {
+                insert_received_note(
+                    &repo,
+                    account_id,
+                    vec![9; 32],
+                    pool,
+                    0,
+                    100_000,
+                    100,
+                    None,
+                    None,
+                    false,
+                    nf[0],
+                );
+            }
+            let intent = OutgoingTransactionIntent {
+                txid: hex::encode(txid),
+                account_id,
+                amount: 120_000,
+                fee: 10_000,
+                broadcast_at: 1,
+                expiry_height: 140,
+            };
+            db.conn().execute_batch("CREATE TEMP TRIGGER reject_intent BEFORE INSERT ON outgoing_transaction_intents
+                BEGIN SELECT RAISE(ABORT, 'interrupted'); END;").unwrap();
+            assert!(repo.record_accepted_broadcast(&intent, &inputs).is_err());
+            assert_eq!(
+                repo.calculate_balance(account_id, 110, 1).unwrap(),
+                (200_000, 0, 200_000)
+            );
+            db.conn()
+                .execute_batch("DROP TRIGGER reject_intent")
+                .unwrap();
+            repo.record_accepted_broadcast(&intent, &inputs).unwrap();
+            account_id
+        };
+        let db = Database::open_existing(file.path(), &key, master).unwrap();
+        let repo = Repository::new(&db);
+        assert_eq!(
+            repo.calculate_balance(account_id, 110, 2).unwrap(),
+            (0, 70_000, 70_000)
+        );
+        // The scanner stores the opposite byte order. Even before transaction
+        // metadata is available the observed note supersedes the estimate.
+        txid.reverse();
+        insert_received_note(
+            &repo,
+            account_id,
+            txid.to_vec(),
+            NoteType::Ironwood,
+            0,
+            70_000,
+            111,
+            None,
+            None,
+            false,
+            3,
+        );
+        assert_eq!(
+            repo.calculate_balance(account_id, 111, 2).unwrap(),
+            (0, 70_000, 70_000)
+        );
+        assert_eq!(
+            repo.calculate_balance(account_id, 112, 2).unwrap(),
+            (70_000, 0, 70_000)
+        );
+        repo.mark_note_spent_by_nullifier_with_txid(account_id, &[3; 32], &[5; 32])
+            .unwrap();
+        assert_eq!(
+            repo.calculate_balance(account_id, 113, 2).unwrap(),
+            (0, 0, 0)
+        );
+    }
+
+    #[test]
     fn expired_outgoing_intent_releases_locked_notes_after_scanned_height_passes_expiry() {
         let db = test_db();
         let repo = Repository::new(&db);
@@ -9833,6 +10034,10 @@ mod tests {
         let sync = SyncStateStorage::new(&db);
         sync.save_sync_progress(&[], 140, 141, 140, 0).unwrap();
         assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
+        assert_eq!(
+            repo.calculate_balance(account_id, 140, 1).unwrap(),
+            (0, 249_990_000, 249_990_000)
+        );
         sync.mark_scan_writes_pending().unwrap();
         sync.save_sync_state(141, 141, 141).unwrap();
         assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 0);
@@ -9840,6 +10045,10 @@ mod tests {
         assert_eq!(repo.release_expired_outgoing_notes(account_id).unwrap(), 1);
         assert_eq!(repo.get_unspent_notes(account_id).unwrap().len(), 1);
 
+        assert_eq!(
+            repo.calculate_balance(account_id, 141, 1).unwrap(),
+            (500_000_000, 0, 500_000_000)
+        );
         let history = repo
             .get_transactions_with_options(account_id, None, 141, 1, true)
             .unwrap();

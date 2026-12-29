@@ -61,7 +61,6 @@ fn accepted_broadcast_keeps_its_reservation_and_intent_when_the_app_locks() {
             spent_nullifiers: vec![(StoredNoteType::Sapling, nullifier.try_into().unwrap())],
             sent_amount: 100_000_000,
             fee: 10_000,
-            change_amount: 100_000_000,
             created_at_ms: unix_timestamp_millis(),
         },
     );
@@ -92,11 +91,15 @@ fn accepted_broadcast_keeps_its_reservation_and_intent_when_the_app_locks() {
     assert_eq!(intents[0].amount, 100_000_000);
     assert_eq!(intents[0].fee, 10_000);
     assert_eq!(intents[0].expiry_height, 1_000_020);
-    assert!(has_pending_changes(&wallet));
+    assert_eq!(
+        broadcast_repo
+            .calculate_balance(account_id, 1_000_002, 1)
+            .unwrap(),
+        (0, 100_000_000, 100_000_000)
+    );
     assert!(broadcast_context_wallet(&signed.txid).is_none());
     assert!(!passphrase_store::is_passphrase_set());
     assert!(open_wallet_db_for(&wallet).is_err());
 
-    clear_pending_changes(&wallet);
     reset_global_wallet_state_for_tests();
 }

@@ -556,7 +556,6 @@ pub(super) async fn remove_imported_spending_key(wallet_id: WalletId, key_id: i6
     repo.remove_imported_spending_key(secret.account_id, key_id)
         .map_err(|error| anyhow!(error.to_string()))?;
 
-    tx_flow::clear_pending_changes(&wallet_id);
     sync_control::clear_wallet_data_caches(&wallet_id);
     Ok(())
 }

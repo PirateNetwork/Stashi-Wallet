@@ -1,10 +1,8 @@
 use super::qortal::resolve_qortal_source_key_id;
 use super::tx_flow::{
-    add_pending_change, auto_select_spend_key_id_for_amount, choose_auto_spend_key_id_for_amount,
-    choose_multi_key_change_sink_key_id, clear_pending_changes, has_pending_changes,
-    infer_contributing_key_ids_for_amount, normalize_filter_ids, note_balances_by_key_id,
-    resolve_pending_change, resolve_spend_key_id, txid_hex_variants_from_bytes,
-    SpendSelectionAnchors,
+    auto_select_spend_key_id_for_amount, choose_auto_spend_key_id_for_amount,
+    choose_multi_key_change_sink_key_id, infer_contributing_key_ids_for_amount,
+    normalize_filter_ids, note_balances_by_key_id, resolve_spend_key_id, SpendSelectionAnchors,
 };
 use super::*;
 use incrementalmerkletree::Retention;
@@ -228,17 +226,6 @@ fn test_normalize_filter_ids_deduplicates_and_drops_empty() {
 }
 
 #[test]
-fn test_txid_hex_variants_cover_both_byte_orders() {
-    let txid: Vec<u8> = (0u8..32u8).collect();
-    let mut reversed = txid.clone();
-    reversed.reverse();
-
-    let variants = txid_hex_variants_from_bytes(&txid);
-    assert!(variants.contains(&hex::encode(&txid)));
-    assert!(variants.contains(&hex::encode(&reversed)));
-}
-
-#[test]
 fn addressed_deposit_preserves_output_identity_and_local_confirmations() {
     let address = Address {
         id: Some(7),
@@ -372,29 +359,6 @@ fn addressed_deposit_recovers_a_missing_legacy_address_link() {
 
     assert_eq!(deposit.address, address_string);
     assert_eq!(deposit.address_scope, DepositAddressScope::External);
-}
-
-#[test]
-fn test_pending_change_clears_when_matching_txid_is_detected() {
-    let wallet_id = format!("wallet-{}", uuid::Uuid::new_v4());
-    clear_pending_changes(&wallet_id);
-
-    let txid: Vec<u8> = (1u8..=32u8).collect();
-    let txid_hex = hex::encode(&txid);
-    add_pending_change(&wallet_id, &txid_hex, 42_000);
-
-    // Still pending before the note's txid is observed.
-    assert_eq!(resolve_pending_change(&wallet_id, &HashSet::new()), 42_000);
-
-    // Notes are commonly stored in internal byte order; ensure detection still clears.
-    let mut internal_order = txid.clone();
-    internal_order.reverse();
-    let known: HashSet<String> = txid_hex_variants_from_bytes(&internal_order)
-        .into_iter()
-        .collect();
-
-    assert_eq!(resolve_pending_change(&wallet_id, &known), 0);
-    assert!(!has_pending_changes(&wallet_id));
 }
 
 #[test]

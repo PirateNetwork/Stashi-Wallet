@@ -541,98 +541,7 @@ struct BroadcastContext {
     spent_nullifiers: Vec<(StoredNoteType, [u8; 32])>,
     sent_amount: u64,
     fee: u64,
-    change_amount: u64,
     created_at_ms: u64,
-}
-
-#[derive(Debug, Clone)]
-struct PendingChangeEntry {
-    txid: String,
-    change_amount: u64,
-    broadcast_at_ms: u64,
-}
-
-const PENDING_CHANGE_TTL_MS: u64 = 30 * 60 * 1000;
-
-lazy_static::lazy_static! {
-    static ref PENDING_CHANGES: RwLock<HashMap<WalletId, Vec<PendingChangeEntry>>> =
-        RwLock::new(HashMap::new());
-}
-
-fn normalize_txid_hex(txid: &str) -> Option<String> {
-    let normalized = txid.trim().to_ascii_lowercase();
-    if normalized.len() == 64 && normalized.chars().all(|c| c.is_ascii_hexdigit()) {
-        Some(normalized)
-    } else {
-        None
-    }
-}
-
-pub(super) fn txid_hex_variants_from_bytes(txid_bytes: &[u8]) -> Vec<String> {
-    if txid_bytes.is_empty() {
-        return Vec::new();
-    }
-    let direct = hex::encode(txid_bytes);
-    if txid_bytes.len() != 32 {
-        return vec![direct];
-    }
-    let mut reversed = txid_bytes.to_vec();
-    reversed.reverse();
-    let reversed_hex = hex::encode(reversed);
-    if reversed_hex == direct {
-        vec![direct]
-    } else {
-        vec![direct, reversed_hex]
-    }
-}
-
-pub(super) fn add_pending_change(wallet_id: &WalletId, txid: &str, change_amount: u64) {
-    if change_amount == 0 {
-        return;
-    }
-    let Some(txid) = normalize_txid_hex(txid) else {
-        return;
-    };
-    let now = unix_timestamp_millis();
-    let mut cache = PENDING_CHANGES.write();
-    let entries = cache.entry(wallet_id.clone()).or_default();
-    entries.retain(|e| now.saturating_sub(e.broadcast_at_ms) <= PENDING_CHANGE_TTL_MS);
-    if let Some(existing) = entries.iter_mut().find(|e| e.txid == txid) {
-        existing.change_amount = change_amount;
-        existing.broadcast_at_ms = now;
-        return;
-    }
-    entries.push(PendingChangeEntry {
-        txid,
-        change_amount,
-        broadcast_at_ms: now,
-    });
-}
-
-pub(super) fn clear_pending_changes(wallet_id: &WalletId) {
-    PENDING_CHANGES.write().remove(wallet_id);
-}
-
-#[cfg(test)]
-pub(super) fn has_pending_changes(wallet_id: &WalletId) -> bool {
-    PENDING_CHANGES.read().contains_key(wallet_id)
-}
-
-pub(super) fn resolve_pending_change(wallet_id: &WalletId, known_txids: &HashSet<String>) -> u64 {
-    let now = unix_timestamp_millis();
-    let mut cache = PENDING_CHANGES.write();
-    let Some(entries) = cache.get_mut(wallet_id) else {
-        return 0;
-    };
-    entries.retain(|e| {
-        now.saturating_sub(e.broadcast_at_ms) <= PENDING_CHANGE_TTL_MS
-            && !known_txids.contains(&e.txid)
-    });
-    let total: u64 = entries.iter().map(|e| e.change_amount).sum();
-    if entries.is_empty() {
-        cache.remove(wallet_id);
-    }
-    total
 }
 
 const BROADCAST_CONTEXT_TTL_MS: u64 = 30 * 60 * 1000;
@@ -1841,7 +1750,6 @@ fn sign_tx_internal(
             spent_nullifiers,
             sent_amount: pending.total_amount,
             fee: pending.fee,
-            change_amount: pending.change,
             created_at_ms: unix_timestamp_millis(),
         },
     );
@@ -1878,58 +1786,26 @@ fn record_accepted_broadcast(signed: &SignedTx, expiry_height: u32, repo: &Repos
     let Some(ctx) = take_broadcast_context(&signed.txid) else {
         return;
     };
-    let txid_bytes: [u8; 32] = {
-        let decoded = hex::decode(&signed.txid).unwrap_or_default();
-        let mut bytes = [0u8; 32];
-        if decoded.len() == 32 {
-            bytes.copy_from_slice(&decoded);
-        }
-        bytes
-    };
-    let marked = repo
-        .reserve_broadcast_inputs(ctx.account_id, &ctx.spent_nullifiers, &txid_bytes)
-        .unwrap_or_else(|error| {
-            tracing::warn!("Failed to reserve broadcast inputs: {error}");
-            0
-        });
-    tracing::info!(
-        "Post-broadcast: marked {} notes as spent for tx {}",
-        marked,
-        signed.txid
-    );
-    pirate_core::debug_log::with_locked_file(|file| {
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let _ = writeln!(
-            file,
-            r#"{{"id":"log_broadcast_post_mark","timestamp":{},"location":"api.rs:broadcast_tx","message":"post-broadcast note marking","data":{{"txid":"{}","wallet":"{}","nullifiers_submitted":{},"notes_marked":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"T"}}"#,
-            ts,
-            signed.txid,
-            ctx.wallet_id,
-            ctx.spent_nullifiers.len(),
-            marked
-        );
-    });
-
-    add_pending_change(&ctx.wallet_id, &signed.txid, ctx.change_amount);
-    let broadcast_at = i64::try_from(unix_timestamp_millis() / 1_000).unwrap_or(i64::MAX);
-    if let Err(error) = repo.upsert_outgoing_transaction_intent(
-        ctx.account_id,
-        &signed.txid,
-        ctx.sent_amount,
-        ctx.fee,
-        broadcast_at,
+    let intent = pirate_storage_sqlite::OutgoingTransactionIntent {
+        txid: signed.txid.clone(),
+        account_id: ctx.account_id,
+        amount: ctx.sent_amount,
+        fee: ctx.fee,
+        broadcast_at: i64::try_from(unix_timestamp_millis() / 1_000).unwrap_or(i64::MAX),
         expiry_height,
-    ) {
-        // The transaction is already accepted by the network. Never turn a
-        // local history-write failure into a resend prompt.
-        tracing::error!(
-            "Failed to persist outgoing intent for accepted transaction {}: {}",
-            signed.txid,
-            error
-        );
+    };
+    if let Err(error) = repo.record_accepted_broadcast(&intent, &ctx.spent_nullifiers) {
+        // Acceptance cannot be undone. Keep the inputs unavailable even if
+        // history storage failed, without inviting a second payment.
+        tracing::error!("Failed to record accepted payment: {error}");
+        let mut txid = [0; 32];
+        if hex::decode_to_slice(&signed.txid, &mut txid).is_ok() {
+            if let Err(error) =
+                repo.reserve_broadcast_inputs(ctx.account_id, &ctx.spent_nullifiers, &txid)
+            {
+                tracing::error!("Failed to reserve accepted payment inputs: {error}");
+            }
+        }
     }
     sync_control::clear_wallet_data_caches(&ctx.wallet_id);
 }

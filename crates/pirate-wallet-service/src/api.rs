@@ -2926,66 +2926,8 @@ pub fn get_balance(wallet_id: WalletId) -> Result<Balance> {
         }
     }
 
-    let unspent = repo.get_unspent_notes(secret.account_id)?;
-
-    // #region agent log
-    {
-        let (count, sum_value, min_h, max_h) = if unspent.is_empty() {
-            (0usize, 0i64, None, None)
-        } else {
-            let mut sum = 0i64;
-            let mut min_height = i64::MAX;
-            let mut max_height = i64::MIN;
-            for n in &unspent {
-                sum = sum.saturating_add(n.value);
-                min_height = min_height.min(n.height);
-                max_height = max_height.max(n.height);
-            }
-            (unspent.len(), sum, Some(min_height), Some(max_height))
-        };
-        pirate_core::debug_log::with_locked_file(|file| {
-            let ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let _ = writeln!(
-                file,
-                r#"{{"id":"log_get_balance","timestamp":{},"location":"api.rs:4196","message":"get_balance unspent","data":{{"wallet_id":"{}","unspent_count":{},"unspent_sum":{},"min_height":{},"max_height":{}}},"sessionId":"debug-session","runId":"run1","hypothesisId":"B"}}"#,
-                ts,
-                wallet_id,
-                count,
-                sum_value,
-                min_h
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "null".to_string()),
-                max_h
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "null".to_string())
-            );
-        });
-    }
-    // #endregion
-
-    // Match wallet-summary behavior for displayed balances:
-    // - spendable/pending are confirmation-depth based wallet balances
-    // - send gating remains controlled by spendability status checks
-    let (spendable, mut pending, mut total) =
+    let (spendable, pending, total) =
         repo.calculate_balance(secret.account_id, current_height, MIN_DEPTH)?;
-
-    // Include change from recently-broadcast TXs whose change note hasn't been
-    // mined and detected by sync yet. Without this, balance drops to zero between
-    // broadcast and the sync engine trial-decrypting the mined change output.
-    {
-        let known_txids: HashSet<String> = unspent
-            .iter()
-            .flat_map(|note| tx_flow::txid_hex_variants_from_bytes(&note.txid))
-            .collect();
-        let unseen_change = tx_flow::resolve_pending_change(&wallet_id, &known_txids);
-        if unseen_change > 0 {
-            pending = pending.saturating_add(unseen_change);
-            total = total.saturating_add(unseen_change);
-        }
-    }
 
     // #region agent log
     {
