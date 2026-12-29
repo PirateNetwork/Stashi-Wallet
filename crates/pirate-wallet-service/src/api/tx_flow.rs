@@ -1646,7 +1646,7 @@ fn sign_tx_internal(
             color_tag: pirate_storage_sqlite::address_book::ColorTag::None,
             address_scope: pirate_storage_sqlite::AddressScope::Internal,
         };
-        let _ = repo.upsert_address(&address);
+        repo.upsert_address(&address)?;
     }
 
     let mut missing_sapling_key_ids: HashSet<i64> = HashSet::new();
