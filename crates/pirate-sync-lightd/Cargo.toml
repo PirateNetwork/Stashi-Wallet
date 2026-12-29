@@ -71,5 +71,6 @@ sysinfo = "0.30"
 [build-dependencies]
 
 [dev-dependencies]
+pirate-core = { path = "../pirate-core", features = ["embedded-sapling-params"] }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }

@@ -12519,6 +12519,7 @@ mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
 
+    mod change_restore;
     mod outgoing_spend_regressions;
     mod repair_regressions;
     mod resume_regressions;
