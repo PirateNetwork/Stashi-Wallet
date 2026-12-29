@@ -6,11 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../ui/atoms/p_icon.dart';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/crypto/bip39_wordlist.dart';
+import '../../../core/errors/wallet_error_messages.dart';
+import '../../../core/security/app_authentication_session.dart';
 import '../../../core/security/screenshot_protection.dart';
 import '../../../core/services/wallet_name_suggestion.dart';
 import '../../../design/deep_space_theme.dart';
@@ -148,7 +149,7 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
   }
 
   Future<void> _verifyAndProceed() async {
-    if (!_isComplete) return;
+    if (_isVerifying || !_isComplete) return;
 
     setState(() {
       _isVerifying = true;
@@ -211,18 +212,30 @@ class _SeedConfirmScreenState extends ConsumerState<SeedConfirmScreen> {
           ),
         );
       }
+    } on AppAuthenticationInterrupted {
+      if (mounted) {
+        setState(() => _isVerifying = false);
+        GoRouter.of(context).refresh();
+      }
     } catch (e, stackTrace) {
+      final message = walletOperationErrorMessage(
+        e,
+        fallback: 'Could not continue wallet setup. Try again.'.tr,
+      );
       unawaited(
         appendDebugEvent(
           id: 'log_wallet_setup_error',
-          message: e.toString(),
+          message: message,
           stackTrace: stackTrace,
-          fields: const <String, Object?>{'stage': 'seed_confirmation'},
+          fields: <String, Object?>{
+            'stage': 'seed_confirmation',
+            'error_type': e.runtimeType.toString(),
+          },
         ),
       );
       if (!mounted) return;
       setState(() {
-        _error = 'Could not continue wallet setup. Try again.'.tr;
+        _error = message;
         _isVerifying = false;
       });
     }
@@ -680,10 +693,6 @@ class _SeedWordInputState extends State<_SeedWordInput> {
                 keyboardType: TextInputType.visiblePassword,
                 smartDashesType: SmartDashesType.disabled,
                 smartQuotesType: SmartQuotesType.disabled,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp('[a-zA-Z]')),
-                  const _LowerCaseTextFormatter(),
-                ],
                 style: inputStyle,
                 decoration: InputDecoration(
                   hintText: widget.hint,
@@ -737,23 +746,6 @@ class _SeedWordInputState extends State<_SeedWordInput> {
           },
         ),
       ],
-    );
-  }
-}
-
-class _LowerCaseTextFormatter extends TextInputFormatter {
-  const _LowerCaseTextFormatter();
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final lower = newValue.text.toLowerCase();
-    return newValue.copyWith(
-      text: lower,
-      selection: newValue.selection,
-      composing: TextRange.empty,
     );
   }
 }
