@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pirate_wallet/core/ffi/ffi_bridge.dart' show WalletId;
@@ -33,6 +35,48 @@ void main() {
     );
     expect(api.restoreCalls, 0);
     expect(container.read(appUnlockedProvider), isFalse);
+  });
+
+  test('locking during provisioning defers activation without repeating the restore', () async {
+    final pending = Completer<WalletId>();
+    final api = _RecordingProvisioningApi()..pendingRestore = pending;
+    final activated = <WalletId>[];
+    final container = ProviderContainer.test(
+      overrides: [
+        walletProvisioningApiProvider.overrideWithValue(api),
+        finalizeWalletProvisioningProvider.overrideWithValue(
+          (id) async => activated.add(id),
+        ),
+        lockAppProvider.overrideWithValue(() async {}),
+        walletsExistProvider.overrideWith((ref) async => false),
+        hasAppPassphraseProvider.overrideWith((ref) async => false),
+      ],
+    );
+    final controller = container.read(onboardingControllerProvider.notifier)
+      ..setMode(OnboardingMode.create)
+      ..setPassphrase('fixture passphrase')
+      ..setMnemonic('fixture words')
+      ..setBirthdayHeight(3500000);
+    final session = container.read(appUnlockedProvider.notifier);
+    final attempt = controller.complete('Fixture wallet');
+    expect(api.restoreCalls, 1);
+    await session.lock();
+    pending.complete('provisioned');
+    await expectLater(attempt, throwsA(isA<AppAuthenticationInterrupted>()));
+    expect(activated, isEmpty);
+    expect(session.unlocked, isFalse);
+    await expectLater(
+      controller.complete('Fixture wallet'),
+      throwsA(isA<AppAuthenticationInterrupted>()),
+    );
+    session.unlocked = true;
+    await controller.complete('Fixture wallet');
+    expect(api.restoreCalls, 1);
+    expect(activated, ['provisioned']);
+    final completed = container.read(onboardingControllerProvider);
+    expect(completed.currentStep, OnboardingStep.complete);
+    expect(completed.mnemonic, isNull);
+    expect(completed.passphrase, isNull);
   });
 
   test('watch-only setup advances through security before key import', () {
@@ -110,6 +154,7 @@ void main() {
 
 class _RecordingProvisioningApi extends WalletProvisioningApi {
   int restoreCalls = 0;
+  Completer<WalletId>? pendingRestore;
 
   @override
   Future<WalletId> restoreWallet({
@@ -119,6 +164,7 @@ class _RecordingProvisioningApi extends WalletProvisioningApi {
     MnemonicLanguage? mnemonicLanguage,
   }) async {
     restoreCalls += 1;
+    if (pendingRestore != null) return pendingRestore!.future;
     return 'wallet-id';
   }
 

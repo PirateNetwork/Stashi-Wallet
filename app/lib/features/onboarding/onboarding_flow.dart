@@ -5,7 +5,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/wallet_providers.dart';
@@ -165,6 +164,7 @@ class OnboardingController extends Notifier<OnboardingState> {
   }
 
   void setPassphrase(String passphrase) {
+    ref.read(appUnlockedProvider.notifier).passphraseEstablished();
     state = state.copyWith(passphrase: passphrase);
   }
 
@@ -205,7 +205,7 @@ class OnboardingController extends Notifier<OnboardingState> {
 
   void finishViewingKeyImport() {
     if (state.mode == OnboardingMode.watchOnly) {
-      state = state.copyWith(currentStep: OnboardingStep.complete);
+      reset(startAt: OnboardingStep.complete);
     }
   }
 
@@ -228,13 +228,16 @@ class OnboardingController extends Notifier<OnboardingState> {
 
     var walletId = _provisionedWalletId;
     if (walletId == null) {
-      walletId = await _provisionWallet(mode, walletName);
+      walletId = await _provisionWallet(mode, walletName, generation);
       // Keep the returned ID until setup is fully finalized. If activation or
       // provider refresh fails, retrying resumes here instead of creating a
       // duplicate wallet from the same recovery phrase.
       _provisionedWalletId = walletId;
     }
 
+    if (!session.isCurrentAuthentication(generation)) {
+      throw const AppAuthenticationInterrupted();
+    }
     await ref.read(finalizeWalletProvisioningProvider)(walletId);
 
     final pendingBirthday = _pendingBirthdayHeight;
@@ -251,9 +254,8 @@ class OnboardingController extends Notifier<OnboardingState> {
       _pendingBirthdayHeight = null;
     }
 
-    // After wallet creation, unlock the app with the passphrase
-    // The passphrase was set during onboarding, so we just need to mark as unlocked
-    if (state.passphrase != null && state.passphrase!.isNotEmpty) {
+    // A resumed backup may already have required an explicit unlock.
+    if (!session.unlocked && state.passphrase?.isNotEmpty == true) {
       try {
         final passphrase = state.passphrase!;
         await session.authenticate(
@@ -261,19 +263,19 @@ class OnboardingController extends Notifier<OnboardingState> {
           () => FfiBridge.unlockApp(passphrase),
         );
         session.unlocked = true;
-      } catch (e) {
-        // If unlock fails, it's okay - user will need to unlock on next launch
-        debugPrint('Failed to unlock app after wallet creation: $e');
+      } catch (_) {
+        // The wallet exists. Leave it locked for the normal unlock screen.
       }
     }
 
-    state = state.copyWith(currentStep: OnboardingStep.complete);
-    _clearProvisioningCheckpoint();
+    // Release the setup phrase and passphrase along with the retry checkpoint.
+    reset(startAt: OnboardingStep.complete);
   }
 
   Future<WalletId> _provisionWallet(
     OnboardingMode mode,
     String walletName,
+    int generation,
   ) async {
     final api = ref.read(walletProvisioningApiProvider);
     switch (mode) {
@@ -284,6 +286,11 @@ class OnboardingController extends Notifier<OnboardingState> {
         _BirthdayResolution? resolution;
         if (birthday == null) {
           resolution = await _resolveBirthdayHeight();
+          if (!ref
+              .read(appUnlockedProvider.notifier)
+              .isCurrentAuthentication(generation)) {
+            throw const AppAuthenticationInterrupted();
+          }
           birthday = resolution.height;
           state = state.copyWith(birthdayHeight: birthday);
         }

@@ -1255,6 +1255,14 @@ class AppAuthenticationReadyNotifier extends Notifier<bool> {
 class AppUnlockedNotifier extends Notifier<bool> {
   final _session = AppAuthenticationSession();
   bool _requiresUnlock = false;
+  bool _setupPassphraseEstablished = false;
+
+  // The initial registry lookup can still say "no passphrase" when Android
+  // backgrounds the app immediately after the first passphrase is saved.
+  void passphraseEstablished() {
+    _setupPassphraseEstablished = true;
+    ref.invalidate(hasAppPassphraseProvider);
+  }
 
   @override
   bool build() => false;
@@ -1283,6 +1291,7 @@ class AppUnlockedNotifier extends Notifier<bool> {
     // Revoke visible access before waiting for native work or Rust startup.
     _requiresUnlock =
         _requiresUnlock ||
+        _setupPassphraseEstablished ||
         state ||
         ref.read(walletsExistProvider).value == true ||
         ref.read(hasAppPassphraseProvider).value == true;

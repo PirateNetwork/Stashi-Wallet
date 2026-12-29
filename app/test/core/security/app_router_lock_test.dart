@@ -7,10 +7,59 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pirate_wallet/core/ffi/generated/models.dart';
 import 'package:pirate_wallet/core/providers/wallet_providers.dart';
+import 'package:pirate_wallet/features/onboarding/onboarding_flow.dart';
 import 'package:pirate_wallet/features/settings/providers/preferences_providers.dart';
 import 'package:pirate_wallet/routes/app_router.dart';
 
 void main() {
+  testWidgets(
+    'first wallet requires a fresh unlock after leaving seed confirmation',
+    (tester) async {
+      var hasPassphrase = false;
+      final container = ProviderContainer.test(
+        overrides: [
+          walletsExistProvider.overrideWith((ref) async => false),
+          walletsProvider.overrideWith((ref) async => const []),
+          hasAppPassphraseProvider.overrideWith((ref) async => hasPassphrase),
+          lockAppProvider.overrideWithValue(() async {}),
+        ],
+      );
+      final router = container.read(appRouterProvider);
+      final contextKey = GlobalKey();
+      await tester.pumpWidget(MaterialApp(home: SizedBox(key: contextKey)));
+      Future<Uri> redirect(String path) async {
+        final result = await router.routeInformationParser
+            .parseRouteInformationWithDependencies(
+              RouteInformation(uri: Uri.parse(path)),
+              contextKey.currentContext!,
+            );
+        return result.uri;
+      }
+
+      expect(await container.read(hasAppPassphraseProvider.future), isFalse);
+      expect(await container.read(walletsExistProvider.future), isFalse);
+      hasPassphrase = true;
+      container.read(onboardingControllerProvider.notifier)
+        ..setMode(OnboardingMode.create)
+        ..setPassphrase('fixture passphrase')
+        ..setMnemonic('fixture words');
+      const confirm = '/onboarding/seed-confirm';
+      expect((await redirect(confirm)).path, confirm);
+      final session = container.read(appUnlockedProvider.notifier);
+      session.foreground = false;
+      await session.lock();
+      session.foreground = true;
+
+      final locked = await redirect(confirm);
+      expect(locked.path, '/unlock');
+      expect(locked.queryParameters['redirect'], confirm);
+      expect(session.unlocked, isFalse);
+      expect(await container.read(hasAppPassphraseProvider.future), isTrue);
+      session.unlocked = true;
+      expect((await redirect(confirm)).path, confirm);
+    },
+  );
+
   testWidgets(
     'a known session lock redirects despite loading wallet metadata',
     (tester) async {

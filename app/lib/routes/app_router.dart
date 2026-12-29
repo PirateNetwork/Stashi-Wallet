@@ -28,6 +28,7 @@ import '../features/settings/verify_build_screen.dart';
 import '../features/settings/screens/node_settings_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/providers/preferences_providers.dart';
+import '../features/onboarding/onboarding_flow.dart';
 import '../features/onboarding/screens/welcome_screen.dart';
 import '../features/onboarding/screens/create_or_import_screen.dart';
 import '../features/onboarding/screens/passphrase_setup_screen.dart';
@@ -86,7 +87,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Otherwise a quick resume during a provider refresh can reveal a wallet.
       if (!appUnlockedValue &&
           ref.read(appUnlockedProvider.notifier).requiresUnlock) {
-        return isUnlock ? null : '/unlock';
+        if (isUnlock) return null;
+        // Only resume a first-wallet backup still held in memory. Never put
+        // the phrase, wallet name, or any verification answers in the URL.
+        if (walletsExistAsync.value == false &&
+            (state.uri.path == '/onboarding/seed-display' ||
+                state.uri.path == '/onboarding/seed-confirm')) {
+          final setup = ref.read(onboardingControllerProvider);
+          if (setup.mode == OnboardingMode.create &&
+              setup.mnemonic?.isNotEmpty == true &&
+              setup.currentStep != OnboardingStep.complete) {
+            return '/unlock?redirect=${state.uri.path}';
+          }
+        }
+        return '/unlock';
       }
 
       // Get walletsExist value (if available)

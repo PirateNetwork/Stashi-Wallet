@@ -11,6 +11,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../design/deep_space_theme.dart';
 import '../../../core/ffi/ffi_bridge.dart';
+import '../../../core/providers/wallet_providers.dart';
+import '../../../core/security/app_authentication_session.dart';
 import '../../../core/security/passphrase_policy.dart';
 import '../../../core/security/screenshot_protection.dart';
 import '../../../ui/atoms/p_button.dart';
@@ -99,12 +101,24 @@ class _PassphraseSetupScreenState extends ConsumerState<PassphraseSetupScreen> {
     });
 
     try {
-      await FfiBridge.setAppPassphrase(passphrase);
-      ref.read(onboardingControllerProvider.notifier).setPassphrase(passphrase);
-      ref.read(onboardingControllerProvider.notifier).nextStep();
-      if (mounted) {
-        unawaited(context.push('/onboarding/biometrics'));
-      }
+      final session = ref.read(appUnlockedProvider.notifier);
+      final generation = session.beginAuthentication();
+      // Setting the passphrase also installs a native credential. Order it
+      // with lock cleanup just like an unlock.
+      await session.authenticate(
+        generation,
+        () => FfiBridge.setAppPassphrase(passphrase),
+      );
+      if (!mounted) return;
+      ref.read(onboardingControllerProvider.notifier)
+        ..setPassphrase(passphrase)
+        ..nextStep();
+      unawaited(context.push('/onboarding/biometrics'));
+    } on AppAuthenticationInterrupted {
+      if (!mounted) return;
+      ref.invalidate(hasAppPassphraseProvider);
+      final installed = await ref.read(hasAppPassphraseProvider.future);
+      if (mounted && installed) context.go('/unlock');
     } catch (e) {
       if (!mounted) return;
       setState(() {

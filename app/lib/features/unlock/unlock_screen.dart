@@ -312,7 +312,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       final redirect = widget.redirectTo;
       if (redirect != null &&
           redirect.isNotEmpty &&
-          redirect.startsWith('/onboarding/')) {
+          redirect.startsWith('/onboarding/') &&
+          !ref.read(decoyModeProvider)) {
         context.go(redirect);
       } else {
         context.go('/onboarding/welcome');
@@ -321,7 +322,12 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
 
     final redirect = widget.redirectTo;
-    if (redirect != null && redirect.isNotEmpty) {
+    // Provisioning may have finished while the app was locked. Do not
+    // offer to create another wallet from the same backup.
+    if (redirect != null &&
+        redirect.isNotEmpty &&
+        redirect != '/onboarding/seed-confirm' &&
+        redirect != '/onboarding/seed-display') {
       drafts.pending = null;
       context.go(redirect);
       return;
