@@ -34,6 +34,70 @@ Map<String, dynamic> _legacy(List<String> events, {String role = 'Taker'}) => {
 };
 
 void main() {
+  test('only complete pre-payment failures release a reservation', () {
+    bool released(
+      String type,
+      List<Object?> events, {
+      bool finished = true,
+      bool recoverable = false,
+      String uuid = 'fill',
+    }) {
+      final execution = KdfSwapExecution.fromResponse({
+        'swap_type': type,
+        'recoverable': recoverable,
+        'swap_data': {'uuid': uuid, 'is_finished': finished, 'events': events},
+      }, uuid: 'fill');
+      return execution.withSettlement().failedBeforeFunding;
+    }
+
+    const failed = ['Started', 'NegotiateFailed', 'Finished'];
+    const aborted = [
+      {'event_type': 'Initialized'},
+      {'event_type': 'Aborted'},
+    ];
+    for (final role in ['Maker', 'Taker']) {
+      expect(released(role, failed), isTrue);
+      expect(released('${role}V1', failed), isTrue);
+      expect(released(role, failed, recoverable: true), isFalse);
+      expect(released(role, failed, uuid: 'other'), isFalse);
+      expect(released(role, [null, ...failed]), isFalse);
+      expect(released(role, ['Started', 'NegotiateFailed']), isFalse);
+      expect(
+        released(role, [
+          'Started',
+          'Negotiated',
+          'NegotiateFailed',
+          'Finished',
+        ]),
+        isFalse,
+      );
+      expect(released('${role}V2', aborted), isTrue);
+      expect(released('${role}V2', aborted, finished: false), isFalse);
+      expect(
+        released('${role}V2', [
+          'Initialized',
+          'WaitingForTakerFunding',
+          'Aborted',
+        ]),
+        role == 'Maker',
+      );
+    }
+    expect(
+      released('TakerV2', ['Initialized', 'Negotiated', 'Aborted']),
+      isFalse,
+    );
+    expect(
+      released('MakerV2', [
+        'Initialized',
+        'WaitingForTakerFunding',
+        'TakerFundingReceived',
+        'Aborted',
+      ]),
+      isFalse,
+    );
+    expect(released('TakerV3', failed), isFalse);
+  });
+
   group('legacy saved swap contract', () {
     test(
       'exact matching volumes are converted to native whole-atom payments',

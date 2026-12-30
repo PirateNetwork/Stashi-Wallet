@@ -988,6 +988,12 @@ class SwapOrchestrator {
           return;
         }
         if (successful.isEmpty) {
+          // A later status cannot undo a transfer already signed for a fill.
+          if (intent.hasSignedSettlement ||
+              intent.journal.containsKey('fill-settlement')) {
+            await _service.markIntentFailed(intent, unresolvedMessage);
+            return;
+          }
           await _service.update(
             intent,
             (latest) => latest.copyWith(

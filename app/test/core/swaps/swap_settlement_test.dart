@@ -1464,6 +1464,58 @@ void main() {
     },
   );
 
+  test('resuming a failed negotiation releases both swap balances', () async {
+    final saved = (await started()).copyWith(
+      status: SwapIntentStatus.recoveryRequired,
+    );
+    await store.upsert(saved);
+    expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+    expect(await service.currentLtcDepositBalance('wallet'), Decimal.zero);
+    engine.fills['fill'] = KdfSwapExecution.fromResponse({
+      'result': {
+        'swap_type': 'TakerV1',
+        'swap_data': {
+          'uuid': 'fill',
+          'my_order_uuid': 'order',
+          'events': [
+            for (final name in ['Started', 'NegotiateFailed', 'Finished'])
+              {
+                'event': {'type': name},
+              },
+          ],
+        },
+      },
+    }, uuid: 'fill');
+
+    expect(await orchestrator.resumeIncomplete('wallet'), isEmpty);
+    expect((await service.reload(saved)).status, SwapIntentStatus.failed);
+    expect(await service.currentArrrBalance('wallet'), engine.balance);
+    expect(await service.currentLtcDepositBalance('wallet'), engine.balance);
+    expect(engine.preparations, 0);
+    expect(engine.broadcasts, isEmpty);
+  });
+
+  test('a contradictory failure cannot retire a signed delivery', () async {
+    final saved = (await started()).copyWith(
+      journal: {
+        'payout-settlement': {'broadcast': false},
+      },
+    );
+    await store.upsert(saved);
+    engine.fills['fill'] = KdfSwapExecution.fromResponse({
+      'type': 'Taker',
+      'data': {
+        'uuid': 'fill',
+        'events': ['Started', 'NegotiateFailed', 'Finished'],
+      },
+    }, uuid: 'fill');
+    final current = await orchestrator.reconcile(saved);
+    expect(current.status, SwapIntentStatus.recoveryRequired);
+    expect(current.hasSignedSettlement, isTrue);
+    expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+    expect(engine.broadcasts, isEmpty);
+  });
+
   test('a failed fill needs evidence that principal was never sent', () async {
     final intent = await started();
     engine.fills['fill'] = const KdfSwapExecution(
@@ -1476,12 +1528,13 @@ void main() {
     expect(unresolved.status, SwapIntentStatus.recoveryRequired);
     expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
 
-    engine.fills['fill'] = const KdfSwapExecution(
-      uuid: 'fill',
-      role: 'taker',
-      phase: KdfSwapPhase.failed,
-      events: ['StartFailed', 'Finished'],
-    );
+    engine.fills['fill'] = KdfSwapExecution.fromResponse({
+      'type': 'Taker',
+      'data': {
+        'uuid': 'fill',
+        'events': ['StartFailed', 'Finished'],
+      },
+    }, uuid: 'fill');
     final failed = await orchestrator.reconcile(unresolved);
     expect(failed.status, SwapIntentStatus.failed);
     expect(await service.resumeIncompleteIntents('wallet'), isEmpty);

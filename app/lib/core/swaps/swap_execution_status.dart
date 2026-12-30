@@ -38,6 +38,7 @@ class KdfSwapExecution {
     this.recoverable = false,
     this.recoveryOffered = false,
     this.finishedLegacy = false,
+    this.failedBeforeFunding = false,
     this.startedAt,
     this.refundAvailableAt,
     this.orderUuid,
@@ -103,15 +104,8 @@ class KdfSwapExecution {
       phase == KdfSwapPhase.refunded ||
       phase == KdfSwapPhase.failed;
 
-  /// Failure at Start proves that neither principal payment was submitted.
-  /// A later failure can follow a lost broadcast response.
-  bool get failedBeforeFunding =>
-      phase == KdfSwapPhase.failed &&
-      !recoverable &&
-      events.contains('StartFailed') &&
-      events.every(
-        (event) => const {'StartFailed', 'Finished'}.contains(event),
-      );
+  /// A complete terminal history that rules out a payment attempt.
+  final bool failedBeforeFunding;
 
   KdfSwapExecution withSettlement({
     KdfSwapPhase? phase,
@@ -142,6 +136,10 @@ class KdfSwapExecution {
     recoverable: recoverable,
     recoveryOffered: recoveryOffered ?? this.recoveryOffered,
     finishedLegacy: finishedLegacy,
+    failedBeforeFunding:
+        failedBeforeFunding &&
+        (phase == null || phase == KdfSwapPhase.failed) &&
+        recoveryOffered != true,
     startedAt: startedAt,
     refundAvailableAt: refundAvailableAt ?? this.refundAvailableAt,
     orderUuid: orderUuid,
@@ -164,7 +162,8 @@ class KdfSwapExecution {
     final v2 = type.endsWith('V2');
     final records =
         <({String name, Map<String, dynamic> data, DateTime? at})>[];
-    for (final entry in data['events'] as List? ?? const []) {
+    final events = data['events'] as List? ?? const [];
+    for (final entry in events) {
       final record = _map(entry);
       final event = record.containsKey('event') ? record['event'] : entry;
       final at = _dateFromKdfMillis(record['timestamp']);
@@ -341,6 +340,30 @@ class KdfSwapExecution {
       phase: phase,
       role: role,
       events: List.unmodifiable(names),
+      // A failed send can follow a successful broadcast. Only release funds
+      // for an intact history ending before the first possible send.
+      failedBeforeFunding:
+          phase == KdfSwapPhase.failed &&
+          data['uuid'] == uuid &&
+          names.length == events.length &&
+          switch (type) {
+            'TakerV1' || 'MakerV1' || 'Taker' || 'Maker' => switch (names) {
+              ['StartFailed', 'Finished'] ||
+              ['Started', 'NegotiateFailed', 'Finished'] => true,
+              _ => false,
+            },
+            // A taker can send funding after Negotiated. A maker can send
+            // payment after TakerFundingReceived. Aborted alone is ambiguous.
+            'TakerV2' || 'MakerV2' =>
+              data['is_finished'] == true &&
+                  switch (names) {
+                    ['Initialized', 'Aborted'] => true,
+                    ['Initialized', 'WaitingForTakerFunding', 'Aborted'] =>
+                      type == 'MakerV2',
+                    _ => false,
+                  },
+            _ => false,
+          },
       myCoin: myCoin,
       myAmount: myAmount,
       otherCoin: otherCoin,
