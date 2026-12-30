@@ -15,7 +15,7 @@ plugins {
 }
 
 group = "com.pirate.wallet"
-version = "0.3.11"
+version = "0.3.12"
 
 android {
     namespace = "com.pirate.wallet.sdk"
