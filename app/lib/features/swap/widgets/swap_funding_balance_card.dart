@@ -176,14 +176,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
     );
     final showRetry =
         activationFailed || (!isLoading && unreadBalances.isNotEmpty);
-    final held = [
+    final heldAmounts = [
       for (final asset in _assets)
         if (_balanceFor(asset) != null &&
             (heldBalances[asset] ?? Decimal.zero) > Decimal.zero)
           '${_formatBalance(heldBalances[asset])} ${asset.ticker}',
-    ];
+    ].join(' · ');
     final description = Text(
-      hasReservations || held.isNotEmpty
+      hasReservations || heldAmounts.isNotEmpty
           ? 'Available balances exclude funds reserved for pending orders and withdrawals.'
                 .tr
           : 'Add funds, withdraw, or recover an interrupted swap.'.tr,
@@ -316,13 +316,10 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
-              if (held.isNotEmpty) ...[
+              if (heldAmounts.isNotEmpty) ...[
                 const SizedBox(height: PSpacing.sm),
                 Text(
-                  'On hold: {amounts}'.tr.replaceAll(
-                    '{amounts}',
-                    held.join(' · '),
-                  ),
+                  'On hold: {amounts}'.trArgs({'amounts': heldAmounts}),
                   textAlign: isMobile ? TextAlign.center : TextAlign.start,
                   style: PTypography.bodySmall(color: colors.textSecondary),
                 ),
