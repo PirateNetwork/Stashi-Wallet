@@ -81,10 +81,15 @@ class OutboundApiScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             _ApiToggleCard(
               title: 'Live Price Feeds'.tr,
-              subtitle: 'ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.'
-                  .tr,
+              summary:
+                  'Fetches fiat ARRR exchange rates and swap chart history. Turning this off hides fiat estimates without affecting ARRR funds.'
+                      .tr,
+              subtitle:
+                  'ARRR prices use CoinGecko, with CoinPaprika and CoinMarketCap as backups. Chart history uses CoinGecko, with Gate as a backup.'
+                      .tr,
               enabled: priceEnabled,
               available: masterEnabled,
+              disabledReason: 'Disabled by master switch'.tr,
               onChanged: (value) {
                 ref
                     .read(externalPriceApiProvider.notifier)
@@ -94,10 +99,15 @@ class OutboundApiScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             _ApiToggleCard(
               title: 'Verify Build GitHub Checks'.tr,
-              subtitle: 'When enabled, Verify Build fetches releases and checksum files from GitHub over your selected transport.'
-                  .tr,
+              summary:
+                  'Downloads signed release manifests from GitHub when you run Verify Build.'
+                      .tr,
+              subtitle:
+                  'When enabled, Verify Build fetches releases and checksum files from GitHub over your selected transport.'
+                      .tr,
               enabled: githubEnabled,
               available: masterEnabled,
+              disabledReason: 'Disabled by master switch'.tr,
               onChanged: (value) {
                 ref
                     .read(externalGithubApiProvider.notifier)
@@ -107,10 +117,15 @@ class OutboundApiScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             _ApiToggleCard(
               title: 'Komodo Swaps'.tr,
-              subtitle: 'Enables the local KDF swap engine, order books, swap quotes, and funding-balance checks when the selected wallet networking mode supports swaps.'
-                  .tr,
+              summary:
+                  'Runs the local KDF atomic swap engine for market quotes and trades. Swap traffic connects directly, even when wallet sync uses Tor or I2P.'
+                      .tr,
+              subtitle:
+                  'Enables the local KDF swap engine, order books, swap quotes, and funding-balance checks when the selected wallet networking mode supports swaps.'
+                      .tr,
               enabled: komodoSwapEnabled,
               available: masterEnabled,
+              disabledReason: 'Disabled by master switch'.tr,
               onChanged: (value) {
                 ref
                     .read(externalKomodoSwapApiProvider.notifier)
@@ -121,10 +136,17 @@ class OutboundApiScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.md),
               _ApiToggleCard(
                 title: 'Desktop Update Checks'.tr,
-                subtitle: 'When enabled, periodically checks GitHub for desktop updates over your selected transport.'
-                    .tr,
+                summary:
+                    'Checks GitHub for signed desktop app updates over your selected transport.'
+                        .tr,
+                subtitle:
+                    'When enabled, periodically checks GitHub for desktop updates over your selected transport.'
+                        .tr,
                 enabled: desktopUpdateEnabled,
                 available: masterEnabled && githubEnabled,
+                disabledReason: !masterEnabled
+                    ? 'Disabled by master switch'.tr
+                    : 'Requires Verify Build GitHub Checks'.tr,
                 onChanged: (value) {
                   ref
                       .read(externalDesktopUpdateApiProvider.notifier)
@@ -143,16 +165,20 @@ class OutboundApiScreen extends ConsumerWidget {
 class _ApiToggleCard extends StatelessWidget {
   const _ApiToggleCard({
     required this.title,
+    required this.summary,
     required this.subtitle,
     required this.enabled,
     required this.available,
+    required this.disabledReason,
     required this.onChanged,
   });
 
   final String title;
+  final String summary;
   final String subtitle;
   final bool enabled;
   final bool available;
+  final String disabledReason;
   final ValueChanged<bool> onChanged;
 
   @override
@@ -170,10 +196,16 @@ class _ApiToggleCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   PHelpLabel(label: title, help: subtitle),
+                  Text(
+                    summary,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                   if (!available) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Disabled by master switch'.tr,
+                      disabledReason,
                       style: AppTypography.caption.copyWith(
                         color: AppColors.warning,
                       ),

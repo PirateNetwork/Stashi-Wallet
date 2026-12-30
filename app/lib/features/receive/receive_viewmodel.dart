@@ -12,6 +12,66 @@ import '../../core/services/address_rotation_service.dart';
 import '../../design/tokens/colors.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 
+/// Shielded pool established for a wallet's receive address.
+enum ReceiveAddressPool {
+  ironwood,
+  sapling,
+}
+
+/// Resolves the shielded pool for [address] using wallet-established key group
+/// metadata and exact Pirate network HRPs, without an unconditional fallback.
+ReceiveAddressPool? resolveReceiveAddressPool(
+  String? address, {
+  List<KeyGroupInfo> keyGroups = const [],
+  List<AddressInfo> addressHistory = const [],
+}) {
+  final trimmed = address?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+
+  final lower = trimmed.toLowerCase();
+  final ReceiveAddressPool? hrpPool;
+  if (lower.startsWith('pirate1') ||
+      lower.startsWith('pirate-test1') ||
+      lower.startsWith('pirate-regtest1')) {
+    hrpPool = ReceiveAddressPool.ironwood;
+  } else if (lower.startsWith('zs1') ||
+      lower.startsWith('ztestsapling1') ||
+      lower.startsWith('zregtestsapling1')) {
+    hrpPool = ReceiveAddressPool.sapling;
+  } else {
+    hrpPool = null;
+  }
+
+  KeyGroupInfo? ownerGroup;
+  final matchingHistory = addressHistory
+      .where((entry) => entry.address == trimmed && entry.keyId != null)
+      .firstOrNull;
+  if (matchingHistory != null) {
+    ownerGroup = keyGroups
+        .where((group) => group.id == matchingHistory.keyId)
+        .firstOrNull;
+  }
+  ownerGroup ??= keyGroups.length == 1 ? keyGroups.single : null;
+
+  if (ownerGroup != null) {
+    if (ownerGroup.hasIronwood && !ownerGroup.hasSapling) {
+      return hrpPool == ReceiveAddressPool.sapling
+          ? null
+          : ReceiveAddressPool.ironwood;
+    }
+    if (ownerGroup.hasSapling && !ownerGroup.hasIronwood) {
+      return hrpPool == ReceiveAddressPool.ironwood
+          ? null
+          : ReceiveAddressPool.sapling;
+    }
+    if (!ownerGroup.hasIronwood && !ownerGroup.hasSapling) {
+      return null;
+    }
+  }
+
+  return hrpPool;
+}
+
 /// State for receive screen
 class ReceiveState {
   final String? currentAddress;
@@ -31,6 +91,12 @@ class ReceiveState {
     this.addressWasShared = false,
     this.keyGroups = const [],
   });
+
+  ReceiveAddressPool? get currentAddressPool => resolveReceiveAddressPool(
+    currentAddress,
+    keyGroups: keyGroups,
+    addressHistory: addressHistory,
+  );
 
   ReceiveState copyWith({
     String? currentAddress,

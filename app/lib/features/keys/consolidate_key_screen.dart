@@ -19,9 +19,14 @@ import '../../core/i18n/arb_text_localizer.dart';
 import '../send/send_amount.dart';
 
 class ConsolidateKeyScreen extends ConsumerStatefulWidget {
-  const ConsolidateKeyScreen({super.key, required this.keyId});
+  const ConsolidateKeyScreen({
+    super.key,
+    required this.keyId,
+    this.walletId,
+  });
 
   final int keyId;
+  final WalletId? walletId;
 
   @override
   ConsumerState<ConsolidateKeyScreen> createState() =>
@@ -76,11 +81,31 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
     super.dispose();
   }
 
+  bool _isStillBoundTo(WalletId walletId) {
+    if (_walletId != walletId) return false;
+    if (widget.walletId != null) {
+      return widget.walletId == walletId;
+    }
+    return ref.read(activeWalletProvider) == walletId;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.read(activeWalletProvider);
     if (_walletId != walletId) {
+      _clearPreview();
+      _walletId = walletId;
+      _loadKey();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ConsolidateKeyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.walletId != widget.walletId ||
+        oldWidget.keyId != widget.keyId) {
+      final walletId = widget.walletId ?? ref.read(activeWalletProvider);
       _clearPreview();
       _walletId = walletId;
       _loadKey();
@@ -135,8 +160,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         useIronwood: _useIronwood,
       );
       if (!mounted ||
-          ref.read(activeWalletProvider) != walletId ||
-          _walletId != walletId ||
+          !_isStillBoundTo(walletId) ||
           generation != _previewGeneration) {
         return;
       }
@@ -220,8 +244,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
         targetAddress: target,
       );
       if (!mounted ||
-          ref.read(activeWalletProvider) != walletId ||
-          _walletId != walletId ||
+          !_isStillBoundTo(walletId) ||
           generation != _previewGeneration ||
           !_matchesTarget(pending)) {
         return;
@@ -260,7 +283,7 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
     try {
       final authorized = await authorizeTransaction(context, ref);
       if (!mounted || !authorized) return;
-      if (ref.read(activeWalletProvider) != walletId ||
+      if (!_isStillBoundTo(walletId) ||
           ref.read(decoyModeProvider) ||
           widget.keyId != keyId ||
           !identical(_pending, pending) ||
@@ -321,10 +344,16 @@ class _ConsolidateKeyScreenState extends ConsumerState<ConsolidateKeyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final targetWalletId = widget.walletId ?? _walletId;
+    final resolvedWalletName = targetWalletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(targetWalletId))?.name;
     return PScaffold(
       appBar: PAppBar(
         title: 'Consolidate balances'.tr,
-        subtitle: 'Repack funds into a wallet address'.tr,
+        subtitle: resolvedWalletName != null && resolvedWalletName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName})
+            : 'Repack funds into a wallet address'.tr,
         showBackButton: true,
       ),
       body: PPageBody(

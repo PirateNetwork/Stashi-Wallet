@@ -2224,6 +2224,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           child: FormField<void>(
             onReset: _resetSendFormFields,
             builder: (_) => _RecipientsStep(
+              isWatchOnly: _isWatchOnly,
               outputs: _outputs,
               addressSuggestions: _recipientSuggestions,
               availableBalance: _toArrr(available),
@@ -2316,6 +2317,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
 /// Recipients input step with add/remove
 class _RecipientsStep extends StatelessWidget {
+  final bool isWatchOnly;
   final List<OutputEntry> outputs;
   final List<_RecipientSuggestion> addressSuggestions;
   final double availableBalance;
@@ -2345,6 +2347,7 @@ class _RecipientsStep extends StatelessWidget {
   final VoidCallback? onContinue;
 
   const _RecipientsStep({
+    this.isWatchOnly = false,
     required this.outputs,
     required this.addressSuggestions,
     required this.availableBalance,
@@ -2404,6 +2407,10 @@ class _RecipientsStep extends StatelessWidget {
     final fields = <Widget>[
       const WalletSwitcherButton(compact: true, fullWidth: true),
       const SizedBox(height: AppSpacing.md),
+      if (isWatchOnly) ...[
+        const WatchOnlyBanner(),
+        const SizedBox(height: AppSpacing.md),
+      ],
       Row(
         children: [
           Text('Available:'.tr, style: AppTypography.body),
@@ -2819,7 +2826,9 @@ class _OutputCard extends StatelessWidget {
                 ),
                 PHelpLabel(
                   label: 'Private note'.tr,
-                  help: 'A private note only the receiver can read.'.tr,
+                  help:
+                      'Encrypted on-chain. Visible to the recipient, holders of that address viewing key, or anyone shown a payment proof.'
+                          .tr,
                 ),
               ],
             ),

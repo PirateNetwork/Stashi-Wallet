@@ -16,6 +16,7 @@ import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/atoms/p_input.dart';
+import '../../ui/molecules/inline_explain.dart';
 import '../../ui/molecules/viewing_key_fields.dart';
 import '../../ui/atoms/p_text_button.dart';
 import '../../ui/molecules/p_card.dart';
@@ -30,9 +31,14 @@ final setSeedKeyGroupArchivedProvider = Provider(
 );
 
 class KeyManagementScreen extends ConsumerStatefulWidget {
-  const KeyManagementScreen({super.key, this.keyLoader});
+  const KeyManagementScreen({
+    super.key,
+    this.keyLoader,
+    this.walletId,
+  });
 
   final Future<List<KeyGroupInfo>> Function(WalletId walletId)? keyLoader;
+  final WalletId? walletId;
 
   static const Key seedAccountsCardKey = Key('seed-accounts-card');
   static const Key importKeysCardKey = Key('import-keys-card');
@@ -93,7 +99,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.read(activeWalletProvider);
     final isDecoy = ref.read(decoyModeProvider);
     _setWallet(walletId, isDecoy);
   }
@@ -140,6 +146,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
         archived: archived,
       );
       if (!mounted || _walletId != wallet || _isDecoy) return;
+      ref.invalidate(walletKeyGroupsProvider(wallet));
       _refresh();
     } catch (error) {
       if (!mounted || _walletId != wallet || _isDecoy) return;
@@ -434,8 +441,10 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
         walletId: walletId,
         count: count,
       );
+      ref.invalidate(walletKeyGroupsProvider(walletId));
+      ref.read(refreshWalletRuntimeProvider)();
       _refresh();
-      await ref.read(rescanProvider)(birthdayHeight);
+      await ref.read(rescanWalletProvider)(walletId, birthdayHeight);
       if (!mounted) return;
       final addedLabel = added.length == 1
           ? '#${added.first}'
@@ -472,6 +481,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
   }
 
   Widget _buildSeedAccountsCard({
+    required WalletId walletId,
     required List<KeyGroupInfo> keys,
     required bool isDecoy,
   }) {
@@ -479,8 +489,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     final busy = _isAddingSeedAccounts;
     final scanning =
         !isDecoy &&
-        (ref.watch(syncProgressStreamProvider).asData?.value?.isSyncing ??
-            false);
+        (ref.watch(walletIsSyncingProvider(walletId)).asData?.value ?? false);
 
     Widget action({
       required String label,
@@ -548,7 +557,7 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
             ),
             SizedBox(height: PSpacing.sm),
             Text(
-              'New addresses normally share the same key group. Older wallets may use a separate seed account for each address. Add accounts here to recover those addresses.'
+              'Add another account if your previous wallet used additional accounts derived from this recovery phrase. Imported private keys must be restored separately.'
                   .tr,
               style: PTypography.bodyMedium(color: AppColors.textSecondary),
             ),
@@ -662,7 +671,11 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     );
   }
 
-  Widget _buildImportKeysCard({required bool isDecoy}) {
+  Widget _buildImportKeysCard({
+    required bool isDecoy,
+    required bool isWatchOnly,
+    required WalletId walletId,
+  }) {
     return PCard(
       key: KeyManagementScreen.importKeysCardKey,
       child: Column(
@@ -691,13 +704,20 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
           SizedBox(height: PSpacing.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final spending = _ImportKeyAction(
-                icon: Icons.key,
-                title: 'Spending Key'.tr,
-                description: 'Add an existing key to this wallet'.tr,
-                enabled: !isDecoy,
-                onTap: () => context.push('/settings/keys/import'),
-              );
+              final spending = isWatchOnly
+                  ? null
+                  : _ImportKeyAction(
+                      icon: Icons.key,
+                      title: 'Spending Key'.tr,
+                      description: 'Add an existing key to this wallet'.tr,
+                      enabled: !isDecoy,
+                      onTap: () => context.push(
+                        Uri(
+                          path: '/settings/keys/import',
+                          queryParameters: {'walletId': walletId},
+                        ).toString(),
+                      ),
+                    );
               final viewing = _ImportKeyAction(
                 icon: Icons.visibility_outlined,
                 title: 'Viewing Key'.tr,
@@ -706,6 +726,22 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                 enabled: !isDecoy,
                 onTap: _showImportViewingKeyDialog,
               );
+              if (spending == null) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    viewing,
+                    SizedBox(height: PSpacing.sm),
+                    Text(
+                      'View-only wallets cannot hold spending keys. Create or switch to a full wallet to import a spending key.'
+                          .tr,
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                );
+              }
               if (constraints.maxWidth < 600) {
                 return Column(
                   children: [
@@ -732,14 +768,20 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final walletId = ref.watch(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
+    final targetMeta = walletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(walletId));
+    final resolvedName = targetMeta?.name;
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
       appBar: PAppBar(
         title: 'Keys & Addresses'.tr,
-        subtitle: 'Manage keys & addresses'.tr,
+        subtitle: resolvedName != null && resolvedName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedName})
+            : 'Manage keys & addresses'.tr,
         showBackButton: true,
       ),
       body: walletId == null
@@ -762,6 +804,15 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                 }
                 final keys = snapshot.data ?? [];
                 final hasSeed = keys.supportsSeedAccountDerivation;
+                final hasImportedSpending = keys.hasImportedSpendingKeyGroups;
+                final isWatchOnly =
+                    targetMeta?.watchOnly ??
+                    (keys.isNotEmpty &&
+                        keys.every(
+                          (k) =>
+                              !k.spendable &&
+                              k.keyType == KeyTypeInfo.importedViewing,
+                        ));
                 final activeKeys = keys
                     .where((key) => !key.isArchived)
                     .toList();
@@ -786,11 +837,14 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                   final useColumns =
                                       hasSeed && content.maxWidth >= 900;
                                   final seedAccounts = _buildSeedAccountsCard(
+                                    walletId: walletId,
                                     keys: keys,
                                     isDecoy: isDecoy,
                                   );
                                   final imports = _buildImportKeysCard(
                                     isDecoy: isDecoy,
+                                    isWatchOnly: isWatchOnly,
+                                    walletId: walletId,
                                   );
                                   final overview = useColumns
                                       ? Row(
@@ -819,10 +873,26 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
+                                      if (hasImportedSpending) ...[
+                                        InlineExplain(
+                                          tone: InlineExplainTone.warning,
+                                          icon: Icons.vpn_key_outlined,
+                                          text:
+                                              'Separately imported spending keys are not covered by a recovery phrase. Open each imported key and export a separate offline backup.'
+                                                  .tr,
+                                        ),
+                                        SizedBox(height: PSpacing.md),
+                                      ],
                                       if (activeKeys.isEmpty)
-                                        _buildNoKeysCard()
+                                        _buildNoKeysCard(
+                                          walletId: walletId,
+                                          isWatchOnly: isWatchOnly,
+                                        )
                                       else
-                                        _buildWalletKeysSection(activeKeys),
+                                        _buildWalletKeysSection(
+                                          activeKeys,
+                                          walletId: walletId,
+                                        ),
                                       if (archivedKeys.isNotEmpty) ...[
                                         SizedBox(height: PSpacing.md),
                                         _buildArchivedKeysSection(
@@ -848,7 +918,10 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     );
   }
 
-  Widget _buildWalletKeysSection(List<KeyGroupInfo> keys) {
+  Widget _buildWalletKeysSection(
+    List<KeyGroupInfo> keys, {
+    required WalletId walletId,
+  }) {
     return Semantics(
       key: KeyManagementScreen.walletKeysSectionKey,
       container: true,
@@ -882,7 +955,13 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
                                 ? () => _setSeedAccountArchived(key, true)
                                 : null,
                             onTap: () => context.push(
-                              '/settings/keys/detail?keyId=${key.id}',
+                              Uri(
+                                path: '/settings/keys/detail',
+                                queryParameters: {
+                                  'keyId': '${key.id}',
+                                  'walletId': walletId,
+                                },
+                              ).toString(),
                             ),
                           ),
                         ),
@@ -965,7 +1044,10 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
     );
   }
 
-  Widget _buildNoKeysCard() {
+  Widget _buildNoKeysCard({
+    required WalletId walletId,
+    required bool isWatchOnly,
+  }) {
     return PCard(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -983,12 +1065,19 @@ class _KeyManagementScreenState extends ConsumerState<KeyManagementScreen> {
             style: PTypography.bodySmall(color: AppColors.textSecondary),
             textAlign: TextAlign.center,
           ),
-          SizedBox(height: PSpacing.md),
-          PTextButton(
-            label: 'Import private key'.tr,
-            leadingIcon: Icons.add,
-            onPressed: () => context.push('/settings/keys/import'),
-          ),
+          if (!isWatchOnly) ...[
+            SizedBox(height: PSpacing.md),
+            PTextButton(
+              label: 'Import private key'.tr,
+              leadingIcon: Icons.add,
+              onPressed: () => context.push(
+                Uri(
+                  path: '/settings/keys/import',
+                  queryParameters: {'walletId': walletId},
+                ).toString(),
+              ),
+            ),
+          ],
         ],
       ),
     );

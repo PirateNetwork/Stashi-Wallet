@@ -404,6 +404,14 @@ class DecoyData {
     ];
   }
 
+  static KeyViewingExportInfo exportKeyGroupViewingKeys(int keyId) {
+    return KeyViewingExportInfo(
+      keyId: keyId,
+      saplingViewingKey: saplingViewingKey(),
+      ironwoodViewingKey: ironwoodViewingKey(),
+    );
+  }
+
   static KeyExportInfo exportKeyGroup(int keyId) {
     return KeyExportInfo(
       keyId: keyId,

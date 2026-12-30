@@ -314,6 +314,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           // QR Code Card
                           AddressQRWidget(
                             address: state.currentAddress!,
+                            addressPool: state.currentAddressPool,
                             qrData: requestUri,
                             onCopy: () => viewModel.copyAddress(
                               context,

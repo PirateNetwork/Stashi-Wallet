@@ -11,29 +11,28 @@ import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/ffi/generated/models.dart'
     show AddressBalanceInfo, KeyAddressInfo, KeyGroupInfo, KeyTypeInfo;
-import '../../core/security/biometric_auth.dart';
 import '../../core/security/clipboard_manager.dart';
 import '../../core/security/decoy_data.dart';
-import '../../core/security/screenshot_protection.dart';
+import '../../core/security/sensitive_action_authorization.dart';
 import '../../core/providers/wallet_providers.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
-import '../../ui/atoms/p_input.dart';
 import '../../ui/atoms/p_button.dart';
 import '../../ui/molecules/p_card.dart';
 import '../../ui/molecules/p_dialog.dart';
 import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
-import '../settings/providers/preferences_providers.dart';
 import '../../core/i18n/arb_text_localizer.dart';
 import 'key_capabilities.dart';
+import 'widgets/key_export_sheet.dart';
 
 class KeyDetailScreen extends ConsumerStatefulWidget {
-  const KeyDetailScreen({super.key, required this.keyId});
+  const KeyDetailScreen({super.key, required this.keyId, this.walletId});
 
   final int keyId;
+  final WalletId? walletId;
 
   @override
   ConsumerState<KeyDetailScreen> createState() => _KeyDetailScreenState();
@@ -52,7 +51,10 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _setWallet(ref.read(activeWalletProvider), ref.read(decoyModeProvider));
+    _setWallet(
+      widget.walletId ?? ref.read(activeWalletProvider),
+      ref.read(decoyModeProvider),
+    );
     // Address balances can change even when the total is unchanged (for
     // example, a transfer between this wallet's addresses).
     _balanceRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -69,6 +71,13 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
   @override
   void didUpdateWidget(covariant KeyDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.walletId != widget.walletId) {
+      _setWallet(
+        widget.walletId ?? ref.read(activeWalletProvider),
+        ref.read(decoyModeProvider),
+      );
+      return;
+    }
     if (oldWidget.keyId != widget.keyId) {
       _loadFuture = _walletId == null ? null : _fetchDetail(_walletId!);
     }
@@ -200,121 +209,71 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     }
   }
 
-  Future<bool> _authorizeSensitiveKeyAction(String reason) async {
-    if (ref.read(decoyModeProvider)) {
-      return true;
-    }
-    final biometricsEnabled = ref.read(biometricsEnabledProvider);
-    bool biometricAvailable = false;
-    try {
-      biometricAvailable = await ref.read(biometricAvailabilityProvider.future);
-    } catch (_) {
-      biometricAvailable = false;
-    }
-
-    if (biometricsEnabled && biometricAvailable) {
-      try {
-        final authenticated = await BiometricAuth.authenticate(
-          reason: reason,
-          biometricOnly: true,
-        );
-        if (authenticated) return true;
-      } catch (_) {
-        // Fall back to passphrase.
-      }
-    }
-
-    return _verifyPassphraseDialog();
-  }
-
-  Future<bool> _verifyPassphraseDialog() async {
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: AppColors.backgroundOverlay,
-      builder: (_) => const _PassphraseVerificationDialog(),
-    );
-    return result ?? false;
-  }
-
   Future<void> _exportKeys(KeyGroupInfo key) async {
     final walletId = _walletId;
     if (walletId == null) return;
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _error = null);
-    final authorized = await _authorizeSensitiveKeyAction(
-      'Verify identity to export keys'.tr,
+    final authorization = await authorizeSensitiveAction(
+      context,
+      walletId: walletId,
+      reason: 'Verify identity to export keys'.tr,
     );
-    if (!authorized) return;
+    if (authorization == null ||
+        !mounted ||
+        !authorization.isStillValidForWallet(container, walletId) ||
+        _walletId != walletId ||
+        widget.keyId != key.id) {
+      return;
+    }
     try {
-      final isDecoy = ref.read(decoyModeProvider);
-      final export = isDecoy
+      final export = authorization.isDecoy
           ? DecoyData.exportKeyGroup(key.id)
           : await FfiBridge.exportKeyGroupKeys(
               walletId: walletId,
               keyId: key.id,
             );
-      if (!mounted) return;
+      if (!mounted ||
+          !authorization.isStillValidForWallet(container, walletId) ||
+          _walletId != walletId ||
+          widget.keyId != key.id) {
+        return;
+      }
 
-      final sections = <Widget?>[
-        _buildKeyExportSection(
-          'Sapling viewing key'.tr,
-          export.saplingViewingKey,
-          ClipboardDataType.viewingKey,
-        ),
-        _buildKeyExportSection(
-          'Ironwood viewing key'.tr,
-          export.ironwoodViewingKey,
-          ClipboardDataType.viewingKey,
-        ),
-        _buildKeyExportSection(
-          'Sapling spending key'.tr,
-          export.saplingSpendingKey,
-          ClipboardDataType.spendingKey,
-        ),
-        _buildKeyExportSection(
-          'Ironwood spending key'.tr,
-          export.ironwoodSpendingKey,
-          ClipboardDataType.spendingKey,
-        ),
-      ].whereType<Widget>().toList();
+      final hasAnyKey =
+          (export.saplingViewingKey?.isNotEmpty ?? false) ||
+          (export.ironwoodViewingKey?.isNotEmpty ?? false) ||
+          (export.saplingSpendingKey?.isNotEmpty ?? false) ||
+          (export.ironwoodSpendingKey?.isNotEmpty ?? false);
 
-      if (sections.isEmpty) {
+      if (!hasAnyKey) {
         setState(() => _error = 'No exportable keys for this key group.'.tr);
         return;
       }
 
-      final protection = ScreenshotProtection.protect();
-      try {
-        await PDialog.show<void>(
-          context: context,
-          title: 'Export keys'.tr,
-          content: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.6,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: sections,
-              ),
-            ),
-          ),
-          actions: [PDialogAction(label: 'Close'.tr)],
-        );
-      } finally {
-        protection.dispose();
-      }
+      final resolvedWalletName = ref
+          .read(walletMetaByIdProvider(walletId))
+          ?.name;
+      await showCategorizedKeyGroupExportDialog(
+        context,
+        keyGroup: key,
+        export: export,
+        walletName: resolvedWalletName,
+        walletId: walletId,
+        authorization: authorization,
+      );
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => _error = walletOperationErrorMessage(
-            e,
-            fallback:
-                'Could not export the keys. Reopen this page and try again.'.tr,
-          ),
-        );
+      if (!mounted ||
+          !authorization.isStillValidForWallet(container, walletId)) {
+        return;
       }
+      setState(
+        () => _error = walletOperationErrorMessage(
+          e,
+          fallback:
+              'Could not export the keys. Reopen this page and try again.'.tr,
+        ),
+      );
     }
   }
 
@@ -365,14 +324,18 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     );
     if (!mounted || confirmed != true) return;
 
-    final authorized = await _authorizeSensitiveKeyAction(
-      'Verify identity to remove an imported key'.tr,
+    final container = ProviderScope.containerOf(context, listen: false);
+    final authorization = await authorizeSensitiveAction(
+      context,
+      walletId: walletId,
+      reason: 'Verify identity to remove an imported key'.tr,
     );
     if (!mounted ||
-        !authorized ||
+        authorization == null ||
+        authorization.isDecoy ||
+        !authorization.isStillValidForWallet(container, walletId) ||
         _walletId != walletId ||
-        widget.keyId != key.id ||
-        _isDecoy) {
+        widget.keyId != key.id) {
       return;
     }
 
@@ -386,13 +349,19 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
         keyId: key.id,
       );
       if (!mounted || _walletId != walletId || widget.keyId != key.id) return;
+      ref.invalidate(walletKeyGroupsProvider(walletId));
+      ref.read(refreshWalletRuntimeProvider)();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Imported key removed from this wallet.'.tr),
           backgroundColor: AppColors.success,
         ),
       );
-      context.go('/settings/keys');
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/settings/keys');
+      }
     } catch (e) {
       if (mounted && _walletId == walletId && widget.keyId == key.id) {
         setState(() => _error = importedKeyRemovalErrorMessage(e));
@@ -437,55 +406,30 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
     );
   }
 
-  Widget? _buildKeyExportSection(
-    String label,
-    String? value,
-    ClipboardDataType dataType,
-  ) {
-    if (value == null || value.isEmpty) return null;
-    final clearSeconds = dataType.clearDelay.inSeconds;
-    return Padding(
-      padding: EdgeInsets.only(bottom: PSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: PTypography.labelMedium()),
-          SizedBox(height: PSpacing.xs),
-          Row(
-            children: [
-              Expanded(
-                child: SelectableText(
-                  value,
-                  style: PTypography.codeSmall(color: AppColors.textSecondary),
-                ),
-              ),
-              IconButton(
-                icon: const PIcon(Icons.copy, size: 18),
-                onPressed: () => _copyManagedText(
-                  value,
-                  dataType: dataType,
-                  successMessage:
-                      '$label copied. Clears in $clearSeconds seconds.',
-                ),
-                tooltip: 'Copy'.tr,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+  Future<void> _openKeySpendFlow(String path, int keyId) async {
+    final targetId = _walletId;
+    final uri = Uri(
+      path: path,
+      queryParameters: {'keyId': '$keyId', 'walletId': ?targetId},
+    ).toString();
+    await context.push(uri);
   }
 
   @override
   Widget build(BuildContext context) {
-    final walletId = ref.watch(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.watch(activeWalletProvider);
     final isDecoy = ref.watch(decoyModeProvider);
+    final resolvedWalletName = walletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(walletId))?.name;
     _setWallet(walletId, isDecoy);
 
     return PScaffold(
       appBar: PAppBar(
         title: 'Key details'.tr,
-        subtitle: 'Manage addresses for this key'.tr,
+        subtitle: resolvedWalletName != null && resolvedWalletName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName})
+            : 'Manage addresses for this key'.tr,
         showBackButton: true,
       ),
       body: PPageBody(
@@ -617,13 +561,13 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
           label: 'Consolidate balances'.tr,
           variant: PButtonVariant.soft,
           onPressed: () =>
-              context.push('/settings/keys/consolidate?keyId=${key.id}'),
+              _openKeySpendFlow('/settings/keys/consolidate', key.id),
         ),
       if (key.spendable)
         _ActionItem(
           label: 'Sweep balance'.tr,
           variant: PButtonVariant.outline,
-          onPressed: () => context.push('/settings/keys/sweep?keyId=${key.id}'),
+          onPressed: () => _openKeySpendFlow('/settings/keys/sweep', key.id),
         ),
       _ActionItem(
         label: 'Export keys'.tr,
@@ -762,129 +706,6 @@ class _KeyDetailScreenState extends ConsumerState<KeyDetailScreen> {
       address.address,
       dataType: ClipboardDataType.address,
       successMessage: 'Address copied. Clears in 60 seconds.'.tr,
-    );
-  }
-}
-
-class _PassphraseVerificationDialog extends StatefulWidget {
-  const _PassphraseVerificationDialog();
-
-  @override
-  State<_PassphraseVerificationDialog> createState() =>
-      _PassphraseVerificationDialogState();
-}
-
-class _PassphraseVerificationDialogState
-    extends State<_PassphraseVerificationDialog> {
-  final _controller = TextEditingController();
-  bool _isVerifying = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _verify() async {
-    final passphrase = _controller.text.trim();
-    if (passphrase.isEmpty) {
-      setState(() => _error = 'Enter your passphrase'.tr);
-      return;
-    }
-    setState(() {
-      _isVerifying = true;
-      _error = null;
-    });
-    try {
-      final ok = await FfiBridge.verifyAppPassphrase(passphrase);
-      if (!mounted) return;
-      if (ok) {
-        _controller.clear();
-        Navigator.of(context).pop(true);
-      } else {
-        setState(() {
-          _error = 'Passphrase is incorrect'.tr;
-          _isVerifying = false;
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unable to verify passphrase'.tr;
-        _isVerifying = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: AppColors.backgroundElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PSpacing.radiusXL),
-      ),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: 500,
-          maxHeight: MediaQuery.of(context).size.height * 0.84,
-        ),
-        padding: EdgeInsets.all(PSpacing.dialogPadding),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Verify passphrase'.tr,
-              style: PTypography.heading4(color: AppColors.textPrimary),
-            ),
-            SizedBox(height: PSpacing.md),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    PInput(
-                      controller: _controller,
-                      label: 'Passphrase'.tr,
-                      hint: 'Enter your wallet passphrase'.tr,
-                      obscureText: true,
-                      sensitive: true,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                    ),
-                    if (_error != null) ...[
-                      SizedBox(height: PSpacing.sm),
-                      Text(
-                        _error!,
-                        style: PTypography.bodySmall(color: AppColors.error),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: PSpacing.lg),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: PSpacing.sm,
-              runSpacing: PSpacing.sm,
-              children: [
-                PButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  variant: PButtonVariant.soft,
-                  child: Text('Cancel'.tr),
-                ),
-                PButton(
-                  onPressed: _isVerifying ? null : _verify,
-                  variant: PButtonVariant.primary,
-                  child: Text(_isVerifying ? 'Verifying...'.tr : 'Verify'.tr),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

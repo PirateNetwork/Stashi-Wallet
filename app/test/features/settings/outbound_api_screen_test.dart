@@ -33,6 +33,11 @@ class _ExternalGithubApiTestNotifier extends ExternalGithubApiNotifier {
   bool build() => true;
 }
 
+class _DisabledExternalGithubApiTestNotifier extends ExternalGithubApiNotifier {
+  @override
+  bool build() => false;
+}
+
 class _ExternalDesktopUpdateApiTestNotifier
     extends ExternalDesktopUpdateApiNotifier {
   @override
@@ -105,6 +110,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Live Price Feeds'), findsOneWidget);
+    expect(
+      find.text(
+        'Fetches fiat ARRR exchange rates and swap chart history. Turning this off hides fiat estimates without affecting ARRR funds.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byWidgetPredicate(
         (widget) => widget is PHelpButton && widget.topic == 'Live Price Feeds',
@@ -136,6 +147,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Live Price Feeds'), findsOneWidget);
+    expect(
+      find.text(
+        'Fetches fiat ARRR exchange rates and swap chart history. Turning this off hides fiat estimates without affecting ARRR funds.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byWidgetPredicate(
         (widget) => widget is PHelpButton && widget.topic == 'Live Price Feeds',
@@ -146,8 +163,65 @@ void main() {
     Tooltip.dismissAllToolTips();
     await tester.pumpAndSettle();
     expect(find.text('Desktop Update Checks'), findsOneWidget);
+    expect(
+      find.text(
+        'Checks GitHub for signed desktop app updates over your selected transport.',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await _captureIfRequested(tester, 'outbound-api-desktop.png');
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets(
+    'desktop update checks explain dependency when GitHub checks are off',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1280, 900);
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        tester.view.reset();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appThemeModeProvider.overrideWith(_ThemeModeTestNotifier.new),
+            externalApiMasterProvider.overrideWith(
+              _ExternalApiMasterTestNotifier.new,
+            ),
+            externalPriceApiProvider.overrideWith(
+              _ExternalPriceApiTestNotifier.new,
+            ),
+            externalGithubApiProvider.overrideWith(
+              _DisabledExternalGithubApiTestNotifier.new,
+            ),
+            externalDesktopUpdateApiProvider.overrideWith(
+              _ExternalDesktopUpdateApiTestNotifier.new,
+            ),
+            externalKomodoSwapApiProvider.overrideWith(
+              _ExternalKomodoSwapApiTestNotifier.new,
+            ),
+          ],
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: PTheme.dark(),
+            home: const OutboundApiScreen(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        find.text('Requires Verify Build GitHub Checks'),
+        findsOneWidget,
+      );
+      expect(find.text('Disabled by master switch'), findsNothing);
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }

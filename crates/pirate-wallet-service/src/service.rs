@@ -138,6 +138,10 @@ pub enum WalletServiceRequest {
         key_id: i64,
         archived: bool,
     },
+    ExportKeyGroupViewingKeys {
+        wallet_id: WalletId,
+        key_id: i64,
+    },
     ExportKeyGroupKeys {
         wallet_id: WalletId,
         key_id: i64,
@@ -695,6 +699,9 @@ impl WalletService {
             } => {
                 ffi::set_seed_key_group_archived(wallet_id, key_id, archived)?;
                 Ok(ack())
+            }
+            WalletServiceRequest::ExportKeyGroupViewingKeys { wallet_id, key_id } => {
+                serialize(ffi::export_key_group_viewing_keys(wallet_id, key_id)?)
             }
             WalletServiceRequest::ExportKeyGroupKeys { wallet_id, key_id } => {
                 serialize(ffi::export_key_group_keys(wallet_id, key_id)?)

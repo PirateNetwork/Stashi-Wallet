@@ -215,11 +215,15 @@ pub(super) fn set_seed_key_group_archived(
     Ok(())
 }
 
-pub(super) fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<KeyExportInfo> {
-    require_wallet_signing_session(&wallet_id)?;
-    let (_db, repo) = open_wallet_db_for(&wallet_id)?;
+fn load_authorized_key_group(
+    wallet_id: &WalletId,
+    key_id: i64,
+) -> Result<(AccountKey, NetworkType)> {
+    ensure_not_decoy("Key export")?;
+    require_wallet_signing_session(wallet_id)?;
+    let (_db, repo) = open_wallet_db_for(wallet_id)?;
     let secret = repo
-        .get_wallet_secret(&wallet_id)?
+        .get_wallet_secret(wallet_id)?
         .ok_or_else(|| anyhow!("Wallet secret not found for {}", wallet_id))?;
     let key = repo
         .get_account_key_by_id(key_id)?
@@ -228,28 +232,35 @@ pub(super) fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<
         return Err(anyhow!("Key group does not belong to this wallet"));
     }
 
-    let network_type = address_prefix_network_type(&wallet_id)?;
+    let network_type = address_prefix_network_type(wallet_id)?;
+    Ok((key, network_type))
+}
 
-    let sapling_viewing_key = if let Some(ref bytes) = key.sapling_extsk {
+fn extract_viewing_keys(
+    key: &AccountKey,
+    network_type: NetworkType,
+) -> Result<(Option<String>, Option<String>)> {
+    let sapling_viewing_key = if let Some(encoded) = key
+        .sapling_dfvk
+        .as_deref()
+        .and_then(|bytes| encode_sapling_xfvk_from_bytes(bytes, network_type))
+    {
+        Some(encoded)
+    } else if let Some(ref bytes) = key.sapling_extsk {
         let extsk = ExtendedSpendingKey::from_bytes(bytes)?;
         Some(extsk.to_xfvk_bech32_for_network(network_type))
-    } else if let Some(ref bytes) = key.sapling_dfvk {
-        encode_sapling_xfvk_from_bytes(bytes, network_type)
     } else {
         None
     };
 
-    let sapling_spending_key = if let Some(ref bytes) = key.sapling_extsk {
-        let extsk = ExtendedSpendingKey::from_bytes(bytes)?;
-        Some(encode_extended_spending_key(
-            sapling_extsk_hrp_for_network(network_type),
-            extsk.inner(),
-        ))
-    } else {
-        None
-    };
-
-    let ironwood_viewing_key = if let Some(ref bytes) = key.orchard_extsk {
+    let ironwood_viewing_key = if let Some(ref bytes) = key.orchard_fvk {
+        let fvk = IronwoodExtendedFullViewingKey::from_bytes(bytes)
+            .map_err(|e| anyhow!("Invalid Ironwood viewing key bytes: {}", e))?;
+        Some(
+            fvk.to_bech32_for_network(network_type)
+                .map_err(|e| anyhow!("Failed to encode Ironwood viewing key: {}", e))?,
+        )
+    } else if let Some(ref bytes) = key.orchard_extsk {
         let extsk = IronwoodExtendedSpendingKey::from_bytes(bytes)
             .map_err(|e| anyhow!("Invalid Ironwood spending key bytes: {}", e))?;
         Some(
@@ -258,13 +269,37 @@ pub(super) fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<
                 .to_bech32_for_network(network_type)
                 .map_err(|e| anyhow!("Failed to encode Ironwood viewing key: {}", e))?,
         )
-    } else if let Some(ref bytes) = key.orchard_fvk {
-        let fvk = IronwoodExtendedFullViewingKey::from_bytes(bytes)
-            .map_err(|e| anyhow!("Invalid Ironwood viewing key bytes: {}", e))?;
-        Some(
-            fvk.to_bech32_for_network(network_type)
-                .map_err(|e| anyhow!("Failed to encode Ironwood viewing key: {}", e))?,
-        )
+    } else {
+        None
+    };
+
+    Ok((sapling_viewing_key, ironwood_viewing_key))
+}
+
+pub(super) fn export_key_group_viewing_keys(
+    wallet_id: WalletId,
+    key_id: i64,
+) -> Result<KeyViewingExportInfo> {
+    let (key, network_type) = load_authorized_key_group(&wallet_id, key_id)?;
+    let (sapling_viewing_key, ironwood_viewing_key) = extract_viewing_keys(&key, network_type)?;
+
+    Ok(KeyViewingExportInfo {
+        key_id,
+        sapling_viewing_key,
+        ironwood_viewing_key,
+    })
+}
+
+pub(super) fn export_key_group_keys(wallet_id: WalletId, key_id: i64) -> Result<KeyExportInfo> {
+    let (key, network_type) = load_authorized_key_group(&wallet_id, key_id)?;
+    let (sapling_viewing_key, ironwood_viewing_key) = extract_viewing_keys(&key, network_type)?;
+
+    let sapling_spending_key = if let Some(ref bytes) = key.sapling_extsk {
+        let extsk = ExtendedSpendingKey::from_bytes(bytes)?;
+        Some(encode_extended_spending_key(
+            sapling_extsk_hrp_for_network(network_type),
+            extsk.inner(),
+        ))
     } else {
         None
     };
@@ -1068,5 +1103,307 @@ mod verified_import_tests {
         assert!(validate_import_birthday(0, 100).is_err());
         assert!(validate_import_birthday(100, 100).is_ok());
         assert!(validate_import_birthday(101, 100).is_err());
+    }
+}
+
+#[cfg(test)]
+mod scoped_key_export_tests {
+    use super::*;
+    use crate::service::{WalletService, WalletServiceRequest};
+    use tempfile::tempdir;
+
+    const MNEMONIC: &str =
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    const SECOND_MNEMONIC: &str =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
+
+    fn seed_known_tip(wallet_id: &str, height: u64) {
+        let (db, _repo) = open_wallet_db_for(wallet_id).unwrap();
+        SpendabilityStateStorage::new(&db)
+            .mark_validated(height, height)
+            .unwrap();
+    }
+
+    fn sapling_spending_key(mnemonic: &str, account: u32) -> String {
+        let extsk = ExtendedSpendingKey::from_mnemonic_with_account(
+            mnemonic,
+            NetworkType::Mainnet,
+            account,
+        )
+        .unwrap();
+        encode_extended_spending_key(
+            sapling_extsk_hrp_for_network(NetworkType::Mainnet),
+            extsk.inner(),
+        )
+    }
+
+    fn ironwood_spending_key(mnemonic: &str, account: u32) -> String {
+        let seed = ExtendedSpendingKey::seed_bytes_from_mnemonic(mnemonic).unwrap();
+        let extsk = IronwoodExtendedSpendingKey::master(&seed)
+            .unwrap()
+            .derive_account(133, account)
+            .unwrap();
+        encode_ironwood_extsk(&extsk, NetworkType::Mainnet).unwrap()
+    }
+
+    fn assert_viewing_json_omits_spending_keys(
+        wallet_id: &str,
+        key_id: i64,
+        full_export: &KeyExportInfo,
+    ) -> KeyViewingExportInfo {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let service = WalletService::new();
+        let json = rt
+            .block_on(
+                service.execute(WalletServiceRequest::ExportKeyGroupViewingKeys {
+                    wallet_id: wallet_id.to_string(),
+                    key_id,
+                }),
+            )
+            .unwrap();
+        let raw = serde_json::to_string(&json).unwrap();
+        assert!(!raw.contains("sapling_spending_key"));
+        assert!(!raw.contains("ironwood_spending_key"));
+        assert!(!raw.contains("secret-extended-key"));
+        assert!(!raw.contains("pirate-extended-spending-key"));
+        if let Some(ref spend) = full_export.sapling_spending_key {
+            assert!(!raw.contains(spend));
+        }
+        if let Some(ref spend) = full_export.ironwood_spending_key {
+            assert!(!raw.contains(spend));
+        }
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn viewing_export_scopes_sapling_ironwood_mixed_and_imported_accounts_without_spending_keys() {
+        let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+        reset_global_wallet_state_for_tests();
+        let dir = tempdir().unwrap();
+        configure_wallet_storage(
+            dir.path().to_string_lossy().into_owned(),
+            "scoped-export-passphrase".into(),
+        )
+        .unwrap();
+
+        // 1. Mixed seed wallet (both Sapling and Ironwood)
+        let mixed_wallet =
+            restore_wallet("Mixed".into(), MNEMONIC.into(), Some(1_000_000), None).unwrap();
+        seed_known_tip(&mixed_wallet, 2_000_000);
+        let mixed_groups = list_key_groups(mixed_wallet.clone()).unwrap();
+        assert_eq!(mixed_groups.len(), 1);
+        let seed_key_id = mixed_groups[0].id;
+        let full_seed = export_key_group_keys(mixed_wallet.clone(), seed_key_id).unwrap();
+        assert!(full_seed.sapling_spending_key.is_some());
+        assert!(full_seed.ironwood_spending_key.is_some());
+
+        let viewing_seed =
+            assert_viewing_json_omits_spending_keys(&mixed_wallet, seed_key_id, &full_seed);
+        assert_eq!(viewing_seed.key_id, seed_key_id);
+        assert_eq!(
+            viewing_seed.sapling_viewing_key,
+            full_seed.sapling_viewing_key
+        );
+        assert_eq!(
+            viewing_seed.ironwood_viewing_key,
+            full_seed.ironwood_viewing_key
+        );
+        assert!(viewing_seed.sapling_viewing_key.is_some());
+        assert!(viewing_seed.ironwood_viewing_key.is_some());
+
+        // 2. Imported spending keys: Sapling-only, Ironwood-only, and mixed imported
+        let imported_sapling_id = crate::api::import_spending_key(
+            mixed_wallet.clone(),
+            Some(sapling_spending_key(SECOND_MNEMONIC, 0)),
+            None,
+            Some("Imported Sapling".into()),
+            1_000_000,
+        )
+        .unwrap();
+        let full_imported_sapling =
+            export_key_group_keys(mixed_wallet.clone(), imported_sapling_id).unwrap();
+        assert!(full_imported_sapling.sapling_spending_key.is_some());
+        assert!(full_imported_sapling.ironwood_spending_key.is_none());
+        let viewing_imported_sapling = assert_viewing_json_omits_spending_keys(
+            &mixed_wallet,
+            imported_sapling_id,
+            &full_imported_sapling,
+        );
+        assert_eq!(
+            viewing_imported_sapling.sapling_viewing_key,
+            full_imported_sapling.sapling_viewing_key
+        );
+        assert!(viewing_imported_sapling.sapling_viewing_key.is_some());
+        assert!(viewing_imported_sapling.ironwood_viewing_key.is_none());
+
+        let imported_ironwood_id = crate::api::import_spending_key(
+            mixed_wallet.clone(),
+            None,
+            Some(ironwood_spending_key(SECOND_MNEMONIC, 1)),
+            Some("Imported Ironwood".into()),
+            1_000_000,
+        )
+        .unwrap();
+        let full_imported_ironwood =
+            export_key_group_keys(mixed_wallet.clone(), imported_ironwood_id).unwrap();
+        assert!(full_imported_ironwood.sapling_spending_key.is_none());
+        assert!(full_imported_ironwood.ironwood_spending_key.is_some());
+        let viewing_imported_ironwood = assert_viewing_json_omits_spending_keys(
+            &mixed_wallet,
+            imported_ironwood_id,
+            &full_imported_ironwood,
+        );
+        assert!(viewing_imported_ironwood.sapling_viewing_key.is_none());
+        assert_eq!(
+            viewing_imported_ironwood.ironwood_viewing_key,
+            full_imported_ironwood.ironwood_viewing_key
+        );
+        assert!(viewing_imported_ironwood.ironwood_viewing_key.is_some());
+
+        let imported_mixed_id = crate::api::import_spending_key(
+            mixed_wallet.clone(),
+            Some(sapling_spending_key(SECOND_MNEMONIC, 2)),
+            Some(ironwood_spending_key(SECOND_MNEMONIC, 2)),
+            Some("Imported Mixed".into()),
+            1_000_000,
+        )
+        .unwrap();
+        let full_imported_mixed =
+            export_key_group_keys(mixed_wallet.clone(), imported_mixed_id).unwrap();
+        assert!(full_imported_mixed.sapling_spending_key.is_some());
+        assert!(full_imported_mixed.ironwood_spending_key.is_some());
+        let viewing_imported_mixed = assert_viewing_json_omits_spending_keys(
+            &mixed_wallet,
+            imported_mixed_id,
+            &full_imported_mixed,
+        );
+        assert_eq!(
+            viewing_imported_mixed.sapling_viewing_key,
+            full_imported_mixed.sapling_viewing_key
+        );
+        assert_eq!(
+            viewing_imported_mixed.ironwood_viewing_key,
+            full_imported_mixed.ironwood_viewing_key
+        );
+
+        // 3. Sapling-only and Ironwood-only view-only wallets (must match full
+        // export's viewing fields exactly while omitting spending fields).
+        let sapling_watch = import_viewing_wallet(
+            "Sapling Watch".into(),
+            full_seed.sapling_viewing_key.clone(),
+            None,
+            1_000_000,
+        )
+        .unwrap();
+        let sapling_watch_key_id = list_key_groups(sapling_watch.clone()).unwrap()[0].id;
+        let full_sapling_watch =
+            export_key_group_keys(sapling_watch.clone(), sapling_watch_key_id).unwrap();
+        assert!(full_sapling_watch.sapling_spending_key.is_none());
+        assert!(full_sapling_watch.ironwood_spending_key.is_none());
+        let sapling_watch_viewing = assert_viewing_json_omits_spending_keys(
+            &sapling_watch,
+            sapling_watch_key_id,
+            &full_sapling_watch,
+        );
+        assert_eq!(
+            sapling_watch_viewing.sapling_viewing_key,
+            full_sapling_watch.sapling_viewing_key
+        );
+        assert!(sapling_watch_viewing.ironwood_viewing_key.is_none());
+
+        let ironwood_watch = import_viewing_wallet(
+            "Ironwood Watch".into(),
+            None,
+            full_seed.ironwood_viewing_key.clone(),
+            1_000_000,
+        )
+        .unwrap();
+        let ironwood_watch_key_id = list_key_groups(ironwood_watch.clone()).unwrap()[0].id;
+        let full_ironwood_watch =
+            export_key_group_keys(ironwood_watch.clone(), ironwood_watch_key_id).unwrap();
+        assert!(full_ironwood_watch.sapling_spending_key.is_none());
+        assert!(full_ironwood_watch.ironwood_spending_key.is_none());
+        let ironwood_watch_viewing = assert_viewing_json_omits_spending_keys(
+            &ironwood_watch,
+            ironwood_watch_key_id,
+            &full_ironwood_watch,
+        );
+        assert!(ironwood_watch_viewing.sapling_viewing_key.is_none());
+        assert_eq!(
+            ironwood_watch_viewing.ironwood_viewing_key,
+            full_seed.ironwood_viewing_key
+        );
+
+        reset_global_wallet_state_for_tests();
+    }
+
+    #[test]
+    fn key_export_enforces_ownership_signing_session_app_lock_and_decoy_mode() {
+        let _guard = GLOBAL_WALLET_STATE_TEST_MUTEX.lock().unwrap();
+        reset_global_wallet_state_for_tests();
+        let dir = tempdir().unwrap();
+        let app_pass = "scoped-auth-passphrase";
+        configure_wallet_storage(dir.path().to_string_lossy().into_owned(), app_pass.into())
+            .unwrap();
+
+        let wallet_a =
+            restore_wallet("Wallet A".into(), MNEMONIC.into(), Some(1_000_000), None).unwrap();
+        let wallet_b = restore_wallet(
+            "Wallet B".into(),
+            SECOND_MNEMONIC.into(),
+            Some(1_000_000),
+            None,
+        )
+        .unwrap();
+        seed_known_tip(&wallet_b, 2_000_000);
+        let key_a = list_key_groups(wallet_a.clone()).unwrap()[0].id;
+
+        // Cross-wallet key_id lookup rejected.
+        let other_key_id = crate::api::import_spending_key(
+            wallet_b.clone(),
+            Some(sapling_spending_key(MNEMONIC, 5)),
+            None,
+            Some("Wallet B Imported".into()),
+            1_000_000,
+        )
+        .unwrap();
+        assert!(export_key_group_viewing_keys(wallet_a.clone(), other_key_id).is_err());
+        assert!(export_key_group_keys(wallet_a.clone(), other_key_id).is_err());
+
+        // Signing protection lock blocks both viewing and spending export until unlocked.
+        enable_wallet_signing_protection(wallet_a.clone(), "signing-secret-123".into()).unwrap();
+        lock_wallet_signing(wallet_a.clone()).unwrap();
+        assert!(export_key_group_viewing_keys(wallet_a.clone(), key_a).is_err());
+        assert!(export_key_group_keys(wallet_a.clone(), key_a).is_err());
+
+        unlock_wallet_signing(wallet_a.clone(), "signing-secret-123".into()).unwrap();
+        assert!(export_key_group_viewing_keys(wallet_a.clone(), key_a).is_ok());
+        assert!(export_key_group_keys(wallet_a.clone(), key_a).is_ok());
+
+        // App lock blocks both viewing and spending export.
+        lock_app().unwrap();
+        assert!(export_key_group_viewing_keys(wallet_a.clone(), key_a).is_err());
+        assert!(export_key_group_keys(wallet_a.clone(), key_a).is_err());
+
+        // Unlocking via duress passphrase activates decoy mode and blocks real key export.
+        unlock_app(app_pass.into()).unwrap();
+        set_duress_passphrase(Some("DuressPass!123".into())).unwrap();
+        lock_app().unwrap();
+        assert!(verify_duress_passphrase("DuressPass!123".into()).unwrap());
+        assert!(is_decoy_mode_active());
+        assert!(export_key_group_viewing_keys(wallet_a.clone(), key_a).is_err());
+        assert!(export_key_group_keys(wallet_a.clone(), key_a).is_err());
+
+        // Unlocking real vault again restores access; deleting wallet revokes access.
+        unlock_app(app_pass.into()).unwrap();
+        assert!(export_key_group_viewing_keys(wallet_b.clone(), other_key_id).is_ok());
+        delete_wallet(wallet_b.clone()).unwrap();
+        assert!(export_key_group_viewing_keys(wallet_b.clone(), other_key_id).is_err());
+        assert!(export_key_group_keys(wallet_b, other_key_id).is_err());
+
+        reset_global_wallet_state_for_tests();
     }
 }

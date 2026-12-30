@@ -563,6 +563,37 @@ enum KeyTypeInfo {
   importedViewing,
 }
 
+/// Exported read-only viewing keys for a key group.
+class KeyViewingExportInfo {
+  /// Key group id
+  final PlatformInt64 keyId;
+
+  /// Sapling viewing key (xFVK) if available
+  final String? saplingViewingKey;
+
+  /// Ironwood viewing key if available
+  final String? ironwoodViewingKey;
+
+  const KeyViewingExportInfo({
+    required this.keyId,
+    this.saplingViewingKey,
+    this.ironwoodViewingKey,
+  });
+
+  @override
+  int get hashCode =>
+      keyId.hashCode ^ saplingViewingKey.hashCode ^ ironwoodViewingKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeyViewingExportInfo &&
+          runtimeType == other.runtimeType &&
+          keyId == other.keyId &&
+          saplingViewingKey == other.saplingViewingKey &&
+          ironwoodViewingKey == other.ironwoodViewingKey;
+}
+
 /// Mnemonic validity and language inspection results.
 class MnemonicInspection {
   final bool isValid;

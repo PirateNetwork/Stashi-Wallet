@@ -46,18 +46,25 @@ class _ViewingKeyApi extends Fake implements RustLibApi {
   ];
 
   @override
-  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+  Future<KeyViewingExportInfo> crateApiExportKeyGroupViewingKeys({
     required String walletId,
     required int keyId,
   }) async {
     expect(walletId, _walletId);
     exports.add(keyId);
-    return const KeyExportInfo(
+    return const KeyViewingExportInfo(
       keyId: _accountId,
       saplingViewingKey: 'fixture-sapling-viewing-key',
       ironwoodViewingKey: _viewingKey,
-      ironwoodSpendingKey: 'fixture-spending-key',
     );
+  }
+
+  @override
+  Future<KeyExportInfo> crateApiExportKeyGroupKeys({
+    required String walletId,
+    required int keyId,
+  }) async {
+    fail('Viewing-key export must not call exportKeyGroupKeys');
   }
 }
 

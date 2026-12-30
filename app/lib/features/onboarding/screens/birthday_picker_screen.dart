@@ -322,7 +322,7 @@ class _BirthdayPickerScreenState extends ConsumerState<BirthdayPickerScreen> {
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           isRestore
-                              ? 'If you do not know when you first used this wallet, scan its full history so earlier activity is not skipped.'
+                              ? "Choose a date or block height from before this wallet's first transaction (not today's date). If you do not know when you first used it, scan full history so earlier activity is not skipped."
                                     .tr
                               : 'We will start sync from a recent block height to speed up setup.'
                                     .tr,
