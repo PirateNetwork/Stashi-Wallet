@@ -313,6 +313,62 @@ void main() {
   });
 
   group('order lifecycle contract', () {
+    test('a pause affects only new matches on the identified open maker order', () {
+      KdfOrderSnapshot read({
+        Object? reason,
+        bool paused = true,
+        String type = 'Maker',
+        String? closed,
+        String id = 'order',
+      }) => KdfOrderSnapshot.fromResponse({
+        'type': type,
+        'order': {
+          'uuid': id,
+          'paused': paused,
+          'paused_reason': reason,
+          'cancellable': true,
+          'started_swaps': ['partial'],
+        },
+        'cancellation_reason': ?closed,
+      }, uuid: 'order');
+
+      const scan =
+          'ARRR: swap evidence not available (the wallet scan is 7 blocks behind the chain tip)';
+      final order = read(
+        reason:
+            "$scan; LTC: swap evidence not available (the nodes disagree); LTC: too many of this wallet's transactions are waiting for a block (25 of 25)",
+      );
+      expect(order.pauses, [
+        MakerPause.sync,
+        MakerPause.servers,
+        MakerPause.confirmations,
+      ]);
+      expect(order.startedSwaps, ['partial']);
+      expect(order.cancellable, isTrue);
+      expect(
+        read(
+          reason:
+              'ARRR: swap evidence not available (the last wallet sync failed)',
+        ).pauses,
+        [MakerPause.sync],
+      );
+      expect(read(reason: 'the claim fee is not known yet').pauses, [
+        MakerPause.feeEstimate,
+      ]);
+      expect(read(reason: 'below the least one for the claim fee').pauses, [
+        MakerPause.minimumVolume,
+      ]);
+      expect(read(reason: 'its volume could not be read').pauses, [
+        MakerPause.volumeRead,
+      ]);
+      expect(read(reason: 'sensitive diagnostic').pauseNames, ['unknown']);
+      expect(read().pauses, [MakerPause.unknown]);
+      expect(read(paused: false, reason: scan).pauses, isEmpty);
+      expect(read(type: 'Taker').pauses, isEmpty);
+      expect(read(closed: 'Cancelled').pauses, isEmpty);
+      expect(read(id: 'other').pauses, isEmpty);
+    });
+
     test(
       'projects native match and refund timing without assuming settlement',
       () {

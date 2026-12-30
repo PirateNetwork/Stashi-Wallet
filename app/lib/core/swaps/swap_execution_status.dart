@@ -383,6 +383,45 @@ DateTime? _dateFromKdfMillis(Object? value) {
   return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
 }
 
+/// Reasons describe publication of the remaining volume only. A matched
+/// swap can continue while its maker order is paused.
+enum MakerPause {
+  sync,
+  servers,
+  confirmations,
+  feeEstimate,
+  minimumVolume,
+  volumeRead,
+  unknown;
+
+  // Reloaded 0.6 supplies prose, sometimes for both coins. Never persist
+  // or display the engine's diagnostic text.
+  static List<MakerPause> _parse(Object? reason) {
+    final text = reason is String ? reason : '';
+    bool isSync(String part) =>
+        part.contains('the wallet scan') ||
+        part.contains('the last wallet sync failed');
+    final causes = [
+      if (isSync(text)) MakerPause.sync,
+      if (text
+          .split('; ')
+          .any(
+            (part) =>
+                part.contains('swap evidence not available') && !isSync(part),
+          ))
+        MakerPause.servers,
+      if (text.contains('transactions are waiting for a block'))
+        MakerPause.confirmations,
+      if (text.contains('the claim fee is not known yet'))
+        MakerPause.feeEstimate,
+      if (text.contains('below the least one for the claim fee'))
+        MakerPause.minimumVolume,
+      if (text.contains('its volume could not be read')) MakerPause.volumeRead,
+    ];
+    return causes.isEmpty ? const [MakerPause.unknown] : causes;
+  }
+}
+
 class KdfOrderSnapshot {
   const KdfOrderSnapshot({
     required this.uuid,
@@ -396,6 +435,7 @@ class KdfOrderSnapshot {
     this.createdAt,
     this.startedSwaps = const [],
     this.cancellable = false,
+    this.pauses = const [],
   });
 
   final String uuid;
@@ -409,6 +449,9 @@ class KdfOrderSnapshot {
   final DateTime? createdAt;
   final List<String> startedSwaps;
   final bool cancellable;
+  final List<MakerPause> pauses;
+
+  List<String> get pauseNames => [for (final pause in pauses) pause.name];
 
   factory KdfOrderSnapshot.fromResponse(
     Map<String, dynamic> response, {
@@ -454,6 +497,14 @@ class KdfOrderSnapshot {
     };
     return KdfOrderSnapshot(
       uuid: reportedUuid ?? uuid,
+      pauses:
+          role == 'maker' &&
+              reportedUuid == uuid &&
+              (phase == KdfOrderPhase.active ||
+                  phase == KdfOrderPhase.matching) &&
+              order['paused'] == true
+          ? MakerPause._parse(order['paused_reason'])
+          : const [],
       phase: phase,
       role: role,
       base: _nonempty(order['base'] ?? request['base']),
