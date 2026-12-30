@@ -52,7 +52,7 @@ void main() async {
 
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isAndroid) {
-    // Keep Flutter's overlay updates in edge-to-edge mode after resuming.
+    // Let Flutter own the window layout across startup and resume.
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
   await DebugLogController.initialize();
@@ -552,6 +552,9 @@ class _StashiWalletAppState extends ConsumerState<StashiWalletApp>
             : Brightness.dark;
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
+            // The Android embedding applies bar colors only below API 35.
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
             statusBarIconBrightness: barIcons,
             systemNavigationBarIconBrightness: barIcons,
             systemNavigationBarContrastEnforced: true,

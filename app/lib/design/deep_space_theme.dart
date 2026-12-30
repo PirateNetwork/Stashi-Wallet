@@ -452,7 +452,7 @@ class DeepSpaceTheme {
           statusBarColor: Colors.transparent,
           statusBarBrightness: Brightness.dark,
           statusBarIconBrightness: Brightness.light,
-          systemNavigationBarColor: DeepSpaceColors.deepSpace,
+          systemNavigationBarColor: Colors.transparent,
           systemNavigationBarIconBrightness: Brightness.light,
         ),
         iconTheme: const IconThemeData(

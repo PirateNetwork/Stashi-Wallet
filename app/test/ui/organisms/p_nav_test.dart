@@ -377,6 +377,23 @@ void main() {
     }
   });
 
+  testWidgets('Android navigation clears a cutout and side navigation bar', (
+    tester,
+  ) async {
+    const insets = EdgeInsets.only(left: 80, right: 48);
+    for (final padding in [insets, insets.flipped]) {
+      await pumpNav(
+        tester,
+        platform: TargetPlatform.android,
+        size: const Size(840, 390),
+        safePadding: padding,
+      );
+      final controls = tester.getRect(find.byKey(PNav.mobileNavigationKey));
+      expect(controls.left, padding.left);
+      expect(controls.right, 840 - padding.right);
+    }
+  });
+
   testWidgets('landscape safe-area insets participate in navigation reflow', (
     tester,
   ) async {
