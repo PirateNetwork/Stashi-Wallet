@@ -172,7 +172,14 @@ class KdfSwapExecution {
         records.add((name: event, data: const {}, at: at));
       } else if (event is Map) {
         final json = _map(event);
-        if (json['type'] is String) {
+        // Reloaded 0.6 tags V2 events internally. Completed has no payload.
+        if (v2 && json['event_type'] is String) {
+          records.add((
+            name: json['event_type'] as String,
+            data: _map(json['event_data']),
+            at: at,
+          ));
+        } else if (json['type'] is String) {
           records.add((
             name: json['type'] as String,
             data: _map(json['data']),

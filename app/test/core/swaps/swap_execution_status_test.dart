@@ -201,6 +201,34 @@ void main() {
       },
     };
 
+    test('Reloaded 0.6 V2 events distinguish completion from a refund', () {
+      KdfSwapExecution parse(Map<String, dynamic> event) {
+        final response = status(event);
+        final data = (response['result'] as Map)['swap_data'] as Map;
+        data['events'] = [
+          {'event_type': 'Initialized', 'event_data': <String, dynamic>{}},
+          event,
+        ];
+        return KdfSwapExecution.fromResponse(response, uuid: 'swap-v2');
+      }
+
+      final completed = parse({'event_type': 'Completed'});
+      expect(completed.events, ['Initialized', 'Completed']);
+      expect(completed.isSuccessful, isTrue);
+      expect(
+        parse({
+          'event_type': 'TakerFundingRefunded',
+          'event_data': <String, dynamic>{},
+        }).phase,
+        KdfSwapPhase.refunded,
+      );
+      expect(
+        parse({'event_type': 'Aborted', 'event_data': <String, dynamic>{}})
+            .isSuccessful,
+        isFalse,
+      );
+    });
+
     test('externally tagged events and explicit Completed are parsed', () {
       final parsed = KdfSwapExecution.fromResponse(
         status('Completed'),
