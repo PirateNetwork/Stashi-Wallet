@@ -852,6 +852,14 @@ void main() {
       final saved = await service.reload(intent);
       expect((saved.journal['execution-leg-0'] as Map)['dispatch'], isNotNull);
       expect((saved.journal['execution-leg-0'] as Map)['uuid'], isNull);
+      expect(SwapExecutionJournal.hasUnacknowledgedDispatch(intent), isFalse);
+      expect(SwapExecutionJournal.hasUnacknowledgedDispatch(saved), isTrue);
+      expect(
+        SwapExecutionJournal.hasUnacknowledgedDispatch(
+          saved.copyWith(marketSwapUuid: 'earlier-leg'),
+        ),
+        isTrue,
+      );
       service = AtomicSwapService(engine: engine, intentStore: store);
       await expectLater(
         service.dispatch(saved, maker: false),

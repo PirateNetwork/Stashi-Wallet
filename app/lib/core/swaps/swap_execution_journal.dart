@@ -85,6 +85,23 @@ class SwapExecutionJournal {
   static const legKeyPrefix = 'execution-leg-';
   static String legKey(int index) => '$legKeyPrefix$index';
 
+  static bool hasUnacknowledgedDispatch(SwapIntent intent) {
+    if (intent.journal['orderDispatch'] != null &&
+        intent.limitOrderUuid == null &&
+        intent.marketSwapUuid == null) {
+      return true;
+    }
+    // A prior leg may have supplied the order UUID even when the latest
+    // request has no acknowledgement of its own.
+    return intent.journal.entries.any((entry) {
+      final leg = entry.value;
+      return entry.key.startsWith(legKeyPrefix) &&
+          leg is Map &&
+          leg['dispatch'] != null &&
+          leg['uuid'] == null;
+    });
+  }
+
   /// Child discovery order is independent of the order in which legs were
   /// planned. An ambiguous link cannot identify the order for recovery.
   static ({String uuid, SwapExecutionLeg leg})? orderForFill(

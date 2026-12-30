@@ -11,6 +11,7 @@ import '../logging/debug_event_log.dart';
 import 'atomic_swap_service.dart';
 import 'kdf_swap_engine.dart';
 import 'swap_amount_utils.dart';
+import 'swap_execution_journal.dart';
 import 'swap_fee_policy.dart';
 import 'swap_models.dart';
 
@@ -710,6 +711,23 @@ class SwapOrchestrator {
       throw StateError('Unlock the wallet to resume its existing swap.');
     }
     final initial = await _service.reload(supplied);
+    // Limit diagnostics to explicit checks. Never log identifiers, amounts,
+    // signed journal entries, or the contents of an engine response.
+    if (checkRecovery) {
+      unawaited(
+        appendDebugEvent(
+          id: 'log_swap_recovery_check',
+          message: 'Checking saved swap state',
+          fields: {
+            'diagnostic_code': initial.status.name,
+            'missing_acknowledgement':
+                SwapExecutionJournal.hasUnacknowledgedDispatch(initial),
+            'has_fills': initial.childSwapUuids.isNotEmpty,
+            'signed_settlement': initial.hasSignedSettlement,
+          },
+        ),
+      );
+    }
     if (initial.settlementStopped && !initial.hasPendingManualFee) {
       _release(initial.id);
       return initial;
