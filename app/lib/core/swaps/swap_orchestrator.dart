@@ -743,8 +743,11 @@ class SwapOrchestrator {
           return;
         }
         if (intent.executionVersion != 2 ||
-            intent.status == SwapIntentStatus.completed ||
-            intent.status == SwapIntentStatus.cancelled) {
+            intent.status.isTerminal ||
+            // Checking recovery must never place the first order.
+            (intent.status == SwapIntentStatus.recoveryRequired &&
+                !intent.hasDispatchedOrder &&
+                !intent.isRecoveryWithdrawal)) {
           return;
         }
         await _service.activateIntent(intent);

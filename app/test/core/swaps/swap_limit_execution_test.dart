@@ -87,6 +87,36 @@ void main() {
     },
   );
 
+  test(
+    'an interrupted plan can be discarded before funding or dispatch',
+    () async {
+      final saved = (await accept(await quote()))
+          .copyWith(status: SwapIntentStatus.recoveryRequired);
+      await store.upsert(saved);
+      final runner = SwapOrchestrator(service: service);
+      addTearDown(runner.dispose);
+      final checked = await runner.reconcile(saved, checkRecovery: true);
+      expect(checked.status, SwapIntentStatus.recoveryRequired);
+      expect(
+        SwapUnfilledCancellation.forIntent(checked),
+        SwapUnfilledCancellation.available,
+      );
+      for (final key in ['funding-quote', 'orderDispatch', 'execution-leg-0']) {
+        expect(
+          SwapUnfilledCancellation.canCancelLocally(
+            saved.copyWith(journal: {key: 'pending'}),
+          ),
+          isFalse,
+        );
+      }
+      expect(
+        (await service.cancelIntent(saved)).status,
+        SwapIntentStatus.cancelled,
+      );
+      expect(engine.dispatched, isEmpty);
+    },
+  );
+
   test('crossing sell takes each compatible offer and previews maker remainder honestly', () async {
     final q = await quote();
     expect(q.plan.marketArrrAmount, d('70'));

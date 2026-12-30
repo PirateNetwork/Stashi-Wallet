@@ -9,7 +9,10 @@ enum SwapUnfilledCancellation {
   // Dispatch is recorded before submitting an order to KDF. A missing
   // acknowledgement alone does not establish that nothing was submitted.
   static bool canCancelLocally(SwapIntent intent) =>
-      intent.status == SwapIntentStatus.prepared &&
+      (intent.status == SwapIntentStatus.prepared ||
+          (intent.status == SwapIntentStatus.recoveryRequired &&
+              intent.canReprepare &&
+              !intent.journal.keys.any((key) => key.startsWith('funding-')))) &&
       !intent.isRecoveryWithdrawal &&
       !intent.settlementStopped &&
       !intent.hasSignedSettlement &&
