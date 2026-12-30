@@ -57,7 +57,6 @@ import '../features/settings/screens/licenses_screen.dart';
 import '../features/settings/screens/privacy_shield_screen.dart';
 import '../features/unlock/unlock_screen.dart';
 import '../features/splash/splash_screen.dart';
-import '../core/i18n/arb_text_localizer.dart';
 import '../core/ffi/generated/models.dart';
 import '../core/providers/wallet_providers.dart';
 import '../core/swaps/swap_availability.dart';
@@ -451,9 +450,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state: state,
           child: ExportSeedScreen(
             walletId: state.uri.queryParameters['walletId'] ?? 'default',
-            walletName:
-                state.uri.queryParameters['walletName'] ??
-                'My ARRR Wallet {number}'.trArgs({'number': 1}),
           ),
         ),
       ),
@@ -481,7 +477,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const KeyManagementScreen(),
+          child: KeyManagementScreen(
+            walletId: state.uri.queryParameters['walletId'],
+          ),
         ),
       ),
       GoRoute(
@@ -492,7 +490,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _buildPageWithTransition(
             context: context,
             state: state,
-            child: KeyDetailScreen(keyId: keyId ?? 0),
+            child: KeyDetailScreen(
+              keyId: keyId ?? 0,
+              walletId: state.uri.queryParameters['walletId'],
+            ),
           );
         },
       ),
@@ -502,7 +503,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const ImportSpendingKeyScreen(),
+          child: ImportSpendingKeyScreen(
+            walletId: state.uri.queryParameters['walletId'],
+          ),
         ),
       ),
       GoRoute(
@@ -513,7 +516,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _buildPageWithTransition(
             context: context,
             state: state,
-            child: ConsolidateKeyScreen(keyId: keyId ?? 0),
+            child: ConsolidateKeyScreen(
+              keyId: keyId ?? 0,
+              walletId: state.uri.queryParameters['walletId'],
+            ),
           );
         },
       ),
@@ -525,7 +531,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _buildPageWithTransition(
             context: context,
             state: state,
-            child: SweepKeyScreen(keyId: keyId ?? 0),
+            child: SweepKeyScreen(
+              keyId: keyId ?? 0,
+              walletId: state.uri.queryParameters['walletId'],
+            ),
           );
         },
       ),
@@ -600,7 +609,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _buildPageWithTransition(
           context: context,
           state: state,
-          child: const BirthdayHeightScreen(),
+          child: BirthdayHeightScreen(
+            walletId: state.uri.queryParameters['walletId'],
+          ),
         ),
       ),
       GoRoute(

@@ -12,7 +12,7 @@ The Home page shows the selected wallet, connection status, balance, fiat estima
 
 ### Wallet selector
 
-Use the wallet name at the top of the page to switch between wallets. Check the selected wallet before copying an address, importing a key, or sending funds.
+Use the wallet name at the top of the page to switch between wallets. Use the `...` menu on any wallet row to open wallet-scoped actions directly, including **Keys & addresses**, **Viewing keys**, **Birthday height**, **Rescan blockchain**, **Backup seed phrase**, **Export spending keys**, **Rename**, and **Remove** (based on whether the wallet has a recovery phrase, imported spending keys, or is view-only). Check the selected wallet before copying an address, importing a key, or sending funds.
 
 ### Connection status
 

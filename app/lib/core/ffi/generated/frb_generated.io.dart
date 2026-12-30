@@ -144,6 +144,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeyTypeInfo dco_decode_key_type_info(dynamic raw);
 
   @protected
+  KeyViewingExportInfo dco_decode_key_viewing_export_info(dynamic raw);
+
+  @protected
   LightdEndpoint dco_decode_lightd_endpoint(dynamic raw);
 
   @protected
@@ -473,6 +476,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeyTypeInfo sse_decode_key_type_info(SseDeserializer deserializer);
+
+  @protected
+  KeyViewingExportInfo sse_decode_key_viewing_export_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LightdEndpoint sse_decode_lightd_endpoint(SseDeserializer deserializer);
@@ -1377,6 +1385,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  void cst_api_fill_to_wire_key_viewing_export_info(
+    KeyViewingExportInfo apiObj,
+    wire_cst_key_viewing_export_info wireObj,
+  ) {
+    wireObj.key_id = cst_encode_i_64(apiObj.keyId);
+    wireObj.sapling_viewing_key = cst_encode_opt_String(
+      apiObj.saplingViewingKey,
+    );
+    wireObj.ironwood_viewing_key = cst_encode_opt_String(
+      apiObj.ironwoodViewingKey,
+    );
+  }
+
+  @protected
   void cst_api_fill_to_wire_lightd_endpoint(
     LightdEndpoint apiObj,
     wire_cst_lightd_endpoint wireObj,
@@ -1904,6 +1926,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_key_type_info(KeyTypeInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_key_viewing_export_info(
+    KeyViewingExportInfo self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_lightd_endpoint(
@@ -3716,6 +3744,34 @@ class RustLibWire implements BaseWire {
       >('frbgen_pirate_wallet_wire__crate__api__export_key_group_keys');
   late final _wire__crate__api__export_key_group_keys =
       _wire__crate__api__export_key_group_keysPtr
+          .asFunction<
+            void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>, int)
+          >();
+
+  void wire__crate__api__export_key_group_viewing_keys(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> wallet_id,
+    int key_id,
+  ) {
+    return _wire__crate__api__export_key_group_viewing_keys(
+      port_,
+      wallet_id,
+      key_id,
+    );
+  }
+
+  late final _wire__crate__api__export_key_group_viewing_keysPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Int64,
+          )
+        >
+      >('frbgen_pirate_wallet_wire__crate__api__export_key_group_viewing_keys');
+  late final _wire__crate__api__export_key_group_viewing_keys =
+      _wire__crate__api__export_key_group_viewing_keysPtr
           .asFunction<
             void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>, int)
           >();
@@ -7100,6 +7156,25 @@ final class wire_cst_key_group_info extends ffi.Struct {
     ..ref.has_ironwood = has_ironwood
     ..ref.birthday_height = birthday_height
     ..ref.created_at = created_at;
+}
+
+final class wire_cst_key_viewing_export_info extends ffi.Struct {
+  @ffi.Int64()
+  external int key_id;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> sapling_viewing_key;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> ironwood_viewing_key;
+
+  static ffi.Pointer<wire_cst_key_viewing_export_info> $allocate(
+    ffi.Allocator $allocator, {
+    required int key_id,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> sapling_viewing_key,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> ironwood_viewing_key,
+  }) => $allocator<wire_cst_key_viewing_export_info>()
+    ..ref.key_id = key_id
+    ..ref.sapling_viewing_key = sapling_viewing_key
+    ..ref.ironwood_viewing_key = ironwood_viewing_key;
 }
 
 final class wire_cst_lightd_endpoint extends ffi.Struct {

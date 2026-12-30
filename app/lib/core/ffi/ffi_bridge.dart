@@ -624,6 +624,19 @@ class FfiBridge {
     throw UnimplementedError('FRB bindings not available');
   }
 
+  static Future<KeyViewingExportInfo> exportKeyGroupViewingKeys({
+    required WalletId walletId,
+    required int keyId,
+  }) async {
+    if (kUseFrbBindings) {
+      return await api.exportKeyGroupViewingKeys(
+        walletId: walletId,
+        keyId: keyId,
+      );
+    }
+    throw UnimplementedError('FRB bindings not available');
+  }
+
   static Future<KeyExportInfo> exportKeyGroupKeys({
     required WalletId walletId,
     required int keyId,

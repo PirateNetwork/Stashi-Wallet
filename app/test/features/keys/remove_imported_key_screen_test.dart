@@ -35,6 +35,11 @@ class _BiometricsDisabled extends BiometricsPreferenceNotifier {
   bool build() => false;
 }
 
+class _UnlockedSession extends AppUnlockedNotifier {
+  @override
+  bool build() => true;
+}
+
 class _RemovalApi extends RestoredWalletApi {
   _RemovalApi({KeyTypeInfo keyType = KeyTypeInfo.importedSpending}) {
     keys
@@ -124,7 +129,19 @@ class _Harness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appUnlockedProvider.overrideWith(_UnlockedSession.new),
           activeWalletProvider.overrideWith(_Wallet.new),
+          walletsProvider.overrideWith(
+            (ref) async => const [
+              WalletMeta(
+                id: 'removal-test-wallet',
+                name: 'Removal test wallet',
+                createdAt: 1788220800,
+                watchOnly: false,
+                birthdayHeight: 100,
+              ),
+            ],
+          ),
           decoyModeProvider.overrideWith(_Mode.new),
           biometricsEnabledProvider.overrideWith(_BiometricsDisabled.new),
           biometricAvailabilityProvider.overrideWith((ref) async => false),

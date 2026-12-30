@@ -90,3 +90,61 @@ String seedAccountArchiveErrorMessage(Object error, {required bool archived}) {
 /// Do not tell the user to send a replacement that could pay twice.
 String get unconfirmedBroadcastMessage => 'The send result could not be confirmed. Check Activity after synchronisation before sending again.'
     .tr;
+
+/// Coarse, non-sensitive failure category for rescan diagnostic logs.
+String rescanFailureCategory(Object? error) {
+  final reason = error.toString().toLowerCase();
+  if (reason.contains('app is locked') ||
+      reason.contains('wallet is locked') ||
+      reason.contains('err_app_locked')) {
+    return 'wallet_locked';
+  }
+  if (reason.contains('database or disk is full') ||
+      reason.contains('no space left on device') ||
+      reason.contains('disk full')) {
+    return 'storage_full';
+  }
+  if (reason.contains('database is locked') ||
+      reason.contains('database is busy')) {
+    return 'wallet_busy';
+  }
+  if (reason.contains('sync already') ||
+      reason.contains('already syncing') ||
+      reason.contains('rescan already') ||
+      reason.contains('sync in progress')) {
+    return 'sync_in_progress';
+  }
+  if (reason.contains('invalid height') ||
+      reason.contains('birthday') ||
+      reason.contains('height')) {
+    return 'invalid_height';
+  }
+  if (reason.contains('no active wallet') ||
+      reason.contains('wallet not found') ||
+      reason.contains('no wallet selected')) {
+    return 'wallet_not_found';
+  }
+  if (reason.contains('network') ||
+      reason.contains('connect') ||
+      reason.contains('timeout') ||
+      reason.contains('transport')) {
+    return 'network_unavailable';
+  }
+  return 'backend_rejected';
+}
+
+/// Actionable, sanitized user-facing error message for a rejected rescan.
+String rescanErrorMessage(Object? error) {
+  final category = rescanFailureCategory(error);
+  final fallback = switch (category) {
+    'sync_in_progress' =>
+      'A sync or rescan is already running for this wallet. Wait for it to finish, then try again.'
+          .tr,
+    'invalid_height' => 'Enter a valid block height to rescan from.'.tr,
+    'network_unavailable' =>
+      'Could not reach the server to start rescan. Check your connection and try again.'
+          .tr,
+    _ => 'Could not start rescan. Please try again.'.tr,
+  };
+  return walletOperationErrorMessage(error, fallback: fallback);
+}

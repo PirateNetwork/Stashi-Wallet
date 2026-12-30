@@ -23,9 +23,14 @@ import '../../core/i18n/arb_text_localizer.dart';
 import '../send/send_amount.dart';
 
 class SweepKeyScreen extends ConsumerStatefulWidget {
-  const SweepKeyScreen({super.key, required this.keyId});
+  const SweepKeyScreen({
+    super.key,
+    required this.keyId,
+    this.walletId,
+  });
 
   final int keyId;
+  final WalletId? walletId;
 
   @override
   ConsumerState<SweepKeyScreen> createState() => _SweepKeyScreenState();
@@ -83,11 +88,31 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
     super.dispose();
   }
 
+  bool _isStillBoundTo(WalletId walletId) {
+    if (_walletId != walletId) return false;
+    if (widget.walletId != null) {
+      return widget.walletId == walletId;
+    }
+    return ref.read(activeWalletProvider) == walletId;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final walletId = ref.read(activeWalletProvider);
+    final walletId = widget.walletId ?? ref.read(activeWalletProvider);
     if (_walletId != walletId) {
+      _clearPreview();
+      _walletId = walletId;
+      _loadKey();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SweepKeyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.walletId != widget.walletId ||
+        oldWidget.keyId != widget.keyId) {
+      final walletId = widget.walletId ?? ref.read(activeWalletProvider);
       _clearPreview();
       _walletId = walletId;
       _loadKey();
@@ -158,8 +183,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         useIronwood: _useIronwood,
       );
       if (!mounted ||
-          ref.read(activeWalletProvider) != walletId ||
-          _walletId != walletId ||
+          !_isStillBoundTo(walletId) ||
           generation != _previewGeneration) {
         return;
       }
@@ -207,8 +231,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
         addressIds: addressIds,
       );
       if (!mounted ||
-          ref.read(activeWalletProvider) != walletId ||
-          _walletId != walletId ||
+          !_isStillBoundTo(walletId) ||
           generation != _previewGeneration ||
           !_matchesTarget(pending)) {
         return;
@@ -249,7 +272,7 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
     try {
       final authorized = await authorizeTransaction(context, ref);
       if (!mounted || !authorized) return;
-      if (ref.read(activeWalletProvider) != walletId ||
+      if (!_isStillBoundTo(walletId) ||
           ref.read(decoyModeProvider) ||
           widget.keyId != keyId ||
           !identical(_pending, pending) ||
@@ -328,10 +351,16 @@ class _SweepKeyScreenState extends ConsumerState<SweepKeyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final targetWalletId = widget.walletId ?? _walletId;
+    final resolvedWalletName = targetWalletId == null
+        ? null
+        : ref.watch(walletMetaByIdProvider(targetWalletId))?.name;
     return PScaffold(
       appBar: PAppBar(
         title: 'Sweep balance'.tr,
-        subtitle: 'Send all funds to a chosen address'.tr,
+        subtitle: resolvedWalletName != null && resolvedWalletName.isNotEmpty
+            ? 'Wallet: {walletName}'.trArgs({'walletName': resolvedWalletName})
+            : 'Send all funds to a chosen address'.tr,
         showBackButton: true,
       ),
       body: PPageBody(

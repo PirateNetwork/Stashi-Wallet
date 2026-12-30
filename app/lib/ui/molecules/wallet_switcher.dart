@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/errors/wallet_error_messages.dart';
 import '../../core/ffi/ffi_bridge.dart';
 import '../../core/platform/platform_utils.dart';
 import '../../core/ffi/generated/models.dart' show WalletMeta;
@@ -9,7 +10,10 @@ import '../../core/providers/wallet_providers.dart';
 import '../../design/tokens/colors.dart';
 import '../../design/tokens/spacing.dart';
 import '../../design/tokens/typography.dart';
+import '../../features/keys/key_capabilities.dart';
+import '../../features/keys/widgets/key_export_sheet.dart';
 import '../../features/onboarding/onboarding_flow.dart';
+import '../../features/settings/widgets/wallet_rescan_dialog.dart';
 import '../atoms/p_badge.dart';
 import '../atoms/p_button.dart';
 import '../atoms/p_input.dart';
@@ -17,6 +21,7 @@ import '../atoms/p_text_button.dart';
 import '../atoms/p_icon.dart';
 import '../state/balance_visibility_provider.dart';
 import '../../core/formatting/arrr_amount.dart';
+import '../molecules/inline_explain.dart';
 import '../molecules/p_bottom_sheet.dart';
 import '../molecules/p_dialog.dart';
 import '../../core/i18n/arb_text_localizer.dart';
@@ -141,12 +146,20 @@ class WalletManagementList extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ...wallets.map(
-              (wallet) => Padding(
+            ...wallets.map((wallet) {
+              final inventoryAsync = wallet.watchOnly
+                  ? null
+                  : ref.watch(walletKeyGroupsProvider(wallet.id));
+              final inventoryState = WalletKeyInventoryState.resolve(
+                wallet: wallet,
+                inventory: inventoryAsync,
+              );
+              return Padding(
                 key: ValueKey('wallet-inventory-${wallet.id}'),
                 padding: const EdgeInsets.only(bottom: PSpacing.sm),
                 child: _WalletRow(
                   wallet: wallet,
+                  inventoryState: inventoryState,
                   isActive: wallet.id == activeWalletId,
                   inventory: inventory,
                   onSelect: () async {
@@ -167,11 +180,16 @@ class WalletManagementList extends ConsumerWidget {
                       Navigator.of(context).pop();
                     }
                   },
-                  onRename: () => _renameWallet(context, ref, wallet),
-                  onDelete: () => _deleteWallet(context, ref, wallet),
+                  onAction: (action) => _handleOverflowAction(
+                    context,
+                    ref,
+                    wallet: wallet,
+                    inventoryState: inventoryState,
+                    action: action,
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
             const SizedBox(height: PSpacing.md),
             PButton(
               onPressed: () => _startAddWalletFlow(context, ref),
@@ -202,11 +220,95 @@ class WalletManagementList extends ConsumerWidget {
 
   void _startAddWalletFlow(BuildContext context, WidgetRef ref) {
     ref.read(onboardingControllerProvider.notifier).reset();
-    context.push('/onboarding/create-or-import');
+    _pushFromWalletList(context, '/onboarding/create-or-import');
   }
 
   void _startWatchOnlyFlow(BuildContext context, WidgetRef ref) {
-    context.push('/onboarding/import-ivk');
+    _pushFromWalletList(context, '/onboarding/import-ivk');
+  }
+
+  void _pushFromWalletList(BuildContext context, String location) {
+    final router = GoRouter.maybeOf(context);
+    if (!inventory && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    router?.push(location);
+  }
+
+  BuildContext _dismissSwitcherIfModal(BuildContext context) {
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
+    if (!inventory && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    return rootContext;
+  }
+
+  Future<void> _handleOverflowAction(
+    BuildContext context,
+    WidgetRef ref, {
+    required WalletMeta wallet,
+    required WalletKeyInventoryState inventoryState,
+    required WalletOverflowAction action,
+  }) async {
+    final query = <String, String>{'walletId': wallet.id};
+
+    switch (action) {
+      case WalletOverflowAction.keysAndAddresses:
+        _pushFromWalletList(
+          context,
+          Uri(path: '/settings/keys', queryParameters: query).toString(),
+        );
+        return;
+      case WalletOverflowAction.viewingKeys:
+        final hostContext = _dismissSwitcherIfModal(context);
+        if (!hostContext.mounted) return;
+        await showWalletViewingKeysDialog(hostContext, wallet: wallet);
+        return;
+      case WalletOverflowAction.birthdayHeight:
+        _pushFromWalletList(
+          context,
+          Uri(
+            path: '/settings/birthday-height',
+            queryParameters: query,
+          ).toString(),
+        );
+        return;
+      case WalletOverflowAction.rescan:
+        final hostContext = _dismissSwitcherIfModal(context);
+        if (!hostContext.mounted) return;
+        await showWalletRescanDialog(hostContext, wallet: wallet);
+        return;
+      case WalletOverflowAction.retryInventory:
+        if (!wallet.watchOnly) {
+          ref.invalidate(walletKeyGroupsProvider(wallet.id));
+        }
+        return;
+      case WalletOverflowAction.backupSeed:
+        if (inventoryState is! WalletKeyInventoryReady ||
+            !inventoryState.capabilities.hasSeed) {
+          return;
+        }
+        _pushFromWalletList(
+          context,
+          Uri(path: '/settings/export-seed', queryParameters: query).toString(),
+        );
+        return;
+      case WalletOverflowAction.exportSpendingKeys:
+        if (inventoryState is! WalletKeyInventoryReady ||
+            !inventoryState.capabilities.hasSpendableKeys) {
+          return;
+        }
+        final hostContext = _dismissSwitcherIfModal(context);
+        if (!hostContext.mounted) return;
+        await showWalletSpendingKeysDialog(hostContext, wallet: wallet);
+        return;
+      case WalletOverflowAction.rename:
+        await _renameWallet(context, ref, wallet);
+        return;
+      case WalletOverflowAction.delete:
+        await _deleteWallet(context, ref, wallet);
+        return;
+    }
   }
 
   Future<void> _renameWallet(
@@ -253,48 +355,72 @@ class WalletManagementList extends ConsumerWidget {
     WidgetRef ref,
     WalletMeta wallet,
   ) async {
-    final confirmed = await PDialog.show<bool>(
-      context: context,
-      title: 'Remove wallet?'.tr,
-      content: Text(
-        'This deletes "{walletName}" from this device. Make sure you have the seed saved if you want it back.'
-            .trArgs({'walletName': wallet.name}),
-        style: PTypography.bodyMedium(
-          color: AppColors.of(context).textSecondary,
-        ),
-      ),
-      actions: [
-        PDialogAction(label: 'Cancel'.tr, variant: PButtonVariant.outline),
-        PDialogAction<bool>(
-          label: 'Remove'.tr,
-          variant: PButtonVariant.danger,
-          result: true,
-        ),
-      ],
-    );
+    if (!wallet.watchOnly) {
+      // Force a fresh inventory read so newly imported keys are reflected in
+      // the recovery instructions before allowing destructive removal.
+      ref.invalidate(walletKeyGroupsProvider(wallet.id));
+    }
 
-    if (confirmed ?? false) {
-      try {
-        await FfiBridge.deleteWallet(wallet.id);
-        ref.read(refreshWalletsProvider)();
-        ref.invalidate(walletsExistProvider);
+    final confirmedCapabilities =
+        await showDialog<WalletKeyInventoryCapabilities>(
+          context: context,
+          barrierDismissible: true,
+          barrierColor: AppColors.of(context).backgroundOverlay,
+          builder: (_) => _RemoveWalletDialog(wallet: wallet),
+        );
 
-        final newActive = await FfiBridge.getActiveWallet();
-        final notifier = ref.read(activeWalletProvider.notifier);
-        if (newActive == null) {
-          notifier.clearActiveWallet();
-          ref.read(appUnlockedProvider.notifier).unlocked = false;
-          ref.read(onboardingControllerProvider.notifier).reset();
-          if (context.mounted) {
-            context.go('/onboarding/welcome');
-          }
-        } else {
-          await notifier.setActiveWallet(newActive);
+    if (confirmedCapabilities == null ||
+        confirmedCapabilities.walletId != wallet.id) {
+      return;
+    }
+
+    if (!wallet.watchOnly) {
+      final latestState = WalletKeyInventoryState.resolve(
+        wallet: wallet,
+        inventory: ref.read(walletKeyGroupsProvider(wallet.id)),
+      );
+      if (latestState is! WalletKeyInventoryReady ||
+          latestState.capabilities.walletId != wallet.id ||
+          latestState.capabilities.recoveryRequirement !=
+              confirmedCapabilities.recoveryRequirement) {
+        if (context.mounted) {
+          _showSnack(
+            context,
+            'Wallet keys changed before removal. Review the updated backup warning and try again.'
+                .tr,
+          );
         }
-      } catch (e) {
-        if (!context.mounted) return;
-        _showSnack(context, 'Could not remove wallet: $e');
+        return;
       }
+    }
+
+    try {
+      await FfiBridge.deleteWallet(wallet.id);
+      ref.invalidate(walletKeyGroupsProvider(wallet.id));
+      ref.read(refreshWalletsProvider)();
+      ref.invalidate(walletsExistProvider);
+
+      final newActive = await FfiBridge.getActiveWallet();
+      final notifier = ref.read(activeWalletProvider.notifier);
+      if (newActive == null) {
+        notifier.clearActiveWallet();
+        ref.read(appUnlockedProvider.notifier).unlocked = false;
+        ref.read(onboardingControllerProvider.notifier).reset();
+        if (context.mounted) {
+          context.go('/onboarding/welcome');
+        }
+      } else {
+        await notifier.setActiveWallet(newActive);
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      _showSnack(
+        context,
+        walletOperationErrorMessage(
+          e,
+          fallback: 'Could not remove wallet. Please try again.'.tr,
+        ),
+      );
     }
   }
 
@@ -309,22 +435,264 @@ class WalletManagementList extends ConsumerWidget {
   }
 }
 
+class _RemoveWalletDialog extends ConsumerWidget {
+  const _RemoveWalletDialog({required this.wallet});
+
+  final WalletMeta wallet;
+
+  String _recoveryWarning(WalletRecoveryRequirement requirement) {
+    final args = {'walletName': wallet.name};
+    return switch (requirement) {
+      WalletRecoveryRequirement.viewingKeyOnly =>
+        'This removes "{walletName}" from this device. You will need its viewing key to add it again.'
+            .trArgs(args),
+      WalletRecoveryRequirement.recoveryPhraseOnly =>
+        'This deletes "{walletName}" from this device. Make sure you have the seed saved if you want it back.'
+            .trArgs(args),
+      WalletRecoveryRequirement.importedSpendingKeysOnly =>
+        'This deletes "{walletName}" from this device. Make sure you have exported its spending keys offline if you want it back.'
+            .trArgs(args),
+      WalletRecoveryRequirement.recoveryPhraseAndImportedSpendingKeys =>
+        'This deletes "{walletName}" from this device. Save both your recovery phrase and any separately imported spending keys. Your seed phrase alone cannot restore imported keys.'
+            .trArgs(args),
+      WalletRecoveryRequirement.verifyKeysBeforeRemoval =>
+        'This deletes "{walletName}" from this device. Verify your backups under Keys & addresses before removing it.'
+            .trArgs(args),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = AppColors.of(context);
+    final inventoryAsync = wallet.watchOnly
+        ? null
+        : ref.watch(walletKeyGroupsProvider(wallet.id));
+    final inventoryState = WalletKeyInventoryState.resolve(
+      wallet: wallet,
+      inventory: inventoryAsync,
+    );
+
+    final Widget body;
+    final List<Widget> actionButtons;
+
+    switch (inventoryState) {
+      case WalletKeyInventoryLoading():
+        body = Row(
+          children: [
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: PSpacing.sm),
+            Expanded(
+              child: Text(
+                'Checking wallet keys before removal...'.tr,
+                style: PTypography.bodyMedium(color: colors.textSecondary),
+              ),
+            ),
+          ],
+        );
+        actionButtons = [
+          PButton(
+            onPressed: () => Navigator.of(context).pop(),
+            variant: PButtonVariant.outline,
+            child: Text('Cancel'.tr),
+          ),
+        ];
+      case WalletKeyInventoryError():
+        body = Text(
+          "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys."
+              .tr,
+          style: PTypography.bodyMedium(color: colors.textSecondary),
+        );
+        actionButtons = [
+          PButton(
+            onPressed: () => Navigator.of(context).pop(),
+            variant: PButtonVariant.outline,
+            child: Text('Cancel'.tr),
+          ),
+          PButton(
+            onPressed: () => ref.invalidate(walletKeyGroupsProvider(wallet.id)),
+            variant: PButtonVariant.primary,
+            child: Text('Retry'.tr),
+          ),
+        ];
+      case WalletKeyInventoryReady(:final capabilities)
+          when capabilities.walletId != wallet.id:
+        body = Text(
+          "Could not verify this wallet's keys before removing it. Retry before removing so you do not lose separately imported keys."
+              .tr,
+          style: PTypography.bodyMedium(color: colors.textSecondary),
+        );
+        actionButtons = [
+          PButton(
+            onPressed: () => Navigator.of(context).pop(),
+            variant: PButtonVariant.outline,
+            child: Text('Cancel'.tr),
+          ),
+          PButton(
+            onPressed: () => ref.invalidate(walletKeyGroupsProvider(wallet.id)),
+            variant: PButtonVariant.primary,
+            child: Text('Retry'.tr),
+          ),
+        ];
+      case WalletKeyInventoryReady(:final capabilities):
+        body = Text(
+          _recoveryWarning(capabilities.recoveryRequirement),
+          style: PTypography.bodyMedium(color: colors.textSecondary),
+        );
+        actionButtons = [
+          PButton(
+            onPressed: () => Navigator.of(context).pop(),
+            variant: PButtonVariant.outline,
+            child: Text('Cancel'.tr),
+          ),
+          PButton(
+            onPressed: () => Navigator.of(context).pop(capabilities),
+            variant: PButtonVariant.danger,
+            child: Text('Remove'.tr),
+          ),
+        ];
+    }
+
+    final maxHeight = MediaQuery.of(context).size.height * 0.84;
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: MediaQuery.sizeOf(context).width < 400 ? 16 : 40,
+        vertical: 24,
+      ),
+      backgroundColor: colors.backgroundElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PSpacing.radiusXL),
+      ),
+      child: Container(
+        constraints: BoxConstraints(maxWidth: 500, maxHeight: maxHeight),
+        padding: EdgeInsets.all(PSpacing.dialogPadding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: SelectionArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Remove wallet?'.tr,
+                        style: PTypography.heading4(color: colors.textPrimary),
+                      ),
+                      SizedBox(height: PSpacing.md),
+                      body,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(height: PSpacing.lg),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: PSpacing.sm,
+                runSpacing: PSpacing.sm,
+                children: actionButtons,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _WalletRow extends StatelessWidget {
   const _WalletRow({
     required this.wallet,
+    required this.inventoryState,
     required this.isActive,
     required this.onSelect,
-    required this.onRename,
-    required this.onDelete,
+    required this.onAction,
     this.inventory = false,
   });
 
   final WalletMeta wallet;
+  final WalletKeyInventoryState inventoryState;
   final bool isActive;
   final VoidCallback onSelect;
-  final VoidCallback onRename;
-  final VoidCallback onDelete;
+  final ValueChanged<WalletOverflowAction> onAction;
   final bool inventory;
+
+  String _accessSummary() {
+    final String base;
+    switch (inventoryState) {
+      case WalletKeyInventoryLoading():
+        base = 'Checking keys...'.tr;
+      case WalletKeyInventoryError():
+        base = 'Could not load key details'.tr;
+      case WalletKeyInventoryReady(:final capabilities):
+        if (capabilities.isWatchOnly) {
+          base = 'View only'.tr;
+        } else if (!capabilities.hasSeed &&
+            capabilities.hasImportedSpendingKeys) {
+          base = 'Imported key'.tr;
+        } else if (capabilities.hasSeed &&
+            capabilities.hasImportedSpendingKeys) {
+          base = 'Seed + imported keys'.tr;
+        } else if (!capabilities.hasAnyKeys) {
+          base = 'No keys found'.tr;
+        } else {
+          return inventory && isActive ? 'Selected wallet'.tr : 'Full access'.tr;
+        }
+    }
+    return inventory && isActive ? '$base · ${'Selected wallet'.tr}' : base;
+  }
+
+  PopupMenuItem<WalletOverflowAction> _groupHeader(
+    BuildContext context,
+    String title,
+  ) {
+    return PopupMenuItem<WalletOverflowAction>(
+      enabled: false,
+      height: 24,
+      child: Text(
+        title,
+        style: PTypography.labelSmall(
+          color: AppColors.of(context).textTertiary,
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<WalletOverflowAction> _menuItem(
+    BuildContext context, {
+    required WalletOverflowAction value,
+    required IconData icon,
+    required String label,
+    bool destructive = false,
+  }) {
+    final colors = AppColors.of(context);
+    final foreground = destructive ? colors.error : colors.textPrimary;
+    final iconColor = destructive ? colors.error : colors.textSecondary;
+    return PopupMenuItem<WalletOverflowAction>(
+      value: value,
+      height: 40,
+      child: Row(
+        children: [
+          PIcon(icon, size: 18, color: iconColor),
+          const SizedBox(width: PSpacing.sm),
+          Flexible(
+            child: Text(
+              label,
+              style: PTypography.bodyMedium(color: foreground),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -374,13 +742,7 @@ class _WalletRow extends StatelessWidget {
                       ),
                       const SizedBox(height: PSpacing.xxs),
                       Text(
-                        wallet.watchOnly
-                            ? (inventory && isActive
-                                  ? '${'View only'.tr} · ${'Selected wallet'.tr}'
-                                  : 'View only'.tr)
-                            : inventory && isActive
-                            ? 'Selected wallet'.tr
-                            : 'Full access'.tr,
+                        _accessSummary(),
                         style: PTypography.bodySmall(
                           color: AppColors.of(context).textSecondary,
                         ),
@@ -395,33 +757,83 @@ class _WalletRow extends StatelessWidget {
                     size: PBadgeSize.small,
                   ),
                 const SizedBox(width: PSpacing.xs),
-                PopupMenuButton<_WalletAction>(
+                PopupMenuButton<WalletOverflowAction>(
+                  tooltip: 'Wallet actions'.tr,
                   icon: PIcon(
                     Icons.more_horiz,
                     color: AppColors.of(context).textSecondary,
                   ),
                   color: AppColors.of(context).backgroundElevated,
-                  onSelected: (action) {
-                    switch (action) {
-                      case _WalletAction.rename:
-                        onRename();
-                        break;
-                      case _WalletAction.delete:
-                        onDelete();
-                        break;
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: _WalletAction.rename,
-                      child: Text('Rename'.tr),
+                  onSelected: onAction,
+                  itemBuilder: (menuContext) => [
+                    _groupHeader(menuContext, 'Inspect & sync'.tr),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.keysAndAddresses,
+                      icon: Icons.vpn_key_outlined,
+                      label: 'Keys & addresses'.tr,
                     ),
-                    PopupMenuItem(
-                      value: _WalletAction.delete,
-                      child: Text(
-                        'Remove'.tr,
-                        style: TextStyle(color: AppColors.of(context).error),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.viewingKeys,
+                      icon: Icons.visibility_outlined,
+                      label: 'Viewing keys'.tr,
+                    ),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.birthdayHeight,
+                      icon: Icons.cake_outlined,
+                      label: 'Birthday height'.tr,
+                    ),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.rescan,
+                      icon: Icons.refresh_outlined,
+                      label: 'Rescan blockchain'.tr,
+                    ),
+                    if (inventoryState case WalletKeyInventoryReady(
+                      :final capabilities,
+                    ) when capabilities.hasSeed ||
+                        capabilities.hasSpendableKeys) ...[
+                      const PopupMenuDivider(height: 10),
+                      _groupHeader(menuContext, 'Backup & keys'.tr),
+                      if (capabilities.hasSeed)
+                        _menuItem(
+                          menuContext,
+                          value: WalletOverflowAction.backupSeed,
+                          icon: Icons.shield_outlined,
+                          label: 'Backup seed phrase'.tr,
+                        ),
+                      if (capabilities.hasSpendableKeys)
+                        _menuItem(
+                          menuContext,
+                          value: WalletOverflowAction.exportSpendingKeys,
+                          icon: Icons.key_outlined,
+                          label: 'Export spending keys'.tr,
+                        ),
+                    ] else if (inventoryState is WalletKeyInventoryError) ...[
+                      const PopupMenuDivider(height: 10),
+                      _menuItem(
+                        menuContext,
+                        value: WalletOverflowAction.retryInventory,
+                        icon: Icons.refresh_outlined,
+                        label: 'Retry key check'.tr,
                       ),
+                    ],
+                    const PopupMenuDivider(height: 10),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.rename,
+                      icon: Icons.edit_outlined,
+                      label: 'Rename'.tr,
+                    ),
+                    const PopupMenuDivider(height: 10),
+                    _menuItem(
+                      menuContext,
+                      value: WalletOverflowAction.delete,
+                      icon: Icons.delete_outline,
+                      label: 'Remove'.tr,
+                      destructive: true,
                     ),
                   ],
                 ),
@@ -435,11 +847,12 @@ class _WalletRow extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  PButton(
-                    text: 'Send'.tr,
-                    icon: const PIcon(Icons.north_east),
-                    onPressed: () => context.push('/send'),
-                  ),
+                  if (!wallet.watchOnly)
+                    PButton(
+                      text: 'Send'.tr,
+                      icon: const PIcon(Icons.north_east),
+                      onPressed: () => context.push('/send'),
+                    ),
                   PButton(
                     text: 'Receive'.tr,
                     icon: const PIcon(Icons.south_west),
@@ -448,6 +861,15 @@ class _WalletRow extends StatelessWidget {
                   ),
                 ],
               ),
+              if (wallet.watchOnly) ...[
+                const SizedBox(height: 14),
+                InlineExplain(
+                  icon: Icons.visibility_outlined,
+                  text:
+                      'View-only wallet · You can receive and monitor funds, but cannot spend them.'
+                          .tr,
+                ),
+              ],
               const SizedBox(height: 16),
               Material(
                 color: Colors.transparent,
@@ -467,7 +889,12 @@ class _WalletRow extends StatelessWidget {
                   children: [
                     PTextButton(
                       label: 'Manage keys & addresses'.tr,
-                      onPressed: () => context.push('/settings/keys'),
+                      onPressed: () => context.push(
+                        Uri(
+                          path: '/settings/keys',
+                          queryParameters: {'walletId': wallet.id},
+                        ).toString(),
+                      ),
                       fullWidth: true,
                       wrapLabel: true,
                     ),
@@ -477,16 +904,15 @@ class _WalletRow extends StatelessWidget {
                       fullWidth: true,
                       wrapLabel: true,
                     ),
-                    if (!wallet.watchOnly)
+                    if (inventoryState case WalletKeyInventoryReady(
+                      :final capabilities,
+                    ) when capabilities.hasSeed)
                       PTextButton(
                         label: 'Backup seed phrase'.tr,
                         onPressed: () => context.push(
                           Uri(
                             path: '/settings/export-seed',
-                            queryParameters: {
-                              'walletId': wallet.id,
-                              'walletName': wallet.name,
-                            },
+                            queryParameters: {'walletId': wallet.id},
                           ).toString(),
                         ),
                         fullWidth: true,
@@ -503,7 +929,18 @@ class _WalletRow extends StatelessWidget {
   }
 }
 
-enum _WalletAction { rename, delete }
+/// Actions exposed by the per-wallet `...` overflow menu.
+enum WalletOverflowAction {
+  keysAndAddresses,
+  viewingKeys,
+  birthdayHeight,
+  rescan,
+  retryInventory,
+  backupSeed,
+  exportSpendingKeys,
+  rename,
+  delete,
+}
 
 class _SelectedWalletBalance extends ConsumerWidget {
   const _SelectedWalletBalance();

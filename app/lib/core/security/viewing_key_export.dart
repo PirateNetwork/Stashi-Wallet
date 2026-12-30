@@ -14,7 +14,7 @@ Future<String> exportCurrentAddressViewingKey(String walletId) async {
       address.startsWith('pirate1') ||
       address.startsWith('pirate-test1') ||
       address.startsWith('pirate-regtest1');
-  final exported = await FfiBridge.exportKeyGroupKeys(
+  final exported = await FfiBridge.exportKeyGroupViewingKeys(
     walletId: walletId,
     keyId: keyId,
   );

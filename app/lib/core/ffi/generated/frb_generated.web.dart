@@ -146,6 +146,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeyTypeInfo dco_decode_key_type_info(dynamic raw);
 
   @protected
+  KeyViewingExportInfo dco_decode_key_viewing_export_info(dynamic raw);
+
+  @protected
   LightdEndpoint dco_decode_lightd_endpoint(dynamic raw);
 
   @protected
@@ -475,6 +478,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeyTypeInfo sse_decode_key_type_info(SseDeserializer deserializer);
+
+  @protected
+  KeyViewingExportInfo sse_decode_key_viewing_export_info(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LightdEndpoint sse_decode_lightd_endpoint(SseDeserializer deserializer);
@@ -965,6 +973,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_bool(raw.hasIronwood),
       cst_encode_i_64(raw.birthdayHeight),
       cst_encode_i_64(raw.createdAt),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_key_viewing_export_info(KeyViewingExportInfo raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_i_64(raw.keyId),
+      cst_encode_opt_String(raw.saplingViewingKey),
+      cst_encode_opt_String(raw.ironwoodViewingKey),
     ].jsify()!;
   }
 
@@ -1687,6 +1705,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_key_type_info(KeyTypeInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_key_viewing_export_info(
+    KeyViewingExportInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_lightd_endpoint(
     LightdEndpoint self,
     SseSerializer serializer,
@@ -2244,6 +2268,16 @@ class RustLibWire implements BaseWire {
     String wallet_id,
     JSAny key_id,
   ) => wasmModule.wire__crate__api__export_key_group_keys(
+    port_,
+    wallet_id,
+    key_id,
+  );
+
+  void wire__crate__api__export_key_group_viewing_keys(
+    NativePortType port_,
+    String wallet_id,
+    JSAny key_id,
+  ) => wasmModule.wire__crate__api__export_key_group_viewing_keys(
     port_,
     wallet_id,
     key_id,
@@ -3352,6 +3386,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   );
 
   external void wire__crate__api__export_key_group_keys(
+    NativePortType port_,
+    String wallet_id,
+    JSAny key_id,
+  );
+
+  external void wire__crate__api__export_key_group_viewing_keys(
     NativePortType port_,
     String wallet_id,
     JSAny key_id,

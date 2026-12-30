@@ -7,11 +7,14 @@ import '../../../design/tokens/colors.dart';
 import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
+import '../../../ui/molecules/p_help.dart';
 import '../../../core/i18n/arb_text_localizer.dart';
+import '../receive_viewmodel.dart' show ReceiveAddressPool;
 
 /// Widget displaying address as QR code
 class AddressQRWidget extends StatelessWidget {
   final String address;
+  final ReceiveAddressPool? addressPool;
   final String? qrData;
   final VoidCallback onCopy;
   final VoidCallback onShare;
@@ -23,10 +26,27 @@ class AddressQRWidget extends StatelessWidget {
     required this.address,
     required this.onCopy,
     required this.onShare,
+    this.addressPool,
     this.qrData,
     this.copyTooltip,
     this.shareTooltip,
   });
+
+  String get _headerLabel => switch (addressPool) {
+    ReceiveAddressPool.ironwood => 'Shielded Ironwood address'.tr,
+    ReceiveAddressPool.sapling => 'Shielded Sapling address'.tr,
+    null => 'Shielded address'.tr,
+  };
+
+  String? get _headerHelp => switch (addressPool) {
+    ReceiveAddressPool.ironwood =>
+      'Ironwood is the current shielded pool. Senders that only support Sapling need a Sapling address.'
+          .tr,
+    ReceiveAddressPool.sapling =>
+      'Sapling addresses are compatible with wallets and services that only support Sapling.'
+          .tr,
+    null => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -51,12 +71,14 @@ class AddressQRWidget extends StatelessWidget {
                   const SizedBox(width: PSpacing.xs),
                   Flexible(
                     child: Text(
-                      'Shielded address'.tr,
+                      _headerLabel,
                       style: PTypography.bodySmall(
                         color: AppColors.textSecondary,
                       ),
                     ),
                   ),
+                  if (_headerHelp case final help?)
+                    PHelpButton(message: help, topic: _headerLabel),
                 ],
               ),
               const SizedBox(height: PSpacing.lg),
