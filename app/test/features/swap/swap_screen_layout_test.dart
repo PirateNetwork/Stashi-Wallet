@@ -1246,6 +1246,59 @@ void main() {
     }
   }
 
+  testWidgets('a paused maker can be cancelled and resumes in place', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final quote = _fundedQuote(SwapPair.arrrLtc, Decimal.parse('0.0043'));
+    final now = DateTime.now().toUtc();
+    final order = SwapIntent(
+      id: 'paused-order',
+      walletId: quote.walletId,
+      side: quote.side,
+      pair: quote.pair,
+      status: SwapIntentStatus.limitOrderPlaced,
+      createdAt: now,
+      updatedAt: now,
+      plan: quote.plan,
+      limitOrderUuid: 'maker-order',
+      journal: const {
+        'makerPauses': ['sync', 'confirmations'],
+      },
+    );
+    await tester.pumpWidget(
+      _app(
+        _fundedState(quote).copyWith(
+          activeIntent: order,
+          step: SwapUiStep.executing,
+          progress: SwapProgressStage.placingLimitRemainder,
+        ),
+        advanced: true,
+        usePreviewWallet: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Order paused'), findsOneWidget);
+    expect(find.textContaining('ARRR swap wallet to sync'), findsOneWidget);
+    expect(
+      find.textContaining('pending transactions to confirm'),
+      findsOneWidget,
+    );
+    expect(find.text('Cancel unfilled order'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _capture(tester, 'maker-paused');
+    final model = ProviderScope.containerOf(
+      tester.element(find.byType(SwapScreen)),
+      listen: false,
+    ).read(swapViewModelProvider.notifier) as _PreviewSwap;
+    model.displayIntent(order.copyWith(journal: const {}));
+    await tester.pumpAndSettle();
+    expect(find.text('Limit order open'), findsOneWidget);
+    expect(find.textContaining('ARRR swap wallet to sync'), findsNothing);
+  });
+
   testWidgets('an order can finish while cancellation is being confirmed', (
     tester,
   ) async {

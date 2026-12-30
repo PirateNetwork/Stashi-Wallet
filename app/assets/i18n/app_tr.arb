@@ -1,4 +1,13 @@
 {
+  "Order paused": "Emir duraklatıldı",
+  "Waiting for the ARRR swap wallet to sync.": "ARRR takas cüzdanının eşitlenmesi bekleniyor.",
+  "Waiting for reliable blockchain data from the servers.": "Sunuculardan güvenilir blok zinciri verileri bekleniyor.",
+  "Waiting for pending transactions to confirm.": "Bekleyen işlemlerin onaylanması bekleniyor.",
+  "Waiting for a network fee estimate.": "Ağ ücreti tahmini bekleniyor.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "Kalan tutar mevcut ağ ücretleri için çok düşük. Ücretlerin düşmesi bekleniyor.",
+  "Waiting for the swap wallet to verify the available amount.": "Takas cüzdanının kullanılabilir tutarı doğrulaması bekleniyor.",
+  "The swap engine did not give a recognized reason.": "Duraklatma nedeni bilinmiyor.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "Tüm kontroller geçildiğinde gerçekleşmeyen kısım otomatik olarak emir defterine döner.",
   "Minimum market payment per fill is {amount}.": "Her piyasa işlemi için minimum ödeme {amount} tutarındadır.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi tutarı doğrulayabilirse onaylanan hizmet ücretini tahsil etmeyi denemeye devam edecek.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Kullanılabilir bakiyelere bekleyen emirler ve para çekme işlemleri için ayrılan tutarlar dahil değildir.",

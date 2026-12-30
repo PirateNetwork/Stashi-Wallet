@@ -1,4 +1,13 @@
 {
+  "Order paused": "آرڈر عارضی طور پر رکا ہوا ہے",
+  "Waiting for the ARRR swap wallet to sync.": "ARRR سواپ والیٹ کی مطابقت پذیری کا انتظار ہے۔",
+  "Waiting for reliable blockchain data from the servers.": "سرورز سے بلاک چین کے قابل اعتماد ڈیٹا کا انتظار ہے۔",
+  "Waiting for pending transactions to confirm.": "زیر التوا لین دین کی تصدیق کا انتظار ہے۔",
+  "Waiting for a network fee estimate.": "نیٹ ورک فیس کے تخمینے کا انتظار ہے۔",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "موجودہ نیٹ ورک فیس کے لحاظ سے باقی رقم بہت کم ہے۔ فیس کم ہونے کا انتظار ہے۔",
+  "Waiting for the swap wallet to verify the available amount.": "سواپ والیٹ کی جانب سے دستیاب رقم کی تصدیق کا انتظار ہے۔",
+  "The swap engine did not give a recognized reason.": "آرڈر رکنے کی وجہ معلوم نہیں۔",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "تمام جانچ کامیاب ہونے پر آرڈر کا باقی حصہ خود بخود آرڈر بک میں واپس آ جائے گا۔",
   "Minimum market payment per fill is {amount}.": "مارکیٹ میں ہر سودے کی کم از کم ادائیگی {amount} ہے۔",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "اگر Stashi رقم کی تصدیق کر سکے تو وہ منظور شدہ سروس فیس وصول کرنے کی کوشش جاری رکھے گا۔",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "دستیاب بیلنس میں زیر التوا آرڈرز اور رقم نکالنے کی درخواستوں کے لیے مختص رقم شامل نہیں ہے۔",

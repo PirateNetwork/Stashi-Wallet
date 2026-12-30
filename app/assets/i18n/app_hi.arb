@@ -1,4 +1,13 @@
 {
+  "Order paused": "ऑर्डर रुका हुआ है",
+  "Waiting for the ARRR swap wallet to sync.": "ARRR स्वैप वॉलेट के सिंक होने की प्रतीक्षा है।",
+  "Waiting for reliable blockchain data from the servers.": "सर्वर से भरोसेमंद ब्लॉकचेन डेटा की प्रतीक्षा है।",
+  "Waiting for pending transactions to confirm.": "लंबित लेनदेन की पुष्टि की प्रतीक्षा है।",
+  "Waiting for a network fee estimate.": "नेटवर्क शुल्क के अनुमान की प्रतीक्षा है।",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "मौजूदा नेटवर्क शुल्क के हिसाब से शेष राशि बहुत कम है। शुल्क घटने की प्रतीक्षा है।",
+  "Waiting for the swap wallet to verify the available amount.": "स्वैप वॉलेट द्वारा उपलब्ध राशि की पुष्टि की प्रतीक्षा है।",
+  "The swap engine did not give a recognized reason.": "ऑर्डर रुकने का कारण अज्ञात है।",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "सभी जाँच सफल होने पर ऑर्डर का अधूरा हिस्सा अपने आप ऑर्डर बुक में वापस आ जाएगा।",
   "Minimum market payment per fill is {amount}.": "हर बाज़ार सौदे के लिए न्यूनतम भुगतान {amount} है।",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "अगर Stashi राशि की पुष्टि कर सकता है, तो वह स्वीकृत सेवा शुल्क लेने की कोशिश जारी रखेगा।",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "उपलब्ध शेष राशि में लंबित ऑर्डर और निकासी के लिए आरक्षित धन शामिल नहीं है।",

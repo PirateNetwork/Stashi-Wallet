@@ -26,6 +26,7 @@ import '../../ui/organisms/p_app_bar.dart';
 import '../../ui/organisms/p_page_body.dart';
 import '../../ui/organisms/p_scaffold.dart';
 import '../../ui/organisms/primary_action_dock.dart';
+import 'swap_order_pause.dart';
 import 'swap_viewmodel.dart';
 import 'widgets/swap_advanced_panel.dart';
 import 'widgets/swap_asset_icon.dart';
@@ -367,13 +368,18 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
                     !intent.hasDispatchedOrder)
             ? SwapUnfilledCancellation.unavailable
             : SwapUnfilledCancellation.forIntent(intent);
+        final pauses = intent?.makerPauses;
+        final paused = pauses != null && pauses.isNotEmpty;
         return SwapProgressView(
+          isOrderPaused: paused,
           isPrepared: state.isViewingPreparedOrder,
           onResumePrepared: state.canEditPreparedOrder
               ? vm.editPreparedIntent
               : null,
           stage: state.progress,
-          message: state.executionError ?? state.progressMessage,
+          message:
+              state.executionError ??
+              (paused ? makerPauseMessage(pauses) : state.progressMessage),
           isError: state.step == SwapUiStep.error,
           isRecoveryWithdrawal: intent?.isRecoveryWithdrawal ?? false,
           settlementStopped: intent?.settlementStopped ?? false,

@@ -1,4 +1,13 @@
 {
+  "Order paused": "注文は一時停止中です",
+  "Waiting for the ARRR swap wallet to sync.": "ARRR スワップウォレットの同期待ちです。",
+  "Waiting for reliable blockchain data from the servers.": "サーバーからの信頼できるブロックチェーンデータを待っています。",
+  "Waiting for pending transactions to confirm.": "保留中の取引の承認待ちです。",
+  "Waiting for a network fee estimate.": "ネットワーク手数料の見積もりを待っています。",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "現在のネットワーク手数料に対して残額が少なすぎます。手数料の低下を待っています。",
+  "Waiting for the swap wallet to verify the available amount.": "スワップウォレットによる利用可能額の確認待ちです。",
+  "The swap engine did not give a recognized reason.": "一時停止の理由を特定できません。",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "すべての確認が完了すると、未約定分は自動的に注文板に戻ります。",
   "Minimum market payment per fill is {amount}.": "成行注文の約定1件あたりの最低支払額は{amount}です。",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi は金額を確認できた場合、引き続き承認済みのサービス手数料の徴収を試みます。",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "利用可能残高には、処理中の注文や出金のために確保された資金は含まれません。",

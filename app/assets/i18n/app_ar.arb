@@ -1,4 +1,13 @@
 {
+  "Order paused": "الطلب متوقف مؤقتًا",
+  "Waiting for the ARRR swap wallet to sync.": "بانتظار مزامنة محفظة مبادلة ARRR.",
+  "Waiting for reliable blockchain data from the servers.": "بانتظار بيانات موثوقة لسلسلة الكتل من الخوادم.",
+  "Waiting for pending transactions to confirm.": "بانتظار تأكيد المعاملات المعلقة.",
+  "Waiting for a network fee estimate.": "بانتظار تقدير رسوم الشبكة.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "المبلغ المتبقي صغير جدًا مع رسوم الشبكة الحالية. بانتظار انخفاض الرسوم.",
+  "Waiting for the swap wallet to verify the available amount.": "بانتظار تحقق محفظة المبادلة من المبلغ المتاح.",
+  "The swap engine did not give a recognized reason.": "سبب التوقف المؤقت غير معروف.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "سيعود الجزء غير المنفذ إلى دفتر الطلبات تلقائيًا عند اجتياز جميع الفحوصات.",
   "Minimum market payment per fill is {amount}.": "الحد الأدنى للدفع لكل تنفيذ بسعر السوق هو {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "سيظل Stashi يحاول تحصيل رسوم الخدمة التي وافقت عليها إذا تمكّن من التحقق من قيمتها.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "لا تشمل الأرصدة المتاحة الأموال المحجوزة للأوامر وعمليات السحب المعلّقة.",

@@ -1,4 +1,13 @@
 {
+  "Order paused": "Ордер приостановлен",
+  "Waiting for the ARRR swap wallet to sync.": "Ожидание синхронизации кошелька обмена ARRR.",
+  "Waiting for reliable blockchain data from the servers.": "Ожидание достоверных данных блокчейна от серверов.",
+  "Waiting for pending transactions to confirm.": "Ожидание подтверждения незавершённых транзакций.",
+  "Waiting for a network fee estimate.": "Ожидание оценки сетевой комиссии.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "При текущей комиссии сети остаток слишком мал. Ожидается снижение комиссии.",
+  "Waiting for the swap wallet to verify the available amount.": "Ожидание проверки доступной суммы кошельком обмена.",
+  "The swap engine did not give a recognized reason.": "Причина приостановки неизвестна.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "После успешного завершения всех проверок неисполненная часть автоматически вернётся в книгу ордеров.",
   "Minimum market payment per fill is {amount}.": "Минимальная сумма оплаты за каждую рыночную сделку — {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Если Stashi сможет проверить сумму, приложение продолжит попытки списать одобренную комиссию за обслуживание.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Доступный баланс не включает средства, зарезервированные для открытых ордеров и ожидающих вывода операций.",

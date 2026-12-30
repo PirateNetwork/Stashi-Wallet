@@ -27,6 +27,7 @@ class SwapProgressView extends StatelessWidget {
     this.payAmount,
     this.receiveAmount,
     this.intentStatus,
+    this.isOrderPaused = false,
     this.requestedPayAmount,
     this.limitPrice,
     this.transactionIds = const {},
@@ -59,6 +60,7 @@ class SwapProgressView extends StatelessWidget {
   final String? payAmount;
   final String? receiveAmount;
   final SwapIntentStatus? intentStatus;
+  final bool isOrderPaused;
   final String? requestedPayAmount;
   final String? limitPrice;
   final Map<String, String> transactionIds;
@@ -109,6 +111,7 @@ class SwapProgressView extends StatelessWidget {
       SwapIntentStatus.completed => 'Swap complete'.tr,
       SwapIntentStatus.cancelled => 'Cancelled'.tr,
       _ when isPrepared => 'Prepared'.tr,
+      SwapIntentStatus.limitOrderPlaced when isOrderPaused => 'Order paused'.tr,
       SwapIntentStatus.limitOrderPlaced => 'Limit order open'.tr,
       _ when isError => 'Swap needs attention'.tr,
       _ => 'Swap in progress'.tr,
@@ -156,6 +159,8 @@ class SwapProgressView extends StatelessWidget {
                         ? Icons.error_outline
                         : isComplete || isRefunded
                         ? Icons.check_circle_outline
+                        : isOrderPaused
+                        ? Icons.pause_circle_outline
                         : isPrepared || isOpenOrder
                         ? Icons.receipt_long_outlined
                         : isCancelled

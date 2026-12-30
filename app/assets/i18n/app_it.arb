@@ -1,4 +1,13 @@
 {
+  "Order paused": "Ordine in pausa",
+  "Waiting for the ARRR swap wallet to sync.": "In attesa della sincronizzazione del portafoglio di scambio ARRR.",
+  "Waiting for reliable blockchain data from the servers.": "In attesa di dati affidabili sulla blockchain dai server.",
+  "Waiting for pending transactions to confirm.": "In attesa della conferma delle transazioni in sospeso.",
+  "Waiting for a network fee estimate.": "In attesa di una stima delle commissioni di rete.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "L’importo residuo è troppo basso con le attuali commissioni di rete. Si attende un calo delle commissioni.",
+  "Waiting for the swap wallet to verify the available amount.": "In attesa che il portafoglio di scambio verifichi l’importo disponibile.",
+  "The swap engine did not give a recognized reason.": "Il motivo della pausa è sconosciuto.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "La parte non eseguita tornerà automaticamente nel registro degli ordini al superamento di tutti i controlli.",
   "Minimum market payment per fill is {amount}.": "Il pagamento minimo per ogni esecuzione a mercato è di {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi continuerà a provare a riscuotere la commissione di servizio approvata se può verificarne l’importo.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "I saldi disponibili escludono i fondi riservati agli ordini e ai prelievi in sospeso.",

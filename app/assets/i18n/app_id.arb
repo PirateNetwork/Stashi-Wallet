@@ -1,4 +1,13 @@
 {
+  "Order paused": "Order dijeda",
+  "Waiting for the ARRR swap wallet to sync.": "Menunggu sinkronisasi dompet swap ARRR.",
+  "Waiting for reliable blockchain data from the servers.": "Menunggu data blockchain yang andal dari server.",
+  "Waiting for pending transactions to confirm.": "Menunggu konfirmasi transaksi tertunda.",
+  "Waiting for a network fee estimate.": "Menunggu perkiraan biaya jaringan.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "Sisa jumlah terlalu kecil untuk biaya jaringan saat ini. Menunggu biaya turun.",
+  "Waiting for the swap wallet to verify the available amount.": "Menunggu dompet swap memverifikasi jumlah yang tersedia.",
+  "The swap engine did not give a recognized reason.": "Alasan jeda tidak diketahui.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "Bagian yang belum terpenuhi akan otomatis kembali ke buku order setelah semua pemeriksaan berhasil.",
   "Minimum market payment per fill is {amount}.": "Pembayaran minimum per transaksi pasar adalah {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi akan tetap mencoba menagih biaya layanan yang disetujui jika jumlahnya dapat diverifikasi.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Saldo tersedia tidak termasuk dana yang dicadangkan untuk pesanan dan penarikan yang tertunda.",

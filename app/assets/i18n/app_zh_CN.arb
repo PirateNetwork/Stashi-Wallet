@@ -1,4 +1,13 @@
 {
+  "Order paused": "订单已暂停",
+  "Waiting for the ARRR swap wallet to sync.": "正在等待 ARRR 兑换钱包同步。",
+  "Waiting for reliable blockchain data from the servers.": "正在等待服务器提供可靠的区块链数据。",
+  "Waiting for pending transactions to confirm.": "正在等待待处理的交易确认。",
+  "Waiting for a network fee estimate.": "正在等待网络费用估算。",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "按当前网络费用计算，剩余金额过小。正在等待费用下降。",
+  "Waiting for the swap wallet to verify the available amount.": "正在等待兑换钱包核实可用金额。",
+  "The swap engine did not give a recognized reason.": "无法识别暂停原因。",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "所有检查通过后，未成交部分将自动回到订单簿。",
   "Minimum market payment per fill is {amount}.": "市价单每笔成交的最低支付金额为 {amount}。",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "如果能够核实金额，Stashi 仍会尝试收取您已批准的服务费。",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "可用余额不包括为待处理的订单和提现预留的资金。",

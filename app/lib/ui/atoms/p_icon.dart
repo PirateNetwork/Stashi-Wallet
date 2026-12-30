@@ -118,6 +118,7 @@ class PIcon extends StatelessWidget {
     Icons.emergency: StashiGlyph.alert,
     Icons.error: StashiGlyph.alert,
     Icons.error_outline: StashiGlyph.alert,
+    Icons.pause_circle_outline: StashiGlyph.pause,
     Icons.info: StashiGlyph.info,
     Icons.info_outline: StashiGlyph.info,
     Icons.info_outline_rounded: StashiGlyph.info,
@@ -299,6 +300,7 @@ enum StashiGlyph {
   download,
   edit,
   alert,
+  pause,
   info,
   proof,
   heart,
@@ -680,6 +682,10 @@ class StashiIconPainter extends CustomPainter {
         circle(12, 12, 9);
         line(12, 7, 12, 13);
         dot(12, 17);
+      case StashiGlyph.pause:
+        circle(12, 12, 9);
+        line(10, 9, 10, 15);
+        line(14, 9, 14, 15);
       case StashiGlyph.info:
         circle(12, 12, 9);
         line(12, 11, 12, 17);

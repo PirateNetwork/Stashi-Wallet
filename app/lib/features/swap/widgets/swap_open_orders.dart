@@ -19,6 +19,7 @@ import '../../../design/tokens/spacing.dart';
 import '../../../design/tokens/typography.dart';
 import '../../../ui/atoms/p_button.dart';
 import '../../../ui/molecules/p_card.dart';
+import '../swap_order_pause.dart';
 
 class SwapOpenOrdersPanel extends StatefulWidget {
   const SwapOpenOrdersPanel({
@@ -98,6 +99,7 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
           ...intents.map((intent) {
             final cancellation = SwapUnfilledCancellation.forIntent(intent);
             final status = _HistoryRow._statusFor(intent);
+            final pauses = intent.makerPauses;
             return Padding(
               key: ValueKey(intent.id),
               padding: const EdgeInsets.only(bottom: PSpacing.sm),
@@ -160,6 +162,13 @@ class _SwapOpenOrdersPanelState extends State<SwapOpenOrdersPanel> {
                         intent.marketSwapUuid ??
                         intent.id,
                   ),
+                  if (pauses.isNotEmpty)
+                    Text(
+                      makerPauseMessage(pauses),
+                      style: PTypography.bodySmall(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                   if (intent.status != SwapIntentStatus.limitOrderPlaced &&
                       intent.lastError != null)
                     Text(
@@ -696,6 +705,10 @@ class _HistoryRow extends StatelessWidget {
       SwapIntentStatus.marketSwapStarted => (
         color: AppColors.accentPrimary,
         label: 'In progress'.tr,
+      ),
+      SwapIntentStatus.limitOrderPlaced when intent.makerPauses.isNotEmpty => (
+        color: AppColors.warning,
+        label: 'Order paused'.tr,
       ),
       SwapIntentStatus.limitOrderPlaced => (
         color: AppColors.accentPrimary,

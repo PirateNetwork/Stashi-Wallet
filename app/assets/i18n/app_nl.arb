@@ -1,4 +1,13 @@
 {
+  "Order paused": "Order gepauzeerd",
+  "Waiting for the ARRR swap wallet to sync.": "Wachten tot de ARRR-swapwallet is gesynchroniseerd.",
+  "Waiting for reliable blockchain data from the servers.": "Wachten op betrouwbare blockchaingegevens van de servers.",
+  "Waiting for pending transactions to confirm.": "Wachten op bevestiging van openstaande transacties.",
+  "Waiting for a network fee estimate.": "Wachten op een schatting van de netwerkkosten.",
+  "The remaining amount is too small at current network fees. Waiting for fees to drop.": "Het resterende bedrag is te laag bij de huidige netwerkkosten. Wachten op lagere kosten.",
+  "Waiting for the swap wallet to verify the available amount.": "Wachten tot de swapwallet het beschikbare bedrag heeft gecontroleerd.",
+  "The swap engine did not give a recognized reason.": "De reden voor de pauze is onbekend.",
+  "The unfilled amount returns to the order book automatically once all checks pass.": "Het niet-uitgevoerde deel komt automatisch terug in het orderboek zodra alle controles zijn geslaagd.",
   "Minimum market payment per fill is {amount}.": "De minimale betaling per marktuitvoering is {amount}.",
   "Stashi will still try to collect the approved service fee if it can verify the amount.": "Stashi blijft proberen de goedgekeurde servicekosten te innen als het bedrag kan worden geverifieerd.",
   "Available balances exclude funds reserved for pending orders and withdrawals.": "Beschikbare saldi zijn exclusief bedragen die zijn gereserveerd voor openstaande orders en opnames.",
