@@ -634,6 +634,57 @@ void main() {
     },
   );
 
+  test(
+    'a matched sweep accounts for each payment and pending delivery once',
+    () async {
+      engine.bids = [offer(1, '40', '0.0043'), offer(2, '40', '0.0043')];
+      final intent = await accept(
+        await service.quoteSellArrr(walletId: 'wallet', arrrAmount: d('80')),
+      );
+      final runner = SwapOrchestrator(service: service);
+      addTearDown(runner.dispose);
+      await service.dispatch(intent, maker: false);
+      engine.complete(0);
+      await service.observeExecutionLegs(intent);
+      engine.complete(1, confirmed: false);
+      final pending = await runner.reconcile(intent);
+      expect(pending.status, SwapIntentStatus.settling);
+      expect(
+        await service.currentArrrBalance('wallet'),
+        engine.spendable - intent.requestedPayAmount + d('40'),
+      );
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.spendable -
+            d('0.344') -
+            intent.plan.feeAssessment!.additionalBalanceRequired(SwapAsset.ltc),
+      );
+      expect(engine.withdrawals, isEmpty);
+    },
+  );
+
+  test(
+    'a filled maker without a swap ID cannot bound sweep proceeds',
+    () async {
+      final intent = await accept(await quote(keep: false));
+      final runner = SwapOrchestrator(service: service);
+      addTearDown(runner.dispose);
+      await service.dispatch(intent, maker: false);
+      for (var index = 0; index < 2; index++) {
+        engine.complete(index);
+        await service.observeExecutionLegs(intent);
+      }
+      engine.orders['execution-2'] = const KdfOrderSnapshot(
+        uuid: 'execution-2',
+        role: 'maker',
+        phase: KdfOrderPhase.filled,
+      );
+      await runner.reconcile(intent);
+      expect(await service.currentLtcDepositBalance('wallet'), Decimal.zero);
+      expect(engine.withdrawals, isEmpty);
+    },
+  );
+
   test('an older fill journal does not invent missing observations', () async {
     final intent = await accept(await quote());
     await service.dispatch(intent, maker: false);

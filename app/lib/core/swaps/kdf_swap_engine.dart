@@ -1571,14 +1571,14 @@ class KdfSwapEngine {
     return KdfOrderSnapshot.fromResponse(response, uuid: uuid);
   }
 
-  /// Only an explicit absence of both matches and started swaps establishes
-  /// that none of the current balance could be proceeds from this order.
-  Future<Map<String, KdfOrderSnapshot>> unmatchedMakerOrders() async {
+  /// Only include makers whose complete set of started swaps can be
+  /// compared with the fills accounted for by the wallet.
+  Future<Map<String, KdfOrderSnapshot>> cancellableMakerOrders() async {
     final response = await myOrders();
     final result = response['result'];
     final makers = result is Map ? result['maker_orders'] : null;
-    final unmatched = <String, KdfOrderSnapshot>{};
-    if (makers is! Map) return unmatched;
+    final orders = <String, KdfOrderSnapshot>{};
+    if (makers is! Map) return orders;
     for (final entry in makers.entries) {
       final uuid = entry.key;
       final order = entry.value;
@@ -1588,9 +1588,20 @@ class KdfSwapEngine {
           order['uuid'] != uuid ||
           order['cancellable'] != true ||
           order['matches'] is! Map ||
-          (order['matches'] as Map).isNotEmpty ||
-          order['started_swaps'] is! List ||
-          (order['started_swaps'] as List).isNotEmpty) {
+          order['started_swaps'] is! List) {
+        continue;
+      }
+      final started = order['started_swaps'] as List;
+      final matches = order['matches'] as Map;
+      if (started.any((id) => id is! String || id.isEmpty) ||
+          started.toSet().length != started.length ||
+          matches.values.any(
+            (match) =>
+                match is! Map ||
+                match['connected'] == null ||
+                match['request'] is! Map ||
+                !started.contains((match['request'] as Map)['uuid']),
+          )) {
         continue;
       }
       final snapshot = KdfOrderSnapshot.fromResponse({
@@ -1598,13 +1609,17 @@ class KdfSwapEngine {
         'order': order,
       }, uuid: uuid);
       final volume = snapshot.originalVolume;
+      final remaining = snapshot.remainingVolume;
       if (volume != null &&
           volume > Decimal.zero &&
-          snapshot.remainingVolume == volume) {
-        unmatched[uuid] = snapshot;
+          remaining != null &&
+          remaining >= Decimal.zero &&
+          remaining <= volume &&
+          (started.isNotEmpty || remaining == volume)) {
+        orders[uuid] = snapshot;
       }
     }
-    return unmatched;
+    return orders;
   }
 
   /// Creates signed bytes only. Persist this record before broadcasting; a

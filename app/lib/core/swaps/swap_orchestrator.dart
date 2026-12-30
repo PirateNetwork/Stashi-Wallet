@@ -884,6 +884,7 @@ class SwapOrchestrator {
             return;
           }
         }
+        final observed = <KdfSwapExecution>[];
         final successful = <KdfSwapExecution>[];
         var pending = false;
         var refunded = false;
@@ -924,6 +925,7 @@ class SwapOrchestrator {
             children.add(child);
             if (children.length == 1) standaloneFill = fill;
           }
+          observed.add(fill);
           if (fill.recoveryOffered &&
               _service.recoveryMatchesOrder(intent, fill)) {
             recoverable.add(child);
@@ -947,12 +949,20 @@ class SwapOrchestrator {
             pending = true;
           }
         }
+        final reservation = await _service.fillReservation(
+          intent,
+          observed,
+          closed: closed,
+          makerOpen: makerOpen,
+        );
         intent = await _service.update(
           intent,
           (latest) => latest.copyWith(
             childSwapUuids: children.toList(),
             journal: {
-              ...latest.journal,
+              for (final entry in latest.journal.entries)
+                if (entry.key != 'fill-reservation') entry.key: entry.value,
+              'fill-reservation': ?reservation,
               if (recoverable.isNotEmpty ||
                   latest.journal.containsKey(
                     SwapIntent.kdfRecoveryCandidatesKey,

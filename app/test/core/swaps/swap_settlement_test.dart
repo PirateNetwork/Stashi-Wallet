@@ -750,6 +750,174 @@ void main() {
     },
   );
 
+  test(
+    'an open partial fill holds the remaining budget and actual credit',
+    () async {
+      final order = await started(maker: true);
+      engine.balance = d('200');
+      engine.fills['fill'] = engine.fill(
+        'fill',
+        principal: '0.5',
+        gross: '51',
+        net: '50.9999',
+      );
+      engine.orderFields = {'available_amount': '0.5'};
+      final partial = await orchestrator.reconcile(order);
+      final reopened = InMemorySwapIntentStore();
+      await reopened.upsert(SwapIntent.fromJson(partial.toJson()));
+      final restarted = AtomicSwapService(
+        engine: engine,
+        intentStore: reopened,
+      );
+      expect(
+        await restarted.currentLtcDepositBalance('wallet'),
+        engine.balance - order.requestedPayAmount + d('0.5'),
+      );
+      final claim = order.plan.feeAssessment!.additionalBalanceRequired(
+        SwapAsset.arrr,
+      );
+      expect(
+        await restarted.currentArrrBalance('wallet'),
+        engine.balance - d('50.9999') - claim,
+      );
+
+      // The next match and its proceeds can arrive between monitor polls.
+      engine.children.add('second');
+      expect(await restarted.currentArrrBalance('wallet'), Decimal.zero);
+      await expectLater(
+        restarted.withdrawAllArrrToWallet(
+          walletId: 'wallet',
+          address: 'recipient',
+        ),
+        throwsA(isA<SwapFundsReserved>()),
+      );
+      expect(engine.preparations, 0);
+      engine.fills['second'] = engine.fill(
+        'second',
+        principal: '0.2',
+        gross: '20',
+        net: '19.9999',
+      );
+      engine.orderFields = {'available_amount': '0.3'};
+      await orchestrator.reconcile(partial);
+      expect(
+        await service.currentArrrBalance('wallet'),
+        engine.balance - d('70.9998') - claim,
+      );
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance - order.requestedPayAmount + d('0.7'),
+      );
+    },
+  );
+
+  test(
+    'an unresolved taker holds the gross proceeds until the credit is verified',
+    () async {
+      final order = await started();
+      engine.balance = d('200');
+      engine.fills['fill'] = engine.fill(
+        'fill',
+        gross: '103',
+        receiveConfirmed: false,
+      );
+      final pending = await orchestrator.reconcile(order);
+      final claim = order.plan.feeAssessment!.additionalBalanceRequired(
+        SwapAsset.arrr,
+      );
+      expect(
+        await service.currentArrrBalance('wallet'),
+        engine.balance - d('103') - claim,
+      );
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance - order.requestedPayAmount,
+      );
+      engine.fills['fill'] = const KdfSwapExecution(
+        uuid: 'fill',
+        role: 'taker',
+        phase: KdfSwapPhase.unknown,
+      );
+      await orchestrator.reconcile(pending);
+      expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+    },
+  );
+
+  test(
+    'a confirmed payment is not charged twice while its refund is pending',
+    () async {
+      final order = await started();
+      engine.fills['fill'] = KdfSwapExecution(
+        uuid: 'fill',
+        role: 'taker',
+        phase: KdfSwapPhase.refundPending,
+        myCoin: 'LTC',
+        otherCoin: 'ARRR',
+        myAmount: Decimal.one,
+        otherAmount: d('100'),
+        takerPaymentTxHash: 'a' * 64,
+        protocolFeeTxHash: 'b' * 64,
+      );
+      engine.takerDebits = (payment: d('1.0001'), protocol: d('0.001287'));
+      final pending = await orchestrator.reconcile(order);
+      expect(pending.status, SwapIntentStatus.refundPending);
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance - order.requestedPayAmount + Decimal.one,
+      );
+      engine.takerDebits = null;
+      await orchestrator.reconcile(pending);
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance - order.requestedPayAmount,
+      );
+      expect(engine.broadcasts, isEmpty);
+    },
+  );
+
+  test('a stale or shared fill cannot offset another payment', () async {
+    final order = await started(maker: true);
+    engine.balance = d('200');
+    engine.fills['fill'] = engine.fill(
+      'fill',
+      principal: '0.5',
+      gross: '50',
+      net: '49.9999',
+    );
+    engine.orderFields = {
+      'available_amount': '0.5',
+      'matches': {
+        'fill': {
+          'connected': {'taker_order_uuid': 'fill'},
+          'request': {'uuid': 'fill'},
+        },
+      },
+    };
+    final partial = await orchestrator.reconcile(order);
+    expect(
+      await service.currentArrrBalance('wallet'),
+      greaterThan(Decimal.zero),
+    );
+    final changed = partial.copyWith(limitOrderUuid: 'another');
+    await store.upsert(changed);
+    expect(
+      await service.currentLtcDepositBalance('wallet'),
+      engine.balance - order.requestedPayAmount,
+    );
+    expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+    await store.upsert(partial);
+    final previous = (await started()).copyWith(
+      status: SwapIntentStatus.completed,
+      childSwapUuids: ['fill'],
+    );
+    await store.upsert(previous);
+    expect(
+      await service.currentLtcDepositBalance('wallet'),
+      engine.balance - order.requestedPayAmount,
+    );
+    expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+  });
+
   test('an unmatched LTC bid leaves existing ARRR available', () async {
     final bid = await started(maker: true);
     engine.children = [];

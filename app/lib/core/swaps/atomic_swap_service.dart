@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:rational/rational.dart';
 import 'package:uuid/uuid.dart';
 
@@ -68,9 +68,8 @@ class _Reservation {
 
   final Decimal amount;
 
-  /// Maker order UUIDs and their payment assets. An unmatched order has
-  /// no proceeds to deliver from the existing balance.
-  final Map<String, SwapAsset> pendingReceipts;
+  /// Open makers whose fills must still match after reading the balance.
+  final Map<String, ({SwapAsset pay, Set<String> fills})> pendingReceipts;
 
   bool get isEmpty => amount == Decimal.zero && pendingReceipts.isEmpty;
 }
@@ -1360,6 +1359,7 @@ class AtomicSwapService {
       return latest.copyWith(
         journal: {
           ...latest.journal,
+          'fill-reservation': null,
           'orderDispatch':
               latest.journal['orderDispatch'] ?? record['dispatch'],
           key: record,
@@ -2031,14 +2031,18 @@ class AtomicSwapService {
     return _engine.activatePair(intent.pair);
   }
 
-  void _checkFillOwnership(SwapIntent intent, List<SwapIntent> history) {
-    // A completed order still owns its fills. They cannot authorize
-    // another delivery or reserve a second service fee.
+  // A completed order still owns its fills. A shared fill cannot justify
+  // another delivery or reduce the outstanding payment of a second order.
+  bool _sharesFill(SwapIntent intent, Iterable<SwapIntent> history) {
     final children = intent.childSwapUuids.toSet();
-    if (history.any(
+    return history.any(
       (other) =>
           other.id != intent.id && other.childSwapUuids.any(children.contains),
-    )) {
+    );
+  }
+
+  void _checkFillOwnership(SwapIntent intent, List<SwapIntent> history) {
+    if (_sharesFill(intent, history)) {
       throw SwapSettlementError(
         SettlementIssue.fillOwnership,
         'A matched swap belongs to multiple saved orders.',
@@ -2329,6 +2333,116 @@ class AtomicSwapService {
           ),
   );
 
+  /// Save only the amounts established by this observation. The balance
+  /// reader must still check for later matches on an open maker order.
+  Future<Map<String, dynamic>?> fillReservation(
+    SwapIntent intent,
+    List<KdfSwapExecution> fills, {
+    required bool closed,
+    required bool makerOpen,
+  }) async {
+    if (fills.isEmpty ||
+        SwapExecutionJournal.hasUnacknowledgedDispatch(intent)) {
+      return null;
+    }
+    final terms = intent.acceptedQuote?.plan.feeAssessment;
+    if (terms == null) return null;
+    final receive = intent.side == SwapSide.buyArrr
+        ? intent.pair.baseAsset
+        : intent.pair.relAsset;
+    var paid = Decimal.zero;
+    var proceeds = Decimal.zero;
+    var principal = Decimal.zero;
+    final children = <String>{};
+    final makerFills = <String>[];
+    final payments = <String>{};
+    final receipts = <String>{};
+    for (final fill in fills) {
+      if (fill.uuid.isEmpty || !children.add(fill.uuid)) return null;
+      if (fill.role == 'maker') makerFills.add(fill.uuid);
+      if (fill.failedBeforeFunding ||
+          (fill.phase == KdfSwapPhase.refunded && fill.refundConfirmed)) {
+        continue;
+      }
+      if (fill.phase == KdfSwapPhase.unknown ||
+          fill.phase == KdfSwapPhase.notFound) {
+        return null;
+      }
+      final payment = fill.myAmount;
+      final gross = fill.otherAmount;
+      if (!recoveryMatchesOrder(intent, fill) ||
+          payment == null ||
+          payment <= Decimal.zero ||
+          payment != payment.truncate(scale: terms.payAsset.decimals) ||
+          gross == null ||
+          gross <= Decimal.zero ||
+          gross != gross.truncate(scale: receive.decimals)) {
+        return null;
+      }
+      if (fill.takerPaymentTxHash case final hash?) {
+        if (!payments.add(hash.toLowerCase())) return null;
+      }
+      principal += payment;
+      // A negotiated amount bounds a possible payout, but cannot prove
+      // that the principal has left the trading account.
+      if (fill.isSuccessful && fill.receiveConfirmed) {
+        final credit = fill.netReceivedAmount;
+        if (credit == null ||
+            credit <= Decimal.zero ||
+            credit > gross ||
+            credit != credit.truncate(scale: receive.decimals)) {
+          return null;
+        }
+        if (fill.receiveTxHash case final hash?) {
+          if (!receipts.add(hash.toLowerCase())) return null;
+        }
+        paid += payment;
+        proceeds += credit;
+      } else {
+        proceeds += gross;
+        // A refund can be pending long after the original payment left
+        // the wallet. Never count the refund itself before confirmation.
+        if (fill.takerPaymentTxHash != null && fill.protocolFeeTxHash != null) {
+          try {
+            final debits = await _engine.confirmedTakerDebits(
+              fill,
+              terms.payAsset,
+            );
+            if (debits != null && debits.payment >= payment) paid += payment;
+          } on KdfSwapEngineException {
+            // Missing history keeps the payment reserved without preventing recovery.
+          }
+        }
+      }
+    }
+    if (principal > terms.executedPayAmount) return null;
+    // A sweep can have outstanding confirmations after its last order
+    // stopped matching. Queued legs are invalidated before dispatch.
+    final legs = intent.plan.executionLegs;
+    final allOrdersClosed = legs.isEmpty
+        ? closed
+        : legs.indexed.every((entry) {
+            final record =
+                intent.journal[SwapExecutionJournal.legKey(entry.$1)];
+            if (record is! Map) return false;
+            if (record['skipped'] == true) return true;
+            // KDF may report a filled maker before its swap IDs appear.
+            final children = record['children'];
+            return record['orderClosed'] == true &&
+                (record['completed'] == true ||
+                    children is List && children.isNotEmpty);
+          });
+    return {
+      'maker': ?intent.limitOrderUuid,
+      'taker': ?intent.marketSwapUuid,
+      'children': children.toList(),
+      'paid': paid.toString(),
+      'proceeds': proceeds.toString(),
+      'closed': allOrdersClosed,
+      if (!allOrdersClosed && makerOpen) 'makerFills': makerFills,
+    };
+  }
+
   /// The trading account RPCs report coin balances. KDF applies its locks
   /// separately when admitting trades. Account for each Stashi order once,
   /// without also subtracting KDF's aggregate lock for the same fills.
@@ -2339,7 +2453,7 @@ class AtomicSwapService {
     SwapAsset asset, {
     String? excluding,
   }) {
-    final pendingReceipts = <String, SwapAsset>{};
+    final pendingReceipts = <String, ({SwapAsset pay, Set<String> fills})>{};
     var total = Decimal.zero;
     for (final order in history) {
       if (order.status.isTerminal || order.id == excluding) continue;
@@ -2405,24 +2519,61 @@ class AtomicSwapService {
         // Two signed transactions can select the same input even if their
         // amounts fit. Keep the hold until their disposition is known.
         return null;
-      } else if (paying) {
-        // An uncertain dispatch or refund does not increase the approved
-        // payment. Keep the entire budget until we can account for fills.
-        total += fees.requiredPayAmount;
       } else {
-        if (!plan.keepRelInSwapBalance) {
-          final uuid = order.limitOrderUuid;
-          if (!fees.isMaker ||
-              uuid == null ||
-              order.status != SwapIntentStatus.limitOrderPlaced ||
-              order.marketSwapUuid != null ||
-              order.childSwapUuids.isNotEmpty ||
-              order.journal['cancellationPending'] == true ||
-              order.journal['executionCancelled'] == true ||
-              pendingReceipts.containsKey(uuid)) {
+        final saved = order.journal['fill-reservation'];
+        final current =
+            saved is Map &&
+            saved['maker'] == order.limitOrderUuid &&
+            saved['taker'] == order.marketSwapUuid &&
+            saved['children'] is List &&
+            listEquals(saved['children'] as List, order.childSwapUuids) &&
+            order.childSwapUuids.isNotEmpty &&
+            !SwapExecutionJournal.hasUnacknowledgedDispatch(order) &&
+            !_sharesFill(order, history);
+        if (paying) {
+          // A missing acknowledgement or pending refund does not increase
+          // the approved payment. Only deduct verified spent principal.
+          final paid = current ? kdfDecimal(saved['paid']) : Decimal.zero;
+          if (paid == null ||
+              paid < Decimal.zero ||
+              paid > fees.executedPayAmount ||
+              paid != paid.truncate(scale: asset.decimals)) {
             return null;
           }
-          pendingReceipts[uuid] = fees.payAsset;
+          total += fees.requiredPayAmount - paid;
+          continue;
+        }
+        if (!plan.keepRelInSwapBalance) {
+          if (current) {
+            final proceeds = kdfDecimal(saved['proceeds']);
+            if (proceeds == null ||
+                proceeds < Decimal.zero ||
+                proceeds != proceeds.truncate(scale: asset.decimals)) {
+              return null;
+            }
+            total += proceeds;
+          }
+          if (!current || saved['closed'] != true) {
+            final uuid = order.limitOrderUuid;
+            if (uuid == null ||
+                order.journal['cancellationPending'] == true ||
+                order.journal['executionCancelled'] == true ||
+                pendingReceipts.containsKey(uuid)) {
+              return null;
+            }
+            final Set<String> fills;
+            if (current && saved['makerFills'] is List) {
+              fills = Set<String>.from(saved['makerFills'] as List);
+            } else if (fees.isMaker &&
+                order.status == SwapIntentStatus.limitOrderPlaced &&
+                order.marketSwapUuid == null &&
+                order.childSwapUuids.isEmpty) {
+              fills = const {};
+            } else {
+              return null;
+            }
+            pendingReceipts[uuid] = (pay: fees.payAsset, fills: fills);
+          }
         }
         total += fees.additionalBalanceRequired(asset);
       }
@@ -2439,12 +2590,13 @@ class AtomicSwapService {
     // Check after reading the balance. A match may precede the next journal
     // update, and price improvement can increase delivery beyond the quote.
     if (reserved.pendingReceipts.isNotEmpty) {
-      final unmatched = await _engine.unmatchedMakerOrders();
+      final makers = await _engine.cancellableMakerOrders();
       for (final entry in reserved.pendingReceipts.entries) {
-        final maker = unmatched[entry.key];
+        final maker = makers[entry.key];
         if (maker == null ||
-            maker.base != entry.value.ticker ||
-            maker.rel != asset.ticker) {
+            maker.base != entry.value.pay.ticker ||
+            maker.rel != asset.ticker ||
+            !setEquals(maker.startedSwaps.toSet(), entry.value.fills)) {
           return Decimal.zero;
         }
       }
