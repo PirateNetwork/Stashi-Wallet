@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "Зарезервировано: {amounts}",
   "Order paused": "Ордер приостановлен",
   "Waiting for the ARRR swap wallet to sync.": "Ожидание синхронизации кошелька обмена ARRR.",
   "Waiting for reliable blockchain data from the servers.": "Ожидание достоверных данных блокчейна от серверов.",

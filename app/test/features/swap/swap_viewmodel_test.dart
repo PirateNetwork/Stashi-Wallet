@@ -348,6 +348,15 @@ class _FakeSwapOrchestrator extends SwapOrchestrator {
   }
 
   @override
+  Future<({Decimal available, Decimal held})> fundingBalanceSnapshot(
+    String walletId, {
+    required SwapAsset asset,
+  }) async => (
+    available: await currentFundingBalance(walletId, asset: asset),
+    held: Decimal.zero,
+  );
+
+  @override
   Future<Decimal> currentFundingBalance(
     String walletId, {
     required SwapAsset asset,

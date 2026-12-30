@@ -2411,6 +2411,10 @@ void main() {
           _fundedState(quote).copyWith(
             incompleteIntents: [order],
             fundingLtcBalance: Decimal.fromInt(100) - order.requestedPayAmount,
+            heldFundingBalances: {
+              SwapAsset.arrr: Decimal.fromInt(12),
+              SwapAsset.ltc: order.requestedPayAmount,
+            },
             fundingArrrBalance: Decimal.zero,
           ),
           advanced: false,
@@ -2427,6 +2431,7 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
+      expect(find.textContaining('On hold: 12 ARRR'), findsOneWidget);
       await _capture(tester, 'available-after-orders-$label');
     });
   }

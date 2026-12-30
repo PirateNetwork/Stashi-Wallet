@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "Ayrılan: {amounts}",
   "Order paused": "Emir duraklatıldı",
   "Waiting for the ARRR swap wallet to sync.": "ARRR takas cüzdanının eşitlenmesi bekleniyor.",
   "Waiting for reliable blockchain data from the servers.": "Sunuculardan güvenilir blok zinciri verileri bekleniyor.",

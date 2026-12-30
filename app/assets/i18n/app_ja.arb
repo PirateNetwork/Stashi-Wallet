@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "保留中: {amounts}",
   "Order paused": "注文は一時停止中です",
   "Waiting for the ARRR swap wallet to sync.": "ARRR スワップウォレットの同期待ちです。",
   "Waiting for reliable blockchain data from the servers.": "サーバーからの信頼できるブロックチェーンデータを待っています。",

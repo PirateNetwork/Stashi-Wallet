@@ -105,6 +105,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
     required this.onRefresh,
     required this.onGetDepositAddress,
     required this.onWithdrawAsset,
+    this.heldBalances = const {},
     this.hasReservations = false,
     this.controller,
     this.unavailableAssets = const {},
@@ -124,6 +125,7 @@ class SwapFundingBalanceCard extends StatelessWidget {
   final KdfArrrActivationProgress? arrrActivation;
   final bool isLoading;
   final bool isActionPending;
+  final Map<SwapAsset, Decimal> heldBalances;
   final bool hasReservations;
   final VoidCallback onRefresh;
   final Future<String> Function(SwapAsset asset) onGetDepositAddress;
@@ -174,8 +176,14 @@ class SwapFundingBalanceCard extends StatelessWidget {
     );
     final showRetry =
         activationFailed || (!isLoading && unreadBalances.isNotEmpty);
+    final held = [
+      for (final asset in _assets)
+        if (_balanceFor(asset) != null &&
+            (heldBalances[asset] ?? Decimal.zero) > Decimal.zero)
+          '${_formatBalance(heldBalances[asset])} ${asset.ticker}',
+    ];
     final description = Text(
-      hasReservations
+      hasReservations || held.isNotEmpty
           ? 'Available balances exclude funds reserved for pending orders and withdrawals.'
                 .tr
           : 'Add funds, withdraw, or recover an interrupted swap.'.tr,
@@ -308,6 +316,17 @@ class SwapFundingBalanceCard extends StatelessWidget {
                     )
                     .toList(),
               ),
+              if (held.isNotEmpty) ...[
+                const SizedBox(height: PSpacing.sm),
+                Text(
+                  'On hold: {amounts}'.tr.replaceAll(
+                    '{amounts}',
+                    held.join(' · '),
+                  ),
+                  textAlign: isMobile ? TextAlign.center : TextAlign.start,
+                  style: PTypography.bodySmall(color: colors.textSecondary),
+                ),
+              ],
               if (activationFailed || unreadBalances.isNotEmpty) ...[
                 const SizedBox(height: PSpacing.md),
                 Row(

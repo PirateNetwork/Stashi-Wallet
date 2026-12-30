@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "आरक्षित: {amounts}",
   "Order paused": "ऑर्डर रुका हुआ है",
   "Waiting for the ARRR swap wallet to sync.": "ARRR स्वैप वॉलेट के सिंक होने की प्रतीक्षा है।",
   "Waiting for reliable blockchain data from the servers.": "सर्वर से भरोसेमंद ब्लॉकचेन डेटा की प्रतीक्षा है।",

@@ -154,6 +154,7 @@ class SwapViewModelState {
     this.isLoadingFundingBalance = false,
     this.isFundingActionPending = false,
     this.fundingBalanceError,
+    this.heldFundingBalances = const {},
     this.unavailableFundingAssets = const {},
     this.fundingActionMessage,
     this.incompleteIntents = const [],
@@ -214,6 +215,7 @@ class SwapViewModelState {
   final bool isLoadingFundingBalance;
   final bool isFundingActionPending;
   final String? fundingBalanceError;
+  final Map<SwapAsset, Decimal> heldFundingBalances;
   final Set<SwapAsset> unavailableFundingAssets;
   final String? fundingActionMessage;
   final List<SwapIntent> incompleteIntents;
@@ -330,6 +332,7 @@ class SwapViewModelState {
     bool? isLoadingFundingBalance,
     bool? isFundingActionPending,
     String? fundingBalanceError,
+    Map<SwapAsset, Decimal>? heldFundingBalances,
     Set<SwapAsset>? unavailableFundingAssets,
     String? fundingActionMessage,
     List<SwapIntent>? incompleteIntents,
@@ -443,6 +446,7 @@ class SwapViewModelState {
       fundingBalanceError: clearFundingMessages
           ? null
           : (fundingBalanceError ?? this.fundingBalanceError),
+      heldFundingBalances: heldFundingBalances ?? this.heldFundingBalances,
       unavailableFundingAssets: unavailable,
       fundingActionMessage: clearFundingMessages
           ? null
@@ -1291,16 +1295,19 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
       );
     }
     try {
-      final balance = await _orchestrator.currentFundingBalance(
-        walletId,
-        asset: asset,
-      );
+      final (available: balance, :held) = await _orchestrator
+          .fundingBalanceSnapshot(walletId, asset: asset);
       if (!_sameWallet(walletId, generation)) return;
       if (state.fundingBalance(asset) == balance &&
+          (state.heldFundingBalances[asset] ?? Decimal.zero) == held &&
           !state.unavailableFundingAssets.contains(asset)) {
         return;
       }
       state = state.copyWith(
+        heldFundingBalances: Map.unmodifiable({
+          ...state.heldFundingBalances,
+          asset: held,
+        }),
         fundingLtcBalance: asset == SwapAsset.ltc ? balance : null,
         fundingArrrBalance: asset == SwapAsset.arrr ? balance : null,
         fundingVarrrBalance: asset == SwapAsset.varrr ? balance : null,
@@ -1311,6 +1318,9 @@ class SwapViewModel extends Notifier<SwapViewModelState> {
     } catch (error) {
       if (!_sameWallet(walletId, generation)) return;
       state = state.copyWith(
+        heldFundingBalances: Map.unmodifiable(
+          Map.of(state.heldFundingBalances)..remove(asset),
+        ),
         fundingBalanceError: error is SwapKeychainAccessDeclined
             ? friendlySwapError(error)
             : null,

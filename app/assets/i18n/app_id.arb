@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "Ditahan: {amounts}",
   "Order paused": "Order dijeda",
   "Waiting for the ARRR swap wallet to sync.": "Menunggu sinkronisasi dompet swap ARRR.",
   "Waiting for reliable blockchain data from the servers.": "Menunggu data blockchain yang andal dari server.",

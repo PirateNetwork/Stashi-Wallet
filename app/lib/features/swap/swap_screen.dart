@@ -490,6 +490,7 @@ class _SwapScreenState extends ConsumerState<SwapScreen> {
             ltcBalance: state.fundingLtcBalance,
             arrrBalance: state.fundingArrrBalance,
             varrrBalance: state.fundingVarrrBalance,
+            heldBalances: state.heldFundingBalances,
             unavailableAssets: state.unavailableFundingAssets,
             arrrActivation: arrrActivation,
             isLoading: state.isLoadingFundingBalance,

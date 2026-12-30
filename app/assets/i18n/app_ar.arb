@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "محجوز: {amounts}",
   "Order paused": "الطلب متوقف مؤقتًا",
   "Waiting for the ARRR swap wallet to sync.": "بانتظار مزامنة محفظة مبادلة ARRR.",
   "Waiting for reliable blockchain data from the servers.": "بانتظار بيانات موثوقة لسلسلة الكتل من الخوادم.",

@@ -2453,13 +2453,21 @@ class AtomicSwapService {
   Future<Decimal> currentFundingBalance(
     String walletId, {
     required SwapAsset asset,
+  }) async => (await fundingBalanceSnapshot(walletId, asset: asset)).available;
+
+  /// Both amounts come from one coin balance. When the outstanding debit
+  /// is unknown, the entire balance is held pending reconciliation.
+  Future<({Decimal available, Decimal held})> fundingBalanceSnapshot(
+    String walletId, {
+    required SwapAsset asset,
   }) => withWallet(walletId, () async {
     final balance = await _engine.coinBalance(asset);
-    return _available(
+    final available = await _available(
       balance,
       asset,
       _reservation(await _store.load(walletId), asset),
     );
+    return (available: available, held: balance - available);
   });
 
   Future<bool> hasArrrReservation(String walletId) async =>

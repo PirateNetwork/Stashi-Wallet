@@ -1470,7 +1470,10 @@ void main() {
     );
     await store.upsert(saved);
     expect(await service.currentArrrBalance('wallet'), Decimal.zero);
-    expect(await service.currentLtcDepositBalance('wallet'), Decimal.zero);
+    expect(
+      await service.fundingBalanceSnapshot('wallet', asset: SwapAsset.ltc),
+      (available: Decimal.zero, held: engine.balance),
+    );
     engine.fills['fill'] = KdfSwapExecution.fromResponse({
       'result': {
         'swap_type': 'TakerV1',

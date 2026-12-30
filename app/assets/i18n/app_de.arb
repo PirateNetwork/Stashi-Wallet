@@ -1,4 +1,5 @@
 {
+  "On hold: {amounts}": "Reserviert: {amounts}",
   "Order paused": "Order pausiert",
   "Waiting for the ARRR swap wallet to sync.": "Die ARRR-Swap-Wallet muss sich synchronisieren.",
   "Waiting for reliable blockchain data from the servers.": "Warten auf zuverlässige Blockchain-Daten von den Servern.",

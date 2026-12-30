@@ -345,6 +345,11 @@ class SwapOrchestrator {
   Future<({List<SwapOrderbookLevel> asks, List<SwapOrderbookLevel> bids})>
   loadOrderbook(String walletId, {SwapPair pair = SwapPair.arrrLtc}) =>
       _service.loadOrderbook(walletId, pair: pair);
+  Future<({Decimal available, Decimal held})> fundingBalanceSnapshot(
+    String walletId, {
+    required SwapAsset asset,
+  }) => _service.fundingBalanceSnapshot(walletId, asset: asset);
+
   Future<Decimal> currentFundingBalance(
     String walletId, {
     required SwapAsset asset,
