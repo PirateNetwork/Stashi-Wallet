@@ -1051,6 +1051,10 @@ class _Engine extends KdfSwapEngine {
   final List<({SwapAsset asset, String address})> validated = [];
   String? invalidAddress;
   void Function()? afterCancel;
+
+  @override
+  Future<Decimal> coinBalance(SwapAsset asset) async => Decimal.one;
+
   @override
   Future<void> validateAddress(SwapAsset asset, String address) async {
     validated.add((asset: asset, address: address));

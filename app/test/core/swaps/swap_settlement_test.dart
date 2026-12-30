@@ -128,8 +128,15 @@ void main() {
       expect(sent.status, SwapIntentStatus.refundPending);
       expect(sent.recoverableFillUuids, isEmpty);
       expect((sent.journal[key] as Map)['tx_hash'], 'f' * 64);
+      final free = engine.balance - intent.requestedPayAmount;
+      expect(await service.currentLtcDepositBalance('wallet'), free);
       await expectLater(
-        service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
+        service.withdrawFundingAsset(
+          walletId: 'wallet',
+          asset: SwapAsset.ltc,
+          address: 'destination',
+          amount: free + d('0.00000001'),
+        ),
         throwsA(isA<SwapFundsReserved>()),
       );
 
@@ -1449,8 +1456,15 @@ void main() {
       final pending = await orchestrator.reconcile(intent);
       expect(pending.status, SwapIntentStatus.refundPending);
       expect(await service.resumeIncompleteIntents('wallet'), hasLength(1));
+      final free = engine.balance - intent.requestedPayAmount;
+      expect(await service.currentLtcDepositBalance('wallet'), free);
       await expectLater(
-        service.withdrawAllLtc(walletId: 'wallet', address: 'destination'),
+        service.withdrawFundingAsset(
+          walletId: 'wallet',
+          asset: SwapAsset.ltc,
+          address: 'destination',
+          amount: free + d('0.00000001'),
+        ),
         throwsA(isA<SwapFundsReserved>()),
       );
       expect(engine.preparations, 0);
@@ -1464,6 +1478,67 @@ void main() {
     },
   );
 
+  test(
+    'Max preserves a recovery budget and an unrelated order after restart',
+    () async {
+      final bid = await started(maker: true);
+      final failed = (await started()).copyWith(
+        status: SwapIntentStatus.recoveryRequired,
+      );
+      await store.upsert(SwapIntent.fromJson(failed.toJson()));
+      final restarted = AtomicSwapService(engine: engine, intentStore: store);
+      await restarted.withdrawAllLtc(walletId: 'wallet', address: 'recipient');
+      final sent = engine.broadcasts.single;
+      expect(
+        sent.amount + sent.networkFee!,
+        engine.balance - bid.requestedPayAmount - failed.requestedPayAmount,
+      );
+      expect(
+        (await restarted.reload(failed)).status,
+        SwapIntentStatus.recoveryRequired,
+      );
+    },
+  );
+
+  test(
+    'a missing acknowledgement still reserves the approved sell budget',
+    () async {
+      final quote = await service.quoteLimit(
+        walletId: 'wallet',
+        side: SwapSide.sellArrr,
+        pair: SwapPair.arrrLtc,
+        amount: d('2'),
+        price: d('0.02'),
+        keepRelInSwapBalance: true,
+      );
+      final plan = await service.prepareAcceptedQuote(
+        quote: quote,
+        source: 'swapBalance',
+        destination: 'funding-LTC',
+      );
+      final saved = plan.copyWith(
+        status: SwapIntentStatus.recoveryRequired,
+        journal: {'orderDispatch': 'pending'},
+      );
+      await store.upsert(saved);
+      expect(
+        await service.currentArrrBalance('wallet'),
+        engine.balance - saved.requestedPayAmount,
+      );
+      expect(
+        await service.currentLtcDepositBalance('wallet'),
+        engine.balance -
+            quote.plan.feeAssessment!.additionalBalanceRequired(SwapAsset.ltc),
+      );
+      await store.upsert(
+        SwapIntent.fromJson(saved.toJson()..remove('acceptedQuote')),
+      );
+      expect(await service.currentArrrBalance('wallet'), Decimal.zero);
+      expect(await service.currentLtcDepositBalance('wallet'), Decimal.zero);
+      expect(engine.dispatches, 0);
+    },
+  );
+
   test('resuming a failed negotiation releases both swap balances', () async {
     final saved = (await started()).copyWith(
       status: SwapIntentStatus.recoveryRequired,
@@ -1472,7 +1547,10 @@ void main() {
     expect(await service.currentArrrBalance('wallet'), Decimal.zero);
     expect(
       await service.fundingBalanceSnapshot('wallet', asset: SwapAsset.ltc),
-      (available: Decimal.zero, held: engine.balance),
+      (
+        available: engine.balance - saved.requestedPayAmount,
+        held: saved.requestedPayAmount,
+      ),
     );
     engine.fills['fill'] = KdfSwapExecution.fromResponse({
       'result': {

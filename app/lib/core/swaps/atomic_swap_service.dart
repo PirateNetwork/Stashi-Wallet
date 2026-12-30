@@ -2361,8 +2361,9 @@ class AtomicSwapService {
           plan.side != order.side ||
           plan.pair != order.pair ||
           !plan.hasCurrentFeeAssessment ||
-          (order.limitOrderUuid == null && order.marketSwapUuid == null) ||
-          order.status == SwapIntentStatus.refundPending) {
+          order.acceptedQuote!.walletId != order.walletId ||
+          order.acceptedQuote!.side != plan.side ||
+          order.acceptedQuote!.pair != plan.pair) {
         return null;
       }
       final fees = plan.feeAssessment!;
@@ -2400,12 +2401,13 @@ class AtomicSwapService {
           return null;
         }
         total += signed.amount + fee;
-      } else if (order.hasSignedSettlement ||
-          order.status == SwapIntentStatus.recoveryRequired) {
+      } else if (order.hasSignedSettlement) {
+        // Two signed transactions can select the same input even if their
+        // amounts fit. Keep the hold until their disposition is known.
         return null;
       } else if (paying) {
-        // Includes the unfilled remainder and all pay-side costs. Never
-        // release principal on the strength of a match notification.
+        // An uncertain dispatch or refund does not increase the approved
+        // payment. Keep the entire budget until we can account for fills.
         total += fees.requiredPayAmount;
       } else {
         if (!plan.keepRelInSwapBalance) {
