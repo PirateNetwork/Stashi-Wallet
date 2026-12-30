@@ -1281,6 +1281,7 @@ class KdfSwapEngine {
     KdfSwapExecution fill,
     SwapFeeAssessment approved,
   ) async {
+    if (fill.phase != KdfSwapPhase.settling && !fill.isSuccessful) return false;
     final debits = await confirmedTakerDebits(fill, approved.payAsset);
     return debits != null &&
         fill.myAmount! <= approved.executedPayAmount &&
@@ -1301,7 +1302,10 @@ class KdfSwapEngine {
     final coin = payAsset.ticker;
     if (fill.role != 'taker' ||
         fill.myCoin?.toUpperCase() != coin.toUpperCase() ||
-        (fill.phase != KdfSwapPhase.settling && !fill.isSuccessful) ||
+        !(fill.isSuccessful ||
+            fill.phase == KdfSwapPhase.settling ||
+            fill.phase == KdfSwapPhase.refundPending ||
+            fill.phase == KdfSwapPhase.refunded) ||
         payment == null ||
         fee == null ||
         payment == fee ||

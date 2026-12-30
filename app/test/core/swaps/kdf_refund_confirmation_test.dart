@@ -417,6 +417,31 @@ void main() {
       return engine.hasConfirmedTakerFunding(fill, approved);
     }
 
+    test('refund evidence does not authorize overlapping execution', () async {
+      final engine = KdfSwapEngine(
+        rpcForTesting: (_) async => {
+          'result': {
+            'current_block': 100,
+            'transactions': [payment, fee],
+          },
+        },
+      );
+      final refund = KdfSwapExecution(
+        uuid: 'swap',
+        role: 'taker',
+        phase: KdfSwapPhase.refundPending,
+        myCoin: 'ARRR',
+        myAmount: Decimal.fromInt(100),
+        takerPaymentTxHash: principalHash,
+        protocolFeeTxHash: protocolFeeHash,
+      );
+      expect(
+        await engine.confirmedTakerDebits(refund, SwapAsset.arrr),
+        isNotNull,
+      );
+      expect(await engine.hasConfirmedTakerFunding(refund, approved), isFalse);
+    });
+
     test('exact confirmed debits permit overlap before receipt', () async {
       expect(await fundingConfirmed([payment, fee]), isTrue);
     });
