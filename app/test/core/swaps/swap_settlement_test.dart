@@ -1777,7 +1777,7 @@ void main() {
   );
 
   test(
-    'cancelling a partially filled maker buy delivers the confirmed proceeds',
+    'cancelling a paused maker buy delivers the confirmed partial fill',
     () async {
       final intent = await started(maker: true);
       engine.fills = {
@@ -1789,9 +1789,14 @@ void main() {
         ),
       };
       engine.confirmed = true;
+      engine.pauses = const [MakerPause.confirmations];
+      final paused = await orchestrator.reconcile(intent);
+      expect(paused.makerPauses, [MakerPause.confirmations]);
+      expect(engine.broadcasts, isEmpty);
 
-      final cancelled = await orchestrator.cancelIntent(intent);
+      final cancelled = await orchestrator.cancelIntent(paused);
       expect(cancelled.status, SwapIntentStatus.settling);
+      expect(cancelled.makerPauses, isEmpty);
       final result = await orchestrator.reconcile(cancelled);
 
       expect(
@@ -1932,6 +1937,7 @@ class _Engine extends KdfSwapEngine {
   bool unfunded = false;
   bool confirmed = false;
   bool maker = false;
+  List<MakerPause> pauses = const [];
   Decimal price = d('0.01');
   Decimal balance = d('10');
   Decimal? protocol = d('0.001287');
@@ -2128,6 +2134,7 @@ class _Engine extends KdfSwapEngine {
     uuid: orderUuid ?? uuid,
     role: maker ? 'maker' : 'taker',
     phase: orderPhase,
+    pauses: pauses,
     startedSwaps: children,
     cancellable: orderPhase == KdfOrderPhase.active,
   );

@@ -1120,7 +1120,14 @@ class AtomicSwapService {
             );
       final progressData = progress?.toJournal();
       final recordedProgress = record['progress'];
-      if (children.length != recordedChildren.length ||
+      final pauses = order.pauseNames;
+      final savedPauses = record['makerPauses'];
+      if ((planned.isMaker &&
+              !listEquals(
+                savedPauses is List ? savedPauses : const [],
+                pauses,
+              )) ||
+          children.length != recordedChildren.length ||
           record['orderClosed'] != closed ||
           record['completed'] != terminal ||
           record['successfulPay'] != paid.toString() ||
@@ -1139,6 +1146,7 @@ class AtomicSwapService {
               ...latest.journal,
               key: {
                 ...latestRecord,
+                if (planned.isMaker) 'makerPauses': pauses,
                 'children': children.toList(),
                 'orderClosed': closed,
                 'completed': terminal,

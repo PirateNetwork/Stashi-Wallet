@@ -4,6 +4,25 @@ import 'swap_execution_journal.dart';
 import 'swap_execution_status.dart';
 import 'swap_models.dart';
 
+extension MakerOrderProgress on SwapIntent {
+  List<MakerPause> get makerPauses {
+    if (status != SwapIntentStatus.limitOrderPlaced) return const [];
+    // An execution plan has at most one maker, always the final leg.
+    final legs = plan.executionLegs;
+    if (legs.isNotEmpty && !legs.last.isMaker) return const [];
+    final record = legs.isEmpty
+        ? journal
+        : journal[SwapExecutionJournal.legKey(legs.length - 1)];
+    final saved = record is Map ? record['makerPauses'] : null;
+    if (saved is! List || saved.isEmpty) return const [];
+    final reasons = [
+      for (final reason in MakerPause.values)
+        if (saved.contains(reason.name)) reason,
+    ];
+    return reasons.isEmpty ? const [MakerPause.unknown] : reasons;
+  }
+}
+
 enum SwapFillStage {
   queued,
   matching,

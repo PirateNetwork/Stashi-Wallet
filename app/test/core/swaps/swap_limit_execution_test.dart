@@ -789,6 +789,19 @@ void main() {
     expect(open.childSwapUuids, isEmpty);
     expect(open.actualPayAmount, isNull);
     expect(open.actualReceiveAmount, isNull);
+    final maker = engine.orders['execution-2']!;
+    engine.orders[maker.uuid] = KdfOrderSnapshot(
+      uuid: maker.uuid,
+      role: 'maker',
+      phase: KdfOrderPhase.active,
+      pauses: const [MakerPause.sync],
+    );
+    final paused = await orchestrator.reconcile(open);
+    expect(paused.status, SwapIntentStatus.limitOrderPlaced);
+    expect(paused.makerPauses, [MakerPause.sync]);
+    expect((await service.reload(open)).makerPauses, [MakerPause.sync]);
+    engine.orders[maker.uuid] = maker;
+    expect((await orchestrator.reconcile(paused)).makerPauses, isEmpty);
     expect(engine.dispatched.map((leg) => leg.arrrAmount), [
       d('40'),
       d('30'),

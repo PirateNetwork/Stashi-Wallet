@@ -965,6 +965,8 @@ class SwapOrchestrator {
                   : SwapIntentStatus.settling,
               journal: {
                 ...latest.journal,
+                if (standaloneOrder != null && makerOpen)
+                  'makerPauses': standaloneOrder.pauseNames,
                 if (refundAvailableAt != null)
                   'refundAvailableAt': refundAvailableAt.toIso8601String(),
               },
