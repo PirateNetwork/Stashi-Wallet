@@ -433,7 +433,10 @@ enum MakerPause {
                 part.contains('swap evidence not available') && !isSync(part),
           ))
         MakerPause.servers,
-      if (text.contains('transactions are waiting for a block'))
+      if (text.contains('transactions are waiting for a block') ||
+          text.contains(
+            'the change of an own transaction is not confirmed yet',
+          ))
         MakerPause.confirmations,
       if (text.contains('the claim fee is not known yet'))
         MakerPause.feeEstimate,

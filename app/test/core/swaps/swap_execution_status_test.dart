@@ -411,6 +411,12 @@ void main() {
       expect(order.cancellable, isTrue);
       expect(
         read(
+          reason: 'ARRR: the change of an own transaction is not confirmed yet',
+        ).pauses,
+        [MakerPause.confirmations],
+      );
+      expect(
+        read(
           reason:
               'ARRR: swap evidence not available (the last wallet sync failed)',
         ).pauses,
