@@ -35,7 +35,7 @@ Future<Map<String, dynamic>> _reloadedVersion(
     };
   }
   expect(request['method'], 'version');
-  return {'result': 'R0.6.1-beta.1-e60f1ed'};
+  return {'result': 'R0.6.2-beta.1-41b6617'};
 }
 
 void main() {
@@ -277,7 +277,7 @@ void main() {
     expect(engine.arrrActivationProgress.value, isNull);
   });
 
-  for (final version in ['fbdf870', 'R0.5.3-beta.1-46f2cf5', 'e60f1ed']) {
+  for (final version in ['fbdf870', 'R0.6.1-beta.1-e60f1ed', '41b6617']) {
     test('runtime $version cannot begin coin activation', () async {
       var activationStarted = false;
       final engine = KdfSwapEngine(
@@ -311,7 +311,7 @@ void main() {
         final engine = KdfSwapEngine(
           rpcForTesting: (request) async {
             if (request['method'] == 'version') {
-              return {'result': 'R0.6.1-beta.1-e60f1ed'};
+              return {'result': 'R0.6.2-beta.1-41b6617'};
             }
             return {
               'base': 'ARRR',
