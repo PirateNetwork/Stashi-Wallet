@@ -3284,9 +3284,9 @@ jobs:
         run: |
           set -euo pipefail
           : "${GH_TOKEN:?Grant Stashi access to the WEBSITE_DISPATCH_TOKEN organization secret}"
-          gh api --method POST \
-            repos/PirateNetwork/piratechain.com/actions/workflows/sync-wallet-releases.yml/dispatches \
-            -f ref=main
+          gh api --method POST repos/PirateNetwork/piratechain.com/dispatches \
+            -f event_type=wallet-release \
+            -f "client_payload[repo]=$GITHUB_REPOSITORY"
 
   notify-flathub:
     name: Stores - Notify accepted Flathub repository
