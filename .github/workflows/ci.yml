@@ -3270,6 +3270,24 @@ jobs:
           fi
           gh release upload "$TAG" release/* --clobber
 
+  notify-website:
+    name: Release - Request Pirate Chain website sync
+    needs: release
+    if: github.repository == 'PirateNetwork/Stashi-Wallet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Trigger wallet release sync
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Grant Stashi access to the WEBSITE_DISPATCH_TOKEN organization secret}"
+          gh api --method POST \
+            repos/PirateNetwork/piratechain.com/actions/workflows/sync-wallet-releases.yml/dispatches \
+            -f ref=main
+
   notify-flathub:
     name: Stores - Notify accepted Flathub repository
     runs-on: ubuntu-latest
